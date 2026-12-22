@@ -2030,6 +2030,12 @@ impl Paw2 {
         }
     }
 
+    pub(crate) fn focus_settings(&mut self) {
+        if let Some(window) = self.find_window(|w| crate::screencopy::window_metadata(w).1 == crate::shell::SETTINGS_ID) {
+            self.focus_window_by_id(window.id());
+        }
+    }
+
     /// Focus a window by the id `ext-foreign-toplevel-list-v1` and the control
     /// socket both use. Reuses the toplevel table rather than walking every
     /// workspace, since that table exists precisely to map ids to windows.
@@ -4621,20 +4627,21 @@ fn window_surface(window: &Window) -> Option<WlSurface> {
 }
 
 fn wayland_should_float(surface: &ToplevelSurface) -> bool {
-    let (min_size, max_size, dialog_hint) = with_states(surface.wl_surface(), |states| {
+    let (min_size, max_size, dialog) = with_states(surface.wl_surface(), |states| {
         let mut cached = states.cached_state.get::<SurfaceCachedState>();
         let cached = cached.current();
-        let dialog_hint = states
+        let role = states
             .data_map
             .get::<XdgToplevelSurfaceData>()
             .unwrap()
             .lock()
-            .unwrap()
-            .dialog_hint;
-        (cached.min_size, cached.max_size, dialog_hint)
+            .unwrap();
+        let dialog = role.dialog_hint != ToplevelDialogHint::Unknown
+            || role.app_id.as_deref() == Some(crate::shell::SETTINGS_ID);
+        (cached.min_size, cached.max_size, dialog)
     });
     surface.parent().is_some()
-        || dialog_hint != ToplevelDialogHint::Unknown
+        || dialog
         || fixed_size(min_size, max_size)
 }
 

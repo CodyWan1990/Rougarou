@@ -1,10 +1,10 @@
 pkgname=paw2-de-preview
 pkgver=1.1.0
-pkgrel=1
+pkgrel=5
 pkgdesc='Preview of the integrated Paw2 Wayland desktop'
 arch=('x86_64' 'aarch64')
 license=('MIT' 'OFL-1.1')
-depends=('cairo' 'librsvg' 'pango' 'glib2' 'libdisplay-info' 'libglvnd' 'libinput' 'libxkbcommon'
+depends=('cairo' 'librsvg' 'gdk-pixbuf2' 'pango' 'glib2' 'libdisplay-info' 'libglvnd' 'libinput' 'libxkbcommon'
          'mesa' 'seatd' 'systemd-libs' 'wayland' 'xorg-xwayland')
 makedepends=('cargo' 'pkgconf')
 optdepends=('wireplumber: volume' 'playerctl: media' 'brightnessctl: backlight'

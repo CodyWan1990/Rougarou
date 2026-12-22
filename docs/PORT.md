@@ -7,27 +7,31 @@ Preview means at least one implementation path exists. Full behavioral compatibi
 | Area | Preview | Pending |
 | --- | --- | --- |
 | Compositor | Existing Smithay sources, direct and nested entry points, IPC and XWayland | Verify both backends with the new shell |
-| Shell | Per-output layers, integer scaling, keyboard and pointer, shared-memory drawing | Fractional scaling, accessibility, animations, full GPU shell rendering, hotplug verification |
-| Bar and dock | Top bar, workspace state, clock, layout, title, grouped app icons, running indicators, automatic dock width | Custom placement and widgets, tray, hiding, drag and drop, overflow scrolling |
-| Launcher | GIO applications, PNG and SVG icons, keyboard search, hover and wheel paging, dmenu, window list | Calculator, emoji, wallpaper search, held-modifier switching, thumbnails |
-| Controls | CPU, memory, battery or uptime, month view, speaker, microphone and backlight levels, Wi-Fi and Bluetooth power switches, temporary settings | Full settings editor, network selection, Bluetooth pairing, weather, calendar sync and reminders, media status |
-| Notifications | Shell-generated toast, DND and level indicators | D-Bus service, actions, history and per-monitor indicator placement |
-| Appearance | PNG wallpaper, palettes, light and dark, template inventory | Generated palettes, transitions, wallpaper automation, template application and translations |
-| Session security | Compositor-side lock protocol retained | Lock UI, PAM, fingerprint, idle, Polkit, crash recovery and clipboard migration |
-| Other services | Existing compositor capture and gamma protocols | Screenshot tools, clipboard history, night light, hooks, profiles, setup, desktop widgets and hot corners |
+| Shell | Per-output layers, integer scaling, keyboard and pointer, shared-memory rendering, panel and toast transitions | Fractional scaling, accessibility, animation timing, GPU shell rendering and hotplug verification |
+| Bar and dock | Configurable lanes and styles, top or bottom placement, workspace alerts, auto-hide, grouped apps, pin and window menus | Vertical bars, multiple bars per output, tray, drag and drop, overflow scrolling and remaining widgets |
+| Launcher | GIO apps, PNG and SVG icons, grid and list, search, pins, calculator, emoji, windows, wallpapers, session, settings, dmenu | Remaining providers and options, held-modifier switching, thumbnails |
+| Controls | Managed Settings window with 15 sections, persistent shell and compositor editors, hardware levels, radio switches, media, power profiles, calendar | Remaining options, network selection, Bluetooth pairing, weather, calendar sync and reminders, native MPRIS integration |
+| Keyboard & Shortcuts | Recording, manual entry, reset, conflict checks, persistent bindings, app picker, custom commands and supported shell actions | Additional shell actions, exact shortcut editor layout, live Wayland verification |
+| Notifications | Direct-session D-Bus service, actions, IPC toasts, DND, indicators and 50 recent messages in memory | Live interoperability, persistent history, rich content and per-monitor placement |
+| Appearance | Asynchronous wallpaper loading, installed image codecs, crossfades, palette swatches, scheduled light and dark, saved builtin themes, template inventory | Custom and generated palettes, preset editor, wallpaper automation, template application and translations |
+| Session security | Compositor lock protocol, idle inhibition, logout confirmation, direct-session power actions | Lock UI, PAM, fingerprint, idle lock, Polkit and recovery testing |
+| Capture | Focused display, region crop, live overlay, freeze, pen and undo, PNG save or copy | Image-file annotation, more drawing tools, monitor picker, combined outputs, rotated screens and live checks |
+| Other services | Wayland clipboard offers, manual and solar night light | Clipboard history, hooks, profiles, setup, desktop widgets and hot corners |
 | Distribution | Arch and Fedora preview recipes | Live tests, install and upgrade verification, startup and memory comparisons, login session rollout |
+
+[Reference inventory](REFERENCE.md) summarizes source groups and registered widgets. Run `python3 tools/port-audit.py` with the original sibling checkout to compare the command checklist and completions, check test names, and verify bundled assets byte for byte. The inventory measures coverage of the checklist. It cannot establish behavioral parity.
 
 ## Shell commands
 
-Of 118 commands in `paw2-shell/src/cli/schema_msg.h:805`, 58 have at least partial handling. See `src/shell/mod.rs:367`, `src/shell/services.rs:17` and `src/shell/radio.rs:21`. Scope qualifiers and response formats may differ. No parity claim is implied.
+Of 118 commands in `paw2-shell/src/cli/schema_msg.h:805`, 101 have at least partial handling. See `src/shell/mod.rs:513`, `src/shell/devices.rs:182`, `src/shell/appearance.rs:127` and `src/shell/status.rs:110`. Scope qualifiers and response formats may differ. No parity claim is implied.
 
 | Command | Status |
 | --- | --- |
-| `annotate` | Pending |
-| `bar-auto-hide-set` | Pending |
+| `annotate` | Preview |
+| `bar-auto-hide-set` | Preview |
 | `bar-hide` | Preview |
-| `bar-layer-set` | Pending |
-| `bar-reserve-toggle` | Pending |
+| `bar-layer-set` | Preview |
+| `bar-reserve-toggle` | Preview |
 | `bar-show` | Preview |
 | `bar-toggle` | Preview |
 | `bluetooth-disable` | Preview |
@@ -35,17 +39,17 @@ Of 118 commands in `paw2-shell/src/cli/schema_msg.h:805`, 58 have at least parti
 | `bluetooth-status` | Preview |
 | `bluetooth-toggle` | Preview |
 | `brightness-down` | Preview |
-| `brightness-list-backlight-devices` | Pending |
+| `brightness-list-backlight-devices` | Preview |
 | `brightness-osd` | Preview |
 | `brightness-set` | Preview |
 | `brightness-up` | Preview |
-| `caffeine-disable` | Pending |
-| `caffeine-enable` | Pending |
-| `caffeine-toggle` | Pending |
+| `caffeine-disable` | Preview |
+| `caffeine-enable` | Preview |
+| `caffeine-toggle` | Preview |
 | `clipboard-clear` | Pending |
 | `clipboard-copy` | Pending |
 | `clipboard-text` | Pending |
-| `color-scheme-get` | Pending |
+| `color-scheme-get` | Preview |
 | `color-scheme-set` | Preview |
 | `config-reload` | Preview |
 | `desktop-widgets-edit` | Pending |
@@ -61,17 +65,17 @@ Of 118 commands in `paw2-shell/src/cli/schema_msg.h:805`, 58 have at least parti
 | `dpms-off` | Pending |
 | `dpms-on` | Pending |
 | `effects-profile-set` | Pending |
-| `keyboard-backlight-down` | Pending |
-| `keyboard-backlight-osd` | Pending |
-| `keyboard-backlight-set` | Pending |
-| `keyboard-backlight-toggle` | Pending |
-| `keyboard-backlight-up` | Pending |
+| `keyboard-backlight-down` | Preview |
+| `keyboard-backlight-osd` | Preview |
+| `keyboard-backlight-set` | Preview |
+| `keyboard-backlight-toggle` | Preview |
+| `keyboard-backlight-up` | Preview |
 | `keyboard-layout-cycle` | Preview |
 | `lockscreen-widgets-edit` | Pending |
 | `lockscreen-widgets-exit` | Pending |
 | `lockscreen-widgets-toggle-edit` | Pending |
-| `log-level-set` | Pending |
-| `log-level-status` | Pending |
+| `log-level-set` | Preview |
+| `log-level-status` | Preview |
 | `media` | Preview |
 | `mic-mute` | Preview |
 | `mic-volume-down` | Preview |
@@ -79,16 +83,16 @@ Of 118 commands in `paw2-shell/src/cli/schema_msg.h:805`, 58 have at least parti
 | `mic-volume-set` | Preview |
 | `mic-volume-up` | Preview |
 | `network-toggle` | Pending |
-| `nightlight-disable` | Pending |
-| `nightlight-enable` | Pending |
-| `nightlight-force-toggle` | Pending |
-| `nightlight-toggle` | Pending |
+| `nightlight-disable` | Preview |
+| `nightlight-enable` | Preview |
+| `nightlight-force-toggle` | Preview |
+| `nightlight-toggle` | Preview |
 | `notification-clear-active` | Preview |
-| `notification-clear-history` | Pending |
+| `notification-clear-history` | Preview |
 | `notification-dnd-set` | Preview |
 | `notification-dnd-status` | Preview |
 | `notification-dnd-toggle` | Preview |
-| `notification-invoke-latest` | Pending |
+| `notification-invoke-latest` | Preview |
 | `notification-show` | Preview |
 | `paw2-layout` | Preview |
 | `osd-disable` | Preview |
@@ -97,56 +101,56 @@ Of 118 commands in `paw2-shell/src/cli/schema_msg.h:805`, 58 have at least parti
 | `panel-close` | Preview |
 | `panel-open` | Preview |
 | `panel-toggle` | Preview |
-| `power-cycle` | Pending |
+| `power-cycle` | Preview |
 | `power-set` | Preview |
-| `screenshot-annotate` | Pending |
-| `screenshot-fullscreen` | Pending |
-| `screenshot-region` | Pending |
-| `session` | Pending |
+| `screenshot-annotate` | Preview |
+| `screenshot-fullscreen` | Preview |
+| `screenshot-region` | Preview |
+| `session` | Preview |
 | `settings-close` | Preview |
 | `settings-open` | Preview |
-| `settings-open-widget` | Pending |
+| `settings-open-widget` | Preview |
 | `settings-toggle` | Preview |
 | `status` | Preview |
 | `taskbar-cycle` | Preview |
 | `templates-apply` | Pending |
-| `theme-apply` | Pending |
-| `theme-list` | Pending |
+| `theme-apply` | Preview |
+| `theme-list` | Preview |
 | `theme-mode-get` | Preview |
 | `theme-mode-set` | Preview |
 | `theme-mode-toggle` | Preview |
-| `theme-next` | Pending |
-| `theme-previous` | Pending |
-| `theme-wallpaper-next` | Pending |
-| `theme-wallpaper-previous` | Pending |
-| `theme-wallpaper-random` | Pending |
+| `theme-next` | Preview |
+| `theme-previous` | Preview |
+| `theme-wallpaper-next` | Preview |
+| `theme-wallpaper-previous` | Preview |
+| `theme-wallpaper-random` | Preview |
 | `volume-down` | Preview |
 | `volume-mute` | Preview |
 | `volume-osd` | Preview |
 | `volume-set` | Preview |
 | `volume-up` | Preview |
 | `wallpaper-get` | Preview |
-| `wallpaper-next` | Pending |
-| `wallpaper-previous` | Pending |
-| `wallpaper-random` | Pending |
+| `wallpaper-next` | Preview |
+| `wallpaper-previous` | Preview |
+| `wallpaper-random` | Preview |
 | `wallpaper-set` | Preview |
 | `wifi-disable` | Preview |
 | `wifi-enable` | Preview |
 | `wifi-status` | Preview |
 | `wifi-toggle` | Preview |
 | `window-switcher` | Preview |
-| `workspace-alert-add` | Pending |
-| `workspace-alert-add-window` | Pending |
-| `workspace-alert-clear` | Pending |
-| `workspace-alert-clear-all` | Pending |
-| `workspace-alert-status` | Pending |
+| `workspace-alert-add` | Preview |
+| `workspace-alert-add-window` | Preview |
+| `workspace-alert-clear` | Preview |
+| `workspace-alert-clear-all` | Preview |
+| `workspace-alert-status` | Preview |
 | `workspace-switch` | Preview |
 
-The other legacy entry points are defined in `paw2-shell/src/cli/schema_root.h:37`. Config validation, template listing, daemon startup and dmenu are partial. Completions, Firefox theming, config export and wallpaper palette generation are pending.
+The other legacy entry points are defined in `paw2-shell/src/cli/schema_root.h:37`. Config validation and export, Bash/Fish/Zsh completions, template listing, daemon startup and dmenu are partial. Firefox theming and wallpaper palette generation are pending.
 
 ## Widget topics
 
-The following documentation topics still require standalone widget parity. Integrated controls are listed above.
+The original widget topics below still need individual parity checks. See `src/shell/bar.rs:20` for available bar controls. Unsupported widget IDs are skipped.
 
 active-window, audio-visualizer, battery, bluetooth, brightness, caffeine, clipboard, clock, control-center, custom-button, keyboard-layout, launcher, lock-keys, media, network, nightlight, notifications, power-profile, privacy, screenshot, session, settings, spacer, sysmon, taskbar, text, theme-mode, tray, volume, wallpaper, weather, workspaces.
 

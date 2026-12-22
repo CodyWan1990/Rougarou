@@ -45,6 +45,8 @@ enum Mode {
     CapturePreview,
 }
 
+const PREVIEW_DIR: &str = "/usr/lib/paw2-de-preview";
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     init_logging();
     let mut args = std::env::args_os();
@@ -53,14 +55,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let legacy = name.ends_with("paw2-shell");
     let mut args = args.peekable();
     let first = args.peek().and_then(|s| s.to_str());
-    if legacy || matches!(first, Some("shell" | "msg" | "config" | "theme" | "dmenu")) {
+    if legacy || matches!(first, Some("shell" | "msg" | "completions" | "config" | "theme" | "dmenu" | "--version" | "-v")) {
         return shell::cli(args.collect());
     }
     let desktop = first != Some("compositor");
     if !desktop {
         args.next();
     }
-    if name.ends_with("paw2-preview") && args.peek().is_none() {
+    if args.peek().is_none() && (name.ends_with("paw2-preview")
+        || std::env::current_exe().is_ok_and(|exe| exe.parent() == Some(std::path::Path::new(PREVIEW_DIR))))
+    {
         return start(Mode::Nested(Vec::new()), desktop);
     }
 
@@ -75,7 +79,7 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
     let clock = Instant::now();
     restrict_process_memory();
     if let Ok(exe) = std::env::current_exe()
-        && exe.parent() == Some(std::path::Path::new("/usr/lib/paw2-de-preview"))
+        && exe.parent() == Some(std::path::Path::new(PREVIEW_DIR))
     {
         let paths = std::env::var_os("PATH").unwrap_or_default();
         let path = std::env::join_paths(std::iter::once(exe.parent().unwrap().to_owned())
@@ -173,7 +177,7 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let cursor_settings = state.cursor_settings(&state.config.theme);
-    if desktop && let Err(error) = supervise_shell(&event_loop.handle(), &cursor_settings, state.config.theme.icon_theme.as_deref()) {
+    if desktop && let Err(error) = supervise_shell(&event_loop.handle(), &cursor_settings, state.config.theme.icon_theme.as_deref(), mode == Mode::Direct) {
         tracing::error!(%error, "could not start desktop shell");
     }
     for command in &state.config.autostart {
@@ -625,7 +629,7 @@ fn shell_startup(command: &[String]) -> bool {
     let Some((program, args)) = command.split_first() else { return false };
     match std::path::Path::new(program).file_name().and_then(OsStr::to_str) {
         Some("paw2-shell") => args.is_empty() || args == ["--daemon"] || args == ["-d"],
-        Some("paw2") => args == ["shell"],
+        Some("paw-MAX" | "paw2") => args == ["shell"],
         _ => false,
     }
 }
@@ -634,18 +638,23 @@ fn supervise_shell(
     handle: &LoopHandle<'static, Paw2>,
     cursor: &cursor::CursorSettings,
     icon_theme: Option<&str>,
+    direct: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut command = std::process::Command::new(std::env::current_exe()?);
-    command.arg("shell").envs(cursor.environment_values());
+    command.arg("shell").env("PAW_MAX_DIRECT", if direct { "1" } else { "0" }).envs(cursor.environment_values());
     if let Some(theme) = icon_theme {
         command.env("PAW2_ICON_THEME", theme);
     }
     let mut child = command.spawn()?;
     let mut started = Instant::now();
     let mut retries = 0;
-    handle.insert_source(Timer::from_duration(Duration::from_secs(1)), move |_, _, _| {
+    handle.insert_source(Timer::from_duration(Duration::from_secs(1)), move |_, _, state| {
         match child.try_wait() {
             Ok(None) => return TimeoutAction::ToDuration(Duration::from_secs(1)),
+            Ok(Some(status)) if status.success() && !direct => {
+                state.begin_shutdown();
+                return TimeoutAction::Drop;
+            }
             Ok(Some(status)) => tracing::warn!(%status, "desktop shell exited"),
             Err(error) => {
                 tracing::error!(%error, "lost shell process");
@@ -801,7 +810,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> io::Result<Option<Mod
 }
 
 fn print_usage() {
-    println!("Usage:\n  paw2\n  paw2 compositor [--nested [COMMAND [ARG...]]]\n  paw2 shell\n  paw2 msg COMMAND [ARG...]\n  paw2 config validate [PATH]\n  paw2 dmenu [-p PROMPT]\n  paw2 theme --list-templates\n  paw2 --nested [COMMAND [ARG...]]\n  paw2 --capture-preview\n  paw2 --help");
+    println!("Usage:\n  paw-MAX\n  paw-MAX compositor [--nested [COMMAND [ARG...]]]\n  paw-MAX shell\n  paw-MAX msg COMMAND [ARG...]\n  paw-MAX config validate [PATH]\n  paw-MAX config export [merged|full]\n  paw-MAX completions bash|fish|zsh\n  paw-MAX dmenu [-p PROMPT]\n  paw-MAX theme --list-templates\n  paw-MAX --nested [COMMAND [ARG...]]\n  paw-MAX --capture-preview\n  paw-MAX --help");
 }
 
 /// Startup phase timing, so a slow login is legible in the session log instead
@@ -814,6 +823,20 @@ pub(crate) fn phase(clock: &Instant, name: &str) {
     );
 }
 
+type LogFilter = tracing_subscriber::reload::Handle<tracing_subscriber::EnvFilter, tracing_subscriber::Registry>;
+static LOG_FILTER: std::sync::OnceLock<LogFilter> = std::sync::OnceLock::new();
+
+fn log_level(level: Option<&str>) -> Result<String, Box<dyn std::error::Error>> {
+    let filter = LOG_FILTER.get().ok_or("Logging unavailable")?;
+    if let Some(level) = level {
+        if !matches!(level, "debug"|"info"|"warn"|"error") {return Err("Expected debug, info, warn or error".into());}
+        filter.reload(tracing_subscriber::EnvFilter::new(level))?;
+        Ok("ok\n".into())
+    } else {
+        Ok(filter.with_current(|f|format!("{f}\n"))?)
+    }
+}
+
 fn init_logging() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
@@ -821,10 +844,11 @@ fn init_logging() {
     // stderr (SDDM's `SessionLogFile`) and sends its stdout to /dev/null, so
     // this is the difference between a startup failure being diagnosable and
     // being invisible.
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(io::stderr)
-        .init();
+    use tracing_subscriber::prelude::*;
+    let (layer,handle) = tracing_subscriber::reload::Layer::new(filter);
+    tracing_subscriber::registry().with(layer)
+        .with(tracing_subscriber::fmt::layer().with_writer(io::stderr)).init();
+    let _ = LOG_FILTER.set(handle);
 }
 
 #[cfg(test)]
@@ -868,6 +892,7 @@ mod tests {
     #[test]
     fn shell_autostart_does_not_swallow_commands() {
         assert!(shell_startup(&["/usr/bin/paw2-shell".into(), "--daemon".into()]));
+        assert!(shell_startup(&["paw-MAX".into(), "shell".into()]));
         assert!(shell_startup(&["paw2".into(), "shell".into()]));
         assert!(!shell_startup(&["paw2-shell".into(), "msg".into(), "status".into()]));
         assert!(!shell_startup(&["waybar".into()]));

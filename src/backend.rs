@@ -87,7 +87,9 @@ pub fn init(
                 // Skip the frame rather than the session. The DRM path already
                 // warns and returns on a failed frame; this one used to panic,
                 // which turns one bad frame into a lost nested session.
+                let mut requests = state.screencopy_state.take_for_output(&output);
                 let mut capture = None;
+                let mut save_preview = false;
                 let feedback = (|| {
                     let (renderer, mut framebuffer) = backend
                         .bind()
@@ -114,6 +116,9 @@ pub fn init(
                             >= std::time::Duration::from_secs(5)
                     {
                         capture_pending = false;
+                        save_preview = true;
+                    }
+                    if save_preview || !requests.is_empty() {
                         let size = damage.size;
                         let rect = Rectangle::from_size((size.w, size.h).into());
                         capture = Some(renderer.copy_framebuffer(&framebuffer, rect, Fourcc::Abgr8888));
@@ -144,18 +149,37 @@ pub fn init(
 
                 // Smithay maps pixels with no EGL surface current, so submit the window first.
                 if let Some(mapping) = capture {
-                    let save = || -> Result<(), Box<dyn std::error::Error>> {
+                    let deliver = || -> Result<(), Box<dyn std::error::Error>> {
                         let mapping = mapping?;
                         let pixels = backend.renderer().map_texture(&mapping)?;
-                        let path = std::env::current_dir()?
-                            .join(format!("paw2-preview-{}.png", std::process::id()));
-                        crate::shell::draw::save_preview(&path, damage.size.w, damage.size.h, pixels)?;
-                        eprintln!("Saved nested preview to {}", path.display());
+                        let size = damage.size;
+                        if !requests.is_empty() {
+                            let frame = crate::shell::draw::preview_pixels(size.w,size.h,pixels)?;
+                            // Every word is initialized and remains borrowed for the synchronous copies.
+                            let bytes = unsafe { std::slice::from_raw_parts(frame.as_ptr().cast(),frame.len()*4) };
+                            for request in requests.drain(..) {
+                                if crate::drm::copy_to_shm(&request.frame.buffer(),bytes,size).is_ok() {
+                                    request.frame.success(Transform::Normal,
+                                        vec![Rectangle::from_size((size.w,size.h).into())],state.clock.now());
+                                } else {
+                                    request.frame.fail(smithay::wayland::image_copy_capture::CaptureFailureReason::Unknown);
+                                }
+                            }
+                        }
+                        if save_preview {
+                            let path = std::env::current_dir()?
+                                .join(format!("paw2-preview-{}.png", std::process::id()));
+                            crate::shell::draw::save_preview(&path, size.w, size.h, pixels)?;
+                            eprintln!("Saved nested preview to {}", path.display());
+                        }
                         Ok(())
                     };
-                    if let Err(error) = save() {
-                        eprintln!("Could not save nested preview: {error}");
+                    if let Err(error) = deliver() {
+                        eprintln!("Could not capture nested preview: {error}");
                     }
+                }
+                for request in requests {
+                    request.frame.fail(smithay::wayland::image_copy_capture::CaptureFailureReason::Unknown);
                 }
             }
             WinitEvent::CloseRequested => state.begin_shutdown(),

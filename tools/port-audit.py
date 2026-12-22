@@ -1,0 +1,49 @@
+"""Index the reference tree and detect additions missing from the port checklist."""
+import hashlib
+import re
+from pathlib import Path
+from collections import defaultdict
+
+project = Path(__file__).resolve().parents[1]
+source = project.parent / "paw2-shell"
+coverage = (project / "docs/PORT.md").read_text()
+groups = defaultdict(list)
+for area in ("src", "tests", "protocols", "packaging", "docs", "assets", "tools"):
+    for path in sorted((source / area).rglob("*")):
+        if path.is_file():
+            rel = path.relative_to(source)
+            group = "/".join(rel.parts[:3 if rel.parts[:2] == ("src", "shell") else 2]) if len(rel.parts)>2 else area
+            groups[group].append((str(rel), path.read_bytes()))
+print("| Reference area | Files | Source lines | Content fingerprint |")
+print("| --- | ---: | ---: | --- |")
+for group, files in sorted(groups.items()):
+    digest = hashlib.sha256()
+    lines = 0
+    for name, data in files:
+        digest.update(name.encode() + b"\0" + data)
+        if b"\0" not in data:
+            lines += len(data.splitlines())
+    print(f"| {group} | {len(files)} | {lines} | `{digest.hexdigest()[:12]}` |")
+factory = (source / "src/shell/bar/widget_factory.cpp").read_text().split("kBuiltinWidgets =", 1)[1]
+widgets = re.findall(r'^      \{"([\w-]+)", \[', factory, re.M)
+print("\nRegistered widgets\n\n" + ", ".join(f"`{w}`" for w in widgets))
+for case in sorted((source / "tests").glob("*_test.cpp")):
+    if case.name not in coverage:
+        raise SystemExit(f"Missing regression case: {case.name}")
+for path in (source / "assets").rglob("*"):
+    if path.is_file():
+        copy = project / "assets/shell" / path.relative_to(source / "assets")
+        if not copy.is_file() or copy.read_bytes() != path.read_bytes():
+            raise SystemExit(f"Asset differs: {path.name}")
+schema = (source / "src/cli/schema_msg.h").read_text()
+commands = set(re.findall(r'Command\s+\w+\{\s*"([\w-]+)"', schema))
+commands.discard("msg")
+rows = re.findall(r"^\| `([\w-]+)` \| (Preview|Pending) \|", coverage, re.M)
+listed = {name for name, _ in rows}
+if commands != listed or len(rows) != len(listed):
+    raise SystemExit(f"Check command inventory for duplicates or changes: {commands ^ listed}")
+completion = (project / "src/shell/completions.rs").read_text()
+messages = set(completion.split('MESSAGES: &str = "', 1)[1].split('"', 1)[0].split())
+preview = {name for name, status in rows if status == "Preview"} | {"launch-app"}
+if messages != preview:
+    raise SystemExit(f"Completions differ from preview list: {messages ^ preview}")

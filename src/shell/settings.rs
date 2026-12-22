@@ -1,8 +1,33 @@
 use std::{env, fs, io, path::{Path, PathBuf}, time::SystemTime};
 use toml::Value;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
+    pub themes: super::appearance::Themes,
+    pub palette_name: String,
+    pub wall_dirs: [Option<PathBuf>; 3],
+    pub lanes: [Vec<String>;3],
+    pub widgets: toml::Table,
+    pub bar_id: String,
+    pub bar_bottom: bool,
+    pub dock_top: bool,
+    pub dock_hide: AutoHide,
+    pub launcher_width: u32,
+    pub launcher_grid: bool,
+    pub search_bottom: bool,
+    pub launcher_pins: Vec<String>,
+    pub launcher_simple: bool,
+    pub auto_mode: bool,
+    pub animations: bool,
+    pub transition_ms: u64,
+    pub coordinates: [Option<f64>; 2],
+    pub custom_schedule: bool,
+    pub sun: [String; 2],
+    pub night: [bool; 2],
+    pub kelvin: [u16; 2],
+    pub bar_overlay: bool,
+    pub bar_reserve: bool,
+    pub bar_hide: AutoHide,
     pub dock: bool,
     pub reserve: bool,
     pub show_running: bool,
@@ -11,10 +36,29 @@ pub struct Settings {
     pub light: bool,
     pub wallpaper: Option<PathBuf>,
     pub bar: bool,
+    pub daemon: bool,
     pub monitor: bool,
     pub osd_delay_ms: u64,
-    pub osd_kinds: [bool; 3],
+    pub osd_kinds: [bool; 4],
     pub palette: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AutoHide { Off, On, Smart }
+
+impl AutoHide {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "on" | "true" | "1" => Some(Self::On),
+            "off" | "false" | "0" => Some(Self::Off),
+            "smart" => Some(Self::Smart),
+            _ => None,
+        }
+    }
+
+    pub fn hidden(self, hovered: bool, occupied: bool) -> bool {
+        !hovered && (self == Self::On || self == Self::Smart && occupied)
+    }
 }
 
 fn root(kind: &str, fallback: &str) -> io::Result<PathBuf> {
@@ -84,15 +128,54 @@ pub fn revision() -> io::Result<Vec<(PathBuf, SystemTime)>> {
     }).collect()
 }
 
+fn read_values(path: Option<&Path>) -> io::Result<Value> {
+    let mut values = Value::Table(Default::default());
+    for file in files(path)? {
+        let layer = toml::from_str::<Value>(&fs::read_to_string(&file)?)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}", file.display())))?;
+        merge(&mut values, layer);
+    }
+    Ok(values)
+}
+
+pub fn export(full: bool) -> super::Result<String> {
+    let user = read_values(None)?;
+    Settings::from_values(&user)?;
+    let mut doc = Value::Table(Default::default());
+    if full {
+        let mut defaults = Settings::from_values(&doc)?;
+        if user.get("bar").and_then(|b|b.get("default")).is_some() { defaults.bar_id="bar.default".into(); }
+        for page in ["dock","bar","launcher","system","notifications"] {
+            for field in super::fields::shell(page,&defaults) {
+                if field.value.is_some() && !field.key.starts_with("widget.") {
+                    crate::config::editor::set(&mut doc,&field.key,field.value)?;
+                }
+            }
+        }
+        for (key,val) in [("enabled",true.into()),("layer","top".into()),("reserve_space",true.into()),
+            ("auto_hide",false.into()),("smart_auto_hide",false.into())] {
+            crate::config::editor::set(&mut doc,&format!("{}.{key}",defaults.bar_id),Some(val))?;
+        }
+        crate::config::editor::set(&mut doc,"theme.builtin",Some("Tokyo-Night".into()))?;
+        crate::config::editor::set(&mut doc,"wallpaper.transition_duration",Some(1500.into()))?;
+    }
+    merge(&mut doc,user);
+    Ok(toml::to_string_pretty(&doc)?)
+}
+
 impl Settings {
     pub fn load(path: Option<&Path>) -> io::Result<Self> {
-        let mut values = Value::Table(Default::default());
-        for file in files(path)? {
-            let layer = toml::from_str::<Value>(&fs::read_to_string(&file)?)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}", file.display())))?;
-            merge(&mut values, layer);
+        let mut values = read_values(path)?;
+        if crate::config::editor::get(&values,"theme.builtin").is_none() {
+            crate::config::editor::set(&mut values,"theme.builtin",Some("Tokyo-Night".into()))
+                .map_err(|err| io::Error::other(err.to_string()))?;
         }
-        Self::from_values(&values)
+        let mut settings = Self::from_values(&values)?;
+        if path.is_none() && let Ok(data) = fs::read(root("STATE", ".local/state")?.join("themes.json"))
+            && let Ok(doc) = serde_json::from_slice(&data) {
+            settings.themes = super::appearance::Themes::read(&doc);
+        }
+        Ok(settings)
     }
 
     pub fn from_values(v: &Value) -> io::Result<Self> {
@@ -101,6 +184,12 @@ impl Settings {
             None => Ok(default),
             Some(v) => v.as_bool().ok_or_else(|| io::Error::other(format!("{key} must be a boolean"))),
         };
+        let bar = if get("bar.default").is_some() { "bar.default" } else { "bar.main" };
+        let bar_flag = |key: &str, default| flag(&format!("{bar}.{key}"), default);
+        let path = |key: &str| get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(|s| {
+            s.strip_prefix("~/").and_then(|tail| env::home_dir().map(|home| home.join(tail)))
+                .unwrap_or_else(|| PathBuf::from(s))
+        });
         let light = match get("theme.mode").map(Value::as_str) {
             Some(Some("light")) => true,
             Some(Some("dark" | "auto")) | None => false,
@@ -110,41 +199,97 @@ impl Settings {
             None => vec!["kitty".into(), "firefox".into(), "org.gnome.Nautilus".into()],
             Some(v) => v.clone().try_into::<Vec<String>>().map_err(io::Error::other)?,
         };
-        let palette = get("theme.builtin").and_then(Value::as_str)
-            .and_then(|name| palette(name).ok());
+        let name = get("theme.builtin").and_then(Value::as_str).unwrap_or_default();
+        let palette = palette(name).ok();
         let osd_delay_ms = match get("osd.hide_delay_ms") {
             Some(value) => value.as_integer().filter(|n| (250..=10000).contains(n))
                 .ok_or_else(|| io::Error::other("osd.hide_delay_ms must be 250 to 10000"))? as u64,
             None => 1400,
         };
+        let number = |key: &str, default: i64, min: i64, max: i64| match get(key) {
+            Some(value) => value.as_integer().filter(|v| (min..=max).contains(v))
+                .ok_or_else(|| io::Error::other(format!("{key} must be {min} to {max}"))),
+            None => Ok(default),
+        };
+        let mut lanes = super::bar::DEFAULT.map(|lane|lane.iter().map(|s|s.to_string()).collect::<Vec<_>>());
+        for (i,key) in ["start","center","end"].iter().enumerate() {
+            if let Some(value) = get(&format!("{bar}.{key}")) {
+                lanes[i] = value.clone().try_into().map_err(io::Error::other)?;
+            }
+        }
+        let coord = |key: &str, limit: f64| -> io::Result<Option<f64>> {
+            let Some(value) = get(key) else { return Ok(None) };
+            let number = value.as_float().or_else(|| value.as_integer().map(|n| n as f64));
+            number.filter(|f| f.abs() <= limit).map(Some).ok_or_else(|| io::Error::other(format!("Invalid {key}")))
+        };
         let volume = flag("osd.kinds.volume", true)?;
-        Ok(Self {
+        let mut settings = Self {
+            themes: Default::default(),
+            lanes, widgets: get("widget").and_then(Value::as_table).cloned().unwrap_or_default(),
+            bar_id: bar.into(),
+            bar_bottom: get(&format!("{bar}.position")).and_then(Value::as_str) == Some("bottom"),
+            dock_top: get("dock.position").and_then(Value::as_str) == Some("top"),
+            dock_hide: if flag("dock.smart_auto_hide", false)? { AutoHide::Smart }
+                else if flag("dock.auto_hide", false)? { AutoHide::On } else { AutoHide::Off },
+            launcher_width: number("shell.launcher.width", 760, 560, 1200)? as u32,
+            launcher_grid: flag("shell.launcher.app_grid",false)?,
+            search_bottom: get("shell.launcher.search_position").and_then(Value::as_str) != Some("top"),
+            launcher_pins: match get("shell.launcher.pinned") {
+                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
+                None => vec![],
+            },
+            launcher_simple: get("shell.launcher.layout").and_then(Value::as_str) == Some("simple"),
+            auto_mode: get("theme.mode").and_then(Value::as_str) == Some("auto"),
+            transition_ms: if get("wallpaper.transition").and_then(Value::as_array).is_some_and(Vec::is_empty) { 0 }
+                else { number("wallpaper.transition_duration",1500,0,60000)? as u64 },
+            animations: flag("shell.animation.enabled",true)?,
+            coordinates: [coord("location.latitude",90.)?,coord("location.longitude",180.)?],
+            custom_schedule: flag("location.custom_schedule", false)?,
+            sun: [get("location.sunrise").and_then(Value::as_str).unwrap_or("07:30").into(),
+                get("location.sunset").and_then(Value::as_str).unwrap_or("20:30").into()],
+            night: [flag("nightlight.enabled", false)?, flag("nightlight.force", false)?],
+            kelvin: [number("nightlight.temperature_day", 6500, 1000, 10000)? as u16,
+                number("nightlight.temperature_night", 4000, 1000, 10000)? as u16],
+            palette_name: if palette.is_some() { name.into() } else { "default".into() },
+            wall_dirs: ["wallpaper.directory", "wallpaper.directory_light", "wallpaper.directory_dark"]
+                .map(path),
+            bar_overlay: get(&format!("{bar}.layer")).and_then(Value::as_str) == Some("overlay"),
+            bar_reserve: bar_flag("reserve_space", true)?,
+            bar_hide: if bar_flag("smart_auto_hide", false)? { AutoHide::Smart }
+                else if bar_flag("auto_hide", false)? { AutoHide::On } else { AutoHide::Off },
+            daemon: flag("notification.enable_daemon",true)?,
             monitor: flag("system.monitor.enabled", true)?,
             osd_delay_ms,
             osd_kinds: [
                 volume && flag("osd.kinds.volume_output", true)?,
                 volume && flag("osd.kinds.volume_input", true)?,
                 flag("osd.kinds.brightness", true)?,
+                flag("osd.kinds.keyboard_backlight", true)?,
             ],
             dock: flag("dock.enabled", true)?,
             reserve: flag("dock.reserve_space", true)?,
-            bar: flag("bar.default.enabled", true)?,
+            bar: bar_flag("enabled", true)?,
             show_running: flag("dock.show_running", true)?,
             active_monitor_only: flag("dock.active_monitor_only", false)?,
             light, pinned, palette,
-            wallpaper: get("wallpaper.default.path").and_then(Value::as_str)
-                .filter(|s| !s.is_empty()).map(PathBuf::from),
-        })
+            wallpaper: path("wallpaper.default.path"),
+        };
+        if settings.auto_mode { settings.light = super::light::daylight(&settings); }
+        Ok(settings)
     }
 
     pub fn color(&self, key: &str, fallback: u32) -> u32 {
         let Some(palette) = &self.palette else { return fallback };
-        let mode = if self.light { "light" } else { "dark" };
-        palette[mode][key].as_str()
-            .and_then(|s| s.strip_prefix('#'))
-            .and_then(|s| u32::from_str_radix(s, 16).ok())
-            .map_or(fallback, |rgb| 0xff000000 | rgb)
+        color(palette, self.light, key, fallback)
     }
+}
+
+pub fn color(palette: &serde_json::Value, light: bool, key: &str, fallback: u32) -> u32 {
+    let mode = if light { "light" } else { "dark" };
+    palette[mode][key].as_str()
+        .and_then(|s| s.strip_prefix('#'))
+        .and_then(|s| u32::from_str_radix(s, 16).ok())
+        .map_or(fallback, |rgb| 0xff000000 | rgb)
 }
 
 #[test]
@@ -187,8 +332,95 @@ pub fn palette(name: &str) -> io::Result<serde_json::Value> {
 fn osd_preferences_preserve_per_device_switches() {
     let config = toml::from_str("osd.kinds.volume_input=false\nosd.hide_delay_ms=900\nsystem.monitor.enabled=false").unwrap();
     let settings = Settings::from_values(&config).unwrap();
-    assert_eq!(settings.osd_kinds, [true, false, true]);
+    assert_eq!(settings.osd_kinds, [true, false, true, true]);
     assert_eq!(settings.osd_delay_ms, 900);
     assert!(!settings.monitor);
     assert!(Settings::from_values(&toml::from_str("osd.hide_delay_ms=-1").unwrap()).is_err());
+}
+
+#[test]
+fn smart_bar_hides_only_on_occupied_workspaces_and_reveals_on_hover() {
+    let config = toml::from_str("[bar.default]\nsmart_auto_hide=true\nreserve_space=false\nlayer='overlay'").unwrap();
+    let s = Settings::from_values(&config).unwrap();
+    assert!(s.bar_overlay && !s.bar_reserve);
+    assert!(!s.bar_hide.hidden(false, false));
+    assert!(s.bar_hide.hidden(false, true));
+    assert!(!s.bar_hide.hidden(true, true));
+    assert!(AutoHide::parse("on").unwrap().hidden(false, false));
+    assert!(AutoHide::parse("sometimes").is_none());
+    let main = Settings::from_values(&toml::from_str("bar.main.auto_hide=true").unwrap()).unwrap();
+    assert_eq!(main.bar_hide, AutoHide::On);
+}
+
+pub fn save(changes: &[(&str, Value)]) -> super::Result<()> {
+    let path = root("STATE", ".local/state")?.join("settings.toml");
+    let mut base = Value::Table(Default::default());
+    for file in files(None)? {
+        if file != path { merge(&mut base, toml::from_str(&fs::read_to_string(file)?)?); }
+    }
+    save_overrides(&path, base, changes)
+}
+
+fn save_overrides(path: &Path, mut base: Value, changes: &[(&str, Value)]) -> super::Result<()> {
+    let mut overlay = if path.try_exists()? {
+        toml::from_str(&fs::read_to_string(path)?)?
+    } else { Value::Table(Default::default()) };
+    for (key, value) in changes {
+        crate::config::editor::set(&mut overlay, key, Some(value.clone()))?;
+    }
+    merge(&mut base, overlay.clone());
+    Settings::from_values(&base)?;
+    crate::config::editor::write(path, &toml::to_string_pretty(&overlay)?)?;
+    Ok(())
+}
+
+#[test]
+fn settings_writes_keep_unrelated_values_and_reject_invalid_changes() {
+    let root = env::temp_dir().join(format!("paw-max-overrides-{}",std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join("settings.toml");
+    fs::write(&path, "custom.script='test'\n[dock]\npinned=['kitty']\n").unwrap();
+    let save = |key: &str, value| save_overrides(&path, Value::Table(Default::default()), &[(key, value)]);
+    save("dock.enabled", false.into()).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    let doc: Value = toml::from_str(&saved).unwrap();
+    assert_eq!(doc["custom"]["script"].as_str(), Some("test"));
+    assert_eq!(doc["dock"]["pinned"][0].as_str(), Some("kitty"));
+    assert_eq!(doc["dock"]["enabled"].as_bool(), Some(false));
+    assert!(save("osd.hide_delay_ms", 1.into()).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
+impl Settings {
+    pub fn persist_action(&self, cmd: &str) -> super::Result<bool> {
+        let bar = |key: &str| format!("{}.{key}", self.bar_id);
+        match cmd {
+            "bar-toggle" => save(&[(&bar("enabled"), (!self.bar).into())])?,
+            "dock-toggle" => save(&[("dock.enabled", (!self.dock).into())])?,
+            "bar-reserve-toggle" => save(&[(&bar("reserve_space"), (!self.bar_reserve).into())])?,
+            "theme-toggle" => save(&[("theme.mode", if self.light { "dark" } else { "light" }.into())])?,
+            _ if cmd.starts_with("bar-layer-set ") => save(&[(&bar("layer"), cmd[14..].into())])?,
+            _ if cmd.starts_with("bar-auto-hide-set ") => save(&[
+                (&bar("auto_hide"), cmd.ends_with(" on").into()),
+                (&bar("smart_auto_hide"), cmd.ends_with(" smart").into()),
+            ])?,
+            _ if cmd.starts_with("wallpaper-") || cmd.starts_with("theme-apply ") || cmd.starts_with("color-scheme-set ") => {
+                let mut next = self.clone();
+                next.appearance(cmd)?;
+                let mut changes = vec![];
+                if !cmd.starts_with("wallpaper-") {
+                    changes.push(("theme.source", "builtin".into()));
+                    changes.push(("theme.builtin", next.palette_name.into()));
+                }
+                if cmd.starts_with("wallpaper-") || next.wallpaper != self.wallpaper {
+                    changes.push(("wallpaper.default.path", next.wallpaper.unwrap_or_default().to_string_lossy().into_owned().into()));
+                }
+                save(&changes)?;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
 }

@@ -390,6 +390,7 @@ enum Command {
         index: usize,
         output: Option<String>,
     },
+    FocusSettings,
     FocusWindow {
         id: usize,
     },
@@ -459,6 +460,7 @@ fn run(state: &mut Paw2, line: &str, privileged: bool) {
     }
     match command {
         Command::FocusWorkspace { index, .. } => state.run_action(Action::SwitchWorkspace(index)),
+        Command::FocusSettings => state.focus_settings(),
         Command::FocusWindow { id } => state.focus_window_by_id(id),
         Command::CloseWindow { id } => state.close_window_by_id(id),
         Command::MinimizeWindow { id } => {

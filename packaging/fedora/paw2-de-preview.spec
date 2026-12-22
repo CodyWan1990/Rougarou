@@ -2,7 +2,7 @@
 
 Name:           paw2-de-preview
 Version:        1.1.0
-Release:        1%{?dist}
+Release:        5%{?dist}
 Summary:        Preview of the integrated Paw2 Wayland desktop
 License:        MIT AND OFL-1.1
 URL:            https://github.com/CodyWan1990/paw2
@@ -24,6 +24,7 @@ BuildRequires:  wayland-devel
 
 BuildRequires:  cairo-devel
 BuildRequires:  librsvg2-devel
+BuildRequires:  gdk-pixbuf2-devel
 BuildRequires:  pango-devel
 BuildRequires:  glib2-devel
 Requires:       xorg-x11-server-Xwayland
@@ -32,6 +33,7 @@ Recommends:     brightnessctl
 Suggests:       NetworkManager
 Suggests:       bluez
 Recommends:     playerctl
+Suggests:       /usr/bin/powerprofilesctl
 Suggests:       kitty
 
 %description
@@ -50,6 +52,7 @@ cargo test --release --locked
 sh packaging/install-preview.sh "%{buildroot}"
 
 %files
+%{_bindir}/paw-MAX
 %{_bindir}/paw2-preview
 /usr/lib/paw2-de-preview/
 %{_datadir}/paw2-de-preview/

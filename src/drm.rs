@@ -140,7 +140,7 @@ fn shm_fits(offset: usize, stride: usize, length: usize, row_bytes: usize, heigh
         .is_some_and(|required| required <= length)
 }
 
-fn copy_to_shm(
+pub(crate) fn copy_to_shm(
     buffer: &smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer,
     pixels: &[u8],
     size: Size<i32, Physical>,
@@ -157,7 +157,7 @@ fn copy_to_shm(
         let Ok(stride) = usize::try_from(data.stride) else {
             return false;
         };
-        if !shm_fits(offset, stride, length, row_bytes, height) {
+        if data.width != size.w || data.height != size.h || !shm_fits(offset, stride, length, row_bytes, height) {
             return false;
         }
         for row in 0..height {

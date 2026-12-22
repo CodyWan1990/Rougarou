@@ -1,10 +1,10 @@
-# Paw2 DE preview
+# paw-MAX DE preview
 
 This is a staged Rust port. One executable runs the compositor, the desktop shell and the command-line client. The current release target is a nested development session. Keep the original desktop installed for daily use. **This shell has no lock screen or idle lock.**
 
 ## Try a nested session
 
-Use a Rust 2024 toolchain and the Smithay dependencies listed in the package recipes. The shell links to Pango, Cairo, librsvg, GIO and xkbcommon. It uses Wayland layer surfaces with shared-memory buffers. The compositor retains its GLES renderer.
+Use a Rust 2024 toolchain and the Smithay dependencies listed in the package recipes. The shell links to Pango, Cairo, librsvg, GIO, GdkPixbuf, libsystemd and xkbcommon. It uses Wayland layer surfaces with shared-memory buffers. The compositor retains its GLES renderer.
 
 Run these commands from this directory in an existing graphical session. A temporary profile keeps the compositor from loading your normal autostart list. The private shell configuration roots override any existing Paw2 shell profile.
 
@@ -14,43 +14,79 @@ cargo build --locked --release
 profile=$(mktemp -d)
 XDG_CONFIG_HOME="$profile" XDG_STATE_HOME="$profile" \
 PAW2_SHELL_CONFIG_HOME="$profile" PAW2_SHELL_STATE_HOME="$profile" \
-GSETTINGS_BACKEND=memory ./target/release/paw2 --nested
+GSETTINGS_BACKEND=memory ./target/release/paw-MAX --nested
 ```
 
 For a screenshot without the clipboard, run `cargo run --locked --release -- --capture-preview` from this directory. The preview saves one private `paw2-preview-<pid>.png` in the current directory five seconds after rendering starts. It captures all visible content inside the nested desktop. Existing files are never replaced.
 
-Select **PAW** or **Apps** to search installed applications. Type to filter, use the arrow keys and press Enter. Hover to select a row or use the wheel, Page Up and Page Down to change pages. Escape closes the panel. Select a workspace number to switch. The dock combines pins and matching running apps. Clicking an app cycles through its windows, or minimizes its only focused window. **Windows** lists all windows. A user-writable build receives blank titles and app IDs by design. Those windows have numbered buttons and cannot be matched to pins. The dock shows up to 16 app buttons. Use **Windows** for the full list.
+Use the magnifier in the bar or **Apps** in the dock to search installed applications. Try `/win`, `/pinned`, `/settings`, `/wall`, `/session`, `/emo smile` or `/calc 12 * (7 + 3)`. Selecting an emoji or calculation copies it to the Wayland clipboard. Settings → Launcher controls the list or grid view, width, pins and search position. Type to filter, use the arrow keys and press Enter. Hover to select a row or use the wheel, Page Up and Page Down to change pages. Escape closes the panel. Select a workspace number to switch. The dock combines pins and matching running apps. Clicking an app cycles through its windows, or minimizes its only focused window. Right-click a dock app to manage its pin or individual windows. **Windows** lists all windows. A user-writable build receives blank titles and app IDs by design. Those windows have numbered buttons and cannot be matched to pins. The dock shows up to 16 app buttons. Use **Windows** for the full list.
 
 Select the clock for a monthly calendar. Use the wheel, arrow keys or Page Up and Page Down to change months. Home returns to today. This view has no event sync.
 
-**Controls** shows CPU and memory use, plus battery charge or uptime. The bar hides readings when space is limited. Wi-Fi and Bluetooth switches use optional `nmcli` and `bluetoothctl` tools. **Even in a nested preview, these switches affect the host and can disconnect devices.** Status reports radio power only.
+The **Control center** button at the left of the default bar shows CPU and memory use, plus battery charge or uptime. The bar hides readings when space is limited. Wi-Fi and Bluetooth switches use optional `nmcli` and `bluetoothctl` tools. **Even in a nested preview, these switches affect the host and can disconnect devices.** Status reports radio power only.
 
 The sound panel reads speaker and microphone levels with `wpctl` and the default backlight with `brightnessctl`. An unavailable reading appears as a dash. Control changes trigger a brief level indicator after a successful readback. The preview supports `[system.monitor] enabled`, `[osd] hide_delay_ms` and the volume and brightness flags in `[osd.kinds]`.
 
 Open a terminal *inside* the preview to use the following commands. A terminal on the host targets the host session.
 
 ```sh
-./target/release/paw2 msg status
-./target/release/paw2 msg panel-toggle launcher
-./target/release/paw2 msg settings-open
-./target/release/paw2 msg panel-open control-center
-./target/release/paw2 msg wifi-status
-./target/release/paw2 msg bluetooth-status
-./target/release/paw2 msg panel-open control-center calendar
-./target/release/paw2 msg panel-open sound
-./target/release/paw2 msg volume-osd 50%
-./target/release/paw2 msg color-scheme-set builtin Nord
-./target/release/paw2 msg notification-show "Paw2" "Shell ready"
-printf 'first\nsecond\n' | ./target/release/paw2 dmenu -p Choose
+./target/release/paw-MAX msg status
+./target/release/paw-MAX msg panel-toggle launcher
+./target/release/paw-MAX msg settings-open
+./target/release/paw-MAX msg panel-open control-center
+./target/release/paw-MAX msg wifi-status
+./target/release/paw-MAX msg bluetooth-status
+./target/release/paw-MAX msg panel-open control-center calendar
+./target/release/paw-MAX msg panel-open sound
+./target/release/paw-MAX msg volume-osd 50%
+./target/release/paw-MAX msg color-scheme-set builtin Nord
+./target/release/paw-MAX msg notification-show "paw-MAX" "Shell ready"
+./target/release/paw-MAX msg panel-open notifications
+./target/release/paw-MAX msg workspace-alert-add 2
+./target/release/paw-MAX msg theme-list
+./target/release/paw-MAX msg panel-open themes
+./target/release/paw-MAX msg keyboard-backlight-osd 50%
+printf 'first\nsecond\n' | ./target/release/paw-MAX dmenu -p Choose
 ```
 
-The display-only `volume-osd 50%` example leaves the actual volume unchanged. Sound, backlight, media and power commands use optional system utilities. These can change the host's hardware state even inside the nested session. The shell acknowledges process creation, not completion. Missing utilities return an error. Applications launched from the preview can also use the host session bus.
+The display-only `volume-osd 50%` example leaves the actual volume unchanged. Sound, backlight, media and power commands use optional system utilities. These can change the host's hardware state even inside the nested session. Volume, microphone and monitor brightness commands acknowledge process creation. Keyboard backlight and power profile changes check the resulting state before replying. Missing utilities return an error. Applications launched from the preview can also use the host session bus.
+
+## Screenshots and annotation
+
+Inside the preview, run `paw-MAX msg screenshot-region` and drag to select a rectangle. Use `screenshot-fullscreen` for the focused output or `screenshot-annotate` to start with the pen. **A** switches between freehand drawing and cropping, **Z** undoes a stroke, **C** copies, **Enter** saves a PNG in `~/Pictures/Screenshots`, **B** does both and **Esc** cancels. A saved file goes to your real home directory even with a temporary settings profile.
+
+Use `paw-MAX msg annotate` for a transparent drawing overlay. Press **F** to freeze the underlying output for export. The nested compositor exposes whole-output capture to clients within that session. As with the direct compositor, only run trusted applications in it.
+
+## Desktop settings
+
+Use the gear in the bar, open **Control center → Desktop settings** or run `paw-MAX msg settings-open` inside the desktop. Settings opens as a managed Wayland window, floating by default. Drag its header to move it or drag an edge or corner to resize. Minimize it and open Settings again to bring it back. Quick panels keep their own selection and search.
+
+Use the sidebar or Tab to change sections. Type to filter, use the arrow keys to select a row and press Enter to activate it. Escape clears a search or returns from a notification before closing the window. Supported preference edits persist. Quick panel and IPC toggles can be temporary. Hardware changes can outlast the session.
+
+Use `settings-open themes` to go to Appearance. The other section IDs are `settings`, `wallpapers`, `effects`, `bar`, `dock`, `launcher`, `paw2`, `paw2-displays`, `paw2-shortcuts`, `notifications`, `media`, `keyboard`, `power` and `system`. Use `settings-open-widget clock` to filter the bar editor. The commands `settings-toggle` and `settings-close` apply to this window. The `status` response reports its presence in `settings` and the active quick panel in `panel`.
+
+Shell changes go to `$XDG_STATE_HOME/paw2-shell/settings.toml` (normally under `~/.local/state`). Compositor edits write the affected configuration groups to `$XDG_CONFIG_HOME/paw2/config.d/shell.toml`. These generated files can override earlier settings in the same groups. They preserve unrelated values but rewrite formatting and comments. Keep a backup before using your daily profile.
+
+### Keyboard & Shortcuts
+
+Open **Settings → Keyboard & Shortcuts** or run `paw-MAX msg settings-open paw2-shortcuts` inside the desktop. Search by action or key combination. **Spaces** includes workspaces and scratchpads. **Shell** includes the launcher and panel actions. **Apps** lists existing commands and installed applications. Choose **Add a custom command**, enter the program and arguments and select **Next** to assign keys.
+
+Choose a row and select **Record** to replace its shortcuts. Alternatively, use **Clear** and type one or more shortcuts separated by spaces, such as `Super+h Super+Left`. This also works when the host intercepts keys in a nested session. Escape cancels recording. **The session quit shortcut remains active during recording.** Type it manually. **Reset** restores that action’s defaults. Press **Save** or Enter to apply the change.
+
+Saving validates the configuration and rewrites the bindings section in `$XDG_CONFIG_HOME/paw2/config.d/keybinds.toml` (normally under `~/.config`). The file owns the complete set of bindings. It does not retain comments or formatting. The base `config.toml` and other drop-ins stay untouched. **Nested sessions share the host profile unless you use the temporary profile above.** New app and shell bindings reference the running executable’s absolute path. Reassign them if you move the binary.
+
+
+- **Appearance** lists saved presets from `themes.json` in the shell state directory plus bundled palettes. A preset needs a builtin palette and, if specified, an available image. The preview reads the original store without modifying it.
+- **Wallpapers** searches image files in the light or dark directory specified under `[wallpaper]`, falling back to `directory`, the current image’s folder or `~/Pictures`. Use `directory_light` and `directory_dark` to separate the two modes. PNG uses Cairo. Other formats depend on installed GdkPixbuf loaders. The animation switch controls wallpaper fades and panel transitions.
+- **Notifications** shows the 50 most recent shell and IPC messages in memory. Do Not Disturb suppresses popups while keeping history. The optional D-Bus notification service only starts in supervised direct sessions. Nested mode leaves the host service alone.
+- **Top bar** controls visibility, placement, widget lists and styles, reserved space, layer and auto-hide. Move the pointer to the configured edge to reveal a hidden bar. Smart mode hides it on occupied workspaces. The shell uses `[bar.default]` or, if absent, `[bar.main]`. Workspace alerts use the displayed numbers starting at 1 and clear when you return.
+- **Media player**, **Power profiles** and **Keyboard backlight** use `playerctl`, `powerprofilesctl` and `brightnessctl`. Keyboard commands affect all detected keyboard LEDs. Hardware and playback changes also affect the host in nested mode.
 
 ## Compatibility
 
-- `paw2` starts a direct session. `paw2 compositor` excludes the built-in shell. Both accept `--nested [COMMAND ...]`. The desktop supervises its foreground shell child and retries three times after rapid failures. See `src/main.rs:48` and `src/main.rs:633`.
-- The compositor retains its existing configuration and drop-ins. The shell reads sorted TOML files under the shell config directory and applies state overrides last. It watches for edits and keeps the last working settings on parse failure. See `src/shell/settings.rs:55` and `src/shell/mod.rs:151`.
-- Use `paw2 config validate [PATH]` for TOML syntax and the supported subset of settings. Unknown legacy keys remain untouched. Settings panel changes are temporary. The shell uses PNG wallpapers, light and dark colors, and named presets. Automatic color mode currently uses dark colors.
+- The local `./target/release/paw-MAX` starts a direct session. `paw-MAX compositor` excludes the built-in shell. Both accept `--nested [COMMAND ...]`. The desktop supervises its foreground shell child and retries three times after rapid failures. See `src/main.rs:50` and `src/main.rs:637`.
+- The compositor retains its existing configuration and drop-ins. The shell reads sorted TOML files under the shell config directory and applies state overrides last. It watches for edits and keeps the last working settings on parse failure. See `src/shell/settings.rs:99` and `src/shell/mod.rs:210`.
+- Use `paw-MAX config validate [PATH]` for TOML syntax and the supported subset of settings. Unknown legacy keys remain untouched. Use `paw-MAX config export merged` for combined values or `full` to include supported defaults. Generate completions with `paw-MAX completions bash`, `fish` or `zsh`. **System** supports manual sunrise and sunset or a local calculation from coordinates for night light and automatic color mode. Gamma control depends on backend support.
 - Keep existing clipboard allowlists unchanged. This preview has no clipboard history service. Never grant the whole executable extra access simply to restore the old shell path.
 - See [port status](docs/PORT.md) for the legacy command and test inventory. Keep the original shell for features marked pending.
 
@@ -61,9 +97,9 @@ The two recipes use the same local source archive. From this directory run the f
 ```sh
 tar --transform='s,^,paw2-de-preview-1.1.0/,' -czf packaging/arch/paw2-de-preview-1.1.0.tar.gz \
   Cargo.toml Cargo.lock src tests assets LICENSE LICENSES THIRD_PARTY_LICENSES.html \
-  README.md EXAMPLE.toml docs packaging/install-preview.sh
+  README.md EXAMPLE.toml docs tools/port-audit.py packaging/install-preview.sh
 ```
 
 For Arch run `(cd packaging/arch && makepkg -s)`. For Fedora run `rpmbuild -bb --define "_sourcedir $PWD/packaging/arch" packaging/fedora/paw2-de-preview.spec` with the listed build requirements installed. Both require Cargo dependency access or a populated cache.
 
-The preview package installs one executable under `/usr/lib/paw2-de-preview`, a private compatibility symlink and the public `paw2-preview` symlink. Running `paw2-preview` with no arguments defaults to nested mode. Session metadata stays unregistered until parity. Closing the nested window returns to the original desktop. No configuration migration or uninstall of the current desktop is required.
+The preview package installs one executable at `/usr/lib/paw2-de-preview/paw-MAX`. Both `/usr/bin/paw-MAX` and the compatibility link `/usr/bin/paw2-preview` default to nested mode. Private `paw2` and `paw2-shell` links keep existing session scripts working. Session metadata stays unregistered until parity. Closing the nested window returns to the original desktop. No configuration migration or uninstall of the current desktop is required.

@@ -214,7 +214,13 @@ impl Paw2 {
         if size.w <= 0 || size.h <= 0 {
             return None;
         }
-        let backend = self.direct.as_ref()?;
+        let Some(backend) = self.direct.as_ref() else {
+            return matches!(target, CaptureTarget::Output(_)).then(|| BufferConstraints {
+                size: (size.w, size.h).into(),
+                shm: vec![wl_shm::Format::Xrgb8888, wl_shm::Format::Argb8888],
+                dma: None,
+            });
+        };
         let formats = backend.capture_formats();
         Some(BufferConstraints {
             size: Size::<i32, BufferCoords>::from((size.w, size.h)),

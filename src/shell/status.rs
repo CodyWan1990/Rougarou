@@ -5,6 +5,7 @@ pub enum Device {
     Speakers,
     Microphone,
     Brightness,
+    Keyboard,
 }
 
 impl Device {
@@ -15,6 +16,7 @@ impl Device {
             Self::Speakers => "Volume",
             Self::Microphone => "Microphone",
             Self::Brightness => "Brightness",
+            Self::Keyboard => "Keyboard backlight",
         }
     }
 }
@@ -33,6 +35,16 @@ impl Level {
 
 #[derive(Default)]
 pub struct Status {
+    pub direct: bool,
+    pub actions: Vec<String>,
+    pub pins: Vec<String>,
+    pub context: Vec<(String,super::ui::Action)>,
+    pub player: String,
+    pub devices: [String; 3],
+    pub alerts: std::collections::BTreeSet<usize>,
+    pub detail: Option<(String, String)>,
+    pub history: std::collections::VecDeque<(String, String)>,
+    pub browser: Vec<super::appearance::Choice>,
     previous: Option<(u64, u64)>,
     pub cpu: Option<u64>,
     pub memory: Option<u64>,
@@ -40,6 +52,7 @@ pub struct Status {
     pub uptime: Option<u64>,
     pub levels: [Option<Level>; 3],
     pub osd: Option<(Device, Level, Instant)>,
+    pub caffeine: bool,
     pub dnd: bool,
     pub month: i32,
     pub radios: [Option<bool>; 2],
@@ -79,6 +92,43 @@ fn battery() -> Option<u64> {
 }
 
 impl Status {
+    pub fn remember(&mut self, title: &str, body: &str) {
+        self.history.push_front((title.chars().take(256).collect(), body.chars().take(2048).collect()));
+        self.history.truncate(50);
+    }
+
+    pub fn visit(&mut self, old: &serde_json::Value, new: &serde_json::Value) {
+        for output in new["outputs"].as_array().into_iter().flatten() {
+            let prior = old["outputs"].as_array().and_then(|list| list.iter().find(|o| o["name"] == output["name"]));
+            if let Some(index) = output["active"].as_u64()
+                && prior.is_some_and(|o| o["active"] != index) {
+                self.alerts.remove(&(index as usize));
+            }
+        }
+    }
+
+    pub fn alert(&mut self, state: &serde_json::Value, words: &[&str]) -> String {
+        let index = match words {
+            ["workspace-alert-status"] => {
+                if self.alerts.is_empty() { return "(no workspace alerts)\n".into(); }
+                return self.alerts.iter().map(|i| format!("{}\n", i+1)).collect();
+            }
+            ["workspace-alert-clear-all"] => { self.alerts.clear(); return "ok\n".into(); }
+            ["workspace-alert-add-window", id] => state["windows"].as_array().and_then(|windows| windows.iter()
+                .find(|w| w["identifier"] == *id || w["id"].as_u64().is_some_and(|n| n.to_string() == *id)))
+                .and_then(|w| w["workspace"].as_u64()).map(|i| i as usize),
+            ["workspace-alert-add" | "workspace-alert-clear", number] => number.parse::<usize>().ok().and_then(|n| n.checked_sub(1)),
+            _ => return "error: invalid workspace alert command".into(),
+        };
+        let Some(i) = index else { return "error: unknown workspace or window".into() };
+        if words[0] == "workspace-alert-clear" {
+            self.alerts.remove(&i);
+        } else if state["outputs"].as_array().into_iter().flatten().any(|o| o["occupied"].get(i).is_some()) {
+            self.alerts.insert(i);
+        } else { return "error: unknown workspace".into(); }
+        "ok\n".into()
+    }
+
     fn sample_cpu(&mut self, now: Option<(u64, u64)>) {
         self.cpu = now.zip(self.previous).and_then(|((t, i), (pt, pi))| {
             used(t.checked_sub(pt)?, i.checked_sub(pi)?)
@@ -133,4 +183,33 @@ fn cpu_uses_intervals_and_memory_uses_available_pages() {
     assert_eq!(memory("MemTotal: 1000 kB\nMemFree: 5 kB\nMemAvailable: 420 kB"), Some(58));
     assert_eq!(memory("MemTotal: 0\nMemAvailable: 0"), None);
     assert_eq!(memory("MemTotal: 5"), None);
+}
+
+#[test]
+fn alerts_follow_workspace_transitions_and_resolve_window_ids() {
+    let mut s = Status::default();
+    let mut state = serde_json::json!({"outputs":[{"name":"A","active":0,"occupied":[true,false]}],
+        "windows":[{"id":37,"identifier":"app-1","workspace":1}]});
+    for id in ["37", "app-1"] {
+        assert_eq!(s.alert(&state, &["workspace-alert-add-window", id]), "ok\n");
+    }
+    assert_eq!(s.alert(&state, &["workspace-alert-status"]), "2\n");
+    assert!(s.alert(&state, &["workspace-alert-add","3"]).starts_with("error:"));
+    assert!(s.alert(&state, &["workspace-alert-add","0"]).starts_with("error:"));
+    s.visit(&state, &state);
+    assert_eq!(s.alerts.len(), 1);
+    let old = state.clone();
+    state["outputs"][0]["active"] = 1.into();
+    s.visit(&old, &state);
+    assert!(s.alerts.is_empty());
+}
+
+#[test]
+fn dnd_keeps_bounded_history() {
+    let mut status = Status::default();
+    status.dnd = true;
+    for i in 0..60 { status.remember(&i.to_string(), "body"); }
+    assert_eq!(status.history.len(), 50);
+    assert_eq!(status.history[0].0, "59");
+    assert_eq!(status.history[49].0, "10");
 }

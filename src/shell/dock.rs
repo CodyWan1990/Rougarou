@@ -83,3 +83,41 @@ fn pins_merge_with_running_windows_but_private_windows_stay_separate() {
     assert!(matches!(pins[0].action(), Action::Launch(0)));
     assert_eq!(width(3) - width(1), (2 * STEP) as u32);
 }
+
+pub fn menu(item: &Item<'_>, settings: &Settings, apps: &[App]) -> Vec<(String,Action)> {
+    let mut rows = vec![];
+    if let Some(index) = item.app && let Some(app) = apps.get(index) {
+        rows.push((format!("Launch {}",app.name),Action::Launch(index)));
+        let pinned = settings.pinned.iter().any(|pin|App::find(apps,pin)==Some(index));
+        rows.push((if pinned {"Unpin from dock"} else {"Pin to dock"}.into(),Action::Pin(app.id.clone())));
+    }
+    for window in &item.windows {
+        let name = super::ui::window_name(window);
+        rows.push((format!("Show · {name}"),Action::Command(json!({"cmd":"focus-window","id":window["id"]}))));
+        if window["minimized"] != true {
+            rows.push((format!("Minimize · {name}"),Action::Command(json!({"cmd":"minimize-window","id":window["id"]}))));
+        }
+        rows.push((format!("Close · {name}"),Action::Command(json!({"cmd":"close-window","id":window["id"]}))));
+    }
+    rows
+}
+
+pub fn toggle_pin(pins:&[String], id:&str) -> Vec<String> {
+    let mut updated = pins.to_vec();
+    updated.retain(|pin| !pin.trim_end_matches(".desktop").eq_ignore_ascii_case(id));
+    if updated.len() == pins.len() { updated.push(id.to_owned()); }
+    updated
+}
+
+#[test]
+fn context_actions_target_individual_windows_and_keep_unknown_pins() {
+    let settings = Settings::from_values(&toml::from_str("dock.pinned=['unknown','Demo.desktop']").unwrap()).unwrap();
+    let apps = [App::fixture("demo")];
+    let windows = [json!({"id":9,"app_id":"demo","minimized":true})];
+    let entries = items(&settings,&apps,&windows,"DP-1");
+    let rows = menu(&entries[0],&settings,&apps);
+    assert_eq!(rows.len(),4);
+    assert!(matches!(&rows[3].1,Action::Command(cmd) if cmd["cmd"]=="close-window" && cmd["id"]==9));
+    assert_eq!(toggle_pin(&settings.pinned,"demo"),["unknown"]);
+    assert_eq!(toggle_pin(&[],"demo"),["demo"]);
+}

@@ -12,7 +12,7 @@ pub fn choose(args: &[String]) -> Result<()> {
     let prompt = match args {
         [] => "Choose an item".to_owned(),
         [flag, value] if matches!(flag.as_str(), "-p" | "--prompt") => value.clone(),
-        _ => return Err("usage: paw2 dmenu [-p PROMPT]".into()),
+        _ => return Err("usage: paw-MAX dmenu [-p PROMPT]".into()),
     };
     let mut input = String::new();
     io::stdin().take(65537).read_to_string(&mut input)?;

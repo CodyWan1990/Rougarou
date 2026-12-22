@@ -10,31 +10,39 @@ use std::io::Read;
 
 impl OutputHandler for Shell{
     fn output_state(&mut self)->&mut OutputState{&mut self.outputs}
-    fn new_output(&mut self,_:&Connection,_:&QueueHandle<Self>,o:WlOutput){self.desktop(o)}
+    fn new_output(&mut self,_:&Connection,_:&QueueHandle<Self>,o:WlOutput){self.desktop(o);self.update_light()}
     fn update_output(&mut self,_:&Connection,_:&QueueHandle<Self>,_:WlOutput){self.redraw()}
     fn output_destroyed(&mut self,_:&Connection,_:&QueueHandle<Self>,o:WlOutput){
         self.surfaces.retain(|s|s.output!=o);
-        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None}
+        self.update_light();
+        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.preview=None}
     }
 }
 impl CompositorHandler for Shell{
     fn scale_factor_changed(&mut self,_:&Connection,_:&QueueHandle<Self>,surface:&WlSurface,factor:i32){
+        if let Some(w) = &mut self.preferences && w.window.wl_surface() == surface {
+            w.scale = factor.max(1);
+            w.dirty = true;
+        }
         if let Some(s)=self.surfaces.iter_mut().find(|s|s.layer.wl_surface()==surface){
             s.scale=factor.max(1);s.dirty=true;
         }
     }
     fn transform_changed(&mut self,_:&Connection,_:&QueueHandle<Self>,_:&WlSurface,_:Transform){}
-    fn frame(&mut self,_:&Connection,_:&QueueHandle<Self>,_:&WlSurface,_:u32){}
+    fn frame(&mut self,_:&Connection,_:&QueueHandle<Self>,surface:&WlSurface,_:u32){
+        if let Some(s)=self.surfaces.iter_mut().find(|s|s.layer.wl_surface()==surface){s.dirty=true;}
+    }
     fn surface_enter(&mut self,_:&Connection,_:&QueueHandle<Self>,_:&WlSurface,_:&WlOutput){}
     fn surface_leave(&mut self,_:&Connection,_:&QueueHandle<Self>,_:&WlSurface,_:&WlOutput){}
 }
 impl LayerShellHandler for Shell{
     fn closed(&mut self,_:&Connection,_:&QueueHandle<Self>,l:&LayerSurface){
         self.surfaces.retain(|s|&s.layer!=l);
-        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None}
+        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.preview=None}
     }
     fn configure(&mut self,_:&Connection,_:&QueueHandle<Self>,l:&LayerSurface,c:LayerSurfaceConfigure,_:u32){
         if let Some(s)=self.surfaces.iter_mut().find(|s|&s.layer==l){
+            if matches!(s.kind,Kind::Panel|Kind::Toast|Kind::Osd) { s.entered.get_or_insert_with(Instant::now); }
             s.size=c.new_size;s.dirty=true;
         }
     }
@@ -76,16 +84,27 @@ impl Dispatch<WlKeyboard,()> for Shell{
             Event::Modifiers{mods_depressed,mods_latched,mods_locked,group,..}=>{
                 if let Some(keys)=&mut state.keys{keys.update_mask(mods_depressed,mods_latched,mods_locked,0,0,group);}
             }
-            Event::Key{key,state:WEnum::Value(wl_keyboard::KeyState::Pressed),..} if state.panel.is_some()=>{
+            Event::Enter { ref surface, .. } | Event::Leave { ref surface, .. } => {
+                if let Some(w) = &mut state.preferences && w.window.wl_surface() == surface {
+                    w.focused = matches!(event, Event::Enter { .. });
+                    if !w.focused { w.stop_recording(); }
+                    w.dirty = true;
+                }
+            }
+            Event::Key{key,serial,state:WEnum::Value(wl_keyboard::KeyState::Pressed),..}=>{
+                state.clipboard.serial = Some(serial);
                 let Some(keys)=&state.keys else{return};
                 let code=xkb::Keycode::new(key.saturating_add(8));
-                state.key(keys.key_get_one_sym(code),keys.key_get_utf8(code));
+                let (key, text) = (keys.key_get_one_sym(code), keys.key_get_utf8(code));
+                if state.preferences.as_ref().is_some_and(|w| w.focused) {
+                    state.preference_key(key, text, code);
+                } else if state.panel.is_some() { state.key(key, text); }
             }
             _=>()
         }
     }
 }
-fn scroll_steps(remainder: &mut f64, axis: AxisScroll) -> isize {
+pub(super) fn scroll_steps(remainder: &mut f64, axis: AxisScroll) -> isize {
     *remainder += if axis.value120 != 0 {
         f64::from(axis.value120) / 120.
     } else if axis.discrete != 0 {
@@ -99,24 +118,41 @@ fn scroll_steps(remainder: &mut f64, axis: AxisScroll) -> isize {
 }
 
 impl PointerHandler for Shell {
-    fn pointer_frame(&mut self, conn: &Connection, _: &QueueHandle<Self>, _: &WlPointer, events: &[PointerEvent]) {
+    fn pointer_frame(&mut self, conn: &Connection, _: &QueueHandle<Self>, pointer: &WlPointer, events: &[PointerEvent]) {
         for event in events {
+            if self.preferences.as_ref().is_some_and(|w| w.window.wl_surface() == &event.surface) {
+                self.preference_pointer(conn, pointer, event);
+                continue;
+            }
             let Some(s) = self.surfaces.iter_mut().find(|s| s.layer.wl_surface() == &event.surface) else {
                 continue;
             };
             let (x, y) = event.position;
+            if s.kind == Kind::Panel && let Some(preview) = &mut self.capture.preview {
+                preview.pointer((x as i32,y as i32),&event.kind);
+                s.dirty=true;
+                continue;
+            }
             let hit = s.hits.iter().find(|h| h.contains(x as i32, y as i32));
             match event.kind {
+                PointerEventKind::Leave { .. } if matches!(s.kind,Kind::Bar|Kind::Dock) => {
+                    s.hovered = false;
+                    self.update_bars();
+                }
                 PointerEventKind::Enter { .. } => {
+                    if matches!(s.kind,Kind::Bar|Kind::Dock) {
+                        s.hovered = true;
+                        self.update_bars();
+                    }
                     if let Some(p) = &self.pointer {
                         let _ = p.set_cursor(conn, CursorIcon::Default);
                     }
                 }
                 PointerEventKind::Motion { .. } if s.kind == Kind::Panel && self.panel.as_deref() != Some("calendar") => {
-                    let row = s.hits.iter().filter(|h| !matches!(h.action, ui::Action::Close))
+                    let row = s.hits.iter().filter(|h| !matches!(h.action, ui::Action::Close | ui::Action::Back | ui::Action::Provider(_) | ui::Action::Page(_)))
                         .position(|h| h.contains(x as i32, y as i32));
                     if let Some(row) = row {
-                        let page = ui::page_size(self.panel.as_deref().unwrap_or_default());
+                        let page = ui::page_size(self.panel.as_deref().unwrap_or_default(),s.size);
                         let index = self.selected / page * page + row;
                         if self.selected != index {
                             self.selected = index;
@@ -130,7 +166,21 @@ impl PointerHandler for Shell {
                         self.scroll_panel(steps);
                     }
                 }
-                PointerEventKind::Press { button: 0x110, .. } => {
+                PointerEventKind::Press { button:0x111,.. } if s.kind == Kind::Dock => {
+                    let index = ((x as i32)-82).div_euclid(dock::STEP);
+                    if index < 0 || hit.is_none() { continue; }
+                    let output=s.output.clone();
+                    let name=self.outputs.info(&output).and_then(|i|i.name).unwrap_or_default();
+                    let windows=self.snapshot["windows"].as_array().map(Vec::as_slice).unwrap_or_default();
+                    let items=dock::items(&self.settings,&self.apps,windows,&name);
+                    if let Some(item)=items.get(index as usize) {
+                        let rows=dock::menu(item,&self.settings,&self.apps);
+                        self.open("dock-context","",Some(output));
+                        self.status.context=rows;
+                    }
+                }
+                PointerEventKind::Press { button: 0x110, serial, .. } => {
+                    self.clipboard.serial = Some(serial);
                     if let Some(hit) = hit {
                         let action = hit.action.clone();
                         let output = s.output.clone();

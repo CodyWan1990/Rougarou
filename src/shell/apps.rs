@@ -19,6 +19,8 @@ unsafe extern "C" {
     fn g_app_info_get_id(app: Ptr) -> *const c_char;
     fn g_app_info_get_icon(app: Ptr) -> Ptr;
     fn g_icon_to_string(icon: Ptr) -> *mut c_char;
+    fn g_shell_parse_argv(line:*const c_char,argc:*mut i32,argv:*mut *mut *mut c_char,error:*mut Ptr)->i32;
+    fn g_strfreev(argv:*mut *mut c_char);
     fn g_free(data: Ptr);
     fn g_app_info_should_show(app: Ptr) -> i32;
     fn g_app_info_launch(app: Ptr, files: Ptr, context: Ptr, error: *mut Ptr) -> i32;
@@ -110,4 +112,26 @@ impl App {
             icon: OnceCell::from(Icon::load(&super::settings::asset("paw2.svg"))),
         }
     }
+}
+
+pub fn parse_command(text:&str) -> super::Result<Vec<String>> {
+    let line = std::ffi::CString::new(text)?;
+    let mut argv = ptr::null_mut();
+    let mut count = 0;
+    unsafe {
+        if g_shell_parse_argv(line.as_ptr(),&mut count,&mut argv,ptr::null_mut()) == 0 {
+            return Err("Enter a program and close any quotation marks".into());
+        }
+        let parts = std::slice::from_raw_parts(argv,count as usize).iter()
+            .map(|arg| CStr::from_ptr(*arg).to_string_lossy().into_owned()).collect();
+        g_strfreev(argv);
+        Ok(parts)
+    }
+}
+
+#[test]
+fn command_entry_preserves_arguments_without_expansion() {
+    assert_eq!(parse_command("app 'two words' \"$HOME\"").unwrap(), ["app","two words","$HOME"]);
+    assert!(parse_command("app 'unclosed").is_err());
+    assert!(parse_command("").is_err());
 }

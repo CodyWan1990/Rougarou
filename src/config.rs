@@ -1,3 +1,6 @@
+pub(crate) mod editor;
+pub(crate) mod shortcuts;
+
 use std::{
     collections::BTreeMap,
     env,
@@ -144,7 +147,7 @@ pub enum Action {
     Quit,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LayoutMode {
     #[default]
@@ -165,7 +168,7 @@ pub enum ScratchpadEdge {
 }
 
 /// Where the scratchpad overview strip sits, and which way it scrolls.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ScratchpadOverviewPosition {
     #[default]
@@ -211,7 +214,7 @@ impl LayoutMode {
 /// only the keys it has a control for. Unlike the cosmetic sections these
 /// defaults are not "off": a layout has to place windows somewhere, and
 /// `enabled_layouts` may not be empty.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
 pub struct LayoutConfig {
     pub enabled_layouts: Vec<LayoutMode>,
     /// The layout a workspace starts in. One of `enabled_layouts`.
@@ -237,7 +240,7 @@ impl Default for LayoutConfig {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
 pub struct ScrollingConfig {
     /// Default fraction of the output width a column takes.
     pub column_width: f64,
@@ -261,7 +264,7 @@ impl Default for ScrollingConfig {
 }
 
 /// Which side of the output the master area takes.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum MasterPosition {
     #[default]
@@ -283,7 +286,7 @@ impl MasterPosition {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct MasterStackConfig {
     /// The master area's share of the output, until a workspace is resized.
@@ -304,7 +307,7 @@ impl Default for MasterStackConfig {
 }
 
 /// Which way each dwindle split cuts.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum DwindleSplit {
     /// Side by side, then one above the other, and so on.
@@ -315,7 +318,7 @@ pub enum DwindleSplit {
     Longest,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct DwindleConfig {
     /// Each new split's share for the window it makes room for.
@@ -332,7 +335,7 @@ impl Default for DwindleConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct MonocleConfig {
     /// Keep `appearance.gaps` around the window; false fills the output.
@@ -458,7 +461,7 @@ impl AnimationConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct InputConfig {
     pub focus_follows_mouse: bool,
@@ -536,7 +539,7 @@ pub struct ThemeConfig {
     pub titlebar_font: Option<String>,
 }
 
-#[derive(Debug, Deserialize, PartialEq)]
+#[derive(serde::Serialize, Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct BackendConfig {
     pub direct_scanout: bool,
@@ -1171,7 +1174,7 @@ impl Default for RawScratchpad {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(serde::Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct RawAppearance {
     gaps: u16,
@@ -1229,7 +1232,7 @@ impl Default for RawAppearance {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(serde::Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct RawAnimations {
     enabled: bool,
@@ -1247,7 +1250,7 @@ impl Default for RawAnimations {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(serde::Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct RawOverview {
     zoom: f64,
@@ -1295,7 +1298,7 @@ fn color_with_override(
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(default)]
 struct RawBindings {
     /// Action name to key list, validated against `DEFAULT_BINDINGS`.
@@ -1396,7 +1399,7 @@ const DEFAULT_BINDINGS: &[(&str, Action, &[&str])] = &[
     ("quit",                       Action::Quit,                              &["Super+Shift+Escape"]),
 ];
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct RawWorkspaceBindings {
     switch: Vec<Vec<String>>,
@@ -1424,7 +1427,7 @@ impl Default for RawWorkspaceBindings {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct RawNumberedScratchpadBindings {
     toggle: Vec<Vec<String>>,
@@ -3102,6 +3105,69 @@ swap_right = ["Super+Shift+l"]
         fs::create_dir_all(root.join(OVERLAY_DIR)).unwrap();
         fs::write(root.join("config.toml"), EXAMPLE_CONFIG).unwrap();
         root
+    }
+
+    #[test]
+    fn compositor_editor_claims_only_changed_sections_and_validates_edits() {
+        let root = config_tree("preferences");
+        let path = root.join("config.toml");
+        let mut editor = editor::Editor::read(path.clone()).unwrap();
+        let mut stale = editor::Editor::read(path.clone()).unwrap();
+        editor.save("appearance.gaps", Some(9.into())).unwrap();
+        let overlay = root.join("config.d/shell.toml");
+        let saved = fs::read_to_string(&overlay).unwrap();
+        let doc: toml::Value = toml::from_str(&saved).unwrap();
+        assert_eq!(doc["appearance"]["blur"].as_bool(), Some(true));
+        assert!(doc.get("bindings").is_none());
+        assert!(stale.save("appearance.gaps", Some(7.into())).is_err());
+        assert!(editor.save("appearance.opacity", Some(2.5.into())).is_err());
+        assert_eq!(fs::read_to_string(&overlay).unwrap(), saved);
+        let displays: toml::Value = toml::from_str(MONITORS).unwrap();
+        editor.save("monitors", displays.get("monitors").cloned()).unwrap();
+        assert!(editor.save("appearance.gaps", None).is_err());
+        editor.save("appearance.focus_ring_width", None).unwrap();
+        editor.save("appearance.gaps", None).unwrap();
+        assert_eq!(editor.document["monitors"][1]["connector"].as_str(), Some("DP-1"));
+        assert!(editor.document["appearance"].get("gaps").is_none());
+        assert_eq!(fs::read_to_string(path).unwrap(), EXAMPLE_CONFIG);
+    }
+
+    #[test]
+    fn shortcut_editor_preserves_layers_and_rejects_conflicts_and_stale_saves() {
+        let root = config_tree("shortcuts");
+        let path = root.join("config.toml");
+        let base = "[bindings.commands]\n'Alt+F2'=['custom','--flag']\n";
+        fs::write(&path, base).unwrap();
+        let target = root.join("config.d/keybinds.toml");
+        let mut editor = shortcuts::Editor::read(path.clone()).unwrap();
+        let index = |label: &str| editor.rows.iter().position(|r| r.label == label).unwrap();
+        let (focus, first, shell) = (index("Focus left"), index("Switch to workspace 1"), index("Shell · Launcher"));
+        let mut stale = shortcuts::Editor::read(path.clone()).unwrap();
+        editor.save(focus, vec!["Ctrl+Alt+f".into()]).unwrap();
+        let saved = fs::read(&target).unwrap();
+        assert!(editor.save(first, vec!["Alt+Control+f".into()]).is_err());
+        assert!(editor.save(shell, vec!["Alt+F2".into()]).is_err());
+        assert!(stale.save(first, vec![]).is_err());
+        assert_eq!(fs::read(&target).unwrap(), saved);
+        editor.save(shell, vec!["Super+space".into()]).unwrap();
+        editor.add_apps([("sample.demo", "Sample")].into_iter()).unwrap();
+        let app = editor.rows.len() - 1;
+        editor.save(app, vec!["Super+F4".into()]).unwrap();
+        editor.save(first, vec![]).unwrap();
+        editor.save(focus, editor.rows[focus].defaults.clone()).unwrap();
+        let mut read = shortcuts::Editor::read(path.clone()).unwrap();
+        read.add_apps([("sample.demo", "Sample")].into_iter()).unwrap();
+        let apps = read.rows.iter().filter(|r| r.label == "Launch · Sample").collect::<Vec<_>>();
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].keys, ["Super+F4"]);
+        assert_eq!(read.rows[focus].keys, ["Super+h", "Super+Left"]);
+        assert!(read.rows[first].keys.is_empty());
+        assert_eq!(read.rows[shell].keys, ["Super+space"]);
+        let doc: toml::Value = toml::from_str(&fs::read_to_string(&target).unwrap()).unwrap();
+        assert_eq!(doc["bindings"]["commands"]["Alt+F2"][1].as_str(), Some("--flag"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), base);
+        fs::write(root.join("config.d/z.toml"), "[bindings]\n").unwrap();
+        assert!(shortcuts::Editor::read(path).is_err());
     }
 
     /// Write `source` and stamp it with a fixed past mtime, so two successive

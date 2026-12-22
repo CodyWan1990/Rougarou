@@ -10,7 +10,7 @@ pub fn socket()->io::Result<PathBuf>{
 pub fn send(args:&[String])->io::Result<()>{
     if args.is_empty(){return Err(io::Error::other("msg requires a command"))}
     let mut client=UnixStream::connect(socket()?)?;
-    let timeout = if super::radio::parse(&args[0]).is_some() { 8 } else { 2 };
+    let timeout = if super::radio::parse(&args[0]).is_some() || super::devices::Panel::for_command(&args[0]).is_some() { 8 } else { 2 };
     client.set_read_timeout(Some(Duration::from_secs(timeout)))?;
     client.set_write_timeout(Some(Duration::from_secs(2)))?;
     let command=if args[0]=="notification-show" && args.len()>=3{

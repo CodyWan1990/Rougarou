@@ -6,6 +6,8 @@ type Ptr = *mut c_void;
 unsafe extern "C" {
     fn cairo_image_surface_create_for_data(data:*mut u8,format:i32,w:i32,h:i32,stride:i32)->Ptr;
     fn cairo_image_surface_create(format: i32, width: i32, height: i32) -> Ptr;
+    fn cairo_push_group(ctx: Ptr);
+    fn cairo_pop_group_to_source(ctx: Ptr);
     fn cairo_save(ctx: Ptr);
     fn cairo_restore(ctx: Ptr);
     fn cairo_translate(ctx: Ptr, x: f64, y: f64);
@@ -20,7 +22,15 @@ unsafe extern "C" {
     fn cairo_arc(c:Ptr,x:f64,y:f64,r:f64,start:f64,end:f64);
     fn cairo_fill(c:Ptr);
     fn cairo_move_to(c:Ptr,x:f64,y:f64);
+    fn cairo_line_to(c:Ptr,x:f64,y:f64);
+    fn cairo_set_line_cap(c:Ptr,style:i32);
+    fn cairo_set_line_join(c:Ptr,style:i32);
+    fn cairo_set_line_width(c:Ptr,width:f64);
+    fn cairo_stroke(c:Ptr);
     fn cairo_image_surface_create_from_png(path:*const c_char)->Ptr;
+    fn cairo_image_surface_get_data(image:Ptr)->*const u32;
+    fn cairo_image_surface_get_stride(image:Ptr)->i32;
+    fn cairo_image_surface_get_format(image:Ptr)->i32;
     fn cairo_image_surface_get_width(s:Ptr)->i32;
     fn cairo_image_surface_get_height(s:Ptr)->i32;
     fn cairo_set_source_surface(c:Ptr,s:Ptr,x:f64,y:f64);
@@ -35,6 +45,7 @@ unsafe extern "C" {
     fn pango_cairo_create_layout(c:Ptr)->Ptr;
     fn pango_cairo_show_layout(c:Ptr,l:Ptr);
     fn pango_layout_set_text(l:Ptr,s:*const c_char,len:i32);
+    fn pango_layout_set_height(l:Ptr,h:i32);
     fn pango_layout_set_width(l:Ptr,w:i32);
     fn pango_layout_set_ellipsize(l:Ptr,mode:i32);
     fn pango_layout_set_single_paragraph_mode(l:Ptr,on:i32);
@@ -56,6 +67,23 @@ struct Viewport {
 unsafe extern "C" {
     fn rsvg_handle_new_from_file(path: *const c_char, error: *mut Ptr) -> Ptr;
     fn rsvg_handle_render_document(handle: Ptr, ctx: Ptr, viewport: *const Viewport, error: *mut Ptr) -> i32;
+}
+
+pub fn png_pixels(file: &std::ffi::CStr) -> Option<super::wallpaper::Image> {
+    unsafe {
+        let image = Icon(cairo_image_surface_create_from_png(file.as_ptr()));
+        let (w,h) = (cairo_image_surface_get_width(image.0),cairo_image_surface_get_height(image.0));
+        if w <= 0 || h <= 0 || i64::from(w)*i64::from(h)>40_000_000 ||
+            cairo_image_surface_get_stride(image.0) != 4*w { return None; }
+        cairo_surface_flush(image.0);
+        let ptr = cairo_image_surface_get_data(image.0);
+        if ptr.is_null() { return None; }
+        let mut pixels = std::slice::from_raw_parts(ptr, (w*h) as usize).to_vec();
+        if cairo_image_surface_get_format(image.0) == 1 {
+            for p in &mut pixels { *p |= 0xff000000; }
+        }
+        Some(super::wallpaper::Image { pixels,w,h })
+    }
 }
 
 pub struct Icon(Ptr);
@@ -109,7 +137,42 @@ pub struct Canvas {
     pub h:i32,
 }
 
+fn ink(ctx:Ptr, strokes:&[Vec<(i32,i32)>]) {
+    unsafe {
+        cairo_save(ctx);
+        cairo_set_line_cap(ctx,1);
+        cairo_set_line_join(ctx,1);
+        cairo_set_line_width(ctx,4.);
+        cairo_set_source_rgba(ctx,1.,0.23,0.24,1.);
+        for path in strokes {
+            let Some(&(x,y)) = path.first() else {continue};
+            cairo_new_path(ctx);
+            cairo_move_to(ctx,x.into(),y.into());
+            for &(x,y) in path { cairo_line_to(ctx,x.into(),y.into()); }
+            cairo_stroke(ctx);
+        }
+        cairo_restore(ctx);
+    }
+}
+
+pub fn ink_crop(image:&mut super::wallpaper::Image, offset:(i32,i32), scale:(f64,f64), strokes:&[Vec<(i32,i32)>]) {
+    if strokes.is_empty() {return}
+    assert!(image.w>0 && image.h>0 && image.pixels.len()==image.w as usize * image.h as usize);
+    unsafe {
+        let surface=cairo_image_surface_create_for_data(image.pixels.as_mut_ptr().cast(),0,image.w,image.h,image.w*4);
+        let ctx=cairo_create(surface);
+        cairo_translate(ctx,-f64::from(offset.0),-f64::from(offset.1));
+        cairo_scale(ctx,scale.0,scale.1);
+        ink(ctx,strokes);
+        cairo_destroy(ctx);
+        cairo_surface_flush(surface);
+        cairo_surface_destroy(surface);
+    }
+}
+
 impl Canvas {
+    pub fn ink(&self, strokes:&[Vec<(i32,i32)>]) { ink(self.ctx,strokes); }
+
     // Keep the Wayland buffer borrowed until Cairo has released its last reference.
     pub fn paint(data:&mut [u8],w:i32,h:i32,scale:i32,draw:impl FnOnce(&mut Self)){
         assert!(w>0 && h>0 && scale>0 && data.len() >= w as usize*h as usize*4);
@@ -153,6 +216,24 @@ impl Canvas {
             pango_cairo_show_layout(self.ctx,self.layout);
         }
     }
+    pub fn heading(&self, x:i32, y:i32, w:i32, text:&str, color:u32) {
+        unsafe {
+            cairo_save(self.ctx);
+            cairo_translate(self.ctx, x as f64, y as f64);
+            cairo_scale(self.ctx, 1.5, 1.5);
+            self.text(0, 0, w*2/3, text, color);
+            cairo_restore(self.ctx);
+        }
+    }
+    pub fn paragraph(&self, x:i32, y:i32, w:i32, h:i32, text:&str, color:u32) {
+        unsafe {
+            pango_layout_set_single_paragraph_mode(self.layout, 0);
+            pango_layout_set_height(self.layout, h.max(1) * 1024);
+            self.text(x, y, w, text, color);
+            pango_layout_set_height(self.layout, -1);
+            pango_layout_set_single_paragraph_mode(self.layout, 1);
+        }
+    }
     pub fn symbol(&self, ch: char, x: i32, y: i32, color: u32) -> bool {
         static FONT: std::sync::OnceLock<Option<fontdue::Font>> = std::sync::OnceLock::new();
         let Some(font) = FONT.get_or_init(|| {
@@ -191,6 +272,31 @@ impl Canvas {
             cairo_restore(self.ctx);
         }
     }
+    pub fn transition(&self, opacity:f64, draw:impl FnOnce()) {
+        if opacity >= 1. { draw(); return; }
+        unsafe { cairo_push_group(self.ctx); }
+        draw();
+        unsafe {
+            cairo_pop_group_to_source(self.ctx);
+            cairo_paint_with_alpha(self.ctx,opacity);
+        }
+    }
+
+    pub fn background(&self, image:&super::wallpaper::Image, alpha:f64) {
+        let (w,h) = (image.w as f64,image.h as f64);
+        let scale = (self.w as f64/w).max(self.h as f64/h);
+        // The borrowed pixels are only a source, released before this function returns.
+        unsafe {
+            let surface = cairo_image_surface_create_for_data(image.pixels.as_ptr().cast_mut().cast(),0,image.w,image.h,image.w*4);
+            cairo_save(self.ctx);
+            cairo_scale(self.ctx,scale,scale);
+            cairo_set_source_surface(self.ctx,surface,(self.w as f64/scale-w)/2.,(self.h as f64/scale-h)/2.);
+            cairo_paint_with_alpha(self.ctx,alpha);
+            cairo_restore(self.ctx);
+            cairo_surface_destroy(surface);
+        }
+    }
+
     pub fn wallpaper(&self,path:&Path)->bool{
         let Ok(name)=CString::new(path.as_os_str().as_encoded_bytes()) else{return false};
         unsafe{
@@ -220,7 +326,11 @@ impl Drop for Canvas{
 }
 
 pub(crate) fn save_preview(path: &Path, w: i32, h: i32, rgba: &[u8]) -> std::io::Result<()> {
-    use std::{fs::OpenOptions, io, os::{fd::AsRawFd, unix::fs::OpenOptionsExt}};
+    save_rgb(path,w,h,&mut preview_pixels(w,h,rgba)?)
+}
+
+pub(crate) fn preview_pixels(w:i32,h:i32,rgba:&[u8]) -> std::io::Result<Vec<u32>> {
+    use std::io;
 
     let Some(stride) = w.checked_mul(4).filter(|&n| n > 0) else {
         return Err(io::Error::other("invalid preview width"));
@@ -228,12 +338,24 @@ pub(crate) fn save_preview(path: &Path, w: i32, h: i32, rgba: &[u8]) -> std::io:
     if h <= 0 || (stride as usize).checked_mul(h as usize) != Some(rgba.len()) {
         return Err(io::Error::other("invalid preview buffer"));
     }
-    // GL returns bottom-up RGBA, Cairo RGB24 uses native-endian 0x00RRGGBB.
+    // GL returns bottom-up RGBA, Cairo RGB24 uses native-endian 0xffRRGGBB.
     let mut pixels = Vec::with_capacity(rgba.len() / 4);
     for row in rgba.rchunks_exact(stride as usize) {
-        pixels.extend(row.chunks_exact(4).map(|p| u32::from_be_bytes([0, p[0], p[1], p[2]])));
+        pixels.extend(row.chunks_exact(4).map(|p| u32::from_be_bytes([255, p[0], p[1], p[2]])));
     }
+    Ok(pixels)
+}
+
+pub(super) fn save_rgb(path:&Path,w:i32,h:i32,pixels:&mut [u32]) -> std::io::Result<()> {
+    use std::{fs::OpenOptions, os::unix::fs::OpenOptionsExt};
     let file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+    write_png(&file,w,h,pixels)
+}
+
+pub(super) fn write_png(file:&std::fs::File,w:i32,h:i32,pixels:&mut [u32]) -> std::io::Result<()> {
+    use std::{io,os::fd::AsRawFd};
+    let stride = w.checked_mul(4).filter(|&n|n>0).ok_or_else(||io::Error::other("invalid width"))?;
+    if h<=0 || w as u64*h as u64!=pixels.len() as u64 {return Err(io::Error::other("invalid pixel count"));}
     let fd = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
     // SAFETY: the checked, aligned pixel buffer and open file outlive the Cairo surface.
     let status = unsafe {
@@ -273,6 +395,7 @@ mod tests {
     fn preview_png_preserves_orientation_and_existing_files() {
         let path = std::env::temp_dir().join(format!("paw2-test-{}.png", std::process::id()));
         let rgba = [0, 0, 255, 255, 255, 0, 0, 255];
+        assert_eq!(preview_pixels(1,2,&rgba).unwrap(),[0xffff0000,0xff0000ff]);
         assert!(save_preview(&path, 2, 2, &rgba).is_err());
         save_preview(&path, 1, 2, &rgba).unwrap();
         assert_eq!(save_preview(&path, 1, 2, &rgba).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);

@@ -18,16 +18,6 @@ fn command(words: &[&str]) -> Option<Command> {
     let name = *words.first()?;
     let device = if name.starts_with("mic-") { "@DEFAULT_AUDIO_SOURCE@" } else { "@DEFAULT_AUDIO_SINK@" };
     let mut cmd = match words {
-        ["media", action @ ("previous" | "next" | "toggle" | "play" | "pause" | "stop")] => {
-            let mut cmd = Command::new("playerctl");
-            cmd.arg(if *action == "toggle" { "play-pause" } else { action });
-            cmd
-        }
-        ["power-set", profile @ ("balanced" | "performance" | "power-saver")] => {
-            let mut cmd = Command::new("powerprofilesctl");
-            cmd.args(["set", profile]);
-            cmd
-        }
         ["volume-mute" | "mic-mute"] => {
             let mut cmd = Command::new("wpctl");
             cmd.args(["set-mute", device, "toggle"]);
@@ -179,6 +169,7 @@ pub fn display_level(name: &str, input: &str) -> Option<(Device, Level)> {
         "volume-osd" => Device::Speakers,
         "mic-volume-osd" => Device::Microphone,
         "brightness-osd" => Device::Brightness,
+        "keyboard-backlight-osd" => Device::Keyboard,
         _ => return None,
     };
     Some((device, Level { percent: percent(input)?, muted: false }))
@@ -194,6 +185,7 @@ fn parses_readings_and_display_only_values() {
     assert_eq!(display_level("mic-volume-osd", "0.62").unwrap().1.percent, 62);
     assert!(command(&["volume-osd", "35"]).is_none());
     assert!(display_level("brightness-osd", "bad").is_none());
+    assert_eq!(display_level("keyboard-backlight-osd", "0.5").unwrap().1.percent, 50);
 }
 
 #[test]

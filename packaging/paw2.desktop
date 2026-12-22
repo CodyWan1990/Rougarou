@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=Paw2
+Name=paw-MAX
 Comment=Gaming-focused Wayland compositor
-Exec=paw2
-TryExec=paw2
+Exec=paw-MAX
+TryExec=paw-MAX
 Type=Application
