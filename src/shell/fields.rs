@@ -136,6 +136,16 @@ pub fn shell(page: &str, s: &Settings) -> Vec<Field> {
         key: key.into(), label: label.into(), example: value.clone(), value: Some(value), connector: None,
     });
     match page {
+        "control-center" => {
+            let cfg=&s.center;
+            add("control_center.sidebar","Home sidebar",cfg.sidebar.clone().into());
+            add("control_center.sidebar_section","Direct section sidebar",cfg.sidebar_section.clone().into());
+            add("control_center.width","Panel width (600–1200)",cfg.width.into());
+            add("control_center.show_shortcut_labels","Show shortcut labels",cfg.show_shortcut_labels.into());
+            add("control_center.show_session_button","Show session button",cfg.show_session_button.into());
+            add("control_center.hidden_tabs","Hidden tabs",Value::try_from(&cfg.hidden_tabs).unwrap());
+            add("control_center.shortcuts","Home shortcuts",Value::Array(cfg.shortcuts.iter().cloned().map(Value::Table).collect()));
+        }
         "dock" => {
             add("dock.enabled","Show dock",s.dock.into());
             add("dock.position","Dock position",if s.dock_top { "top" } else { "bottom" }.into());

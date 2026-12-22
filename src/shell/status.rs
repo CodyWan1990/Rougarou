@@ -36,6 +36,10 @@ impl Level {
 #[derive(Default)]
 pub struct Status {
     pub direct: bool,
+    pub slide: i32,
+    pub pages:[Option<&'static str>;7],
+    pub section_open: bool,
+    pub drag: Option<(usize,i32)>,
     pub actions: Vec<String>,
     pub pins: Vec<String>,
     pub context: Vec<(String,super::ui::Action)>,
@@ -153,7 +157,10 @@ impl Status {
     pub fn tiles(&self, sound: bool) -> [(String, Option<i32>); 3] {
         if sound {
             return Device::ALL.map(|device| {
-                let level = self.levels[device as usize];
+                let level = match self.drag {
+                    Some((index,percent)) if index==device as usize => Some(Level{percent,muted:false}),
+                    _ => self.levels[device as usize],
+                };
                 let value = level.map_or_else(|| "—".into(), Level::label);
                 let label = if device == Device::Microphone { "Mic" } else { device.label() };
                 (format!("{label}  {value}"), level.map(|v| if v.muted {0} else {v.percent}))

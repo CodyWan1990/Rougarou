@@ -18,6 +18,7 @@ mod wallpaper;
 mod capture;
 pub(crate) const SETTINGS_ID: &str = "paw-MAX.settings";
 mod control;
+mod center;
 pub(crate) mod draw;
 mod settings;
 mod services;
@@ -179,7 +180,7 @@ fn run()->Result<()>{
             state.clock=clock;
             state.update_light();
             for s in &mut state.surfaces {
-                if s.kind == Kind::Bar || (s.kind == Kind::Panel && state.panel.as_deref() == Some("calendar")) {
+                if s.kind == Kind::Bar || (s.kind == Kind::Panel && matches!(state.panel.as_deref(),Some("calendar"|"control-center"))) {
                     s.dirty = true;
                 }
             }
@@ -189,10 +190,10 @@ fn run()->Result<()>{
         if last_sample.elapsed() >= Duration::from_secs(2) {
             last_sample = Instant::now();
             state.status.sample(state.settings.monitor);
-            if state.panel.as_deref() == Some("sound") || state.settings.lanes.iter().flatten().any(|id| matches!(id.as_str(),"volume"|"brightness")) {
+            if matches!(state.panel.as_deref(),Some("sound"|"monitor")) || state.settings.lanes.iter().flatten().any(|id| matches!(id.as_str(),"volume"|"brightness")) {
                 services::Job::refresh(&mut state.jobs);
             }
-            if state.panel.as_deref() == Some("control-center") {
+            if matches!(state.panel.as_deref(),Some("control-center"|"network"|"bluetooth")) {
                 state.refresh_radios();
             }
             if let Some(panel) = state.panel.as_deref().and_then(devices::Panel::for_panel) {
@@ -246,6 +247,12 @@ impl Shell{
                 let requested = if self.settings.launcher_simple { 560 } else { self.settings.launcher_width };
                 let (w,h) = self.outputs.info(&output).and_then(|info| info.logical_size).unwrap_or((1280,800));
                 (Layer::Overlay,Anchor::empty(),requested.min((w-32).max(250) as u32),500.min((h-64).max(240) as u32),0)
+            }
+            Kind::Panel if self.panel.as_deref().and_then(center::tab).is_some() => {
+                let (w,h)=self.outputs.info(&output).and_then(|o|o.logical_size).unwrap_or((1024,768));
+                let (w,h)=((w-32).clamp(360,self.settings.center.width),(h-100).clamp(325,602));
+                let (w,h)=if center::wide(w,h) {(w,h)} else {(w.min(480),h.min(408))};
+                (Layer::Overlay,Anchor::empty(),w as u32,h as u32,0)
             }
             Kind::Panel=>(Layer::Overlay,Anchor::empty(),480,408,0),
             Kind::Osd => (Layer::Overlay, Anchor::BOTTOM, 304, 70, 0),
@@ -338,6 +345,13 @@ impl Shell{
                     }
                     return;
                 }
+                if s.kind==Kind::Panel && center::wide(c.w,c.h)
+                    && let Some(panel)=self.panel.as_deref().filter(|p|center::tab(p).is_some()) {
+                    let opening=self.status.slide==0;
+                    c.transition(if opening {opacity} else {1.},|| center::draw(c,panel,&self.settings,&self.status,
+                        self.selected,&self.clock,&self.background,&mut hits,if opening {1.} else {opacity}));
+                    return;
+                }
                 c.transition(opacity,|| ui::draw(c,s.kind,&name,&self.settings,&self.snapshot,&self.apps,self.panel.as_deref(),&self.query,self.selected,&self.clock,self.toast.as_ref(),self.menu.as_ref().map(|(menu,_)|menu),&self.status,&mut hits));
             });
             let surface=s.layer.wl_surface();
@@ -352,6 +366,8 @@ impl Shell{
         Ok(())
     }
     fn close(&mut self){
+        self.status.drag=None;
+        self.status.slide=0;
         self.capture.preview = None;
         self.status.context.clear();
         self.status.detail = None;
@@ -368,6 +384,7 @@ impl Shell{
         }
         self.close();
         let Some(out)=output.or_else(||self.focused()).or_else(||self.outputs.outputs().next()) else{return};
+        self.status.section_open=panel!="control-center";
         self.panel=Some(panel.into());
         self.status.month = 0;
         self.query=query.into();
@@ -375,9 +392,7 @@ impl Shell{
         if matches!(panel, "themes" | "wallpapers") {
             self.status.browser = self.settings.browse(panel);
         }
-        if panel == "control-center" { self.refresh_radios(); }
-        if let Some(device) = devices::Panel::for_panel(panel) { self.request_device(device, "", None); }
-        if panel == "sound" { services::Job::refresh(&mut self.jobs); }
+        self.probe_panel(panel);
         if panel=="launcher"{
             self.apps=App::all();
             self.status.pins=self.settings.launcher_pins.clone();
@@ -411,7 +426,7 @@ impl Shell{
     fn refresh_status(&mut self) {
         for surface in &mut self.surfaces {
             if surface.kind == Kind::Bar || (surface.kind == Kind::Panel
-                && matches!(self.panel.as_deref(), Some("sound" | "control-center"))) {
+                && matches!(self.panel.as_deref(), Some("sound" | "control-center" | "network" | "bluetooth" | "monitor" | "system"))) {
                 surface.dirty = true;
             }
         }
@@ -552,13 +567,14 @@ impl Shell{
             ["settings-open"|"settings-toggle",rest @ ..] => self.open_preferences(&rest.join(" ")),
             ["panel-open"|"panel-toggle",p @ ("launcher"|"control-center"|"sound"|"calendar"|"notifications"|"themes"|"wallpapers"|"bar"|"media"|"power"|"keyboard"|"windows"|"settings"|"session"),rest @ ..]=>{
                 let target = match (*p, rest) {
-                    ("control-center", [tab @ ("calendar" | "notifications" | "sound" | "media" | "power"), ..]) => *tab,
+                    ("control-center", ["audio",..]) => "sound",
+                    ("control-center", [tab,..]) if center::tab(tab).is_some() => *tab,
                     _ => *p,
                 };
                 if words[0] == "panel-toggle" && self.panel.as_deref() == Some(target) {
                     self.close();
                 } else {
-                    self.open(target, &if target == *p { rest.join(" ") } else { String::new() }, None);
+                    self.open(target, &if target == *p && *p != "control-center" { rest.join(" ") } else { String::new() }, None);
                 }
             }
             ["window-switcher"]=>self.open("windows","",None),

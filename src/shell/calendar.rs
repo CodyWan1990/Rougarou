@@ -17,6 +17,23 @@ impl Month {
         Some(month)
     }
 
+    pub fn grid(&self,c:&super::Canvas,x:i32,y:i32,w:i32,row:i32,colors:[u32;4]) {
+        let [fg,muted,accent,ink]=colors;
+        let cell=w/7;
+        for (i,day) in ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].iter().enumerate(){
+            c.text(x+i as i32*cell+cell/2-14,y,cell,day,muted);
+        }
+        for day in 1..=self.days {
+            let i=self.first+day-1;
+            let cx=x+i%7*cell+cell/2;
+            let cy=y+30+i/7*row+row/2;
+            let today=self.today==Some(day);
+            let r=((row-2)/2).min(20);
+            if today { c.rect(cx-r,cy-r,2*r,2*r,r,accent); }
+            c.text(cx-if day<10 {5}else{9},cy-9,32,&day.to_string(),if today {ink}else{fg});
+        }
+    }
+
     fn new(year: i32, month: i32) -> Option<Self> {
         // Normalize at local noon so DST changes near midnight do not shift the date.
         let mut date: libc::tm = unsafe { std::mem::zeroed() };

@@ -23,7 +23,11 @@ Use the magnifier in the bar or **Apps** in the dock to search installed applica
 
 Select the clock for a monthly calendar. Use the wheel, arrow keys or Page Up and Page Down to change months. Home returns to today. This view has no event sync.
 
-The **Control center** button at the left of the default bar shows CPU and memory use, plus battery charge or uptime. The bar hides readings when space is limited. Wi-Fi and Bluetooth switches use optional `nmcli` and `bluetoothctl` tools. **Even in a nested preview, these switches affect the host and can disconnect devices.** Status reports radio power only.
+The **Control Center** button at the left of the default bar opens Home with the wallpaper, system readings, media, calendar and shortcut cards. Select a sidebar entry, use the switcher below the title or press Tab and Shift+Tab to change pages. Right-click a Wi-Fi, Bluetooth, audio or notification shortcut to open its page. Drag a level slider and release to apply it. Small outputs retain the compact grid.
+
+Open **Settings → Control Center** to change sidebar modes, panel width, shortcut labels, the session button, hidden tabs and shortcut order. The editor uses the original `[control_center]` keys. For example, set the shortcut list to `[{type="audio"}, {type="wifi"}, {type="media"}]`. The wide Home view displays up to six supported shortcuts. An empty list hides them. Weather, Screen Time, recording and clipboard shortcuts are pending.
+
+The default bar shows selected readings. The bar hides readings when space is limited. Wi-Fi and Bluetooth switches use optional `nmcli` and `bluetoothctl` tools. **Even in a nested preview, these switches affect the host and can disconnect devices.** Status reports radio power only.
 
 The sound panel reads speaker and microphone levels with `wpctl` and the default backlight with `brightnessctl`. An unavailable reading appears as a dash. Control changes trigger a brief level indicator after a successful readback. The preview supports `[system.monitor] enabled`, `[osd] hide_delay_ms` and the volume and brightness flags in `[osd.kinds]`.
 
@@ -59,11 +63,11 @@ Use `paw-MAX msg annotate` for a transparent drawing overlay. Press **F** to fre
 
 ## Desktop settings
 
-Use the gear in the bar, open **Control center → Desktop settings** or run `paw-MAX msg settings-open` inside the desktop. Settings opens as a managed Wayland window, floating by default. Drag its header to move it or drag an edge or corner to resize. Minimize it and open Settings again to bring it back. Quick panels keep their own selection and search.
+Use the gear in the bar or Control Center or run `paw-MAX msg settings-open` inside the desktop. Settings opens as a managed Wayland window, floating by default. Drag its header to move it or drag an edge or corner to resize. Minimize it and open Settings again to bring it back. Quick panels keep their own selection and search.
 
 Use the sidebar or Tab to change sections. Type to filter, use the arrow keys to select a row and press Enter to activate it. Escape clears a search or returns from a notification before closing the window. Supported preference edits persist. Quick panel and IPC toggles can be temporary. Hardware changes can outlast the session.
 
-Use `settings-open themes` to go to Appearance. The other section IDs are `settings`, `wallpapers`, `effects`, `bar`, `dock`, `launcher`, `paw2`, `paw2-displays`, `paw2-shortcuts`, `notifications`, `media`, `keyboard`, `power` and `system`. Use `settings-open-widget clock` to filter the bar editor. The commands `settings-toggle` and `settings-close` apply to this window. The `status` response reports its presence in `settings` and the active quick panel in `panel`.
+Use `settings-open themes` to go to Appearance. The other section IDs are `settings`, `control-center`, `wallpapers`, `effects`, `bar`, `dock`, `launcher`, `paw2`, `paw2-displays`, `paw2-shortcuts`, `notifications`, `media`, `keyboard`, `power` and `system`. Use `settings-open-widget clock` to filter the bar editor. The commands `settings-toggle` and `settings-close` apply to this window. The `status` response reports its presence in `settings` and the active quick panel in `panel`.
 
 Shell changes go to `$XDG_STATE_HOME/paw2-shell/settings.toml` (normally under `~/.local/state`). Compositor edits write the affected configuration groups to `$XDG_CONFIG_HOME/paw2/config.d/shell.toml`. These generated files can override earlier settings in the same groups. They preserve unrelated values but rewrite formatting and comments. Keep a backup before using your daily profile.
 
@@ -85,7 +89,7 @@ Saving validates the configuration and rewrites the bindings section in `$XDG_CO
 ## Compatibility
 
 - The local `./target/release/paw-MAX` starts a direct session. `paw-MAX compositor` excludes the built-in shell. Both accept `--nested [COMMAND ...]`. The desktop supervises its foreground shell child and retries three times after rapid failures. See `src/main.rs:50` and `src/main.rs:637`.
-- The compositor retains its existing configuration and drop-ins. The shell reads sorted TOML files under the shell config directory and applies state overrides last. It watches for edits and keeps the last working settings on parse failure. See `src/shell/settings.rs:99` and `src/shell/mod.rs:210`.
+- The compositor retains its existing configuration and drop-ins. The shell reads sorted TOML files under the shell config directory and applies state overrides last. It watches for edits and keeps the last working settings on parse failure. See `src/shell/settings.rs:100` and `src/shell/mod.rs:210`.
 - Use `paw-MAX config validate [PATH]` for TOML syntax and the supported subset of settings. Unknown legacy keys remain untouched. Use `paw-MAX config export merged` for combined values or `full` to include supported defaults. Generate completions with `paw-MAX completions bash`, `fish` or `zsh`. **System** supports manual sunrise and sunset or a local calculation from coordinates for night light and automatic color mode. Gamma control depends on backend support.
 - Keep existing clipboard allowlists unchanged. This preview has no clipboard history service. Never grant the whole executable extra access simply to restore the old shell path.
 - See [port status](docs/PORT.md) for the legacy command and test inventory. Keep the original shell for features marked pending.

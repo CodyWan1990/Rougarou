@@ -15,7 +15,7 @@ impl OutputHandler for Shell{
     fn output_destroyed(&mut self,_:&Connection,_:&QueueHandle<Self>,o:WlOutput){
         self.surfaces.retain(|s|s.output!=o);
         self.update_light();
-        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.preview=None}
+        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.preview=None;self.status.drag=None;self.status.slide=0}
     }
 }
 impl CompositorHandler for Shell{
@@ -38,7 +38,7 @@ impl CompositorHandler for Shell{
 impl LayerShellHandler for Shell{
     fn closed(&mut self,_:&Connection,_:&QueueHandle<Self>,l:&LayerSurface){
         self.surfaces.retain(|s|&s.layer!=l);
-        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.preview=None}
+        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.preview=None;self.status.drag=None;self.status.slide=0}
     }
     fn configure(&mut self,_:&Connection,_:&QueueHandle<Self>,l:&LayerSurface,c:LayerSurfaceConfigure,_:u32){
         if let Some(s)=self.surfaces.iter_mut().find(|s|&s.layer==l){
@@ -117,6 +117,10 @@ pub(super) fn scroll_steps(remainder: &mut f64, axis: AxisScroll) -> isize {
     steps
 }
 
+fn slider_value(hit:&ui::Hit,x:f64)->i32 {
+    ((x-hit.x as f64)*100. / hit.w.max(1) as f64).round().clamp(0.,100.) as i32
+}
+
 impl PointerHandler for Shell {
     fn pointer_frame(&mut self, conn: &Connection, _: &QueueHandle<Self>, pointer: &WlPointer, events: &[PointerEvent]) {
         for event in events {
@@ -132,6 +136,25 @@ impl PointerHandler for Shell {
                 preview.pointer((x as i32,y as i32),&event.kind);
                 s.dirty=true;
                 continue;
+            }
+            if s.kind==Kind::Panel && let Some((i,_))=self.status.drag {
+                if let Some(track)=s.hits.iter().find(|h|matches!(h.action,ui::Action::Slider(n) if n==i)) {
+                    let value=slider_value(track,x);
+                    s.dirty=true;
+                    match event.kind {
+                        PointerEventKind::Motion {..} => self.status.drag=Some((i,value)),
+                        PointerEventKind::Release {button:0x110,..} => {
+                            self.status.drag=None;
+                            let cmd=["volume-set","mic-volume-set","brightness-set"][i];
+                            let reply=self.message(&format!("{cmd} {value}%"));
+                            if reply.starts_with("error:") { self.notify("Controls".into(),reply); }
+                        }
+                        PointerEventKind::Leave {..} => self.status.drag=None,
+                        _=>()
+                    }
+                    continue;
+                }
+                self.status.drag=None;
             }
             let hit = s.hits.iter().find(|h| h.contains(x as i32, y as i32));
             match event.kind {
@@ -149,7 +172,7 @@ impl PointerHandler for Shell {
                     }
                 }
                 PointerEventKind::Motion { .. } if s.kind == Kind::Panel && self.panel.as_deref() != Some("calendar") => {
-                    let row = s.hits.iter().filter(|h| !matches!(h.action, ui::Action::Close | ui::Action::Back | ui::Action::Provider(_) | ui::Action::Page(_)))
+                    let row = s.hits.iter().filter(|h| !matches!(h.action, ui::Action::Tab(_) | ui::Action::Slider(_) | ui::Action::Close | ui::Action::Back | ui::Action::Provider(_) | ui::Action::Page(_)))
                         .position(|h| h.contains(x as i32, y as i32));
                     if let Some(row) = row {
                         let page = ui::page_size(self.panel.as_deref().unwrap_or_default(),s.size);
@@ -166,6 +189,9 @@ impl PointerHandler for Shell {
                         self.scroll_panel(steps);
                     }
                 }
+                PointerEventKind::Press {button:0x111,..} if s.kind==Kind::Panel && self.panel.as_deref()==Some("control-center") => {
+                    if let Some(action)=hit.and_then(|h|center::secondary(&h.action)) { self.activate(action,None); }
+                }
                 PointerEventKind::Press { button:0x111,.. } if s.kind == Kind::Dock => {
                     let index = ((x as i32)-82).div_euclid(dock::STEP);
                     if index < 0 || hit.is_none() { continue; }
@@ -181,7 +207,10 @@ impl PointerHandler for Shell {
                 }
                 PointerEventKind::Press { button: 0x110, serial, .. } => {
                     self.clipboard.serial = Some(serial);
-                    if let Some(hit) = hit {
+                    if let Some(track @ ui::Hit {action:ui::Action::Slider(i),..})=hit {
+                        self.status.drag=Some((*i,slider_value(track,x)));
+                        s.dirty=true;
+                    } else if let Some(hit) = hit {
                         let action = hit.action.clone();
                         let output = s.output.clone();
                         self.activate(action, Some(output));
@@ -217,3 +246,15 @@ delegate_shm!(Shell);
 delegate_pointer!(Shell);
 delegate_seat!(Shell);
 delegate_registry!(Shell);
+
+#[test]
+fn dragging_past_slider_edges_clamps_and_previews_only_that_device() {
+    let track=ui::Hit{x:180,y:80,w:200,h:36,action:ui::Action::Slider(1)};
+    assert_eq!(slider_value(&track,0.),0);
+    assert_eq!(slider_value(&track,305.),63);
+    assert_eq!(slider_value(&track,500.),100);
+    let mut status=Status::default();
+    status.drag=Some((1,63));
+    assert_eq!(status.tiles(true).map(|(_,level)|level),[None,Some(63),None]);
+    assert!(status.levels[1].is_none());
+}

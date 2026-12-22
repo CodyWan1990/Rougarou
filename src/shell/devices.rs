@@ -24,7 +24,7 @@ impl Panel {
         match name {
             "power" => Some(Self::Power),
             "keyboard" => Some(Self::Keyboard),
-            "media" => Some(Self::Media),
+            "media" | "control-center" => Some(Self::Media),
             _ => None,
         }
     }
@@ -228,11 +228,12 @@ impl Shell {
                     if title.is_empty() { name } else { format!("{name}   {title}") }
                 }
                 Err(e) => {
+                    if panel==Panel::Media && job.probe { self.status.player.clear(); }
                     if !job.probe { self.notify(panel.title().into(), e.clone()); }
                     e
                 }
             };
-            if self.panel.as_deref().and_then(Panel::for_panel) == Some(panel)
+            if self.panel.as_deref()==Some("control-center") || self.panel.as_deref().and_then(Panel::for_panel) == Some(panel)
                 || self.preferences.as_ref().and_then(|w| w.device()) == Some(panel) { self.redraw(); }
         }
     }

@@ -10,7 +10,7 @@ Preview means at least one implementation path exists. Full behavioral compatibi
 | Shell | Per-output layers, integer scaling, keyboard and pointer, shared-memory rendering, panel and toast transitions | Fractional scaling, accessibility, animation timing, GPU shell rendering and hotplug verification |
 | Bar and dock | Configurable lanes and styles, top or bottom placement, workspace alerts, auto-hide, grouped apps, pin and window menus | Vertical bars, multiple bars per output, tray, drag and drop, overflow scrolling and remaining widgets |
 | Launcher | GIO apps, PNG and SVG icons, grid and list, search, pins, calculator, emoji, windows, wallpapers, session, settings, dmenu | Remaining providers and options, held-modifier switching, thumbnails |
-| Controls | Managed Settings window with 15 sections, persistent shell and compositor editors, hardware levels, radio switches, media, power profiles, calendar | Remaining options, network selection, Bluetooth pairing, weather, calendar sync and reminders, native MPRIS integration |
+| Controls | Seven Control Center groups with ten pages, animated switching, level sliders, configurable shortcuts and sidebar, managed Settings window with 16 sections, persistent shell and compositor editors, hardware levels, radio switches, media, power profiles, calendar | Remaining options, Screen Time, album art, network selection, Bluetooth pairing, weather, calendar sync and reminders, native MPRIS integration |
 | Keyboard & Shortcuts | Recording, manual entry, reset, conflict checks, persistent bindings, app picker, custom commands and supported shell actions | Additional shell actions, exact shortcut editor layout, live Wayland verification |
 | Notifications | Direct-session D-Bus service, actions, IPC toasts, DND, indicators and 50 recent messages in memory | Live interoperability, persistent history, rich content and per-monitor placement |
 | Appearance | Asynchronous wallpaper loading, installed image codecs, crossfades, palette swatches, scheduled light and dark, saved builtin themes, template inventory | Custom and generated palettes, preset editor, wallpaper automation, template application and translations |
@@ -23,7 +23,7 @@ Preview means at least one implementation path exists. Full behavioral compatibi
 
 ## Shell commands
 
-Of 118 commands in `paw2-shell/src/cli/schema_msg.h:805`, 101 have at least partial handling. See `src/shell/mod.rs:513`, `src/shell/devices.rs:182`, `src/shell/appearance.rs:127` and `src/shell/status.rs:110`. Scope qualifiers and response formats may differ. No parity claim is implied.
+Of 118 commands in `paw2-shell/src/cli/schema_msg.h:805`, 101 have at least partial handling. See `src/shell/mod.rs:528`, `src/shell/devices.rs:182`, `src/shell/appearance.rs:127` and `src/shell/status.rs:114`. Scope qualifiers and response formats may differ. No parity claim is implied.
 
 | Command | Status |
 | --- | --- |

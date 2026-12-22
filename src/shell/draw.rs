@@ -21,6 +21,7 @@ unsafe extern "C" {
     fn cairo_new_path(c:Ptr);
     fn cairo_arc(c:Ptr,x:f64,y:f64,r:f64,start:f64,end:f64);
     fn cairo_fill(c:Ptr);
+    fn cairo_clip(c:Ptr);
     fn cairo_move_to(c:Ptr,x:f64,y:f64);
     fn cairo_line_to(c:Ptr,x:f64,y:f64);
     fn cairo_set_line_cap(c:Ptr,style:i32);
@@ -47,6 +48,7 @@ unsafe extern "C" {
     fn pango_layout_set_text(l:Ptr,s:*const c_char,len:i32);
     fn pango_layout_set_height(l:Ptr,h:i32);
     fn pango_layout_set_width(l:Ptr,w:i32);
+    fn pango_layout_set_alignment(l:Ptr,alignment:i32);
     fn pango_layout_set_ellipsize(l:Ptr,mode:i32);
     fn pango_layout_set_single_paragraph_mode(l:Ptr,on:i32);
     fn pango_font_description_from_string(s:*const c_char)->Ptr;
@@ -197,13 +199,17 @@ impl Canvas {
     }
     pub fn rect(&self,x:i32,y:i32,w:i32,h:i32,r:i32,color:u32){
         self.color(color);
+        self.rounded_path(x,y,w,h,r);
+        unsafe { cairo_fill(self.ctx); }
+    }
+    fn rounded_path(&self,x:i32,y:i32,w:i32,h:i32,r:i32) {
+        let r=r.min(w/2).min(h/2).max(0);
         let q=std::f64::consts::FRAC_PI_2;
         unsafe{
             cairo_new_path(self.ctx);
             for (i,(a,b)) in [(x+w-r,y+r),(x+w-r,y+h-r),(x+r,y+h-r),(x+r,y+r)].into_iter().enumerate(){
                 cairo_arc(self.ctx,a as f64,b as f64,r as f64,(i as f64-1.)*q,i as f64*q);
             }
-            cairo_fill(self.ctx);
         }
     }
     pub fn text(&self,x:i32,y:i32,w:i32,s:&str,color:u32){
@@ -215,6 +221,11 @@ impl Canvas {
             pango_layout_set_text(self.layout,s.as_ptr().cast(),s.len() as i32);
             pango_cairo_show_layout(self.ctx,self.layout);
         }
+    }
+    pub fn centered(&self,x:i32,y:i32,w:i32,text:&str,color:u32) {
+        unsafe {pango_layout_set_alignment(self.layout,1);}
+        self.text(x,y,w,text,color);
+        unsafe {pango_layout_set_alignment(self.layout,0);}
     }
     pub fn heading(&self, x:i32, y:i32, w:i32, text:&str, color:u32) {
         unsafe {
@@ -272,6 +283,18 @@ impl Canvas {
             cairo_restore(self.ctx);
         }
     }
+    pub fn slide(&self,x:i32,y:i32,w:i32,offset:i32,opacity:f64,draw:impl FnOnce()) {
+        if offset==0 { draw(); return; }
+        unsafe {
+            cairo_save(self.ctx);
+            self.rounded_path(x,y,w,self.h-y,0);
+            cairo_clip(self.ctx);
+            cairo_translate(self.ctx,offset.into(),0.);
+            self.transition(opacity,draw);
+            cairo_restore(self.ctx);
+        }
+    }
+
     pub fn transition(&self, opacity:f64, draw:impl FnOnce()) {
         if opacity >= 1. { draw(); return; }
         unsafe { cairo_push_group(self.ctx); }
@@ -283,14 +306,23 @@ impl Canvas {
     }
 
     pub fn background(&self, image:&super::wallpaper::Image, alpha:f64) {
+        self.image_area(image,0,0,self.w,self.h,0,alpha);
+    }
+
+    pub fn image_area(&self, image:&super::wallpaper::Image, x:i32,y:i32,width:i32,height:i32,r:i32,alpha:f64) {
         let (w,h) = (image.w as f64,image.h as f64);
-        let scale = (self.w as f64/w).max(self.h as f64/h);
+        let scale = (width as f64/w).max(height as f64/h);
         // The borrowed pixels are only a source, released before this function returns.
         unsafe {
             let surface = cairo_image_surface_create_for_data(image.pixels.as_ptr().cast_mut().cast(),0,image.w,image.h,image.w*4);
             cairo_save(self.ctx);
+            if r>0 {
+                self.rounded_path(x,y,width,height,r);
+                cairo_clip(self.ctx);
+            }
+            cairo_translate(self.ctx,x.into(),y.into());
             cairo_scale(self.ctx,scale,scale);
-            cairo_set_source_surface(self.ctx,surface,(self.w as f64/scale-w)/2.,(self.h as f64/scale-h)/2.);
+            cairo_set_source_surface(self.ctx,surface,(width as f64/scale-w)/2.,(height as f64/scale-h)/2.);
             cairo_paint_with_alpha(self.ctx,alpha);
             cairo_restore(self.ctx);
             cairo_surface_destroy(surface);

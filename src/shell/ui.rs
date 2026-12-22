@@ -10,6 +10,7 @@ pub fn page_size(panel: &str, size: (u32,u32)) -> usize {
 
 #[derive(Clone)]
 pub enum Action{
+    Tab(&'static str), Slider(usize),
     Provider(&'static str), Invoke(Option<usize>), Pin(String), Session(&'static str), Confirm(&'static str),
     Copy(String), Shortcut(usize), Field(usize),
     Run(String, Option<[u32; 3]>), Read(String, String), Back, Page(isize),
@@ -92,6 +93,7 @@ pub(super) fn rows(panel:&str,query:&str,apps:&[App],state:&Value,menu:Option<&m
                 ("System, indicators and night light".into(), Action::Open("system")),
                 ("Notifications".into(), Action::Open("notifications")),
                 ("Top bar".into(), Action::Open("bar")),
+                ("Control Center".into(),Action::Open("control-center")),
                 ("Media player".into(), Action::Open("media")),
                 ("Keyboard & Shortcuts · Keybinds".into(), Action::Open("paw2-shortcuts")),
                 ("Keyboard backlight".into(), Action::Open("keyboard")),
@@ -149,6 +151,25 @@ pub(super) fn rows(panel:&str,query:&str,apps:&[App],state:&Value,menu:Option<&m
             ("Performance".into(), Action::Message("power-set performance")),
             ("Next available profile".into(), Action::Message("power-cycle next")),
         ]),
+        "network" | "bluetooth" => {
+            let radio=if panel=="network" {Radio::Wifi} else {Radio::Bluetooth};
+            let i=radio as usize;
+            let state=if status.switching[i] {"Changing…"} else {match status.radios[i] {
+                Some(true)=>"On",Some(false)=>"Off",None=>"Unavailable",
+            }};
+            rows.push((format!("{}    {state}",radio.name()),Action::Toggle(radio)));
+        }
+        "monitor" => rows.extend([
+            ("Increase brightness".into(),Action::Message("brightness-up")),
+            ("Decrease brightness".into(),Action::Message("brightness-down")),
+            ("Toggle night light".into(),Action::Message("nightlight-force-toggle")),
+            ("Display settings".into(),Action::Open("paw2-displays")),
+        ]),
+        "system" => rows.extend([
+            ("Keep awake".into(),Action::Message("caffeine-toggle")),
+            ("Desktop settings".into(),Action::Open("settings")),
+            ("Session actions".into(),Action::Open("session")),
+        ]),
         "sound"=>rows.extend([
             ("Volume up".into(),Action::Message("volume-up")),
             ("Volume down".into(),Action::Message("volume-down")),
@@ -177,6 +198,9 @@ pub(super) fn rows(panel:&str,query:&str,apps:&[App],state:&Value,menu:Option<&m
 impl Shell{
     pub fn activate(&mut self,action:Action,output:Option<WlOutput>){
         match action{
+            Action::Tab(id) if center::tab(id).is_some() => self.switch_tab(id),
+            Action::Tab(id) => self.open(id,"",output),
+            Action::Slider(_) => (),
             Action::Provider(prefix) => {
                 self.query = prefix.into();
                 self.selected = 0;
@@ -201,7 +225,9 @@ impl Shell{
             Action::Shortcut(index) => self.edit_shortcut(index),
             Action::Open(page) if self.panel.as_deref() == Some("launcher")
                 && self.query.split_whitespace().next().is_some_and(|p|p.eq_ignore_ascii_case("/settings")) => self.open_preferences(page),
-            Action::Open("paw2-shortcuts") => self.open_preferences("paw2-shortcuts"),
+            Action::Open(page @ ("paw2-shortcuts"|"paw2-displays")) => self.open_preferences(page),
+            Action::Open(page) if self.panel.as_deref().and_then(center::tab).is_some()
+                && center::tab(page).is_some() && self.panel.as_deref()!=Some(page) => self.switch_tab(page),
             Action::Open(name)=>if self.panel.as_deref()==Some(name){self.close()}else{self.open(name,"",output)},
             Action::Close=>self.close(),
             Action::Back => {
@@ -267,6 +293,12 @@ impl Shell{
     pub fn key(&mut self,key:xkb::Keysym,text:String){
         if self.capture.preview.is_some() { self.capture_key(key); return; }
         let Some(panel)=self.panel.as_deref() else{return};
+        if matches!(key,xkb::Keysym::Tab|xkb::Keysym::ISO_Left_Tab)
+            && self.surfaces.iter().any(|s|s.kind==Kind::Panel && center::wide(s.size.0 as i32,s.size.1 as i32))
+            && let Some(next)=center::cycle(panel,key==xkb::Keysym::ISO_Left_Tab,&self.settings) {
+            self.switch_tab(next);
+            return;
+        }
         if panel == "calendar" {
             match key {
                 xkb::Keysym::Left | xkb::Keysym::Page_Up => self.activate(Action::Month(-1), None),
@@ -277,11 +309,15 @@ impl Shell{
             }
             return;
         }
-        let choices=rows(panel,&self.query,&self.apps,&self.snapshot,self.menu.as_ref().map(|(menu,_)|menu),&self.status);
+        let wide=panel=="control-center" && self.surfaces.iter().any(|s|s.kind==Kind::Panel && center::wide(s.size.0 as i32,s.size.1 as i32));
+        let choices=if wide {center::shortcuts(&self.settings,&self.status)} else {
+            rows(panel,&self.query,&self.apps,&self.snapshot,self.menu.as_ref().map(|(menu,_)|menu),&self.status)
+        };
         match key{
             xkb::Keysym::Escape=>self.close(),
             xkb::Keysym::Left | xkb::Keysym::Right | xkb::Keysym::Up | xkb::Keysym::Down if panel == "control-center" => {
-                self.selected = grid_move(self.selected, key, choices.len());
+                self.selected = if wide && choices.len()<=2 {self.selected ^ usize::from(choices.len()==2)}
+                    else {grid_move(self.selected, key, choices.len())};
             }
             xkb::Keysym::Left | xkb::Keysym::Right | xkb::Keysym::Up | xkb::Keysym::Down
                 if panel=="launcher" && self.settings.launcher_grid &&
@@ -347,6 +383,8 @@ pub(super) fn symbol(action: &Action) -> Option<char> {
         Action::Open("windows") => '\u{eb2d}',
         Action::Open("settings") => '\u{eb20}',
         Action::Message("notification-dnd-toggle") => '\u{ece9}',
+        Action::Message("caffeine-toggle") => '\u{ef0e}',
+        Action::Message("nightlight-toggle") => '\u{eaf8}',
         Action::Message("volume-down") => '\u{eb4f}',
         Action::Message("volume-mute") => '\u{eb50}',
         Action::Message("mic-mute") => '\u{eaf0}',
@@ -378,6 +416,18 @@ pub(super) fn current(action: &Action, label: &str, settings: &Settings, status:
 }
 
 fn grid_move(selected: usize, key: xkb::Keysym, count: usize) -> usize {
+    if count==0 {return 0;}
+    let selected=selected.min(count-1);
+    if count%2==1 {
+        return match key {
+            xkb::Keysym::Left|xkb::Keysym::Right=>(selected^1).min(count-1),
+            xkb::Keysym::Up if selected<2=>(count-1).saturating_sub(selected),
+            xkb::Keysym::Up=>selected-2,
+            xkb::Keysym::Down if selected+2>=count=>selected%2,
+            xkb::Keysym::Down=>selected+2,
+            _=>selected,
+        };
+    }
     match key {
         xkb::Keysym::Left | xkb::Keysym::Right => selected ^ 1,
         xkb::Keysym::Up => (selected + count - 2) % count,
@@ -576,20 +626,8 @@ pub fn draw(c:&Canvas,kind:Kind,name:&str,settings:&Settings,state:&Value,apps:&
                 button(c.w - 198, 12, 86, 34, "Today", false, Action::Month(0));
                 button(c.w - 106, 12, 40, 34, "›", false, Action::Month(1));
                 button(c.w - 54, 12, 38, 34, "×", false, Action::Close);
-                let cell = (c.w - 32) / 7;
-                let row = ((c.h - 128) / 6).clamp(20, 46);
-                for (i, day) in ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].iter().enumerate() {
-                    c.text(16 + i as i32 * cell + cell/2 - 14, 67, cell, day, muted);
-                }
-                for day in 1..=month.days {
-                    let index = month.first + day - 1;
-                    let x = 16 + index % 7 * cell + cell/2;
-                    let y = 98 + index / 7 * row;
-                    let today = month.today == Some(day);
-                    if today { c.rect(x - 18, y, 36, row-2, 9, accent); }
-                    let color = if today { settings.color("mOnPrimary", 0xff14243a) } else { fg };
-                    c.text(x - if day < 10 {4} else {8}, y + (row-20)/2, 30, &day.to_string(), color);
-                }
+                month.grid(c,16,67,c.w-32,((c.h-128)/6).clamp(20,46),
+                    [fg,muted,accent,settings.color("mOnPrimary",0xff14243a)]);
                 c.text(24, c.h - 29, c.w - 48, "← →   Month       Home   Today       Esc   Close", muted);
                 return;
             }
@@ -603,6 +641,7 @@ pub fn draw(c:&Canvas,kind:Kind,name:&str,settings:&Settings,state:&Value,apps:&
                 return;
             }
             let title=match panel{
+                "monitor"=>"Monitor", "system"=>"System", "bluetooth"=>"Bluetooth", "network"=>"Network",
                 "dock-context"=>"Application actions", "session"=>"Session", "confirm-session"=>"Confirm session action",
                 "themes"=>"Search themes and palettes", "wallpapers"=>"Search wallpapers",
                 "notifications"=>"Notifications", "bar"=>"Top bar","dmenu"=>menu.map_or("Choose",|m|m.prompt.as_str()),"settings"=>"Search desktop settings","launcher"=>"Search apps    /calc    /emo    /win    /wall    /settings","windows"=>"Windows","sound"=>"Sound, brightness and media",_=>"Control center"};
@@ -610,7 +649,7 @@ pub fn draw(c:&Canvas,kind:Kind,name:&str,settings:&Settings,state:&Value,apps:&
                 button(16, 12, 38, 34, "‹", false, Action::Back);
                 66
             } else { 24 };
-            if let Some(device) = devices::Panel::for_panel(panel) {
+            if let Some(device) = devices::Panel::for_panel(panel).filter(|_|panel!="control-center") {
                 let value = &status.devices[device as usize];
                 c.text(left, 10, c.w - left - 68, device.title(), fg);
                 c.text(left, 31, c.w - left - 68, if value.is_empty() { "Checking…" } else { value }, accent);
@@ -849,6 +888,13 @@ fn control_center_grid_keeps_all_actions_visible_and_navigable() {
     status.radios = [Some(true), None];
     let list = rows("control-center", "", &[], &Value::Null, None, &status);
     assert_eq!(list.len(), page_size("control-center",(480,408)));
+    for n in 0..=6 {
+        for i in 0..n.max(1) {
+            for key in [xkb::Keysym::Left,xkb::Keysym::Right,xkb::Keysym::Up,xkb::Keysym::Down] {
+                assert!(grid_move(i,key,n)<n.max(1));
+            }
+        }
+    }
     assert_eq!(grid_move(0, xkb::Keysym::Down, list.len()), 2);
     assert_eq!(grid_move(2, xkb::Keysym::Right, list.len()), 3);
     assert_eq!(grid_move(1, xkb::Keysym::Up, list.len()), 9);

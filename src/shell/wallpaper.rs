@@ -92,6 +92,10 @@ impl Background {
         changed
     }
 
+    pub fn card(&self,c:&Canvas,x:i32,y:i32,w:i32,h:i32) {
+        if let Some(image)=&self.current { c.image_area(image,x,y,w,h,18,1.); }
+    }
+
     pub fn draw(&self, c:&Canvas, duration:u64) -> bool {
         let Some(image) = &self.current else { return false };
         let mut alpha = 1.;

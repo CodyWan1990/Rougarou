@@ -93,7 +93,7 @@ fn initial_size(bounds: Option<(u32, u32)>) -> (u32, u32) {
 const FILTERS: &[&str] = &["All", "Windows", "Spaces", "Shell", "Apps"];
 const SECTIONS: &[(&str, &str)] = &[
     ("settings", "Overview"), ("themes", "Appearance"), ("wallpapers", "Wallpapers"),
-    ("effects", "Effects"), ("bar", "Top bar"), ("dock", "Dock"), ("launcher", "Launcher"),
+    ("effects", "Effects"), ("bar", "Top bar"), ("control-center","Control Center"), ("dock", "Dock"), ("launcher", "Launcher"),
     ("paw2", "Compositor"), ("paw2-displays", "Displays"), ("paw2-shortcuts", "Keyboard & Shortcuts"),
     ("notifications", "Notifications"), ("media", "Media player"),
     ("keyboard", "Keyboard backlight"), ("power", "Power profiles"), ("system", "System"),
@@ -168,7 +168,7 @@ impl View {
                 ("On-screen indicators".into(), Action::Message("osd-toggle")),
                 ("Reload settings from disk".into(), Action::Message("config-reload")),
             ],
-            "effects" | "paw2" | "paw2-displays" | "dock" | "launcher" | "system" => vec![],
+            "effects" | "paw2" | "paw2-displays" | "control-center" | "dock" | "launcher" | "system" => vec![],
             page => ui::rows(page, "", &[], &Value::Null, None, status),
         };
         items.extend(self.fields.iter().enumerate().map(|(index, f)| (f.label.clone(), Action::Field(index))));
@@ -548,6 +548,9 @@ impl Shell {
             text = if text == "top" { "bottom" } else { "top" }.into();
         }
         if field.key == "shell.launcher.layout" { text = if text == "simple" { "full" } else { "simple" }.into(); }
+        if matches!(field.key.as_str(),"control_center.sidebar"|"control_center.sidebar_section") {
+            text=match text.as_str() {"full"=>"compact","compact"=>"none",_=>"full"}.into();
+        }
         let immediate = text != field.text();
         w.view.draft = Some(fields::Draft { index, text, error: String::new() });
         w.dirty = true;

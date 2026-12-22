@@ -3,6 +3,7 @@ use toml::Value;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
+    pub center: super::center::Config,
     pub themes: super::appearance::Themes,
     pub palette_name: String,
     pub wall_dirs: [Option<PathBuf>; 3],
@@ -145,7 +146,7 @@ pub fn export(full: bool) -> super::Result<String> {
     if full {
         let mut defaults = Settings::from_values(&doc)?;
         if user.get("bar").and_then(|b|b.get("default")).is_some() { defaults.bar_id="bar.default".into(); }
-        for page in ["dock","bar","launcher","system","notifications"] {
+        for page in ["dock","bar","launcher","control-center","system","notifications"] {
             for field in super::fields::shell(page,&defaults) {
                 if field.value.is_some() && !field.key.starts_with("widget.") {
                     crate::config::editor::set(&mut doc,&field.key,field.value)?;
@@ -224,6 +225,7 @@ impl Settings {
         };
         let volume = flag("osd.kinds.volume", true)?;
         let mut settings = Self {
+            center: super::center::Config::read(get("control_center"))?,
             themes: Default::default(),
             lanes, widgets: get("widget").and_then(Value::as_table).cloned().unwrap_or_default(),
             bar_id: bar.into(),
