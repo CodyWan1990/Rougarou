@@ -43,7 +43,9 @@ pub fn init(
     output.change_current_state(
         Some(mode),
         Some(Transform::Flipped180),
-        None,
+        // For checking fractional layouts without the hardware; see tools/ui-compare.sh.
+        std::env::var("PAW_MAX_NESTED_SCALE").ok().and_then(|s| s.parse().ok())
+            .filter(|s| (0.5..=4.0).contains(s)).map(smithay::output::Scale::Fractional),
         Some((0, 0).into()),
     );
     output.set_preferred(mode);

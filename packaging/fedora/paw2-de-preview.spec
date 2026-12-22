@@ -26,14 +26,17 @@ BuildRequires:  cairo-devel
 BuildRequires:  librsvg2-devel
 BuildRequires:  gdk-pixbuf2-devel
 BuildRequires:  pango-devel
+BuildRequires:  harfbuzz-devel
 BuildRequires:  glib2-devel
 Requires:       xorg-x11-server-Xwayland
 Recommends:     wireplumber
 Recommends:     brightnessctl
 Suggests:       NetworkManager
 Suggests:       bluez
-Recommends:     playerctl
-Suggests:       /usr/bin/powerprofilesctl
+Recommends:     /usr/bin/pactl
+Recommends:     /usr/bin/pw-record
+Recommends:     /usr/bin/curl
+Suggests:       upower
 Suggests:       kitty
 
 %description

@@ -3,9 +3,12 @@ use std::{ffi::{CString, c_char, c_void}, path::{Path,PathBuf}, thread::JoinHand
 
 type Ptr = *mut c_void;
 #[link(name="gdk_pixbuf-2.0")]
+#[link(name="gio-2.0")]
 unsafe extern "C" {
     fn gdk_pixbuf_get_file_info(file:*const c_char, w:*mut i32, h:*mut i32) -> Ptr;
     fn gdk_pixbuf_new_from_file(file:*const c_char, error:*mut Ptr) -> Ptr;
+    fn g_memory_input_stream_new_from_data(data:*const c_void, len:isize, destroy:Ptr) -> Ptr;
+    fn gdk_pixbuf_new_from_stream(stream:Ptr, cancel:Ptr, error:*mut Ptr) -> Ptr;
     fn gdk_pixbuf_apply_embedded_orientation(image:Ptr) -> Ptr;
     fn gdk_pixbuf_get_width(image:Ptr) -> i32;
     fn gdk_pixbuf_get_height(image:Ptr) -> i32;
@@ -21,7 +24,34 @@ pub struct Image {
     pub h: i32,
 }
 
+fn valid(w:i32,h:i32) -> bool { w>0 && h>0 && w<=32767 && h<=32767 && i64::from(w)*i64::from(h) <= 40_000_000 }
+
 impl Image {
+    /// Decodes an image held in memory.
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        use std::{io::Write, os::fd::{AsRawFd, FromRawFd}};
+        // Sizes are only checked up front for files, so the header is read from an unnamed one.
+        let (mut w, mut h) = (0, 0);
+        unsafe {
+            let fd = libc::memfd_create(c"paw-image".as_ptr(), libc::MFD_CLOEXEC);
+            if fd < 0 { return None; }
+            let mut file = std::fs::File::from_raw_fd(fd);
+            file.write_all(data).ok()?;
+            let path = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()?;
+            // Cairo reads the usual clipboard format itself, without starting a loader process.
+            if data.starts_with(b"\x89PNG") {
+                let side = |at: usize| Some(i32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?));
+                return if valid(side(16)?, side(20)?) { draw::png_pixels(&path) } else { None };
+            }
+            if gdk_pixbuf_get_file_info(path.as_ptr(),&mut w,&mut h).is_null() || !valid(w,h) { return None; }
+            // The stream borrows `data`, and ends before this returns.
+            let stream = g_memory_input_stream_new_from_data(data.as_ptr().cast(), data.len() as isize, std::ptr::null_mut());
+            let raw = gdk_pixbuf_new_from_stream(stream,std::ptr::null_mut(),std::ptr::null_mut());
+            g_object_unref(stream);
+            Self::from_pixbuf(raw)
+        }
+    }
+
     pub fn load(path: &Path) -> Option<Self> {
         let file = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
         if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("png")) {
@@ -29,10 +59,15 @@ impl Image {
         }
         let mut w = 0;
         let mut h = 0;
-        let valid = |w:i32,h:i32| w>0 && h>0 && w<=32767 && h<=32767 && i64::from(w)*i64::from(h) <= 40_000_000;
         unsafe {
             if gdk_pixbuf_get_file_info(file.as_ptr(),&mut w,&mut h).is_null() || !valid(w,h) { return None; }
-            let raw = gdk_pixbuf_new_from_file(file.as_ptr(),std::ptr::null_mut());
+            Self::from_pixbuf(gdk_pixbuf_new_from_file(file.as_ptr(),std::ptr::null_mut()))
+        }
+    }
+
+    /// Takes over a decoded pixbuf, which may be null.
+    unsafe fn from_pixbuf(raw: Ptr) -> Option<Self> {
+        unsafe {
             if raw.is_null() { return None; }
             let image = gdk_pixbuf_apply_embedded_orientation(raw);
             g_object_unref(raw);
@@ -92,8 +127,9 @@ impl Background {
         changed
     }
 
-    pub fn card(&self,c:&Canvas,x:i32,y:i32,w:i32,h:i32) {
-        if let Some(image)=&self.current { c.image_area(image,x,y,w,h,18,1.); }
+    pub fn card(&self,c:&Canvas,rect:draw::Rect) {
+        let [x,y,w,h]=rect.map(|n|n.round() as i32);
+        if let Some(image)=&self.current { c.image_area(image,x,y,w,h,0,1.); }
     }
 
     pub fn draw(&self, c:&Canvas, duration:u64) -> bool {

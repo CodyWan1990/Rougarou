@@ -1,0 +1,335 @@
+//! Bar, dock and shadow settings, with the defaults of the original's `config_types.h`.
+use serde::{Deserialize, de::DeserializeOwned};
+use toml::{Table, Value};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Edge { #[default] Top, Bottom, Left, Right }
+
+impl Edge {
+    pub fn vertical(self) -> bool { matches!(self, Self::Left | Self::Right) }
+    pub fn name(self) -> &'static str {
+        match self { Self::Top => "top", Self::Bottom => "bottom", Self::Left => "left", Self::Right => "right" }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Shadow { pub direction: String, pub alpha: f64, pub size: f64 }
+
+impl Default for Shadow {
+    fn default() -> Self { Self { direction: "down_right".into(), alpha: 1., size: 12. } }
+}
+
+impl Shadow {
+    pub fn offset(&self) -> (f64, f64) {
+        let has = |word| self.direction.split(['_', '-']).any(|part| part == word);
+        let axis = |minus, plus| if has(minus) { -2. } else if has(plus) { 2. } else { 0. };
+        (axis("left", "right"), axis("up", "down"))
+    }
+
+    /// Room a surface needs around its body: left, top, right, bottom.
+    pub fn bleed(&self) -> [f64; 4] {
+        if self.size <= 0. { return [0.; 4]; }
+        let (x, y) = self.offset();
+        [self.size + (-x).max(0.), self.size + (-y).max(0.), self.size + x.max(0.), self.size + y.max(0.)]
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Bar {
+    pub enabled: bool,
+    pub position: Edge,
+    pub thickness: f64,
+    pub background_opacity: f64,
+    pub border: String,
+    pub border_width: f64,
+    pub radius: f64,
+    pub radius_top_left: Option<f64>,
+    pub radius_top_right: Option<f64>,
+    pub radius_bottom_left: Option<f64>,
+    pub radius_bottom_right: Option<f64>,
+    pub margin_ends: f64,
+    pub margin_edge: f64,
+    pub margin_opposite_edge: f64,
+    /// How far an attached panel reaches over the bar.
+    pub panel_overlap: f64,
+    pub padding: f64,
+    pub widget_spacing: f64,
+    pub shadow: bool,
+    pub capsule_thickness: f64,
+    pub scale: f64,
+    pub font_scale: f64,
+    pub font_weight: i32,
+    pub font_family: String,
+    pub start: Vec<String>,
+    pub center: Vec<String>,
+    pub end: Vec<String>,
+    pub capsule: bool,
+    pub capsule_fill: String,
+    pub capsule_foreground: String,
+    pub color: String,
+    pub icon_color: String,
+    pub capsule_padding: f64,
+    pub capsule_radius: Option<f64>,
+    pub capsule_opacity: f64,
+    pub capsule_border: String,
+    pub capsule_border_width: f64,
+    pub hover_highlight: bool,
+    pub compositor_blur: bool,
+    pub actions: Table,
+}
+
+fn names(list: &[&str]) -> Vec<String> { list.iter().map(|s| (*s).into()).collect() }
+
+impl Default for Bar {
+    fn default() -> Self {
+        Self {
+            enabled: true, position: Edge::Top, thickness: 28., background_opacity: 1.,
+            border: "outline".into(), border_width: 0., radius: 0.,
+            radius_top_left: None, radius_top_right: None, radius_bottom_left: None, radius_bottom_right: None,
+            margin_ends: 0., margin_edge: 0., margin_opposite_edge: 0., panel_overlap: 0., padding: 15., widget_spacing: 6.,
+            shadow: true, capsule_thickness: 0.76, scale: 1., font_scale: 1., font_weight: 500,
+            font_family: String::new(),
+            start: names(&["control-center", "workspaces", "paw2_layout", "launcher"]),
+            center: names(&["clock"]),
+            end: names(&["media", "volume", "spacer", "wallpaper", "clipboard", "notifications", "spacer", "tray", "spacer", "session"]),
+            capsule: false, capsule_fill: "surface_variant".into(), capsule_foreground: String::new(),
+            color: String::new(), icon_color: String::new(), capsule_padding: 6., capsule_radius: None,
+            capsule_opacity: 1., capsule_border: String::new(), capsule_border_width: 1., hover_highlight: true,
+            compositor_blur: true, actions: Table::new(),
+        }
+    }
+}
+
+impl Bar {
+    pub fn lanes(&self) -> [&Vec<String>; 3] { [&self.start, &self.center, &self.end] }
+    pub fn radii(&self) -> [f64; 4] {
+        [self.radius_top_left, self.radius_top_right, self.radius_bottom_right, self.radius_bottom_left]
+            .map(|r| r.unwrap_or(self.radius).clamp(0., 80.))
+    }
+    fn clamp(&mut self) {
+        self.thickness = self.thickness.clamp(10., 120.);
+        self.scale = self.scale.clamp(0.5, 4.);
+        self.font_scale = self.font_scale.clamp(0.5, 2.);
+        self.capsule_thickness = self.capsule_thickness.clamp(0.5, 1.);
+        self.capsule_padding = self.capsule_padding.clamp(0., 48.);
+        for n in [&mut self.margin_ends, &mut self.margin_edge, &mut self.margin_opposite_edge,
+            &mut self.padding, &mut self.widget_spacing] { *n = n.clamp(0., 1000.); }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Dock {
+    pub enabled: bool,
+    pub position: Edge,
+    pub active_monitor_only: bool,
+    pub icon_size: f64,
+    pub main_axis_padding: f64,
+    pub cross_axis_padding: f64,
+    pub item_spacing: f64,
+    pub background_opacity: f64,
+    pub border: String,
+    pub border_width: f64,
+    pub radius: f64,
+    pub radius_top_left: Option<f64>,
+    pub radius_top_right: Option<f64>,
+    pub radius_bottom_left: Option<f64>,
+    pub radius_bottom_right: Option<f64>,
+    pub margin_ends: f64,
+    pub margin_edge: f64,
+    pub shadow: bool,
+    pub shadow_size: Option<f64>,
+    pub shadow_opacity: Option<f64>,
+    pub show_running: bool,
+    pub auto_hide: bool,
+    pub smart_auto_hide: bool,
+    pub layer: String,
+    pub reserve_space: bool,
+    pub active_scale: f64,
+    pub inactive_scale: f64,
+    pub magnification: bool,
+    pub magnification_scale: f64,
+    pub active_opacity: f64,
+    pub inactive_opacity: f64,
+    pub show_dots: bool,
+    pub show_instance_count: bool,
+    pub launcher_position: String,
+    pub launcher_icon: String,
+    pub pinned: Vec<String>,
+}
+
+impl Default for Dock {
+    fn default() -> Self {
+        Self {
+            enabled: true, position: Edge::Bottom, active_monitor_only: false, icon_size: 32.,
+            main_axis_padding: 0., cross_axis_padding: 0., item_spacing: 0., background_opacity: 0.5,
+            border: "outline".into(), border_width: 0., radius: 0.,
+            radius_top_left: None, radius_top_right: None, radius_bottom_left: None, radius_bottom_right: None,
+            margin_ends: 0., margin_edge: 15., shadow: true, shadow_size: None, shadow_opacity: None,
+            show_running: true, auto_hide: false, smart_auto_hide: false, layer: "top".into(), reserve_space: true,
+            active_scale: 1., inactive_scale: 0.85, magnification: true, magnification_scale: 1.45,
+            active_opacity: 1., inactive_opacity: 0.85, show_dots: true, show_instance_count: true,
+            launcher_position: "none".into(), launcher_icon: "grid-dots".into(), pinned: names(&["paw2-shell", "kitty"]),
+        }
+    }
+}
+
+impl Dock {
+    pub fn radii(&self) -> [f64; 4] {
+        [self.radius_top_left, self.radius_top_right, self.radius_bottom_right, self.radius_bottom_left]
+            .map(|r| r.unwrap_or(self.radius).clamp(0., 80.))
+    }
+    pub fn hide(&self) -> super::settings::AutoHide {
+        use super::settings::AutoHide::{Off, On, Smart};
+        if self.smart_auto_hide { Smart } else if self.auto_hide { On } else { Off }
+    }
+    fn clamp(&mut self) {
+        self.icon_size = self.icon_size.clamp(16., 128.);
+        self.magnification_scale = self.magnification_scale.clamp(1., 2.5);
+        for n in [&mut self.active_scale, &mut self.inactive_scale] { *n = n.clamp(0.1, 2.); }
+        for n in [&mut self.main_axis_padding, &mut self.cross_axis_padding, &mut self.item_spacing,
+            &mut self.margin_ends, &mut self.margin_edge] { *n = n.clamp(0., 1000.); }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Weather { pub enabled: bool, pub refresh_minutes: i64, pub unit: String }
+
+impl Default for Weather {
+    fn default() -> Self { Self { enabled: true, refresh_minutes: 30, unit: "metric".into() } }
+}
+
+/// The parts of `[shell]` that style popups and panels.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Shell {
+    pub corner_radius_scale: f64,
+    pub popup_shadows: bool,
+    pub popup_borders: bool,
+    pub button_borders: bool,
+    pub show_close_buttons: bool,
+    pub clipboard_enabled: bool,
+    pub clipboard_keep_from_closed_apps: bool,
+    pub clipboard_history_max_entries: usize,
+    pub clipboard_confirm_clear_history: bool,
+    pub clipboard_image_action_command: String,
+    pub card_borders: bool,
+    pub time_format: String,
+    pub date_format: String,
+    pub avatar_path: String,
+    pub show_location: bool,
+    pub screen_time_enabled: bool,
+    pub panel: Panel,
+}
+
+impl Default for Shell {
+    fn default() -> Self {
+        Self {
+            corner_radius_scale: 0., popup_shadows: true, popup_borders: false, button_borders: false, show_close_buttons: true,
+            clipboard_enabled: true, clipboard_keep_from_closed_apps: true, clipboard_history_max_entries: 100,
+            clipboard_confirm_clear_history: true, clipboard_image_action_command: String::new(),
+            card_borders: false, time_format: "{:%H:%M}".into(), date_format: "%A, %x".into(), avatar_path: String::new(),
+            show_location: true, screen_time_enabled: false, panel: Panel::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Panel { pub transparency_mode: String, pub borders: bool, pub border_width: f64, pub shadow: bool, pub list_item_background: bool }
+
+impl Default for Panel {
+    fn default() -> Self { Self { transparency_mode: "solid".into(), borders: true, border_width: 1., shadow: true, list_item_background: false } }
+}
+
+impl Panel {
+    /// Opacity of a floating panel's background.
+    pub fn opacity(&self) -> f64 { match self.transparency_mode.as_str() { "soft" => 0.8, "glass" => 0.55, _ => 1. } }
+    /// Opacity of the cards on a panel attached to a bar of the given opacity.
+    pub fn attached_card(&self, bar: f64) -> f64 {
+        match self.transparency_mode.as_str() { "soft" => (bar + 0.08).clamp(0.82, 0.92), "glass" => (bar + 0.1).clamp(0.62, 0.75), _ => 1. }
+    }
+    /// Opacity of the cards on it.
+    pub fn card(&self) -> f64 { match self.transparency_mode.as_str() { "soft" => 0.88, "glass" => 0.65, _ => 1. } }
+}
+
+/// A table with optional `[….monitor.<connector>]` overrides.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PerOutput<T> { pub base: T, outputs: Vec<(String, T)> }
+
+impl<T: DeserializeOwned + Default> PerOutput<T> {
+    fn read(value: Option<&Value>, fix: impl Fn(&mut T)) -> std::io::Result<Self> {
+        let Some(value) = value else { return Ok(Self::default()) };
+        let mut table = value.as_table().cloned().ok_or_else(|| std::io::Error::other("expected a settings table"))?;
+        let monitors = table.remove("monitor");
+        let parse = |table: Table| -> std::io::Result<T> {
+            let mut out = Value::Table(table).try_into::<T>().map_err(std::io::Error::other)?;
+            fix(&mut out);
+            Ok(out)
+        };
+        let mut outputs = Vec::new();
+        for (name, monitor) in monitors.as_ref().and_then(Value::as_table).into_iter().flatten() {
+            let Some(changes) = monitor.as_table() else { continue };
+            let mut merged = table.clone();
+            merged.extend(changes.clone());
+            // shortcut: matches connector names only, match descriptions too once someone selects a monitor that way
+            let name = changes.get("match").and_then(Value::as_str).unwrap_or(name);
+            outputs.push((name.into(), parse(merged)?));
+        }
+        Ok(Self { base: parse(table)?, outputs })
+    }
+
+    pub fn get(&self, output: &str) -> &T {
+        self.outputs.iter().find(|(name, _)| name == output).map_or(&self.base, |(_, cfg)| cfg)
+    }
+    pub fn all(&self) -> impl Iterator<Item = &T> {
+        std::iter::once(&self.base).chain(self.outputs.iter().map(|(_, cfg)| cfg))
+    }
+}
+
+pub fn bar(value: Option<&Value>) -> std::io::Result<PerOutput<Bar>> { PerOutput::read(value, Bar::clamp) }
+pub fn dock(value: Option<&Value>) -> std::io::Result<PerOutput<Dock>> { PerOutput::read(value, Dock::clamp) }
+
+/// The original's built-in widget entries; the user's `[widget.*]` tables go on top.
+pub fn widgets() -> Table {
+    toml::from_str(r#"
+cpu = { type = "sysmon", stat = "cpu_usage" }
+temp = { type = "sysmon", stat = "cpu_temp" }
+ram = { type = "sysmon", stat = "ram_used" }
+network_tx = { type = "sysmon", stat = "net_tx" }
+network_rx = { type = "sysmon", stat = "net_rx" }
+output_volume = { type = "volume", device = "output" }
+input_volume = { type = "volume", device = "input" }
+date = { type = "clock", format = "{:%a %d %b}" }
+active_window = { type = "active_window", max_length = 260, min_length = 80, icon_size = 14 }
+media = { type = "media", max_length = 220, min_length = 80, art_size = 16, hide_when_no_media = true }
+clock = { type = "clock", format = "{:%h %d, %Y. %H:%M %p}", style = "underline" }
+control-center = { type = "control-center", custom_image = "paw2.svg", scale = 1.5, style = "none" }
+launcher = { type = "launcher", style = "capsule" }
+paw2_layout = { type = "paw2_layout", style = "capsule" }
+workspaces = { type = "workspaces", style = "underline", underline_width = 1.5, scale = 1.2, focused_output_only = true }
+keyboard_layout = { type = "keyboard_layout", hide_when_single_layout = false }
+lock_keys = { type = "lock_keys", show_scroll_lock = false, hide_when_off = false }
+spacer = { type = "spacer", interactive = false }
+"#).expect("built-in widgets")
+}
+
+#[test]
+fn defaults_and_monitor_overrides_match_the_original() {
+    let bar = bar(None).unwrap().base;
+    assert_eq!((bar.thickness, bar.padding, bar.widget_spacing, bar.capsule_thickness), (28., 15., 6., 0.76));
+    assert_eq!(bar.end.len(), 10);
+    let doc: Value = toml::from_str("radius=4\nicon_size=40\nmonitor.DP-2={position='left',pinned=['kitty'],radius_top_left=9}").unwrap();
+    let docks = dock(Some(&doc)).unwrap();
+    assert_eq!((docks.base.margin_edge, docks.base.background_opacity, docks.base.magnification_scale), (15., 0.5, 1.45));
+    let left = docks.get("DP-2");
+    assert_eq!((left.position, left.icon_size, left.radii()), (Edge::Left, 40., [9., 4., 4., 4.]));
+    assert_eq!(docks.get("DP-1").pinned, ["paw2-shell", "kitty"]);
+    assert!(dock(Some(&toml::from_str("enabled=2").unwrap())).is_err());
+    assert_eq!(Shadow::default().bleed(), [12., 12., 14., 14.]);
+    assert!(widgets().contains_key("clock"));
+}

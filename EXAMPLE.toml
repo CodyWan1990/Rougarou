@@ -239,7 +239,8 @@ direct_scanout = true
 #
 # The clipboard is more sensitive: ext-data-control-v1 streams every copy -
 # passwords included - to whatever holds it. Only programs listed here get it,
-# and they must also be system-installed. The list is empty by default.
+# and they must also be system-installed. The list is empty by default. The
+# desktop shell this compositor starts always has access and needs no entry.
 #
 # A bare name matches that filename; an entry with a / in it matches only that
 # exact path. Name the real binary rather than a wrapper symlink. For

@@ -33,32 +33,136 @@ impl Level {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Track {
+    pub playing: bool,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub art: Option<std::path::PathBuf>,
+    /// Art that has to be downloaded first.
+    pub url: String,
+    pub id: String,
+    /// Seconds.
+    pub length: f64,
+    pub position: f64,
+    pub at: Option<Instant>,
+    /// `None`, `Track` or `Playlist`.
+    pub repeat: String,
+    pub shuffle: bool,
+    pub can_next: bool,
+    pub can_previous: bool,
+    pub can_seek: bool,
+    /// The player's own name, and every player there is.
+    pub player: String,
+    pub players: Vec<String>,
+}
+
+/// A path from a `file://` address.
+fn local_path(url: &str) -> Option<std::path::PathBuf> {
+    let mut bytes = url.strip_prefix("file://")?.as_bytes().iter();
+    let mut out = vec![];
+    while let Some(&b) = bytes.next() {
+        let rest = bytes.as_slice();
+        let hex = (b == b'%').then(|| rest.get(..2)).flatten().and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(b));
+        if hex.is_some() { bytes.nth(1); }
+    }
+    let path: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(out);
+    Some(path.into())
+}
+
+impl Track {
+    /// Reads a player's MPRIS properties, as `busctl --json` prints them.
+    pub fn parse(p: &serde_json::Value) -> Self {
+        let meta = |key: &str| &p["Metadata"]["data"][key]["data"];
+        let text = |v: &serde_json::Value| v.as_str().unwrap_or_default().trim().to_owned();
+        let on = |key: &str| p[key]["data"] == true;
+        let url = text(meta("mpris:artUrl"));
+        Self {
+            playing: p["PlaybackStatus"]["data"] == "Playing", title: text(meta("xesam:title")), album: text(meta("xesam:album")),
+            artist: meta("xesam:artist").as_array().into_iter().flatten().filter_map(|a| a.as_str()).collect::<Vec<_>>().join(", "),
+            art: local_path(&url), url: if url.starts_with("https://") || url.starts_with("http://") { url } else { String::new() },
+            id: text(meta("mpris:trackid")), length: meta("mpris:length").as_f64().unwrap_or(0.) / 1e6,
+            position: p["Position"]["data"].as_f64().unwrap_or(0.) / 1e6, at: Some(Instant::now()),
+            repeat: text(&p["LoopStatus"]["data"]), shuffle: on("Shuffle"),
+            can_next: on("CanGoNext"), can_previous: on("CanGoPrevious"), can_seek: on("CanSeek"), ..Self::default()
+        }
+    }
+
+    /// Where playback is now, in seconds.
+    pub fn elapsed(&self) -> f64 {
+        let moved = self.at.filter(|_| self.playing).map_or(0., |at| at.elapsed().as_secs_f64());
+        (self.position + moved).clamp(0., if self.length > 0. { self.length } else { f64::MAX })
+    }
+
+    pub fn label(&self, hide_artist: bool, artist_first: bool) -> String {
+        if hide_artist || self.artist.is_empty() { return self.title.clone(); }
+        if self.title.is_empty() { return self.artist.clone(); }
+        if artist_first { format!("{} - {}", self.artist, self.title) } else { format!("{} - {}", self.title, self.artist) }
+    }
+}
+
+/// A notification that was shown.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Note {
+    pub key: u64,
+    /// The id its sender knows it by, while it can still be acted on.
+    pub id: Option<u32>,
+    pub app: String,
+    pub icon: String,
+    pub title: String,
+    pub body: String,
+    pub buttons: Vec<String>,
+    /// Seconds since 1970.
+    pub at: i64,
+}
+
+/// One reading for the graphs. Everything but the traffic is a percentage or °C.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sample { pub cpu: f64, pub temp: Option<f64>, pub memory: f64, pub gpu: Option<f64>, pub vram: Option<f64>, pub gpu_temp: Option<f64>, pub down: f64, pub up: f64 }
+
+/// The graphics card with the most memory.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gpu { pub busy: Option<f64>, pub temp: Option<f64>, pub vram: Option<(u64, u64)> }
+
 #[derive(Default)]
 pub struct Status {
     pub direct: bool,
-    pub slide: i32,
-    pub pages:[Option<&'static str>;7],
-    pub section_open: bool,
-    pub drag: Option<(usize,i32)>,
     pub actions: Vec<String>,
     pub launcher: super::launcher::Browser,
     pub context: Vec<(String,super::ui::Action)>,
     pub player: String,
     pub devices: [String; 3],
     pub alerts: std::collections::BTreeSet<usize>,
-    pub detail: Option<(String, String)>,
-    pub history: std::collections::VecDeque<(String, String)>,
+    pub history: std::collections::VecDeque<Note>,
+    noted: u64,
     pub browser: Vec<super::appearance::Choice>,
     previous: Option<(u64, u64)>,
     pub cpu: Option<u64>,
     pub memory: Option<u64>,
+    /// MiB in use.
+    pub memory_used: Option<u64>,
+    pub swap: Option<u64>,
+    pub cpu_temp: Option<f64>,
+    /// MiB in total: memory, then swap used and available.
+    pub memory_total: u64,
+    pub swap_used: (u64, u64),
+    pub load: String,
+    pub gpu: Gpu,
+    pub samples: std::collections::VecDeque<Sample>,
+    /// Bytes per second, down and up.
+    pub network: Option<(f64, f64)>,
+    traffic: Option<(u64, u64, Instant)>,
+    pub media: Option<Track>,
+    pub unread: usize,
     pub battery: Option<u64>,
     pub uptime: Option<u64>,
     pub levels: [Option<Level>; 3],
     pub osd: Option<(Device, Level, Instant)>,
     pub caffeine: bool,
     pub dnd: bool,
-    pub month: i32,
     pub radios: [Option<bool>; 2],
     pub switching: [bool; 2],
 }
@@ -78,10 +182,39 @@ fn used(total: u64, idle: u64) -> Option<u64> {
     total.checked_sub(idle)?.checked_mul(100)?.checked_div(total)
 }
 
+fn field(text: &str, key: &str) -> Option<u64> {
+    text.lines().find_map(|s| s.strip_prefix(key))?.split_whitespace().next()?.parse().ok()
+}
+
 fn memory(text: &str) -> Option<u64> {
-    let field = |key| text.lines().find_map(|s| s.strip_prefix(key))?
-        .split_whitespace().next()?.parse::<u64>().ok();
-    used(field("MemTotal:")?, field("MemAvailable:")?)
+    used(field(text, "MemTotal:")?, field(text, "MemAvailable:")?)
+}
+
+fn cpu_temp() -> Option<f64> {
+    fs::read_dir("/sys/class/hwmon").ok()?.flatten().find_map(|entry| {
+        let read = |name: &str| fs::read_to_string(entry.path().join(name)).ok();
+        matches!(read("name")?.trim(), "k10temp" | "zenpower" | "coretemp" | "cpu_thermal").then_some(())?;
+        Some(read("temp1_input")?.trim().parse::<f64>().ok()? / 1000.)
+    })
+}
+
+fn gpu() -> Gpu {
+    let number = |path: std::path::PathBuf| fs::read_to_string(path).ok()?.trim().parse::<u64>().ok();
+    let cards = fs::read_dir("/sys/class/drm").into_iter().flatten().flatten().filter(|e| !e.file_name().to_string_lossy().contains('-'));
+    let card = cards.map(|e| e.path().join("device")).filter(|d| d.join("gpu_busy_percent").exists() || d.join("mem_info_vram_total").exists())
+        .max_by_key(|d| number(d.join("mem_info_vram_total")));
+    let Some(d) = card else { return Gpu::default() };
+    let temp = fs::read_dir(d.join("hwmon")).into_iter().flatten().flatten().find_map(|e| number(e.path().join("temp1_input")));
+    Gpu { busy: number(d.join("gpu_busy_percent")).map(|n| n as f64), temp: temp.map(|n| n as f64 / 1000.),
+        vram: number(d.join("mem_info_vram_used")).zip(number(d.join("mem_info_vram_total"))) }
+}
+
+/// Bytes received and sent on every interface but loopback.
+fn traffic(text: &str) -> (u64, u64) {
+    text.lines().filter_map(|line| line.split_once(':')).filter(|(name, _)| name.trim() != "lo").map(|(_, counts)| {
+        let n = |i| counts.split_whitespace().nth(i).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        (n(0), n(8))
+    }).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
 }
 
 fn battery() -> Option<u64> {
@@ -97,8 +230,11 @@ fn battery() -> Option<u64> {
 
 impl Status {
     pub fn remember(&mut self, title: &str, body: &str) {
-        self.history.push_front((title.chars().take(256).collect(), body.chars().take(2048).collect()));
+        self.noted += 1;
+        self.history.push_front(Note { key: self.noted, app: "paw-MAX".into(), at: super::style::now(),
+            title: title.chars().take(256).collect(), body: body.chars().take(2048).collect(), ..Note::default() });
         self.history.truncate(50);
+        self.unread += 1;
     }
 
     pub fn visit(&mut self, old: &serde_json::Value, new: &serde_json::Value) {
@@ -140,42 +276,48 @@ impl Status {
         self.previous = now;
     }
 
-    pub fn sample(&mut self, enabled: bool) {
+    /// `cards` also reads the graphics card.
+    pub fn sample(&mut self, enabled: bool, cards: bool) {
         if enabled {
             self.sample_cpu(fs::read_to_string("/proc/stat").ok().and_then(|s| cpu_ticks(s.lines().next()?)));
-            self.memory = fs::read_to_string("/proc/meminfo").ok().and_then(|s| memory(&s));
+            let info = fs::read_to_string("/proc/meminfo").unwrap_or_default();
+            self.memory = memory(&info);
+            self.memory_used = field(&info, "MemTotal:").zip(field(&info, "MemAvailable:")).map(|(t, a)| t.saturating_sub(a) / 1024);
+            self.memory_total = field(&info, "MemTotal:").unwrap_or(0) / 1024;
+            let swap = field(&info, "SwapTotal:").unwrap_or(0) / 1024;
+            self.swap_used = (swap.saturating_sub(field(&info, "SwapFree:").unwrap_or(0) / 1024), swap);
+            self.load = fs::read_to_string("/proc/loadavg").unwrap_or_default().split_whitespace().take(3).collect::<Vec<_>>().join(" / ");
+            // Reading a card keeps it awake, so only while its graph shows.
+            self.gpu = if cards { gpu() } else { Gpu::default() };
+            self.swap = field(&info, "SwapTotal:").zip(field(&info, "SwapFree:")).and_then(|(t, f)| used(t, f));
+            self.cpu_temp = cpu_temp();
+            let (down, up) = traffic(&fs::read_to_string("/proc/net/dev").unwrap_or_default());
+            let now = Instant::now();
+            self.network = self.traffic.replace((down, up, now)).map(|(d, u, then)| {
+                let seconds = (now - then).as_secs_f64().max(0.001);
+                (down.saturating_sub(d) as f64 / seconds, up.saturating_sub(u) as f64 / seconds)
+            });
+            let (down, up) = self.network.unwrap_or_default();
+            let sample = Sample {
+                cpu: self.cpu.unwrap_or(0) as f64, temp: self.cpu_temp, memory: self.memory.unwrap_or(0) as f64, down, up,
+                gpu: self.gpu.busy, gpu_temp: self.gpu.temp, vram: self.gpu.vram.map(|(used, all)| used as f64 * 100. / all.max(1) as f64),
+            };
+            // Starts as a level line rather than an empty graph.
+            if self.samples.is_empty() { self.samples.resize(119, sample); }
+            self.samples.push_back(sample);
+            if self.samples.len() > 120 { self.samples.pop_front(); }
             self.uptime = fs::read_to_string("/proc/uptime").ok()
                 .and_then(|s| s.split('.').next()?.parse::<u64>().ok()).map(|s| s / 60);
         } else {
             self.sample_cpu(None);
             self.memory = None;
+            (self.memory_used, self.swap, self.cpu_temp, self.network, self.traffic) = (None, None, None, None, None);
             self.uptime = None;
+            self.samples.clear();
         }
         self.battery = battery();
     }
 
-    pub fn tiles(&self, sound: bool) -> [(String, Option<i32>); 3] {
-        if sound {
-            return Device::ALL.map(|device| {
-                let level = match self.drag {
-                    Some((index,percent)) if index==device as usize => Some(Level{percent,muted:false}),
-                    _ => self.levels[device as usize],
-                };
-                let value = level.map_or_else(|| "—".into(), Level::label);
-                let label = if device == Device::Microphone { "Mic" } else { device.label() };
-                (format!("{label}  {value}"), level.map(|v| if v.muted {0} else {v.percent}))
-            });
-        }
-        let metric = |label: &str, value: Option<u64>| {
-            let text = value.map_or_else(|| "—".into(), |n| format!("{n}%"));
-            (format!("{label}  {text}"), value.map(|v| v as i32))
-        };
-        let third = match (self.battery, self.uptime) {
-            (None, Some(minutes)) => (format!("Up  {}h {}m", minutes/60, minutes%60), None),
-            _ => metric("Battery", self.battery),
-        };
-        [metric("CPU", self.cpu), metric("RAM", self.memory), third]
-    }
 }
 
 #[test]
@@ -217,6 +359,21 @@ fn dnd_keeps_bounded_history() {
     status.dnd = true;
     for i in 0..60 { status.remember(&i.to_string(), "body"); }
     assert_eq!(status.history.len(), 50);
-    assert_eq!(status.history[0].0, "59");
-    assert_eq!(status.history[49].0, "10");
+    assert_eq!(status.history[0].title, "59");
+    assert_eq!(status.history[49].title, "10");
+}
+
+#[test]
+fn tracks_and_traffic_parse() {
+    let mut p = serde_json::json!({"PlaybackStatus":{"data":"Playing"},"Position":{"data":12_000_000},"CanSeek":{"data":true},
+        "Metadata":{"data":{"mpris:artUrl":{"data":"file:///tmp/a%20b%C3%A9.jpg"},"xesam:title":{"data":"Song"},"xesam:artist":{"data":["Band"]},"mpris:length":{"data":60_000_000}}}});
+    let t = Track::parse(&p);
+    assert!(t.playing && t.can_seek && !t.can_next);
+    assert_eq!(t.art.as_deref(), Some(std::path::Path::new("/tmp/a bé.jpg")));
+    assert!((12. ..13.).contains(&t.elapsed()) && t.length == 60.);
+    assert_eq!((t.label(false, false), t.label(false, true), t.label(true, false)), ("Song - Band".into(), "Band - Song".into(), "Song".into()));
+    p["Metadata"]["data"]["mpris:artUrl"]["data"] = "https://x/y".into();
+    let t = Track::parse(&p);
+    assert_eq!((t.art, t.url.as_str()), (None, "https://x/y"));
+    assert_eq!(traffic("Inter-| Receive\n face |bytes\n    lo: 5 0 0 0 0 0 0 0 5 0\n  eth0: 100 1 0 0 0 0 0 0 40 2\n wlan0: 1 1 0 0 0 0 0 0 2 2"), (101, 42));
 }

@@ -177,7 +177,7 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let cursor_settings = state.cursor_settings(&state.config.theme);
-    if desktop && let Err(error) = supervise_shell(&event_loop.handle(), &cursor_settings, state.config.theme.icon_theme.as_deref(), mode == Mode::Direct) {
+    if desktop && let Err(error) = supervise_shell(&event_loop.handle(), &mut state, &cursor_settings, mode == Mode::Direct) {
         tracing::error!(%error, "could not start desktop shell");
     }
     for command in &state.config.autostart {
@@ -636,20 +636,25 @@ fn shell_startup(command: &[String]) -> bool {
 
 fn supervise_shell(
     handle: &LoopHandle<'static, Paw2>,
+    state: &mut Paw2,
     cursor: &cursor::CursorSettings,
-    icon_theme: Option<&str>,
     direct: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut command = std::process::Command::new(std::env::current_exe()?);
     command.arg("shell").env("PAW_MAX_DIRECT", if direct { "1" } else { "0" }).envs(cursor.environment_values());
-    if let Some(theme) = icon_theme {
+    if let Some(theme) = &state.config.theme.icon_theme {
         command.env("PAW2_ICON_THEME", theme);
     }
     let mut child = command.spawn()?;
+    state.shell = Some(child.id());
     let mut started = Instant::now();
     let mut retries = 0;
     handle.insert_source(Timer::from_duration(Duration::from_secs(1)), move |_, _, state| {
-        match child.try_wait() {
+        let exited = child.try_wait();
+        if !matches!(exited, Ok(None)) {
+            state.shell = None;
+        }
+        match exited {
             Ok(None) => return TimeoutAction::ToDuration(Duration::from_secs(1)),
             Ok(Some(status)) if status.success() && !direct => {
                 state.begin_shutdown();
@@ -670,7 +675,10 @@ fn supervise_shell(
         }
         retries += 1;
         match command.spawn() {
-            Ok(next) => child = next,
+            Ok(next) => {
+                state.shell = Some(next.id());
+                child = next;
+            }
             Err(error) => {
                 tracing::error!(%error, "shell restart failed");
                 return TimeoutAction::Drop;

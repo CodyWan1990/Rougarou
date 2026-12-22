@@ -1,37 +1,14 @@
 use super::*;
-use std::{ffi::{CStr, CString, c_char, c_int, c_void}, ptr, sync::mpsc};
+use bus::*;
+use std::{ffi::{CStr, CString, c_char}, ptr, sync::mpsc};
 
-type Ptr = *mut c_void;
-type Str = *const c_char;
 const NAME: &CStr = c"org.freedesktop.Notifications";
 const PATH: &CStr = c"/org/freedesktop/Notifications";
 
-#[link(name="systemd")]
-unsafe extern "C" {
-    fn sd_bus_open_user(bus: *mut Ptr) -> c_int;
-    fn sd_bus_request_name(bus: Ptr, name: Str, flags: u64) -> c_int;
-    fn sd_bus_process(bus: Ptr, msg: *mut Ptr) -> c_int;
-    fn sd_bus_wait(bus: Ptr, timeout: u64) -> c_int;
-    fn sd_bus_flush_close_unref(bus: Ptr) -> Ptr;
-    fn sd_bus_message_unref(msg: Ptr) -> Ptr;
-    fn sd_bus_message_get_path(msg: Ptr) -> Str;
-    fn sd_bus_message_is_method_call(msg: Ptr, interface: Str, member: Str) -> c_int;
-    fn sd_bus_message_read(msg: Ptr, types: Str, ...) -> c_int;
-    fn sd_bus_message_skip(msg: Ptr, types: Str) -> c_int;
-    fn sd_bus_message_enter_container(msg: Ptr, kind: c_char, contents: Str) -> c_int;
-    fn sd_bus_message_exit_container(msg: Ptr) -> c_int;
-    fn sd_bus_reply_method_return(msg: Ptr, types: Str, ...) -> c_int;
-    fn sd_bus_reply_method_errorf(msg: Ptr, name: Str, fmt: Str, ...) -> c_int;
-    fn sd_bus_emit_signal(bus: Ptr, path: Str, interface: Str, member: Str, types: Str, ...) -> c_int;
-}
-
-struct Bus(Ptr);
-impl Drop for Bus {
-    fn drop(&mut self) { unsafe { sd_bus_flush_close_unref(self.0); } }
-}
-
 struct Notice {
     id: u32,
+    app: String,
+    icon: String,
     title: String,
     body: String,
     action: Option<CString>,
@@ -77,9 +54,11 @@ fn read_notice(msg: Ptr, next: &mut u32) -> Option<Notice> {
         if sd_bus_message_exit_container(msg) < 0 || sd_bus_message_skip(msg,c"a{sv}".as_ptr()) <= 0 ||
             sd_bus_message_read(msg,c"i".as_ptr(),&mut ms) <= 0 { return None; }
         if id == 0 { *next = next.wrapping_add(1).max(1); id = *next; }
+        let short = |s: Str| CStr::from_ptr(s).to_string_lossy().chars().take(1024).collect::<String>();
+        let (name, icon) = (short(app), short(icon));
         let title = CStr::from_ptr(title);
         let title = if title.is_empty() { CStr::from_ptr(app) } else { title };
-        Some(Notice { id, title: title.to_string_lossy().chars().take(256).collect(),
+        Some(Notice { id, app: name, icon, title: title.to_string_lossy().chars().take(256).collect(),
             body: CStr::from_ptr(body).to_string_lossy().chars().take(2048).collect(), action, buttons, timeout:timeout(ms) })
     }
 }
@@ -125,9 +104,7 @@ fn receive(msg: Ptr, next: &mut u32, tx: &mpsc::SyncSender<Incoming>) {
 }
 
 fn serve(tx: mpsc::SyncSender<Incoming>, rx: mpsc::Receiver<Reply>) {
-    let mut raw = ptr::null_mut();
-    if unsafe { sd_bus_open_user(&mut raw) } < 0 { return; }
-    let bus = Bus(raw);
+    let Some(bus) = Bus::user() else { return };
     if unsafe { sd_bus_request_name(bus.0,NAME.as_ptr(),0) } < 0 {
         tracing::warn!("Notification service already owned or unavailable");
         return;
@@ -148,8 +125,8 @@ fn serve(tx: mpsc::SyncSender<Incoming>, rx: mpsc::Receiver<Reply>) {
         let progress = unsafe { sd_bus_process(bus.0,&mut msg) };
         if progress < 0 { return; }
         if !msg.is_null() {
-            receive(msg,&mut next,&tx);
-            unsafe { sd_bus_message_unref(msg); }
+            let msg = Message(msg);
+            receive(msg.0,&mut next,&tx);
         }
         if progress == 0 && unsafe { sd_bus_wait(bus.0,50000) } < 0 { return; }
     }
@@ -201,9 +178,16 @@ impl Shell {
                 Incoming::Show(n) => {
                     if service.active.as_ref().is_some_and(|old| old.id == n.id) {
                         service.active = None;
-                        self.status.history.pop_front();
+                        self.status.history.retain(|h| h.id != Some(n.id));
+                        self.status.unread = self.status.unread.saturating_sub(1);
                     }
                     self.notify(n.title.clone(),n.body.clone());
+                    if let Some(note) = self.status.history.front_mut() {
+                        if !n.app.is_empty() { note.app = n.app.clone(); }
+                        note.icon = n.icon.clone();
+                        note.id = self.toast.is_some().then_some(n.id);
+                        note.buttons = n.buttons.iter().map(|b| b.1.clone()).collect();
+                    }
                     if self.toast.is_some() && !n.buttons.is_empty() {
                         self.status.actions=n.buttons.iter().map(|(_,label)|label.clone()).collect();
                         if let Some(surface)=self.surfaces.iter().find(|s|s.kind==Kind::Toast) {

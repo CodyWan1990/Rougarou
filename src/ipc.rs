@@ -297,7 +297,7 @@ fn accept(state: &mut Paw2, stream: UnixStream) {
     };
     // Resolved here, once, while the peer is still the process that connected.
     let privileged =
-        state::client_trust(&stream, &state.config.security.clipboard_clients).privileged;
+        state::client_trust(&stream, &state.config.security.clipboard_clients, state.shell).privileged;
     let id = state.ipc.next_id;
     state.ipc.next_id += 1;
 

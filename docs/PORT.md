@@ -7,23 +7,24 @@ Preview means at least one implementation path exists. Full behavioral compatibi
 | Area | Preview | Pending |
 | --- | --- | --- |
 | Compositor | Existing Smithay sources, direct and nested entry points, IPC and XWayland | Verify both backends with the new shell |
-| Shell | Per-output layers, integer scaling, keyboard and pointer, shared-memory rendering, panel and toast transitions | Fractional scaling, accessibility, animation timing, GPU shell rendering and hotplug verification |
-| Bar and dock | Configurable lanes and styles, top or bottom placement, workspace alerts, auto-hide, grouped apps, pin and window menus | Vertical bars, multiple bars per output, tray, drag and drop, overflow scrolling and remaining widgets |
+| Shell | Per-output layers, integer and fractional scaling, menus and tooltips as popups, keyboard and pointer, shared-memory rendering, panel and toast transitions | Accessibility, animation timing, GPU shell rendering and hotplug verification |
+| Bar and dock | Original geometry, capsules, gestures and tooltips, checked side by side with `tools/ui-compare.sh` on horizontal bars and docks. Workspace alerts, auto-hide, magnification, tray items with menus, dock menus with application actions | Side-by-side check of vertical bars and docks, live pointer checks, multiple bars per output, capsule groups, tray drawer, drag and drop, overflow scrolling and remaining widgets |
 | Launcher | GIO apps, full and simple layouts, grid and list, categories, recents, frequency sorting, pin menu, provider overview, calculator, emoji, windows, wallpapers, session, settings, dmenu | Package origins, desktop actions, remaining providers and options, held-modifier switching, thumbnails |
-| Controls | Seven Control Center groups with ten pages, animated switching, level sliders, configurable shortcuts and sidebar, managed Settings window with 16 sections, persistent shell and compositor editors, hardware levels, radio switches, media, power profiles, calendar | Remaining options, Screen Time, album art, network selection, Bluetooth pairing, weather, calendar sync and reminders, native MPRIS integration |
+| Control Center | All twelve original tabs, checked side by side with `tools/ui-compare.sh` at the user's settings, at defaults, in light mode and at 1.5 scale. Attached to the bar, sidebar and page switching, application volumes, Wi-Fi with passwords, VPN, Bluetooth pairing without codes, album art and visualizer, weather, charge limits, screen time | Live checks of Wi-Fi, Bluetooth and battery hardware and of the pointer, 802.1X forms, cellular, Bluetooth codes, calendar accounts and events, weather effects and cache, external monitor brightness |
+| Controls | Managed Settings window with 16 sections, persistent shell and compositor editors, hardware levels, radio switches | Original Settings layout, remaining options, calendar reminders |
 | Keyboard & Shortcuts | Recording, manual entry, reset, conflict checks, persistent bindings, app picker, custom commands and supported shell actions | Additional shell actions, exact shortcut editor layout, live Wayland verification |
 | Notifications | Direct-session D-Bus service, actions, IPC toasts, DND, indicators and 50 recent messages in memory | Live interoperability, persistent history, rich content and per-monitor placement |
 | Appearance | Asynchronous wallpaper loading, installed image codecs, crossfades, palette swatches, scheduled light and dark, saved builtin themes, template inventory | Custom and generated palettes, preset editor, wallpaper automation, template application and translations |
 | Session security | Compositor lock protocol, idle inhibition, logout confirmation, direct-session power actions | Lock UI, PAM, fingerprint, idle lock, Polkit and recovery testing |
 | Capture | Focused display, region crop, live overlay, freeze, pen and undo, PNG save or copy | Image-file annotation, more drawing tools, monitor picker, combined outputs, rotated screens and live checks |
-| Other services | Wayland clipboard offers, manual and solar night light | Clipboard history, hooks, profiles, setup, desktop widgets and hot corners |
+| Other services | Clipboard history panel (in memory only), manual and solar night light | Encrypted clipboard storage, automatic paste, hooks, profiles, setup, desktop widgets and hot corners |
 | Distribution | Arch and Fedora preview recipes | Live tests, install and upgrade verification, startup and memory comparisons, login session rollout |
 
 [Reference inventory](REFERENCE.md) summarizes source groups and registered widgets. Run `python3 tools/port-audit.py` with the original sibling checkout to compare the command checklist and completions, check test names, and verify bundled assets byte for byte. The inventory measures coverage of the checklist. It cannot establish behavioral parity.
 
 ## Shell commands
 
-Of 118 commands in `paw2-shell/src/cli/schema_msg.h:805`, 101 have at least partial handling. See `src/shell/mod.rs:528`, `src/shell/devices.rs:182`, `src/shell/appearance.rs:127` and `src/shell/status.rs:114`. Scope qualifiers and response formats may differ. No parity claim is implied.
+Of 118 commands in `paw2-shell/src/cli/schema_msg.h:805`, 104 have at least partial handling. See `src/shell/mod.rs:528`, `src/shell/devices.rs:182`, `src/shell/appearance.rs:127` and `src/shell/status.rs:114`. Scope qualifiers and response formats may differ. No parity claim is implied.
 
 | Command | Status |
 | --- | --- |
@@ -46,9 +47,9 @@ Of 118 commands in `paw2-shell/src/cli/schema_msg.h:805`, 101 have at least part
 | `caffeine-disable` | Preview |
 | `caffeine-enable` | Preview |
 | `caffeine-toggle` | Preview |
-| `clipboard-clear` | Pending |
-| `clipboard-copy` | Pending |
-| `clipboard-text` | Pending |
+| `clipboard-clear` | Preview |
+| `clipboard-copy` | Preview |
+| `clipboard-text` | Preview |
 | `color-scheme-get` | Preview |
 | `color-scheme-set` | Preview |
 | `config-reload` | Preview |
@@ -150,7 +151,7 @@ The other legacy entry points are defined in `paw2-shell/src/cli/schema_root.h:3
 
 ## Widget topics
 
-The original widget topics below still need individual parity checks. See `src/shell/bar.rs:20` for available bar controls. Unsupported widget IDs are skipped.
+The original widget topics below still need individual parity checks. See `Bar::widget` in `src/shell/bar.rs` for available bar controls. Unsupported widget IDs are skipped.
 
 active-window, audio-visualizer, battery, bluetooth, brightness, caffeine, clipboard, clock, control-center, custom-button, keyboard-layout, launcher, lock-keys, media, network, nightlight, notifications, power-profile, privacy, screenshot, session, settings, spacer, sysmon, taskbar, text, theme-mode, tray, volume, wallpaper, weather, workspaces.
 

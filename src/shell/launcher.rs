@@ -553,8 +553,8 @@ fn toolbar_category_and_provider_targets_fit_full_and_simple_launchers() {
         settings.launcher_grid=grid;
         let mut hits=vec![];
         let mut pixels=vec![0;(w*h*4) as usize];
-        Canvas::paint(&mut pixels,w,h,1,|c|ui::draw(c,Kind::Panel,"",&settings,&Value::Null,&apps,
-            Some("launcher"),query,0,"",None,None,&status,&mut hits));
+        Canvas::paint(&mut pixels,w,h,1,|c|ui::draw(c,Kind::Panel,&settings,&Value::Null,&apps,
+            Some("launcher"),query,0,None,None,&status,&mut hits));
         assert_eq!(hits.iter().filter(|h|matches!(h.action,Action::PickProvider(_))).count(),if query=="/" {6} else {0});
         assert_eq!(hits.iter().filter(|h|matches!(h.action,Action::Browse(_,Some(_)))).count(),if query=="/" {0} else {9});
         for (i,a) in hits.iter().enumerate() {

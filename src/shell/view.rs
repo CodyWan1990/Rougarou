@@ -1,0 +1,194 @@
+//! Controls shared by panels: they draw themselves and leave a hit for the pointer.
+use super::{Canvas, Settings, bar, draw::{Font, Rect}, style, ui::{Action, Hit}};
+use style::{FONT_BODY, FONT_CAPTION, SPACE_MD, SPACE_SM, SPACE_XS};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Variant { Default, Primary, Destructive, Ghost }
+
+pub struct View<'a> {
+    pub c: &'a Canvas,
+    pub settings: &'a Settings,
+    pub pointer: Option<(f64, f64)>,
+    pub hits: &'a mut Vec<Hit>,
+}
+
+impl View<'_> {
+    pub fn font(&self, size: f64, weight: i32) -> Font<'_> { Font { family: &self.settings.font_family, size, weight } }
+
+    pub fn over(&self, [x, y, w, h]: Rect) -> bool { self.pointer.is_some_and(|(px, py)| px >= x && px < x + w && py >= y && py < y + h) }
+
+    /// The height of a line of text.
+    pub fn height(&self, size: f64) -> f64 { self.c.line(self.font(size, 400), "H", None).h }
+
+    /// The same rectangle with its edges on whole pixels.
+    fn snap(&self, [x, y, w, h]: Rect) -> Rect {
+        let on = |n: f64| (n * self.c.scale).round() / self.c.scale;
+        [on(x), on(y), on(x + w) - on(x), on(y + h) - on(y)]
+    }
+
+    /// One line of text, centred on `middle`. Returns its width.
+    pub fn text(&self, text: &str, (size, weight): (f64, i32), x: f64, middle: f64, max: f64, color: u32) -> f64 {
+        let line = self.c.line(self.font(size, weight), text, Some(max.max(0.)));
+        self.c.write(&line, x, middle - line.h / 2., color);
+        line.w.min(max)
+    }
+
+    /// The width a text button needs.
+    pub fn button_width(&self, glyph: &str, label: &str) -> f64 {
+        let icon = if glyph.is_empty() { 0. } else { FONT_CAPTION + SPACE_XS };
+        self.c.line(self.font(FONT_CAPTION, 500), label, None).w + icon + 2. * SPACE_SM
+    }
+
+    /// A button with a glyph, a label or both.
+    pub fn button(&mut self, rect: Rect, glyph: &str, label: &str, variant: Variant, action: Action) {
+        self.tool(rect, glyph, FONT_BODY, label, variant, Some(action));
+    }
+
+    /// A button whose glyph has its own size; without an action it is disabled.
+    pub fn tool(&mut self, rect: Rect, glyph: &str, size: f64, label: &str, variant: Variant, action: Option<Action>) {
+        let rect = self.snap(rect);
+        let (settings, hot) = (self.settings, action.is_some() && self.over(rect));
+        let (fill, ink) = match variant {
+            _ if hot => (settings.role("hover"), settings.role("on_hover")),
+            Variant::Default => (settings.role("surface_variant"), settings.role("on_surface")),
+            Variant::Primary => (settings.role("primary"), settings.role("on_primary")),
+            Variant::Destructive => (settings.role("error"), settings.role("on_error")),
+            Variant::Ghost => (0, settings.role("on_surface")),
+        };
+        let dim = if action.is_some() { 1. } else { 0.55 };
+        let (fill, ink) = (style::alpha(fill, dim), style::alpha(ink, dim));
+        let round = [settings.radius(if label.is_empty() { 6. } else { 3. }); 4];
+        self.c.fill(rect, round, fill);
+        if settings.shell.button_borders { self.c.border(rect, round, 1., style::alpha(settings.role("outline"), dim)); }
+        let [x, y, w, h] = rect;
+        let middle = y + h / 2.;
+        if label.is_empty() {
+            self.c.glyph(style::glyph(glyph), size, x + w / 2., middle, ink);
+        } else {
+            let mut left = x + SPACE_SM;
+            if !glyph.is_empty() {
+                self.c.glyph(style::glyph(glyph), FONT_CAPTION, left + FONT_CAPTION / 2., middle, ink);
+                left += FONT_CAPTION + SPACE_XS;
+            }
+            self.text(label, (FONT_CAPTION, 500), left, middle, x + w - left, ink);
+        }
+        if let Some(action) = action { self.hits.push(bar::hit(rect, action)); }
+    }
+
+    /// The panel section every tab is built from.
+    pub fn card(&self, rect: Rect, opacity: f64) {
+        let rect = self.snap(rect);
+        let round = [self.settings.radius(12.); 4];
+        self.c.fill(rect, round, style::alpha(self.settings.role("surface_variant"), opacity));
+        if self.settings.shell.card_borders { self.c.border(rect, round, 1., self.settings.role("outline")); }
+    }
+
+    /// Joined buttons of equal width, one of them chosen.
+    pub fn segmented(&mut self, [x, y, w, h]: Rect, items: &[(&str, &str, Action)], chosen: Option<usize>, fill: u32) {
+        let settings = self.settings;
+        let r = settings.radius(6.);
+        self.c.fill([x, y, w, h], [r; 4], fill);
+        // The separators take a pixel each.
+        let each = (w - (items.len().max(1) - 1) as f64) / items.len().max(1) as f64;
+        for (i, (glyph, label, action)) in items.iter().enumerate() {
+            let rect = self.snap([x + i as f64 * (each + 1.), y, each, h]);
+            let (on, hot) = (chosen == Some(i), self.over(rect));
+            let round = [if i == 0 { r } else { 0. }, if i + 1 == items.len() { r } else { 0. }];
+            if on || hot { self.c.fill(rect, [round[0], round[1], round[1], round[0]], settings.role(if on { "primary" } else { "hover" })); }
+            if i > 0 { self.rule([rect[0] - 1., y, 1., h]); }
+            let ink = settings.role(if on { "on_primary" } else if hot { "on_hover" } else { "on_surface" });
+            let line = self.c.line(self.font(FONT_CAPTION, 400), label, Some(each - 2. * SPACE_SM));
+            let icon = if glyph.is_empty() { 0. } else { FONT_CAPTION + SPACE_XS };
+            let left = rect[0] + (each - icon - line.w) / 2.;
+            if icon > 0. { self.c.glyph(style::glyph(glyph), FONT_CAPTION, left + FONT_CAPTION / 2., y + h / 2., ink); }
+            self.c.write(&line, left + icon, y + (h - line.h) / 2., ink);
+            self.hits.push(bar::hit(rect, action.clone()));
+        }
+    }
+
+    /// A separator that fades out at both ends.
+    pub fn rule(&self, rect: Rect) {
+        let ink = self.settings.role("outline");
+        self.c.gradient(rect, [0.; 4], rect[3] > rect[2], &[(0., style::alpha(ink, 0.)), (0.5, ink), (1., style::alpha(ink, 0.))]);
+    }
+
+    /// A slider on `middle`. `None` means it cannot be moved. `size` is the track and thumb height.
+    pub fn slider(&mut self, [x, middle, w]: [f64; 3], (track, thumb): (f64, f64), value: Option<f64>, key: super::center::Key) {
+        let (settings, left, room) = (self.settings, x + 2., w - 4.);
+        let bar = |w: f64| [left, middle - track / 2., w, track];
+        let round = [settings.radius(track / 2.).max(track / 2.); 4];
+        let Some(value) = value else { return self.c.fill(bar(room), round, style::alpha(settings.role("outline"), 0.5)) };
+        let value = value.clamp(0., 1.);
+        self.c.fill(bar(room), round, settings.role("outline"));
+        self.c.fill(bar(room * value), round, settings.role("primary"));
+        let at = [left + room * value - thumb / 2., middle - thumb / 2., thumb, thumb];
+        self.c.fill(at, [thumb / 2.; 4], settings.role("on_primary"));
+        self.c.border(at, [thumb / 2.; 4], 1., settings.role("outline"));
+        self.hits.push(bar::hit([left, middle - 16., room, 32.], Action::Center(super::center::Act::Slide(key))));
+    }
+
+    /// An on/off switch ending at `right`. Returns its width.
+    pub fn toggle(&mut self, right: f64, middle: f64, small: bool, on: bool, action: Option<Action>) -> f64 {
+        let settings = self.settings;
+        let (thumb, inset, travel) = if small { (14., 3., 12.) } else { (18., 3., 16.) };
+        let (w, h) = (2. * inset + thumb + travel, 2. * inset + thumb);
+        let rect = [right - w, middle - h / 2., w, h];
+        let dim = if action.is_some() { 1. } else { 0.55 };
+        self.c.fill(rect, [h / 2.; 4], style::alpha(settings.role(if on { "primary" } else { "outline" }), dim));
+        if action.is_some() && self.over(rect) { self.c.border(rect, [h / 2.; 4], 1., settings.role("hover")); }
+        let at = rect[0] + inset + if on { travel } else { 0. };
+        self.c.fill([at, middle - thumb / 2., thumb, thumb], [thumb / 2.; 4], style::alpha(settings.role("on_primary"), dim));
+        if let Some(action) = action { self.hits.push(bar::hit(rect, action)); }
+        w
+    }
+
+    /// Draws content taller than `area`, moved up by `offset`. `draw` gets the left edge, top and
+    /// width and returns where it ended. Returns how far the content can scroll.
+    pub fn scroll(&mut self, area: Rect, offset: f64, overflows: bool, draw: impl FnOnce(&mut View, f64, f64, f64) -> f64) -> f64 {
+        let [x, y, w, h] = area;
+        let pointer = self.pointer.filter(|_| self.over(area));
+        let mut hits = vec![];
+        let mut end = y;
+        self.c.clip(area, [0.; 4], || {
+            let mut inside = View { c: self.c, settings: self.settings, pointer, hits: &mut hits };
+            end = draw(&mut inside, x, y - offset, if overflows { w - 6. - SPACE_SM } else { w });
+        });
+        for mut hit in hits {
+            let [_, top, _, height] = hit.rect();
+            let (from, to) = (top.max(y), (top + height).min(y + h));
+            (hit.y, hit.h) = (from.ceil() as i32, (to.floor() - from.ceil()) as i32);
+            if hit.h > 0 { self.hits.push(hit); }
+        }
+        let length = end - (y - offset);
+        self.scrollbar([x + w - 6., y, 6., h], length, offset);
+        (length - h).max(0.)
+    }
+
+    /// A focused text field.
+    pub fn field(&self, rect: Rect, text: &str, placeholder: &str, opacity: f64, cursor: bool) {
+        let (settings, [x, y, w, h]) = (self.settings, rect);
+        let round = [settings.radius(6.); 4];
+        self.c.fill(rect, round, style::alpha(settings.role("surface"), opacity));
+        self.c.border(rect, round, 2., settings.role("secondary"));
+        let (left, room, middle) = (x + SPACE_MD, w - 2. * SPACE_MD, y + h / 2.);
+        let mut end = left;
+        if text.is_empty() {
+            self.text(placeholder, (FONT_BODY, 400), left + 3., middle, room - 3., style::alpha(settings.role("on_surface_variant"), 0.68));
+        } else {
+            let line = self.c.line(self.font(FONT_BODY, 400), text, None);
+            // Long text shows its end, where typing happens.
+            let from = left + (room - 2. - line.w).min(0.);
+            self.c.clip([left, y, room, h], [0.; 4], || self.c.write(&line, from, middle - line.h / 2., settings.role("on_surface")));
+            end = from + line.w;
+        }
+        if cursor { self.c.fill([end, middle - 9., 1.25, 18.], [0.; 4], settings.role("primary")); }
+    }
+
+    /// The scroll position of `length` px of content in a strip `[x, y, w, h]`.
+    pub fn scrollbar(&self, [x, y, w, h]: Rect, length: f64, offset: f64) {
+        if length <= h { return; }
+        let thumb = (h * h / length).max(32.).min(h);
+        let top = y + (h - thumb) * (offset / (length - h)).clamp(0., 1.);
+        self.c.fill([x, top, w, thumb], [self.settings.radius(3.); 4], style::alpha(self.settings.role("on_surface_variant"), 0.5));
+    }
+}

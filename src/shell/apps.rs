@@ -31,8 +31,13 @@ unsafe extern "C" {
     fn g_app_info_should_show(app: Ptr) -> i32;
     fn g_app_info_launch(app: Ptr, files: Ptr, context: Ptr, error: *mut Ptr) -> i32;
     fn g_object_unref(o: Ptr);
+    fn g_desktop_app_info_list_actions(info: Ptr) -> *const *const c_char;
+    fn g_desktop_app_info_get_action_name(info: Ptr, action: *const c_char) -> *mut c_char;
+    fn g_desktop_app_info_launch_action(info: Ptr, action: *const c_char, context: Ptr);
     fn g_list_free(list: *mut List);
 }
+
+const SHELL: &str = "paw2-shell";
 
 pub struct App {
     info: Ptr,
@@ -55,6 +60,7 @@ impl Drop for App {
 impl App {
     pub fn icon(&self) -> Option<&Icon> {
         self.icon.get_or_init(|| {
+            if self.info.is_null() { return Icon::load(&super::settings::asset("paw2.svg")); }
             let mut name = String::new();
             // GAppInfo owns the icon, but the serialized icon name belongs to us.
             unsafe {
@@ -71,12 +77,43 @@ impl App {
         }).as_ref()
     }
 
+    /// The shell's own entry, which opens the settings window.
+    pub fn is_shell(&self) -> bool { self.id == SHELL }
+
     pub fn launch(&self) -> bool {
+        if self.info.is_null() { return false; }
         if unsafe { g_app_info_launch(self.info, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) } == 0 {
             tracing::warn!(app=self.id, "could not launch application");
             return false;
         }
         true
+    }
+
+    /// The desktop file's extra actions, as ids and names.
+    pub fn actions(&self) -> Vec<(String, String)> {
+        let mut found = vec![];
+        if self.info.is_null() { return found; }
+        // SAFETY: the list belongs to the app info and ends with a null; the names are ours to free.
+        unsafe {
+            if g_type_check_instance_is_a(self.info, g_desktop_app_info_get_type()) == 0 { return found; }
+            let mut next = g_desktop_app_info_list_actions(self.info);
+            while !next.is_null() && !(*next).is_null() {
+                let name = g_desktop_app_info_get_action_name(self.info, *next);
+                if !name.is_null() {
+                    found.push((CStr::from_ptr(*next).to_string_lossy().into_owned(), CStr::from_ptr(name).to_string_lossy().into_owned()));
+                    g_free(name.cast());
+                }
+                next = next.add(1);
+            }
+        }
+        found
+    }
+
+    pub fn launch_action(&self, id: &str) {
+        // Only ids the desktop file lists are valid here.
+        if self.actions().iter().any(|(known, _)| known == id) && let Ok(id) = std::ffi::CString::new(id) {
+            unsafe { g_desktop_app_info_launch_action(self.info, id.as_ptr(), ptr::null_mut()) }
+        }
     }
 
     pub fn all() -> Vec<Self> {
@@ -107,18 +144,22 @@ impl App {
                     if !raw.is_null() {category=super::launcher::category(&CStr::from_ptr(raw).to_string_lossy());}
                 }
                 let app = Self { info, id, name, path, category, subtitle, icon: OnceCell::new() };
-                if app.id != "paw2-shell" {
+                if !app.is_shell() {
                     apps.push(app);
                 }
             }
             g_list_free(list);
         }
+        apps.push(Self {
+            info: ptr::null_mut(), name: SHELL.into(), id: SHELL.into(), path: SHELL.into(),
+            category: None, subtitle: String::new(), icon: OnceCell::new(),
+        });
         apps.sort_by_cached_key(|a| a.name.to_lowercase());
         apps
     }
 
     pub fn find(apps: &[App], id: &str) -> Option<usize> {
-        let id = id.trim_end_matches(".desktop");
+        let id = if id == super::SETTINGS_ID { SHELL } else { id.trim_end_matches(".desktop") };
         if id.is_empty() {
             return None;
         }

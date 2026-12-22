@@ -7,12 +7,19 @@ pub struct Settings {
     pub themes: super::appearance::Themes,
     pub palette_name: String,
     pub wall_dirs: [Option<PathBuf>; 3],
-    pub lanes: [Vec<String>;3],
+    pub bars: super::look::PerOutput<super::look::Bar>,
+    pub docks: super::look::PerOutput<super::look::Dock>,
+    pub shadow: super::look::Shadow,
+    pub shell: super::look::Shell,
+    pub weather: super::look::Weather,
+    pub auto_locate: bool,
+    pub address: String,
+    pub minimum_brightness: f64,
+    pub overdrive: bool,
+    pub font_family: String,
+    pub animation_speed: f64,
     pub widgets: toml::Table,
     pub bar_id: String,
-    pub bar_bottom: bool,
-    pub dock_top: bool,
-    pub dock_hide: AutoHide,
     pub launcher: super::launcher::Options,
     pub launcher_width: u32,
     pub launcher_grid: bool,
@@ -31,10 +38,6 @@ pub struct Settings {
     pub bar_reserve: bool,
     pub bar_hide: AutoHide,
     pub dock: bool,
-    pub reserve: bool,
-    pub show_running: bool,
-    pub active_monitor_only: bool,
-    pub pinned: Vec<String>,
     pub light: bool,
     pub wallpaper: Option<PathBuf>,
     pub bar: bool,
@@ -81,6 +84,11 @@ pub fn asset(name: &str) -> PathBuf {
     } else {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/shell").join(name)
     }
+}
+
+/// A configured path, with a leading `~/` meaning the home directory.
+pub fn expand(text: &str) -> PathBuf {
+    text.strip_prefix("~/").and_then(|tail| env::home_dir().map(|home| home.join(tail))).unwrap_or_else(|| text.into())
 }
 
 fn merge(base: &mut Value, other: Value) {
@@ -188,18 +196,11 @@ impl Settings {
         };
         let bar = if get("bar.default").is_some() { "bar.default" } else { "bar.main" };
         let bar_flag = |key: &str, default| flag(&format!("{bar}.{key}"), default);
-        let path = |key: &str| get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(|s| {
-            s.strip_prefix("~/").and_then(|tail| env::home_dir().map(|home| home.join(tail)))
-                .unwrap_or_else(|| PathBuf::from(s))
-        });
+        let path = |key: &str| get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(expand);
         let light = match get("theme.mode").map(Value::as_str) {
             Some(Some("light")) => true,
             Some(Some("dark" | "auto")) | None => false,
             _ => return Err(io::Error::other("invalid theme.mode")),
-        };
-        let pinned = match get("dock.pinned") {
-            None => vec!["kitty".into(), "firefox".into(), "org.gnome.Nautilus".into()],
-            Some(v) => v.clone().try_into::<Vec<String>>().map_err(io::Error::other)?,
         };
         let name = get("theme.builtin").and_then(Value::as_str).unwrap_or_default();
         let palette = palette(name).ok();
@@ -213,12 +214,12 @@ impl Settings {
                 .ok_or_else(|| io::Error::other(format!("{key} must be {min} to {max}"))),
             None => Ok(default),
         };
-        let mut lanes = super::bar::DEFAULT.map(|lane|lane.iter().map(|s|s.to_string()).collect::<Vec<_>>());
-        for (i,key) in ["start","center","end"].iter().enumerate() {
-            if let Some(value) = get(&format!("{bar}.{key}")) {
-                lanes[i] = value.clone().try_into().map_err(io::Error::other)?;
-            }
-        }
+        let bars = super::look::bar(get(bar))?;
+        let docks = super::look::dock(get("dock"))?;
+        let show_bar = bars.all().any(|b| b.enabled);
+        let show_dock = docks.all().any(|d| d.enabled);
+        let mut widgets = Value::Table(super::look::widgets());
+        if let Some(user) = get("widget") { merge(&mut widgets, user.clone()); }
         let coord = |key: &str, limit: f64| -> io::Result<Option<f64>> {
             let Some(value) = get(key) else { return Ok(None) };
             let number = value.as_float().or_else(|| value.as_integer().map(|n| n as f64));
@@ -228,12 +229,29 @@ impl Settings {
         let mut settings = Self {
             center: super::center::Config::read(get("control_center"))?,
             themes: Default::default(),
-            lanes, widgets: get("widget").and_then(Value::as_table).cloned().unwrap_or_default(),
+            bar: show_bar, dock: show_dock,
+            bars, docks,
+            shell: match get("shell") {
+                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
+                None => Default::default(),
+            },
+            weather: match get("weather") {
+                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
+                None => Default::default(),
+            },
+            auto_locate: flag("location.auto_locate", false)?,
+            address: get("location.address").and_then(Value::as_str).unwrap_or_default().trim().into(),
+            minimum_brightness: get("brightness.minimum_brightness").and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64))).unwrap_or(0.).clamp(0., 1.),
+            overdrive: flag("audio.enable_overdrive", false)?,
+            shadow: match get("shell.shadow") {
+                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
+                None => Default::default(),
+            },
+            font_family: get("shell.font_family").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).unwrap_or("sans-serif").into(),
+            animation_speed: get("shell.animation.speed").and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)))
+                .unwrap_or(1.).clamp(0.1, 4.),
+            widgets: widgets.as_table().cloned().unwrap_or_default(),
             bar_id: bar.into(),
-            bar_bottom: get(&format!("{bar}.position")).and_then(Value::as_str) == Some("bottom"),
-            dock_top: get("dock.position").and_then(Value::as_str) == Some("top"),
-            dock_hide: if flag("dock.smart_auto_hide", false)? { AutoHide::Smart }
-                else if flag("dock.auto_hide", false)? { AutoHide::On } else { AutoHide::Off },
             launcher: super::launcher::Options::read(get("shell.launcher"))?,
             launcher_width: number("shell.launcher.width", 760, 560, 1200)? as u32,
             launcher_grid: flag("shell.launcher.app_grid",false)?,
@@ -270,12 +288,7 @@ impl Settings {
                 flag("osd.kinds.brightness", true)?,
                 flag("osd.kinds.keyboard_backlight", true)?,
             ],
-            dock: flag("dock.enabled", true)?,
-            reserve: flag("dock.reserve_space", true)?,
-            bar: bar_flag("enabled", true)?,
-            show_running: flag("dock.show_running", true)?,
-            active_monitor_only: flag("dock.active_monitor_only", false)?,
-            light, pinned, palette,
+            light, palette,
             wallpaper: path("wallpaper.default.path"),
         };
         if settings.auto_mode { settings.light = super::light::daylight(&settings); }
@@ -302,7 +315,7 @@ fn overrides_preserve_siblings() {
     merge(&mut v, toml::from_str("dock.enabled=true\ntheme.mode='light'").unwrap());
     let s = Settings::from_values(&v).unwrap();
     assert!(s.light && s.dock);
-    assert_eq!(s.pinned, ["kitty"]);
+    assert_eq!(s.docks.base.pinned, ["kitty"]);
     assert!(Settings::from_values(&toml::from_str("dock.enabled=2").unwrap()).is_err());
 }
 

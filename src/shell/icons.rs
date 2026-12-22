@@ -35,8 +35,9 @@ fn candidates(name: &str, theme: &str, roots: &[PathBuf]) -> Vec<PathBuf> {
                 continue;
             }
             for size in ["scalable", "64x64", "48x48", "96x96", "128x128", "32x32", "256x256", "512x512", "24x24", "16x16"] {
-                for ext in ["svg", "png"] {
-                    let path = dir.join(format!("{size}/apps/{stem}.{ext}"));
+                // Tray items name status icons as often as application ones.
+                for (group, ext) in ["apps", "status", "actions", "devices"].iter().flat_map(|g| [(g, "svg"), (g, "png")]) {
+                    let path = dir.join(format!("{size}/{group}/{stem}.{ext}"));
                     if path.is_file() {
                         found.push(path);
                     }

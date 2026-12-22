@@ -34,9 +34,12 @@ impl Field {
         if self.example.type_str() != value.type_str() && !(self.example.is_float() && value.is_integer()) {
             return Err(format!("Expected {}", self.example.type_str()).into());
         }
-        if (self.key == "dock.position" || self.key == "shell.launcher.search_position"
-            || self.key.starts_with("bar.") && self.key.ends_with(".position")) && !matches!(text,"top" | "bottom") {
+        if self.key == "shell.launcher.search_position" && !matches!(text,"top" | "bottom") {
             return Err("Choose top or bottom".into());
+        }
+        if (self.key == "dock.position" || self.key.starts_with("bar.") && self.key.ends_with(".position"))
+            && !matches!(text,"top" | "bottom" | "left" | "right") {
+            return Err("Choose top, bottom, left or right".into());
         }
         if self.key=="shell.launcher.default_view" && !matches!(text,"recent"|"pinned"|"all"|"categories") {
             return Err("Choose recent, pinned, all or categories".into());
@@ -151,13 +154,13 @@ pub fn shell(page: &str, s: &Settings) -> Vec<Field> {
         }
         "dock" => {
             add("dock.enabled","Show dock",s.dock.into());
-            add("dock.position","Dock position",if s.dock_top { "top" } else { "bottom" }.into());
-            add("dock.reserve_space","Reserve space",s.reserve.into());
-            add("dock.auto_hide","Auto hide",(s.dock_hide == super::settings::AutoHide::On).into());
-            add("dock.smart_auto_hide","Hide on occupied workspaces",(s.dock_hide == super::settings::AutoHide::Smart).into());
-            add("dock.show_running","Show running applications",s.show_running.into());
-            add("dock.active_monitor_only","Only show local windows",s.active_monitor_only.into());
-            add("dock.pinned","Pinned application IDs",Value::try_from(&s.pinned).unwrap());
+            add("dock.position","Dock position",s.docks.base.position.name().into());
+            add("dock.reserve_space","Reserve space",s.docks.base.reserve_space.into());
+            add("dock.auto_hide","Auto hide",s.docks.base.auto_hide.into());
+            add("dock.smart_auto_hide","Hide on occupied workspaces",s.docks.base.smart_auto_hide.into());
+            add("dock.show_running","Show running applications",s.docks.base.show_running.into());
+            add("dock.active_monitor_only","Only show local windows",s.docks.base.active_monitor_only.into());
+            add("dock.pinned","Pinned application IDs",Value::try_from(&s.docks.base.pinned).unwrap());
         }
         "launcher" => {
             add("shell.launcher.layout","Launcher layout",if s.launcher_simple { "simple" } else { "full" }.into());
@@ -177,11 +180,11 @@ pub fn shell(page: &str, s: &Settings) -> Vec<Field> {
             add("shell.launcher.width","Full launcher width",(s.launcher_width as i64).into());
         }
         "bar" => {
-            add(&format!("{}.position",s.bar_id),"Bar position",if s.bar_bottom { "bottom" } else { "top" }.into());
+            add(&format!("{}.position",s.bar_id),"Bar position",s.bars.base.position.name().into());
             for (i, lane) in ["start","center","end"].iter().enumerate() {
-                add(&format!("{}.{lane}",s.bar_id), &format!("Widgets · {lane}"), Value::try_from(&s.lanes[i]).unwrap());
+                add(&format!("{}.{lane}",s.bar_id), &format!("Widgets · {lane}"), Value::try_from(s.bars.base.lanes()[i]).unwrap());
             }
-            for id in s.lanes.iter().flatten().collect::<std::collections::BTreeSet<_>>() {
+            for id in s.bars.base.lanes().into_iter().flatten().collect::<std::collections::BTreeSet<_>>() {
                 if id == "spacer" || id.contains('.') || id.is_empty() { continue; }
                 let style = s.widgets.get(id).and_then(|v|v.get("style")).and_then(Value::as_str).unwrap_or("none");
                 add(&format!("widget.{id}.style"),&format!("{id} · Style"),style.into());

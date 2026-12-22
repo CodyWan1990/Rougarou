@@ -2,7 +2,6 @@ use super::*;
 
 pub fn page_size(panel: &str, size: (u32,u32)) -> usize {
     match panel {
-        "control-center" => 10,
         "launcher" if size.0 >= 560 && size.1 >= 380 => 8,
         _ => 7,
     }
@@ -10,16 +9,24 @@ pub fn page_size(panel: &str, size: (u32,u32)) -> usize {
 
 #[derive(Clone)]
 pub enum Action{
-    Tab(&'static str), Slider(usize),
+    /// A bar widget, by its id.
+    Widget(String),
+    /// A tray item, one of its submenus, or an entry of its menu.
+    Tray(String), TrayMenu(String,i32), TrayClick(String,i32),
+    /// An extra action from an application's desktop file.
+    AppAction(usize,String),
+    Commands(Vec<Value>), Clip(clipboard::Act),
+    Tab(&'static str), Center(center::Act),
     Browse(&'static str,Option<usize>), LauncherToggle(&'static str), LauncherPin(usize), DismissMenu,
     PickProvider(&'static str),
     Provider(&'static str), Invoke(Option<usize>), Pin(String), Session(&'static str), Confirm(&'static str),
     Copy(String), Shortcut(usize), Field(usize),
     Run(String, Option<[u32; 3]>), Read(String, String), Back, Page(isize),
-    Toggle(Radio),Month(i32),Open(&'static str),Close,Choose(usize),Launch(usize),Command(Value),Message(&'static str),Dismiss,
+    Toggle(Radio),Open(&'static str),Close,Choose(usize),Launch(usize),Command(Value),Message(&'static str),Dismiss,
 }
 pub struct Hit{pub(super) x:i32,pub(super) y:i32,pub(super) w:i32,pub(super) h:i32,pub action:Action}
 impl Hit{
+    pub fn rect(&self)->draw::Rect{[self.x,self.y,self.w,self.h].map(f64::from)}
     pub fn contains(&self,x:i32,y:i32)->bool{x>=self.x && x<self.x+self.w && y>=self.y && y<self.y+self.h}
 }
 pub fn clock()->String{
@@ -33,7 +40,7 @@ pub fn clock()->String{
     }
 }
 pub fn is_settings(panel: &str) -> bool {
-    matches!(panel, "settings" | "bar" | "themes" | "wallpapers" | "keyboard" | "media" | "power" | "notifications" | "notice")
+    matches!(panel, "settings" | "bar" | "themes" | "wallpapers" | "keyboard" | "media" | "power" | "notifications")
 }
 
 fn array(v:&Value)->&[Value]{v.as_array().map(Vec::as_slice).unwrap_or_default()}
@@ -77,7 +84,7 @@ pub(super) fn rows(panel:&str,query:&str,apps:&[App],state:&Value,menu:Option<&m
                 }
             }
         },
-        "dock-context" | "confirm-session" => return status.context.clone(),
+        "confirm-session" => return status.context.clone(),
         "session" => return session::actions(status.direct),
         "launcher" => return launcher::results(&query, apps, state, status),
         "windows"=>for w in array(&state["windows"]){
@@ -116,11 +123,10 @@ pub(super) fn rows(panel:&str,query:&str,apps:&[App],state:&Value,menu:Option<&m
             if !status.history.is_empty() {
                 rows.push(("Clear history".into(), Action::Message("notification-clear-history")));
             }
-            for (title, body) in &status.history {
-                rows.push((format!("{title}    {body}"), Action::Read(title.clone(), body.clone())));
+            for n in &status.history {
+                rows.push((format!("{}    {}", n.title, n.body), Action::Read(n.title.clone(), n.body.clone())));
             }
         }
-        "notice" => rows.push(("Back to notifications".into(), Action::Open("notifications"))),
         "bar" => rows.extend([
             ("Show or hide top bar".into(), Action::Message("bar-toggle")),
             ("Keep visible".into(), Action::Message("bar-auto-hide-set off")),
@@ -153,46 +159,7 @@ pub(super) fn rows(panel:&str,query:&str,apps:&[App],state:&Value,menu:Option<&m
             ("Performance".into(), Action::Message("power-set performance")),
             ("Next available profile".into(), Action::Message("power-cycle next")),
         ]),
-        "network" | "bluetooth" => {
-            let radio=if panel=="network" {Radio::Wifi} else {Radio::Bluetooth};
-            let i=radio as usize;
-            let state=if status.switching[i] {"Changing…"} else {match status.radios[i] {
-                Some(true)=>"On",Some(false)=>"Off",None=>"Unavailable",
-            }};
-            rows.push((format!("{}    {state}",radio.name()),Action::Toggle(radio)));
-        }
-        "monitor" => rows.extend([
-            ("Increase brightness".into(),Action::Message("brightness-up")),
-            ("Decrease brightness".into(),Action::Message("brightness-down")),
-            ("Toggle night light".into(),Action::Message("nightlight-force-toggle")),
-            ("Display settings".into(),Action::Open("paw2-displays")),
-        ]),
-        "system" => rows.extend([
-            ("Keep awake".into(),Action::Message("caffeine-toggle")),
-            ("Desktop settings".into(),Action::Open("settings")),
-            ("Session actions".into(),Action::Open("session")),
-        ]),
-        "sound"=>rows.extend([
-            ("Volume up".into(),Action::Message("volume-up")),
-            ("Volume down".into(),Action::Message("volume-down")),
-            ("Mute speakers".into(),Action::Message("volume-mute")),
-            ("Mute microphone".into(),Action::Message("mic-mute")),
-            ("Brightness up".into(),Action::Message("brightness-up")),
-            ("Brightness down".into(),Action::Message("brightness-down")),
-            ("Play or pause".into(),Action::Message("media toggle")),
-        ]),
-        _=>rows.extend([
-            ("Sound & brightness".into(), Action::Open("sound")),
-            ("Calendar".into(), Action::Open("calendar")),
-            ("Wi-Fi".into(), Action::Toggle(Radio::Wifi)),
-            ("Bluetooth".into(), Action::Toggle(Radio::Bluetooth)),
-            ("Switch windows".into(),Action::Open("windows")),
-            ("Workspace overview".into(),Action::Command(json!({"cmd":"toggle-overview"}))),
-            ("Next keyboard layout".into(),Action::Command(json!({"cmd":"cycle-keyboard-layout"}))),
-            ("Next tiling layout".into(),Action::Command(json!({"cmd":"set-layout"}))),
-            ("Toggle Do Not Disturb".into(),Action::Message("notification-dnd-toggle")),
-            ("Desktop settings".into(),Action::Open("settings")),
-        ])
+        _ => (),
     }
     rows
 }
@@ -200,9 +167,16 @@ pub(super) fn rows(panel:&str,query:&str,apps:&[App],state:&Value,menu:Option<&m
 impl Shell{
     pub fn activate(&mut self,action:Action,output:Option<WlOutput>){
         match action{
+            // Settings shows these itself.
+            Action::Widget(_) | Action::Tray(_) | Action::Read(..) => (),
+            Action::TrayMenu(id,entry) => self.tray.open(&id,entry),
+            Action::TrayClick(id,entry) => self.tray.click(&id,entry),
+            Action::AppAction(i,name) => if let Some(app)=self.apps.get(i) { app.launch_action(&name); },
+            Action::Commands(list) => for cmd in list { self.control.action(cmd); },
+            Action::Clip(act) => self.clip_act(act),
             Action::Tab(id) if center::tab(id).is_some() => self.switch_tab(id),
             Action::Tab(id) => self.open(id,"",output),
-            Action::Slider(_) => (),
+            Action::Center(act) => self.center_act(act),
             Action::Browse(view,category) => {
                 self.query.clear();
                 self.status.launcher.menu=None;
@@ -234,7 +208,7 @@ impl Shell{
                 self.redraw();
             }
             Action::Pin(id) => {
-                let pins = dock::toggle_pin(&self.settings.pinned,&id);
+                let pins = dock::toggle_pin(&self.settings.docks.base.pinned,&id);
                 self.close();
                 match settings::save(&[("dock.pinned",toml::Value::from(pins))]) {
                     Ok(()) => {self.message("config-reload");}
@@ -259,17 +233,12 @@ impl Shell{
             Action::Back => {
                 let target = match self.panel.as_deref() {
                     Some("settings") => "control-center",
-                    Some("notice") => "notifications",
                     _ => "settings",
                 };
                 self.open(target, "", output);
             }
             Action::Page(n) => self.scroll_panel(n),
             Action::Toggle(radio) => self.request_radio(radio, Request::Toggle, None),
-            Action::Month(step) => {
-                self.status.month = if step == 0 { 0 } else { (self.status.month + step).clamp(-1200, 1200) };
-                self.redraw();
-            }
             Action::Choose(index)=>{
                 if let Some((_,mut stream))=self.menu.take(){
                     let _=write!(stream,"{index}");
@@ -279,13 +248,9 @@ impl Shell{
             Action::Launch(i)=>{
                 let track=self.panel.as_deref()==Some("launcher") && self.settings.launcher.track_usage;
                 self.close();
-                if let Some(app)=self.apps.get(i) && app.launch() && track { launcher::record("Applications",&app.path); }
+                if self.launch(i) && track && let Some(app)=self.apps.get(i) { launcher::record("Applications",&app.path); }
             },
             Action::Command(cmd)=>{self.close();self.control.action(cmd)},
-            Action::Read(title, body) => {
-                self.open("notice", "", output);
-                self.status.detail = Some((title, body));
-            }
             Action::Run(cmd, _) => {
                 let result = self.message(&cmd);
                 if result.starts_with("error:") { self.notify("Appearance".into(), result); }
@@ -294,24 +259,13 @@ impl Shell{
                     self.close();
                 }
             }
-            Action::Message(cmd)=>{
-                if let Some(panel) = cmd.split_whitespace().next().and_then(devices::Panel::for_command) {
-                    self.request_device(panel, cmd, None);
-                    return;
-                }
-                let result=self.message(cmd);
-                if result.starts_with("error:"){self.notify("Settings".into(),result)}
-            }
+            Action::Message(cmd)=>self.command(cmd,output),
             Action::Invoke(index)=>if !self.invoke_notice(index) { self.dismiss(); },
             Action::Dismiss=>self.dismiss(),
         }
     }
     pub fn scroll_panel(&mut self, pages: isize) {
         let Some(panel) = self.panel.as_deref() else { return };
-        if panel == "calendar" {
-            self.activate(Action::Month(pages.signum() as i32), None);
-            return;
-        }
         let menu = self.menu.as_ref().map(|(menu, _)| menu);
         let count = rows(panel, &self.query, &self.apps, &self.snapshot, menu, &self.status).len();
         let size = self.surfaces.iter().find(|s|s.kind==Kind::Panel).map_or((0,0),|s|s.size);
@@ -327,36 +281,15 @@ impl Shell{
     pub fn key(&mut self,key:xkb::Keysym,text:String){
         if self.capture.preview.is_some() { self.capture_key(key); return; }
         let Some(panel)=self.panel.as_deref() else{return};
-        if matches!(key,xkb::Keysym::Tab|xkb::Keysym::ISO_Left_Tab)
-            && self.surfaces.iter().any(|s|s.kind==Kind::Panel && center::wide(s.size.0 as i32,s.size.1 as i32))
-            && let Some(next)=center::cycle(panel,key==xkb::Keysym::ISO_Left_Tab,&self.settings) {
-            self.switch_tab(next);
-            return;
-        }
-        if panel == "calendar" {
-            match key {
-                xkb::Keysym::Left | xkb::Keysym::Page_Up => self.activate(Action::Month(-1), None),
-                xkb::Keysym::Right | xkb::Keysym::Page_Down => self.activate(Action::Month(1), None),
-                xkb::Keysym::Home => self.activate(Action::Month(0), None),
-                xkb::Keysym::Escape => self.close(),
-                _ => (),
-            }
-            return;
-        }
-        let wide=panel=="control-center" && self.surfaces.iter().any(|s|s.kind==Kind::Panel && center::wide(s.size.0 as i32,s.size.1 as i32));
-        let choices=if wide {center::shortcuts(&self.settings,&self.status)} else {
-            rows(panel,&self.query,&self.apps,&self.snapshot,self.menu.as_ref().map(|(menu,_)|menu),&self.status)
-        };
+        if center::tab(panel).is_some() { return self.center_key(key, text); }
+        if panel == "clipboard" { return self.clip_key(key, text); }
+        let choices=rows(panel,&self.query,&self.apps,&self.snapshot,self.menu.as_ref().map(|(menu,_)|menu),&self.status);
         match key{
             xkb::Keysym::Escape if panel=="launcher" && self.status.launcher.menu.is_some()=>self.activate(Action::DismissMenu,None),
             xkb::Keysym::Escape=>self.close(),
             xkb::Keysym::Return|xkb::Keysym::KP_Enter if panel=="launcher" && self.status.launcher.menu.is_none()
                 && self.keys.as_ref().is_some_and(|k|k.mod_name_is_active(xkb::MOD_NAME_SHIFT,xkb::STATE_MODS_EFFECTIVE))
                 && let Some((_,Action::Launch(i)))=choices.get(self.selected) => self.app_menu(*i),
-            xkb::Keysym::Left | xkb::Keysym::Right | xkb::Keysym::Up | xkb::Keysym::Down if panel == "control-center" => {
-                self.selected = if wide && choices.len()<=2 {self.selected ^ usize::from(choices.len()==2)}
-                    else {grid_move(self.selected, key, choices.len())};
-            }
             xkb::Keysym::Left | xkb::Keysym::Right | xkb::Keysym::Up | xkb::Keysym::Down
                 if panel=="launcher" && self.settings.launcher_grid &&
                 self.surfaces.iter().any(|s|s.kind==Kind::Panel && page_size(panel,s.size)==8) &&
@@ -454,27 +387,6 @@ pub(super) fn current(action: &Action, label: &str, settings: &Settings, status:
     }
 }
 
-fn grid_move(selected: usize, key: xkb::Keysym, count: usize) -> usize {
-    if count==0 {return 0;}
-    let selected=selected.min(count-1);
-    if count%2==1 {
-        return match key {
-            xkb::Keysym::Left|xkb::Keysym::Right=>(selected^1).min(count-1),
-            xkb::Keysym::Up if selected<2=>(count-1).saturating_sub(selected),
-            xkb::Keysym::Up=>selected-2,
-            xkb::Keysym::Down if selected+2>=count=>selected%2,
-            xkb::Keysym::Down=>selected+2,
-            _=>selected,
-        };
-    }
-    match key {
-        xkb::Keysym::Left | xkb::Keysym::Right => selected ^ 1,
-        xkb::Keysym::Up => (selected + count - 2) % count,
-        xkb::Keysym::Down => (selected + 2) % count,
-        _ => selected,
-    }
-}
-
 fn meter(c: &Canvas, x: i32, y: i32, width: i32, value: i32, track: u32, fill: u32) {
     if width < 4 { return; }
     c.rect(x, y, width, 4, 2, track);
@@ -485,7 +397,7 @@ fn meter(c: &Canvas, x: i32, y: i32, width: i32, value: i32, track: u32, fill: u
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn draw(c:&Canvas,kind:Kind,name:&str,settings:&Settings,state:&Value,apps:&[App],panel:Option<&str>,query:&str,selected:usize,clock:&str,toast:Option<&(String,String,Instant)>,menu:Option<&menu::Menu>,status:&Status,hits:&mut Vec<Hit>){
+pub fn draw(c:&Canvas,kind:Kind,settings:&Settings,state:&Value,apps:&[App],panel:Option<&str>,query:&str,selected:usize,toast:Option<&(String,String,Instant)>,menu:Option<&menu::Menu>,status:&Status,hits:&mut Vec<Hit>){
     let (bg,fg,muted,tile,accent)=if settings.light{(0xfaf4f6ff,0xff182039,0xff535f77,0xffe2e7f6,0xffb3ccff)}else{(0xf8191c2b,0xfff2f5ff,0xffaab3ce,0xff30354b,0xff99d9d4)};
     let bg = settings.color("mSurface", bg);
     let fg = settings.color("mOnSurface", fg);
@@ -542,46 +454,7 @@ pub fn draw(c:&Canvas,kind:Kind,name:&str,settings:&Settings,state:&Value,apps:&
                 c.wallpaper(&settings::asset("paw2-default-bg.png"));
             }
         }
-        Kind::Bar=>{
-            if c.h <= 2 { c.rect(0, 0, c.w, c.h, 0, accent); return; }
-            c.rect(0,0,c.w,c.h,0,bg);
-            bar::draw(c,name,settings,state,clock,status,hits,[bg,fg,muted,tile,accent]);
-        }
-        Kind::Dock => {
-            if c.h <= 2 { c.rect(0,0,c.w,c.h,0,accent); return; }
-            c.rect(0, 0, c.w, c.h, 20, bg);
-            button(10, 9, 64, 42, "Apps", panel == Some("launcher"), Action::Open("launcher"));
-            button(c.w - 94, 9, 84, 42, "Windows", panel == Some("windows"), Action::Open("windows"));
-            let entries = dock::items(settings, apps, windows, name);
-            for (index, entry) in entries.iter().enumerate() {
-                let x = 82 + index as i32 * dock::STEP;
-                if x + dock::STEP > c.w - 94 { break }
-                let active = entry.windows.iter().any(|w| w["focused"] == true);
-                let minimized = !entry.windows.is_empty() && entry.windows.iter().all(|w| w["minimized"] == true);
-                if active {
-                    c.rect(x, 6, 46, 46, 13, tile);
-                }
-                let app = entry.app.and_then(|i| apps.get(i));
-                if let Some(icon) = app.and_then(App::icon) {
-                    c.icon(icon, x + 6, 11, 34, if minimized { 0.5 } else { 1. });
-                } else {
-                    let label = match (app, entry.windows.first()) {
-                        (Some(app), _) => initial(&app.name),
-                        (_, Some(w)) if w["app_id"].as_str().unwrap_or("").is_empty() => w["id"].to_string(),
-                        (_, Some(w)) => initial(&window_name(w)),
-                        _ => "?".into(),
-                    };
-                    c.rect(x + 6, 11, 34, 34, 10, tile);
-                    let inset = 17 - 4 * label.chars().count().saturating_sub(1).min(2) as i32;
-                    c.text(x + inset, 19, 38 - inset, &label, if minimized { muted } else { fg });
-                }
-                let dots = entry.windows.len().min(3) as i32;
-                for n in 0..dots {
-                    c.rect(x + 24 - dots * 4 + n * 8, 51, 6, 4, 2, if active { accent } else { muted });
-                }
-                hits.push(Hit { x, y: 4, w: 46, h: 52, action: entry.action() });
-            }
-        }
+        Kind::Bar | Kind::Dock => (),
         Kind::Panel=>{
             let panel=panel.unwrap_or("");
             c.rect(0,0,c.w,c.h,22,bg);
@@ -590,40 +463,15 @@ pub fn draw(c:&Canvas,kind:Kind,name:&str,settings:&Settings,state:&Value,apps:&
                 launcher::draw(c,settings,apps,state,status,query,selected,hits,[bg,fg,muted,tile,accent]);
                 return;
             }
-            if panel == "calendar" {
-                let Some(month) = calendar::Month::current(status.month) else {
-                    c.text(24, 21, c.w - 48, "Calendar unavailable", fg);
-                    return;
-                };
-                c.text(22, 21, c.w - 276, &month.title, fg);
-                button(c.w - 244, 12, 40, 34, "‹", false, Action::Month(-1));
-                button(c.w - 198, 12, 86, 34, "Today", false, Action::Month(0));
-                button(c.w - 106, 12, 40, 34, "›", false, Action::Month(1));
-                button(c.w - 54, 12, 38, 34, "×", false, Action::Close);
-                month.grid(c,16,67,c.w-32,((c.h-128)/6).clamp(20,46),
-                    [fg,muted,accent,settings.color("mOnPrimary",0xff14243a)]);
-                c.text(24, c.h - 29, c.w - 48, "← →   Month       Home   Today       Esc   Close", muted);
-                return;
-            }
-            if panel == "notice" {
-                button(16, 12, 160, 34, "‹  Notifications", true, Action::Open("notifications"));
-                button(c.w - 54, 12, 38, 34, "×", false, Action::Close);
-                if let Some((title, body)) = &status.detail {
-                    c.text(24, 65, c.w - 48, title, accent);
-                    c.paragraph(24, 99, c.w - 48, c.h - 124, body, fg);
-                }
-                return;
-            }
             let title=match panel{
-                "monitor"=>"Monitor", "system"=>"System", "bluetooth"=>"Bluetooth", "network"=>"Network",
-                "dock-context"=>"Application actions", "session"=>"Session", "confirm-session"=>"Confirm session action",
+                "session"=>"Session", "confirm-session"=>"Confirm session action",
                 "themes"=>"Search themes and palettes", "wallpapers"=>"Search wallpapers",
-                "notifications"=>"Notifications", "bar"=>"Top bar","dmenu"=>menu.map_or("Choose",|m|m.prompt.as_str()),"settings"=>"Search desktop settings","launcher"=>"Search apps    /calc    /emo    /win    /wall    /settings","windows"=>"Windows","sound"=>"Sound, brightness and media",_=>"Control center"};
+                "bar"=>"Top bar","dmenu"=>menu.map_or("Choose",|m|m.prompt.as_str()),"settings"=>"Search desktop settings","launcher"=>"Search apps    /calc    /emo    /win    /wall    /settings","windows"=>"Windows",_=>""};
             let left = if is_settings(panel) {
                 button(16, 12, 38, 34, "‹", false, Action::Back);
                 66
             } else { 24 };
-            if let Some(device) = devices::Panel::for_panel(panel).filter(|_|panel!="control-center") {
+            if let Some(device) = devices::Panel::for_panel(panel) {
                 let value = &status.devices[device as usize];
                 c.text(left, 10, c.w - left - 68, device.title(), fg);
                 c.text(left, 31, c.w - left - 68, if value.is_empty() { "Checking…" } else { value }, accent);
@@ -631,22 +479,7 @@ pub fn draw(c:&Canvas,kind:Kind,name:&str,settings:&Settings,state:&Value,apps:&
                 c.text(left,21,c.w-left-68,if query.is_empty(){title}else{query},fg);
             }
             button(c.w-54,12,38,34,"×",false,Action::Close);
-            let dashboard = matches!(panel, "control-center" | "sound") && c.h >= 400;
-            if dashboard {
-                let width = (c.w - 48) / 3;
-                for (i, (label, value)) in status.tiles(panel == "sound").iter().enumerate() {
-                    let x = 16 + i as i32 * (width + 8);
-                    c.rect(x, 56, width, 51, 11, tile);
-                    c.text(x + 10, 64, width - 16, label, fg);
-                    if let Some(value) = value {
-                        meter(c, x + 10, 93, width - 20, *value, bg, accent);
-                    }
-                }
-            }
             let list=rows(panel,query,apps,state,menu,status);
-            if panel == "notifications" && status.history.is_empty() {
-                c.text(26, 125, c.w - 52, "No notifications yet", muted);
-            }
             if panel == "wallpapers" && status.browser.is_empty() && query.is_empty() {
                 c.text(26, 125, c.w - 52, "No images in the wallpaper folder", muted);
             }
@@ -659,49 +492,15 @@ pub fn draw(c:&Canvas,kind:Kind,name:&str,settings:&Settings,state:&Value,apps:&
                 button(c.w - 49, c.h - 32, 33, 26, "›", false, Action::Page(1));
             }
             for (i, (label, action)) in list.into_iter().enumerate().skip(selected/per_page*per_page).take(per_page) {
-                if panel == "control-center" {
-                    let width = (c.w - 40) / 2;
-                    let top = if dashboard { 116 } else { 60 };
-                    let stride = (c.h - top - 32) / 5;
-                    let x = 16 + (i % 2) as i32 * (width + 8);
-                    let y = top + (i / 2) as i32 * stride;
-                    let label = match &action {
-                        Action::Open("sound") if width < 210 => "Audio & display".into(),
-                        Action::Command(v) if v["cmd"] == "cycle-keyboard-layout" => "Keyboard layout".into(),
-                        Action::Command(v) if v["cmd"] == "set-layout" => "Tiling layout".into(),
-                        Action::Toggle(radio) => {
-                            let index = *radio as usize;
-                            let value = if status.switching[index] {
-                                "Changing…"
-                            } else {
-                                match status.radios[index] {
-                                    Some(true) => "On",
-                                    Some(false) => "Off",
-                                    None if width < 210 => "—",
-                                    None => "Unavailable",
-                                }
-                            };
-                            format!("{label}    {value}")
-                        }
-                        Action::Message("notification-dnd-toggle") =>
-                            format!("Do Not Disturb    {}", if status.dnd { "On" } else { "Off" }),
-                        _ => label,
-                    };
-                    button(x, y, width, stride - 7, &label, i == selected, action);
-                } else {
-                    let current = current(&action, &label, settings, status);
-                    let label = if current { format!("✓   {label}") } else { label };
-                    let top = if dashboard { 116 } else { 60 };
-                    let stride = ((c.h - top - 32) / 7).clamp(24, 45);
-                    button(16, top + (i % per_page) as i32 * stride, c.w - 32, stride - 5, &label, i == selected, action);
-                }
+                let current = current(&action, &label, settings, status);
+                let label = if current { format!("✓   {label}") } else { label };
+                let stride = ((c.h - 92) / 7).clamp(24, 45);
+                button(16, 60 + (i % per_page) as i32 * stride, c.w - 32, stride - 5, &label, i == selected, action);
             }
             let hint = if pages > 1 {
                 if c.w < 440 { "Enter  Select    Esc  Close" } else { "↑ ↓   Move     Enter   Select     Esc   Close" }
             } else if c.w < 440 {
                 "Arrows   Move    Enter   Select    Esc   Close"
-            } else if panel == "control-center" {
-                "← ↑ ↓ →   Navigate       Enter   Select       Esc   Close"
             } else {
                 "↑ ↓   Navigate       Enter   Select       Esc   Close"
             };
@@ -734,18 +533,6 @@ pub fn draw(c:&Canvas,kind:Kind,name:&str,settings:&Settings,state:&Value,apps:&
 }
 
 #[test]
-fn bar_targets_the_clicked_monitor(){
-    let state=json!({"outputs":[{"name":"DP-2","active":1,"occupied":[false,true]}]});
-    let mut hits=vec![];
-    let settings=Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
-    Canvas::paint(&mut vec![0;1024*38*4],1024,38,1,|c|{
-        draw(c,Kind::Bar,"DP-2",&settings,&state,&[],None,"",0,"12:00",None,None,&Status::default(),&mut hits);
-    });
-    let hit=hits.iter().find(|h|h.contains(118,10)).unwrap();
-    assert!(matches!(&hit.action,Action::Command(v) if v["output"]=="DP-2" && v["index"]==1));
-}
-
-#[test]
 fn filtered_menu_returns_original_index() {
     let menu = menu::Menu {
         prompt: "Choose".into(),
@@ -760,11 +547,11 @@ fn filtered_menu_returns_original_index() {
 fn desktop_surfaces_paint_without_a_display() {
     let settings = Settings::from_values(&toml::from_str("theme.builtin='Tokyo-Night'").unwrap()).unwrap();
     let toast = ("Ready".into(), "Desktop".into(), Instant::now());
-    for (kind,w,h) in [(Kind::Background,640,360), (Kind::Dock,470,60), (Kind::Panel,480,408), (Kind::Toast,340,84)] {
+    for (kind,w,h) in [(Kind::Background,640,360), (Kind::Panel,480,408), (Kind::Toast,340,84)] {
         let mut pixels = vec![0; (w*h*4) as usize];
         let mut hits = Vec::new();
         Canvas::paint(&mut pixels,w,h,1,|canvas| {
-            draw(canvas,kind,"DP-1",&settings,&Value::Null,&[],Some("control-center"),"",0,"12:00",Some(&toast),None,&Status::default(),&mut hits);
+            draw(canvas, kind,&settings,&Value::Null,&[],Some("bar"),"",0,Some(&toast),None,&Status::default(),&mut hits);
         });
         assert!(pixels.chunks_exact(4).any(|p|p[3] != 0));
         if kind == Kind::Background {
@@ -780,16 +567,18 @@ fn icon_buttons_keep_their_targets_after_paging_and_dock_resizing() {
     let apps: Vec<_> = (0..9).map(|i| App::fixture(&format!("app{i}"))).collect();
     let settings = Settings::from_values(&toml::from_str("dock.pinned=['app8']").unwrap()).unwrap();
     let state = json!({"windows":[{"app_id":"app8","id":42,"focused":true,"output":"DP-1"}]});
-    let mut hits = vec![];
+    let place = dock::place(&settings, "DP-1", 1, 0.);
     for (kind, width, height, x, y) in [
         (Kind::Panel, 480, 408, 39, 125),
-        (Kind::Dock, dock::width(1) as i32, 60, 105, 28),
+        (Kind::Dock, place.size.0 as i32, place.size.1 as i32, (place.body[0] + 22.) as i32, (place.body[1] + 22.) as i32),
     ] {
-        hits.clear();
+        let mut hits = vec![];
         let mut pixels = vec![0; (width * height * 4) as usize];
-        Canvas::paint(&mut pixels, width, height, 1, |c| {
-            draw(c, kind, "DP-1", &settings, &state, &apps, Some("launcher"), "", 8,
-                "12:00", None, None, &Status::default(), &mut hits);
+        Canvas::paint(&mut pixels, width, height, 1, |c| if kind == Kind::Dock {
+            dock::Dock { output: "DP-1", settings: &settings, windows: array(&state["windows"]), apps: &apps, pointer: None }
+                .draw(c, &place, &mut Default::default(), &mut hits);
+        } else {
+            draw(c, kind, &settings, &state, &apps, Some("launcher"), "", 8, None, None, &Status::default(), &mut hits);
         });
         let hit = hits.iter().find(|hit| hit.contains(x, y)).unwrap();
         let colors = (x - 9..x + 9).map(|column| {
@@ -801,7 +590,7 @@ fn icon_buttons_keep_their_targets_after_paging_and_dock_resizing() {
             assert!(matches!(hit.action, Action::Launch(8)));
         } else {
             assert!(matches!(&hit.action, Action::Command(v) if v["id"] == 42 && v["cmd"] == "minimize-window"));
-            assert_eq!(hits.len(), 3);
+            assert_eq!(hits.len(), 1);
         }
     }
 }
@@ -816,23 +605,16 @@ fn private_window_labels_use_only_the_public_id() {
 
 #[test]
 fn status_controls_fit_across_bar_widths() {
-    let settings = Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
     let state = json!({"outputs":[{"name":"DP-1","layout":"scrolling","active":0,"occupied":vec![true;9]}]});
-    let mut status = Status::default();
-    status.cpu = Some(100);
-    status.memory = Some(100);
-    status.battery = Some(100);
     for w in [160, 320, 421, 640, 641, 960, 1280, 1698] {
-        let mut hits = Vec::new();
-        Canvas::paint(&mut vec![0; (w*38*4) as usize], w, 38, 1, |canvas| {
-            draw(canvas, Kind::Bar, "DP-1", &settings, &state, &[], None, "", 0,
-                "Mon  Dec 21    21:56", None, None, &status, &mut hits);
-        });
-        hits.sort_by_key(|h| h.x);
+        let (hits, _) = bar::paint("", &state, &Status::default(), w);
+        let mut widgets: Vec<_> = hits.iter().filter(|h| matches!(h.action, Action::Widget(_))).collect();
+        widgets.sort_by_key(|h| h.x);
         assert!(hits.iter().all(|h| h.x >= 0 && h.x + h.w <= w));
-        assert!(hits.windows(2).all(|pair| pair[0].x + pair[0].w <= pair[1].x), "width {w}");
-        if w > 420 {
-            assert!(hits.iter().any(|h| h.contains(w / 2, 15) && matches!(h.action, Action::Open("calendar"))));
+        // Hover pills of neighbours without a capsule may touch, but the centre never loses its clock.
+        if w > 640 {
+            let clock = hits.iter().find(|h| h.contains(w / 2, 15)).unwrap();
+            assert!(matches!(&clock.action, Action::Widget(id) if id == "clock"), "width {w}");
         }
     }
 }
@@ -844,7 +626,7 @@ fn osd_level_fills_the_requested_fraction() {
     status.osd = Some((Device::Speakers, Level { percent: 50, muted: false }, Instant::now()));
     let mut pixels = vec![0; 304*70*4];
     Canvas::paint(&mut pixels, 304, 70, 1, |canvas| {
-        draw(canvas, Kind::Osd, "", &settings, &Value::Null, &[], None, "", 0, "",
+        draw(canvas, Kind::Osd, &settings, &Value::Null, &[], None, "", 0,
             None, None, &status, &mut vec![]);
     });
     let sample = |x: usize| &pixels[(48*304+x)*4..(48*304+x+1)*4];
@@ -853,61 +635,21 @@ fn osd_level_fills_the_requested_fraction() {
 }
 
 #[test]
-fn control_center_grid_keeps_all_actions_visible_and_navigable() {
-    let settings = Settings::from_values(&toml::from_str("theme.builtin='Tokyo-Night'").unwrap()).unwrap();
-    let mut status = Status::default();
-    status.cpu = Some(12);
-    status.memory = Some(36);
-    status.uptime = Some(139);
-    status.radios = [Some(true), None];
-    let list = rows("control-center", "", &[], &Value::Null, None, &status);
-    assert_eq!(list.len(), page_size("control-center",(480,408)));
-    for n in 0..=6 {
-        for i in 0..n.max(1) {
-            for key in [xkb::Keysym::Left,xkb::Keysym::Right,xkb::Keysym::Up,xkb::Keysym::Down] {
-                assert!(grid_move(i,key,n)<n.max(1));
-            }
-        }
-    }
-    assert_eq!(grid_move(0, xkb::Keysym::Down, list.len()), 2);
-    assert_eq!(grid_move(2, xkb::Keysym::Right, list.len()), 3);
-    assert_eq!(grid_move(1, xkb::Keysym::Up, list.len()), 9);
-    for (width, height) in [(480, 408), (360, 325)] {
-        let mut pixels = vec![0; (width * height * 4) as usize];
-        let mut hits = vec![];
-        Canvas::paint(&mut pixels, width, height, 1, |c| {
-            draw(c, Kind::Panel, "", &settings, &Value::Null, &[], Some("control-center"), "",
-                0, "", None, None, &status, &mut hits);
-        });
-        assert_eq!(hits.len(), 11);
-        assert!(matches!(hits[3].action, Action::Toggle(Radio::Wifi)));
-        assert!(matches!(hits[4].action, Action::Toggle(Radio::Bluetooth)));
-        for h in &hits {
-            assert!(h.x >= 0 && h.y >= 0 && h.x + h.w <= width && h.y + h.h <= height - 32);
-            let center = (h.x + h.w / 2, h.y + h.h / 2);
-            assert_eq!(hits.iter().filter(|other| other.contains(center.0, center.1)).count(), 1);
-        }
-
-    }
-}
-
-#[test]
 fn settings_panels_have_non_overlapping_controls_and_searchable_rows() {
     let settings = Settings::from_values(&toml::from_str("theme.builtin='Tokyo-Night'").unwrap()).unwrap();
     let mut status = Status::default();
     status.remember("Build finished", "All checks passed.");
     status.remember("Calendar", "Design review in 15 minutes");
-    status.detail = status.history.front().cloned();
     status.devices = ["balanced".into(), "50%".into(), "Music   Artist — Title".into()];
     status.browser = settings.browse("themes");
-    for panel in ["settings", "themes", "notifications", "notice", "keyboard", "bar", "media", "power", "wallpapers"] {
+    for panel in ["settings", "themes", "keyboard", "bar", "wallpapers"] {
         if panel == "wallpapers" { status.browser.clear(); }
         for (width, height) in [(480,408), (360,325)] {
             let mut data = vec![0; (width * height * 4) as usize];
             let mut hits = Vec::new();
             Canvas::paint(&mut data, width, height, 1, |c| {
-                draw(c, Kind::Panel, "", &settings, &Value::Null, &[], Some(panel), "",
-                    0, "", None, None, &status, &mut hits);
+                draw(c, Kind::Panel, &settings, &Value::Null, &[], Some(panel), "",
+                    0, None, None, &status, &mut hits);
             });
             assert!(hits.iter().any(|h| matches!(h.action, Action::Close)));
             assert!(hits.iter().any(|h| matches!(h.action, Action::Back | Action::Open("notifications"))));
@@ -935,8 +677,7 @@ fn launcher_providers_and_app_targets_fit_both_search_positions() {
         let mut hits = vec![];
         let mut data = vec![0; (width * height * 4) as usize];
         Canvas::paint(&mut data, width, height, 1, |c| {
-            draw(c, Kind::Panel, "DP-1", &settings, &Value::Null, &apps, Some("launcher"), "", selected,
-                "", None, None, &Status::default(), &mut hits);
+            draw(c, Kind::Panel, &settings, &Value::Null, &apps, Some("launcher"), "", selected, None, None, &Status::default(), &mut hits);
         });
         assert_eq!(hits.iter().filter(|h| matches!(h.action,Action::Launch(_))).count(),if selected==0 {8} else {1});
         assert!(hits.iter().any(|h| matches!(h.action, Action::Provider("/settings "))));

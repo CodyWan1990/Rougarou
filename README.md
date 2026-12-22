@@ -19,13 +19,13 @@ GSETTINGS_BACKEND=memory ./target/release/paw-MAX --nested
 
 For a screenshot without the clipboard, run `cargo run --locked --release -- --capture-preview` from this directory. The preview saves one private `paw2-preview-<pid>.png` in the current directory five seconds after rendering starts. It captures all visible content inside the nested desktop. Existing files are never replaced.
 
-Use the magnifier in the bar or **Apps** in the dock to search installed applications. Try `/win`, `/pinned`, `/settings`, `/wall`, `/session`, `/emo smile` or `/calc 12 * (7 + 3)`. Selecting an emoji or calculation copies it to the Wayland clipboard. Type `/` to browse providers. Type to filter, use the arrow keys and press Enter. Hover to select a row or use the wheel, Page Up and Page Down to change pages. Escape closes the panel.
+Use the magnifier in the bar to search installed applications. Try `/win`, `/pinned`, `/settings`, `/wall`, `/session`, `/emo smile` or `/calc 12 * (7 + 3)`. Selecting an emoji or calculation copies it to the Wayland clipboard. Type `/` to browse providers. Type to filter, use the arrow keys and press Enter. Hover to select a row or use the wheel, Page Up and Page Down to change pages. Escape closes the panel.
 
 In the full launcher, use **Recent**, **Pinned**, **All**, **Categories** and **Providers** above the results. Views with no available items are hidden. Hover over an icon to see its label in the footer. The toolbar buttons switch between list and grid and change the sort order. Right-click an application or press **Shift+Enter** to pin or unpin it. The simple layout keeps search at the top and places pinned apps first.
 
 **Settings → Launcher** controls layout, pins, toolbar shortcuts and history. With **Remember launches** enabled (the default), application and wallpaper activations update `usage_counts.json` and `recently_used.json` in the paw2-shell state directory. Disabling frequency sorting still records launches. Disable **Remember launches** to stop reading and recording history. Use the temporary profile above to keep these files separate from your daily session.
 
-Select a workspace number to switch. The dock combines pins and matching running apps. Clicking an app cycles through its windows, or minimizes its only focused window. Right-click a dock app to manage its pin or individual windows. **Windows** lists all windows. A user-writable build receives blank titles and app IDs by design. Those windows have numbered buttons and cannot be matched to pins. The dock shows up to 16 app buttons. Use **Windows** for the full list.
+Select a workspace number to switch. The dock combines pins and matching running apps. Clicking an app cycles through its windows, or minimizes its only focused window. Right-click a dock app for its pin, windows and extra actions. Right-click a tray icon for its menu. Rest the pointer on a widget or dock app for a tooltip. `paw-MAX msg window-switcher` lists all windows. A user-writable build receives blank titles and app IDs by design. Those windows have numbered buttons and cannot be matched to pins.
 
 Select the clock for a monthly calendar. Use the wheel, arrow keys or Page Up and Page Down to change months. Home returns to today. This view has no event sync.
 
@@ -90,14 +90,17 @@ Saving validates the configuration and rewrites the bindings section in `$XDG_CO
 - **Wallpapers** searches image files in the light or dark directory specified under `[wallpaper]`, falling back to `directory`, the current image’s folder or `~/Pictures`. Use `directory_light` and `directory_dark` to separate the two modes. PNG uses Cairo. Other formats depend on installed GdkPixbuf loaders. The animation switch controls wallpaper fades and panel transitions.
 - **Notifications** shows the 50 most recent shell and IPC messages in memory. Do Not Disturb suppresses popups while keeping history. The optional D-Bus notification service only starts in supervised direct sessions. Nested mode leaves the host service alone.
 - **Top bar** controls visibility, placement, widget lists and styles, reserved space, layer and auto-hide. Move the pointer to the configured edge to reveal a hidden bar. Smart mode hides it on occupied workspaces. The shell uses `[bar.default]` or, if absent, `[bar.main]`. Workspace alerts use the displayed numbers starting at 1 and clear when you return.
-- **Media player**, **Power profiles** and **Keyboard backlight** use `playerctl`, `powerprofilesctl` and `brightnessctl`. Keyboard commands affect all detected keyboard LEDs. Hardware and playback changes also affect the host in nested mode.
+- **Control Center** attaches to the bar and reads its data through `busctl` (players, battery, power profiles), `pactl` (devices and applications), `nmcli`, `bluetoothctl`, `brightnessctl` and `pw-record` (the audio visualizer). A tab says so when its tool is missing. Hardware and playback changes also affect the host in nested mode.
+- **Weather** uses `curl` and stays off until `[weather] enabled` is set and a location is known. The forecast and address lookup come from open-meteo.com. `auto_locate` asks ipapi.co for a location based on the public IP address.
+- **Screen Time** counts focused applications only while `[shell] screen_time_enabled` is set.
+- **Keyboard backlight** commands affect all detected keyboard LEDs.
 
 ## Compatibility
 
 - The local `./target/release/paw-MAX` starts a direct session. `paw-MAX compositor` excludes the built-in shell. Both accept `--nested [COMMAND ...]`. The desktop supervises its foreground shell child and retries three times after rapid failures. See `src/main.rs:50` and `src/main.rs:637`.
 - The compositor retains its existing configuration and drop-ins. The shell reads sorted TOML files under the shell config directory and applies state overrides last. It watches for edits and keeps the last working settings on parse failure. See `src/shell/settings.rs:100` and `src/shell/mod.rs:210`.
 - Use `paw-MAX config validate [PATH]` for TOML syntax and the supported subset of settings. Unknown legacy keys remain untouched. Use `paw-MAX config export merged` for combined values or `full` to include supported defaults. Generate completions with `paw-MAX completions bash`, `fish` or `zsh`. **System** supports manual sunrise and sunset or a local calculation from coordinates for night light and automatic color mode. Gamma control depends on backend support.
-- Keep existing clipboard allowlists unchanged. This preview has no clipboard history service. Never grant the whole executable extra access simply to restore the old shell path.
+- Clipboard history works without setup: the compositor gives the shell process it starts access to the clipboard. Other programs still need a root-installed build and an entry under `[security] clipboard_clients`; keep that list as short as it is. History stays in memory, ends with the shell, and skips entries marked by password managers.
 - See [port status](docs/PORT.md) for the legacy command and test inventory. Keep the original shell for features marked pending.
 
 ## Preview packages

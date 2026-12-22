@@ -121,6 +121,8 @@ pub struct Paw2 {
     pub workspace_state: WorkspaceState,
     pub screencopy_state: ScreencopyState,
     pub ipc: IpcState,
+    /// The desktop shell this compositor started and has not yet reaped.
+    pub shell: Option<u32>,
     pub clipboard: crate::clipboard::ClipboardState,
     pub session: crate::session::SessionState,
     pub gamma: crate::gamma::GammaState,
@@ -278,6 +280,7 @@ impl Paw2 {
             workspace_state,
             screencopy_state,
             ipc: IpcState::default(),
+            shell: None,
             clipboard: Default::default(),
             session,
             gamma,
@@ -392,7 +395,7 @@ impl Paw2 {
                 // globals only get a `&Client`, and reaching credentials from
                 // there would mean storing a `DisplayHandle` inside data the
                 // display itself owns.
-                let trust = client_trust(&stream, &state.config.security.clipboard_clients);
+                let trust = client_trust(&stream, &state.config.security.clipboard_clients, state.shell);
                 state.accept_client(stream, ClientState::new(trust));
             })
             .expect("failed to listen for Wayland clients");
@@ -504,6 +507,11 @@ pub(crate) struct ClientTrust {
 /// while the programs most likely to be nosy stay out. The clipboard is more
 /// sensitive, so it also needs an entry in `clipboard_clients`.
 ///
+/// The shell this compositor started is trusted with all of it, wherever it is
+/// installed. It is matched by process, not by program, because the compositor
+/// and every other subcommand are the same executable. The pid cannot be reused
+/// while it is recorded: it is cleared when the child is reaped.
+///
 /// The executable is read from `/proc/<pid>/exe` rather than `comm`, which
 /// truncates to 15 bytes and would collapse every `xdg-desktop-portal-*` binary
 /// onto the same string.
@@ -514,11 +522,14 @@ pub(crate) struct ClientTrust {
 /// `/proc/<pid>/exe` is read after, so a peer that exits in between lets a
 /// reused pid answer for it. Sandboxed apps are handled properly, through
 /// `wp_security_context_v1`, and never reach this function.
-pub(crate) fn client_trust(stream: &UnixStream, clipboard_clients: &[String]) -> ClientTrust {
+pub(crate) fn client_trust(stream: &UnixStream, clipboard_clients: &[String], shell: Option<u32>) -> ClientTrust {
     // `std::os::unix::net::UnixStream::peer_cred` is still nightly-only.
     let Ok(peer) = smithay::reexports::rustix::net::sockopt::socket_peercred(stream) else {
         return ClientTrust::default();
     };
+    if shell.is_some_and(|pid| i64::from(pid) == i64::from(peer.pid.as_raw_nonzero().get())) {
+        return ClientTrust { privileged: true, clipboard: true };
+    }
     let Ok(executable) = std::fs::read_link(format!("/proc/{}/exe", peer.pid.as_raw_nonzero()))
     else {
         return ClientTrust::default();
@@ -582,6 +593,17 @@ mod tests {
         assert!(allowlisted(Path::new("/usr/bin/cliphist"), &mixed));
         assert!(!allowlisted(Path::new("/usr/local/bin/cliphist"), &mixed));
         assert!(allowlisted(Path::new("/usr/local/bin/wl-paste"), &mixed));
+    }
+
+    #[test]
+    fn only_the_recorded_shell_process_is_trusted_without_being_installed() {
+        let (stream, _peer) = UnixStream::pair().unwrap();
+        let me = std::process::id();
+        let trust = client_trust(&stream, &[], Some(me));
+        assert!(trust.privileged && trust.clipboard);
+        // The same program under any other pid is an ordinary client.
+        assert_eq!(client_trust(&stream, &[], Some(me + 1)), ClientTrust::default());
+        assert_eq!(client_trust(&stream, &[], None), ClientTrust::default());
     }
 
     #[test]

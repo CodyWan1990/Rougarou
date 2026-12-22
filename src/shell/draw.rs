@@ -19,6 +19,7 @@ unsafe extern "C" {
     fn cairo_destroy(c:Ptr);
     fn cairo_set_source_rgba(c:Ptr,r:f64,g:f64,b:f64,a:f64);
     fn cairo_new_path(c:Ptr);
+    fn cairo_new_sub_path(c:Ptr);
     fn cairo_arc(c:Ptr,x:f64,y:f64,r:f64,start:f64,end:f64);
     fn cairo_fill(c:Ptr);
     fn cairo_clip(c:Ptr);
@@ -38,6 +39,17 @@ unsafe extern "C" {
     fn cairo_scale(c:Ptr,x:f64,y:f64);
     fn cairo_paint(c:Ptr);
     fn cairo_mask_surface(c: Ptr, mask: Ptr, x: f64, y: f64);
+    fn cairo_close_path(c: Ptr);
+    fn cairo_curve_to(c: Ptr, x1: f64, y1: f64, x2: f64, y2: f64, x: f64, y: f64);
+    fn cairo_pattern_create_linear(x0: f64, y0: f64, x1: f64, y1: f64) -> Ptr;
+    fn cairo_pattern_add_color_stop_rgba(p: Ptr, at: f64, r: f64, g: f64, b: f64, a: f64);
+    fn cairo_pattern_destroy(p: Ptr);
+    fn cairo_set_source(c: Ptr, p: Ptr);
+    fn cairo_surface_mark_dirty(s: Ptr);
+    fn cairo_set_fill_rule(c: Ptr, rule: i32);
+    fn cairo_font_options_create() -> Ptr;
+    fn cairo_font_options_set_antialias(options: Ptr, mode: i32);
+    fn cairo_font_options_destroy(options: Ptr);
 }
 #[link(name="pangocairo-1.0")]
 #[link(name="pango-1.0")]
@@ -55,6 +67,90 @@ unsafe extern "C" {
     fn pango_font_description_free(f:Ptr);
     fn pango_layout_set_font_description(l:Ptr,f:Ptr);
     fn g_object_unref(o:Ptr);
+    fn pango_layout_get_context(l: Ptr) -> Ptr;
+    fn pango_layout_context_changed(l: Ptr);
+    fn pango_layout_get_font_description(l: Ptr) -> Ptr;
+    fn pango_context_load_font(context: Ptr, font: Ptr) -> Ptr;
+    fn pango_font_get_hb_font(font: Ptr) -> Ptr;
+    fn pango_cairo_context_set_font_options(context: Ptr, options: Ptr);
+    fn pango_font_description_new() -> Ptr;
+    fn pango_font_description_set_family(f: Ptr, family: *const c_char);
+    fn pango_font_description_set_weight(f: Ptr, weight: i32);
+    fn pango_font_description_set_absolute_size(f: Ptr, size: f64);
+    fn pango_layout_get_extents(l: Ptr, ink: *mut Extents, logical: *mut Extents);
+    fn pango_layout_set_wrap(l: Ptr, mode: i32);
+    fn pango_layout_get_baseline(l: Ptr) -> i32;
+    fn pango_layout_get_line_readonly(l: Ptr, line: i32) -> Ptr;
+    fn pango_cairo_show_layout_line(c: Ptr, line: Ptr);
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct Extents { x: i32, y: i32, w: i32, h: i32 }
+
+/// Top-left, top-right, bottom-right, bottom-left.
+pub type Radii = [f64; 4];
+/// x, y, width, height.
+pub type Rect = [f64; 4];
+
+#[derive(Clone, Copy)]
+pub struct Font<'a> {
+    pub family: &'a str,
+    pub size: f64,
+    pub weight: i32,
+}
+
+/// One measured line of text. The box centres the cap height, as the original's labels do.
+pub struct Line {
+    layout: Ptr,
+    baseline: f64,
+    /// More than one line, drawn as a paragraph.
+    wrapped: bool,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Line {
+    /// Shortens the middle of a text that does not fit, not its end.
+    pub fn middle(self) -> Self {
+        unsafe { pango_layout_set_ellipsize(self.layout, 2); }
+        self
+    }
+}
+
+impl Drop for Line {
+    fn drop(&mut self) { unsafe { g_object_unref(self.layout) } }
+}
+
+/// Covers a rounded rectangle with whole-pixel boxes, for input and blur regions.
+pub fn rounded_rows([x, y, w, h]: Rect, radii: Radii) -> Vec<[i32; 4]> {
+    let [tl, tr, br, bl] = radii.map(|r| r.min(w / 2.).min(h / 2.).max(0.));
+    let inset = |r: f64, from: f64| if from < r { r - (r * r - (r - from).powi(2)).sqrt() } else { 0. };
+    let mut rows: Vec<[i32; 4]> = vec![];
+    for row in 0..h.round() as i32 {
+        let (top, bottom) = (f64::from(row) + 0.5, h - f64::from(row) - 0.5);
+        let left = inset(tl, top).max(inset(bl, bottom)).round();
+        let right = inset(tr, top).max(inset(br, bottom)).round();
+        let next = [(x + left).round() as i32, y.round() as i32 + row, (w - left - right).round() as i32, 1];
+        match rows.last_mut() {
+            Some(last) if last[0] == next[0] && last[2] == next[2] => last[3] += 1,
+            _ => rows.push(next),
+        }
+    }
+    rows
+}
+
+/// Signed distance to a rounded rectangle at the origin.
+fn distance(x: f64, y: f64, w: f64, h: f64, r: Radii) -> f64 {
+    let (cx, cy) = (x - w / 2., y - h / 2.);
+    let r = match (cx < 0., cy < 0.) { (true, true) => r[0], (false, true) => r[1], (false, false) => r[2], _ => r[3] };
+    let (qx, qy) = (cx.abs() - w / 2. + r, cy.abs() - h / 2. + r);
+    qx.max(0.).hypot(qy.max(0.)) + qx.max(qy).min(0.) - r
+}
+
+struct Shadow { key: [u64; 10], w: i32, h: i32, pixels: Vec<u32> }
+thread_local! {
+    static SHADOWS: std::cell::RefCell<std::collections::VecDeque<Shadow>> = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
 }
 
 #[repr(C)]
@@ -65,6 +161,11 @@ struct Viewport {
     height: f64,
 }
 
+#[link(name = "harfbuzz")]
+unsafe extern "C" {
+    fn hb_ot_metrics_get_position_with_fallback(font: Ptr, tag: u32, position: *mut i32);
+}
+
 #[link(name = "rsvg-2")]
 unsafe extern "C" {
     fn rsvg_handle_new_from_file(path: *const c_char, error: *mut Ptr) -> Ptr;
@@ -73,8 +174,17 @@ unsafe extern "C" {
 
 pub fn png_pixels(file: &std::ffi::CStr) -> Option<super::wallpaper::Image> {
     unsafe {
-        let image = Icon(cairo_image_surface_create_from_png(file.as_ptr()));
+        let mut image = Icon(cairo_image_surface_create_from_png(file.as_ptr()));
         let (w,h) = (cairo_image_surface_get_width(image.0),cairo_image_surface_get_height(image.0));
+        if w > 0 && h > 0 && i64::from(w)*i64::from(h) <= 40_000_000 && !matches!(cairo_image_surface_get_format(image.0),0|1) {
+            // Deeper formats, such as 16-bit colour, are reduced to the usual one.
+            let plain = Icon(cairo_image_surface_create(0,w,h));
+            let ctx = cairo_create(plain.0);
+            cairo_set_source_surface(ctx,image.0,0.,0.);
+            cairo_paint(ctx);
+            cairo_destroy(ctx);
+            image = plain;
+        }
         if w <= 0 || h <= 0 || i64::from(w)*i64::from(h)>40_000_000 ||
             cairo_image_surface_get_stride(image.0) != 4*w { return None; }
         cairo_surface_flush(image.0);
@@ -91,6 +201,20 @@ pub fn png_pixels(file: &std::ffi::CStr) -> Option<super::wallpaper::Image> {
 pub struct Icon(Ptr);
 
 impl Icon {
+    pub fn from_image(image: &super::wallpaper::Image) -> Option<Self> {
+        // SAFETY: the surface is as large as the pixels copied in; 32-bit surfaces have no row padding.
+        unsafe {
+            let surface = Self(cairo_image_surface_create(0, image.w, image.h));
+            let data = cairo_image_surface_get_data(surface.0).cast_mut();
+            if data.is_null() || image.pixels.len() != image.w as usize * image.h as usize { return None; }
+            std::ptr::copy_nonoverlapping(image.pixels.as_ptr(), data.cast(), image.pixels.len());
+            cairo_surface_mark_dirty(surface.0);
+            Some(surface)
+        }
+    }
+
+    pub fn size(&self) -> (i32, i32) { unsafe { (cairo_image_surface_get_width(self.0), cairo_image_surface_get_height(self.0)) } }
+
     pub fn load(path: &Path) -> Option<Self> {
         if !path.is_file() {
             return None;
@@ -98,7 +222,7 @@ impl Icon {
         let file = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
         // Rasterize each visible SVG once, at double the largest standard dock size.
         unsafe {
-            let surface = match path.extension()?.to_str()? {
+            let surface = match path.extension().and_then(|e| e.to_str()).unwrap_or_default() {
                 "png" => Self(cairo_image_surface_create_from_png(file.as_ptr())),
                 "svg" => {
                     let handle = rsvg_handle_new_from_file(file.as_ptr(), std::ptr::null_mut());
@@ -116,7 +240,7 @@ impl Icon {
                     }
                     image
                 }
-                _ => return None,
+                _ => Self::from_image(&super::wallpaper::Image::load(path)?)?,
             };
             (cairo_image_surface_get_width(surface.0) > 0 && cairo_image_surface_get_height(surface.0) > 0)
                 .then_some(surface)
@@ -130,11 +254,26 @@ impl Drop for Icon {
     }
 }
 
+/// Runs `draw` with a decoded image file, keeping recent ones until they change on disk.
+pub fn with_image<R>(path: &Path, draw: impl FnOnce(&Icon) -> R) -> Option<R> {
+    type Entry = (std::path::PathBuf, Option<std::time::SystemTime>, Option<Icon>);
+    thread_local! { static IMAGES: std::cell::RefCell<Vec<Entry>> = const { std::cell::RefCell::new(vec![]) }; }
+    let modified = path.metadata().and_then(|m| m.modified()).ok();
+    IMAGES.with_borrow_mut(|cache| {
+        if !cache.iter().any(|(p, t, _)| p == path && *t == modified) {
+            cache.retain(|(p, ..)| p != path);
+            if cache.len() >= 16 { cache.remove(0); }
+            cache.push((path.into(), modified, Icon::load(path)));
+        }
+        cache.iter().find(|(p, ..)| p == path)?.2.as_ref().map(draw)
+    })
+}
+
 pub struct Canvas {
     ctx:Ptr,
     surface:Ptr,
     layout:Ptr,
-    scale: i32,
+    pub scale: f64,
     pub w:i32,
     pub h:i32,
 }
@@ -176,20 +315,21 @@ impl Canvas {
     pub fn ink(&self, strokes:&[Vec<(i32,i32)>]) { ink(self.ctx,strokes); }
 
     // Keep the Wayland buffer borrowed until Cairo has released its last reference.
-    pub fn paint(data:&mut [u8],w:i32,h:i32,scale:i32,draw:impl FnOnce(&mut Self)){
-        assert!(w>0 && h>0 && scale>0 && data.len() >= w as usize*h as usize*4);
+    pub fn paint(data:&mut [u8],w:i32,h:i32,scale:impl Into<f64>,draw:impl FnOnce(&mut Self)){
+        let scale=scale.into();
+        assert!(w>0 && h>0 && scale>0. && data.len() >= w as usize*h as usize*4);
         data.fill(0);
         unsafe{
             let surface=cairo_image_surface_create_for_data(data.as_mut_ptr(),0,w,h,w*4);
             let ctx=cairo_create(surface);
-            cairo_scale(ctx,scale as f64,scale as f64);
+            cairo_scale(ctx,scale,scale);
             let layout=pango_cairo_create_layout(ctx);
             let font=pango_font_description_from_string(c"Sans SemiBold 14px".as_ptr());
             pango_layout_set_font_description(layout,font);
             pango_font_description_free(font);
             pango_layout_set_ellipsize(layout,3);
             pango_layout_set_single_paragraph_mode(layout,1);
-            let mut canvas=Self{ctx,surface,layout,scale,w:w/scale,h:h/scale};
+            let mut canvas=Self{ctx,surface,layout,scale,w:(w as f64/scale).round() as i32,h:(h as f64/scale).round() as i32};
             draw(&mut canvas);
         }
     }
@@ -203,15 +343,270 @@ impl Canvas {
         unsafe { cairo_fill(self.ctx); }
     }
     fn rounded_path(&self,x:i32,y:i32,w:i32,h:i32,r:i32) {
-        let r=r.min(w/2).min(h/2).max(0);
+        unsafe { cairo_new_path(self.ctx); }
+        self.outline([x.into(),y.into(),w.into(),h.into()],[r.into();4]);
+    }
+    fn outline(&self,[x,y,w,h]:Rect,r:Radii) {
         let q=std::f64::consts::FRAC_PI_2;
+        let [tl,tr,br,bl]=r.map(|r|r.min(w/2.).min(h/2.).max(0.));
         unsafe{
-            cairo_new_path(self.ctx);
-            for (i,(a,b)) in [(x+w-r,y+r),(x+w-r,y+h-r),(x+r,y+h-r),(x+r,y+r)].into_iter().enumerate(){
-                cairo_arc(self.ctx,a as f64,b as f64,r as f64,(i as f64-1.)*q,i as f64*q);
+            // Otherwise a second outline would be joined to the first.
+            cairo_new_sub_path(self.ctx);
+            for (i,(cx,cy,r)) in [(x+w-tr,y+tr,tr),(x+w-br,y+h-br,br),(x+bl,y+h-bl,bl),(x+tl,y+tl,tl)].into_iter().enumerate(){
+                cairo_arc(self.ctx,cx,cy,r,(i as f64-1.)*q,i as f64*q);
             }
+            cairo_close_path(self.ctx);
         }
     }
+
+    pub fn fill(&self, rect: Rect, radii: Radii, color: u32) {
+        if color >> 24 == 0 || rect[2] <= 0. || rect[3] <= 0. { return; }
+        self.color(color);
+        unsafe { cairo_new_path(self.ctx); }
+        self.outline(rect, radii);
+        unsafe { cairo_fill(self.ctx); }
+    }
+
+    /// A panel growing out of a bar on `edge`: its corners there curve outwards to meet the bar.
+    pub fn attached(&self, [x, y, w, h]: Rect, r: f64, edge: super::look::Edge, color: u32) {
+        use super::look::Edge;
+        let (along, away) = if edge.vertical() { (h, w) } else { (w, h) };
+        let r = r.min(along / 2.).min(away / 2.).max(0.);
+        // `u` runs along the bar and `v` away from it.
+        let at = |u: f64, v: f64| match edge {
+            Edge::Top => (x + u, y + v),
+            Edge::Bottom => (x + u, y + h - v),
+            Edge::Left => (x + v, y + u),
+            Edge::Right => (x + w - v, y + u),
+        };
+        let k = r * 0.5523;
+        self.color(color);
+        unsafe {
+            cairo_new_path(self.ctx);
+            let line = |u, v| { let (x, y) = at(u, v); cairo_line_to(self.ctx, x, y); };
+            let curve = |a: (f64, f64), b: (f64, f64), to: (f64, f64)| {
+                let (a, b, to) = (at(a.0, a.1), at(b.0, b.1), at(to.0, to.1));
+                cairo_curve_to(self.ctx, a.0, a.1, b.0, b.1, to.0, to.1);
+            };
+            line(-r, 0.);
+            curve((k - r, 0.), (0., r - k), (0., r));
+            line(0., away - r);
+            curve((0., away - r + k), (r - k, away), (r, away));
+            line(along - r, away);
+            curve((along - r + k, away), (along, away - r + k), (along, away - r));
+            line(along, r);
+            curve((along, r - k), (along + r - k, 0.), (along + r, 0.));
+            cairo_close_path(self.ctx);
+            cairo_fill(self.ctx);
+        }
+    }
+
+    /// Fills a rectangle with colours at positions 0 to 1, left to right or top to bottom.
+    pub fn gradient(&self, rect: Rect, radii: Radii, down: bool, stops: &[(f64, u32)]) {
+        let [x, y, w, h] = rect;
+        if w <= 0. || h <= 0. { return; }
+        unsafe {
+            let pattern = cairo_pattern_create_linear(x, y, if down { x } else { x + w }, if down { y + h } else { y });
+            for &(at, color) in stops {
+                let channel = |shift: u32| f64::from((color >> shift) & 255) / 255.;
+                cairo_pattern_add_color_stop_rgba(pattern, at, channel(16), channel(8), channel(0), channel(24));
+            }
+            cairo_set_source(self.ctx, pattern);
+            cairo_new_path(self.ctx);
+            self.outline(rect, radii);
+            cairo_fill(self.ctx);
+            cairo_pattern_destroy(pattern);
+        }
+    }
+
+    /// A line through `points`, with a fill fading out towards `base`.
+    pub fn plot(&self, points: &[(f64, f64)], base: f64, width: f64, color: u32) {
+        let (Some(first), Some(last)) = (points.first(), points.last()) else { return };
+        let top = points.iter().fold(base, |top, p| top.min(p.1));
+        unsafe {
+            cairo_save(self.ctx);
+            cairo_new_path(self.ctx);
+            cairo_move_to(self.ctx, first.0, base);
+            for p in points { cairo_line_to(self.ctx, p.0, p.1); }
+            cairo_line_to(self.ctx, last.0, base);
+            cairo_close_path(self.ctx);
+            cairo_clip(self.ctx);
+            self.gradient([first.0, top, last.0 - first.0, base - top], [0.; 4], true, &[(0., super::style::alpha(color, 0.15)), (1., super::style::alpha(color, 0.))]);
+            cairo_restore(self.ctx);
+            self.color(color);
+            cairo_set_line_width(self.ctx, width);
+            cairo_set_line_join(self.ctx, 1);
+            cairo_new_path(self.ctx);
+            for p in points { cairo_line_to(self.ctx, p.0, p.1); }
+            cairo_stroke(self.ctx);
+        }
+    }
+
+    /// An outline drawn inside the shape.
+    pub fn border(&self, rect: Rect, radii: Radii, width: f64, color: u32) {
+        let [x, y, w, h] = rect;
+        if width <= 0. || color >> 24 == 0 || w <= 0. || h <= 0. { return; }
+        self.color(color);
+        unsafe { cairo_new_path(self.ctx); }
+        self.outline(rect, radii);
+        if w > 2. * width && h > 2. * width {
+            self.outline([x + width, y + width, w - 2. * width, h - 2. * width], radii.map(|r| r - width));
+        }
+        unsafe {
+            cairo_set_fill_rule(self.ctx, 1);
+            cairo_fill(self.ctx);
+            cairo_set_fill_rule(self.ctx, 0);
+        }
+    }
+
+    /// A soft shadow around the shape and never underneath it, so translucent surfaces stay clean.
+    pub fn shadow(&self, [x, y, w, h]: Rect, radii: Radii, size: f64, offset: (f64, f64), color: u32) {
+        if size <= 0. || color >> 24 == 0 || w <= 0. || h <= 0. { return; }
+        let s = self.scale;
+        let pad = size + 2.;
+        let key = [w, h, radii[0], radii[1], radii[2], radii[3], size, offset.0, offset.1, s].map(f64::to_bits);
+        SHADOWS.with_borrow_mut(|cache| {
+            if !cache.iter().any(|entry| entry.key == key) {
+                let (pw, ph) = (((w + 2. * pad) * s).ceil() as i32, ((h + 2. * pad) * s).ceil() as i32);
+                let mut pixels = vec![0; pw as usize * ph as usize];
+                let step = |from: f64, to: f64, v: f64| { let t = ((v - from) / (to - from)).clamp(0., 1.); t * t * (3. - 2. * t) };
+                for (i, pixel) in pixels.iter_mut().enumerate() {
+                    // Local to the shifted shape; the shape itself sits at -offset.
+                    let px = ((i % pw as usize) as f64 + 0.5) / s - pad;
+                    let py = ((i / pw as usize) as f64 + 0.5) / s - pad;
+                    let hole = step(-0.85, 0.85, distance(px + offset.0, py + offset.1, w, h, radii));
+                    if hole > 0. {
+                        let cover = 1. - step(-size, size, distance(px, py, w, h, radii));
+                        *pixel = ((cover * hole * 255.).round() as u32) << 24;
+                    }
+                }
+                cache.push_front(Shadow { key, w: pw, h: ph, pixels });
+                cache.truncate(8);
+            }
+            let entry = cache.iter_mut().find(|entry| entry.key == key).unwrap();
+            // SAFETY: the mask borrows the cached pixels only until it is destroyed below.
+            unsafe {
+                let mask = cairo_image_surface_create_for_data(entry.pixels.as_mut_ptr().cast(), 0, entry.w, entry.h, entry.w * 4);
+                cairo_save(self.ctx);
+                cairo_scale(self.ctx, 1. / s, 1. / s);
+                self.color(color);
+                cairo_mask_surface(self.ctx, mask, ((x + offset.0 - pad) * s).round(), ((y + offset.1 - pad) * s).round());
+                cairo_restore(self.ctx);
+                cairo_surface_destroy(mask);
+            }
+        });
+    }
+
+    fn layout(&self, font: Font, text: &str, max: Option<f64>) -> Ptr {
+        let family = CString::new(font.family).unwrap_or_default();
+        // Laid out in device pixels, so hinting matches what gets painted at any scale.
+        unsafe {
+            cairo_save(self.ctx);
+            cairo_scale(self.ctx, 1. / self.scale, 1. / self.scale);
+            let layout = pango_cairo_create_layout(self.ctx);
+            let options = cairo_font_options_create();
+            cairo_font_options_set_antialias(options, 2);
+            pango_cairo_context_set_font_options(pango_layout_get_context(layout), options);
+            cairo_font_options_destroy(options);
+            pango_layout_context_changed(layout);
+            let desc = pango_font_description_new();
+            pango_font_description_set_family(desc, family.as_ptr());
+            pango_font_description_set_weight(desc, font.weight);
+            pango_font_description_set_absolute_size(desc, (font.size * self.scale).max(1.) * 1024.);
+            pango_layout_set_font_description(layout, desc);
+            pango_font_description_free(desc);
+            pango_layout_set_single_paragraph_mode(layout, 1);
+            if let Some(max) = max {
+                pango_layout_set_width(layout, (max.max(0.) * self.scale * 1024.) as i32);
+                pango_layout_set_ellipsize(layout, 3);
+            }
+            pango_layout_set_text(layout, text.as_ptr().cast(), text.len() as i32);
+            cairo_restore(self.ctx);
+            layout
+        }
+    }
+
+    /// How far a layout's font may draw above and below the baseline, in Pango units.
+    fn reach(layout: Ptr) -> Option<(f64, f64)> {
+        // SAFETY: the description belongs to the layout, and the HarfBuzz font to the loaded one.
+        unsafe {
+            let loaded = pango_context_load_font(pango_layout_get_context(layout), pango_layout_get_font_description(layout));
+            if loaded.is_null() { return None; }
+            let (mut up, mut down) = (0, 0);
+            let shape = pango_font_get_hb_font(loaded);
+            hb_ot_metrics_get_position_with_fallback(shape, u32::from_be_bytes(*b"hcla"), &mut up);
+            hb_ot_metrics_get_position_with_fallback(shape, u32::from_be_bytes(*b"hcld"), &mut down);
+            g_object_unref(loaded);
+            Some((f64::from(up.abs()), f64::from(down.abs())))
+        }
+    }
+
+    /// The height a font reserves for a line, whatever the text.
+    pub fn height(&self, font: Font) -> f64 {
+        let layout = self.layout(font, "", None);
+        let reach = Self::reach(layout);
+        unsafe { g_object_unref(layout); }
+        reach.map_or(font.size * 1.32, |(up, down)| (up + down) / 1024. / self.scale).round()
+    }
+
+    /// Measures a single line, ellipsized to `max` when given.
+    pub fn line(&self, font: Font, text: &str, max: Option<f64>) -> Line {
+        let (mut ink, mut logical) = (Extents::default(), Extents::default());
+        let unit = 1024. * self.scale;
+        let layout = self.layout(font, text, max);
+        let cap = self.layout(font, "H", None);
+        unsafe {
+            pango_layout_get_extents(cap, &mut ink, std::ptr::null_mut());
+            g_object_unref(cap);
+            pango_layout_get_extents(layout, std::ptr::null_mut(), &mut logical);
+        }
+        let above = f64::from(unsafe { pango_layout_get_baseline(layout) } - logical.y);
+        let below = f64::from(logical.h) - above;
+        let (up, down) = Self::reach(layout).unwrap_or_default();
+        let h = ((above.max(up) + below.max(down)) / unit).round();
+        Line { layout, w: (f64::from(logical.w) / unit).ceil(), h, baseline: (h + f64::from(ink.h) / unit) / 2., wrapped: false }
+    }
+
+    /// Measures text wrapped to `width`, keeping at most `rows` lines.
+    pub fn block(&self, font: Font, text: &str, width: f64, rows: i32) -> Line {
+        let one = self.line(font, "H", None);
+        let layout = self.layout(font, text, Some(width));
+        let mut logical = Extents::default();
+        unsafe {
+            pango_layout_set_single_paragraph_mode(layout, 0);
+            pango_layout_set_wrap(layout, 2);
+            pango_layout_set_height(layout, -rows);
+            pango_layout_get_extents(layout, std::ptr::null_mut(), &mut logical);
+            let unit = 1024. * self.scale;
+            // Shifted so the first line sits where a single line would.
+            let baseline = one.baseline - f64::from(pango_layout_get_baseline(layout)) / unit;
+            Line { layout, w: (f64::from(logical.w) / unit).ceil(), h: (f64::from(logical.h) / unit).round().max(one.h), baseline, wrapped: true }
+        }
+    }
+
+    pub fn write(&self, line: &Line, x: f64, y: f64, color: u32) {
+        self.color(color);
+        unsafe {
+            cairo_save(self.ctx);
+            cairo_scale(self.ctx, 1. / self.scale, 1. / self.scale);
+            cairo_move_to(self.ctx, (x * self.scale).round(), ((y + line.baseline) * self.scale).round());
+            if line.wrapped { pango_cairo_show_layout(self.ctx, line.layout); }
+            else { pango_cairo_show_layout_line(self.ctx, pango_layout_get_line_readonly(line.layout, 0)); }
+            cairo_restore(self.ctx);
+        }
+    }
+
+    pub fn clip(&self, rect: Rect, radii: Radii, draw: impl FnOnce()) {
+        unsafe {
+            cairo_save(self.ctx);
+            cairo_new_path(self.ctx);
+            self.outline(rect, radii);
+            cairo_clip(self.ctx);
+        }
+        draw();
+        unsafe { cairo_restore(self.ctx); }
+    }
+
     pub fn text(&self,x:i32,y:i32,w:i32,s:&str,color:u32){
         if w<=0 || s.is_empty(){return}
         self.color(color);
@@ -246,13 +641,18 @@ impl Canvas {
         }
     }
     pub fn symbol(&self, ch: char, x: i32, y: i32, color: u32) -> bool {
+        self.glyph(ch, 21., x.into(), y.into(), color)
+    }
+
+    /// Draws a Tabler glyph with its ink centred on a point.
+    pub fn glyph(&self, ch: char, size: f64, x: f64, y: f64, color: u32) -> bool {
         static FONT: std::sync::OnceLock<Option<fontdue::Font>> = std::sync::OnceLock::new();
         let Some(font) = FONT.get_or_init(|| {
             let bytes = std::fs::read(super::settings::asset("fonts/paw2-tabler.ttf")).ok()?;
             fontdue::Font::from_bytes(bytes, Default::default()).ok()
         }) else { return false };
         if font.lookup_glyph_index(ch) == 0 { return false; }
-        let (metrics, coverage) = font.rasterize(ch, 21. * self.scale as f32);
+        let (metrics, coverage) = font.rasterize(ch, (size * self.scale) as f32);
         let (w, h) = (metrics.width as i32, metrics.height as i32);
         if w == 0 || h == 0 { return false; }
         let mut pixels: Vec<u32> = coverage.into_iter().map(|a| u32::from(a) << 24).collect();
@@ -260,9 +660,9 @@ impl Canvas {
         unsafe {
             let mask = cairo_image_surface_create_for_data(pixels.as_mut_ptr().cast(), 0, w, h, w * 4);
             cairo_save(self.ctx);
-            cairo_scale(self.ctx, 1. / self.scale as f64, 1. / self.scale as f64);
+            cairo_scale(self.ctx, 1. / self.scale, 1. / self.scale);
             self.color(color);
-            cairo_mask_surface(self.ctx, mask, (x * self.scale - w/2) as f64, (y * self.scale - h/2) as f64);
+            cairo_mask_surface(self.ctx, mask, (x * self.scale - f64::from(w) / 2.).round(), (y * self.scale - f64::from(h) / 2.).round());
             cairo_restore(self.ctx);
             cairo_surface_destroy(mask);
         }
@@ -270,29 +670,41 @@ impl Canvas {
     }
 
     pub fn icon(&self, icon: &Icon, x: i32, y: i32, size: i32, opacity: f64) {
+        self.picture(icon, x.into(), y.into(), size.into(), opacity);
+    }
+
+    /// Draws an icon's shape in one colour, for symbolic icons.
+    pub fn tinted(&self, icon: &Icon, x: f64, y: f64, size: f64, color: u32) {
+        let (w, h) = icon.size();
+        let scale = size / f64::from(w.max(h).max(1));
+        unsafe {
+            cairo_save(self.ctx);
+            cairo_translate(self.ctx, x + (size - f64::from(w) * scale) / 2., y + (size - f64::from(h) * scale) / 2.);
+            cairo_scale(self.ctx, scale, scale);
+            self.color(color);
+            cairo_mask_surface(self.ctx, icon.0, 0., 0.);
+            cairo_restore(self.ctx);
+        }
+    }
+
+    pub fn picture(&self, icon: &Icon, x: f64, y: f64, size: f64, opacity: f64) {
         unsafe {
             let w = cairo_image_surface_get_width(icon.0) as f64;
             let h = cairo_image_surface_get_height(icon.0) as f64;
-            let scale = size as f64 / w.max(h);
+            let scale = size / w.max(h);
             cairo_save(self.ctx);
-            cairo_translate(self.ctx, x as f64 + (size as f64 - w * scale) / 2.,
-                y as f64 + (size as f64 - h * scale) / 2.);
+            cairo_translate(self.ctx, x + (size - w * scale) / 2.,
+                y + (size - h * scale) / 2.);
             cairo_scale(self.ctx, scale, scale);
             cairo_set_source_surface(self.ctx, icon.0, 0., 0.);
             cairo_paint_with_alpha(self.ctx, opacity);
             cairo_restore(self.ctx);
         }
     }
-    pub fn slide(&self,x:i32,y:i32,w:i32,offset:i32,opacity:f64,draw:impl FnOnce()) {
-        if offset==0 { draw(); return; }
-        unsafe {
-            cairo_save(self.ctx);
-            self.rounded_path(x,y,w,self.h-y,0);
-            cairo_clip(self.ctx);
-            cairo_translate(self.ctx,offset.into(),0.);
-            self.transition(opacity,draw);
-            cairo_restore(self.ctx);
-        }
+    pub fn shift(&self, x: f64, y: f64, draw: impl FnOnce()) {
+        unsafe { cairo_save(self.ctx); cairo_translate(self.ctx, x, y); }
+        draw();
+        unsafe { cairo_restore(self.ctx); }
     }
 
     pub fn transition(&self, opacity:f64, draw:impl FnOnce()) {
@@ -438,6 +850,22 @@ mod tests {
         assert_eq!(decoded[4..], 0xff0000ffu32.to_ne_bytes());
     }
 
+    #[test]
+    fn deep_pngs_decode_like_ordinary_ones() {
+        // One orange pixel in 16-bit colour.
+        let data=b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x10\x02\0\0\0";
+        assert!(super::super::wallpaper::Image::from_bytes(data).is_none(),"a cut-off file is refused");
+        let deep=super::super::wallpaper::Image::from_bytes(&[137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,16,2,0,0,0,192,231,143,157,0,0,0,15,73,68,65,84,120,156,99,248,255,191,129,129,129,1,0,12,252,2,127,163,119,148,204,0,0,0,0,73,69,78,68,174,66,96,130]).unwrap();
+        assert_eq!((deep.w,deep.h,deep.pixels[0]>>24,deep.pixels[0]>>16&255),(1,1,255,255));
+    }
+    #[test]
+    fn borders_keep_one_width_all_the_way_round() {
+        let mut data=[0u8;20*10*4];
+        Canvas::paint(&mut data,20,10,1,|c|c.border([2.,2.,16.,6.],[0.;4],2.,0xffffffff));
+        let on=|x:usize,y:usize|data[(y*20+x)*4+3];
+        assert!((2..18).all(|x|[2,3,6,7].iter().all(|y|on(x,*y)==255)));
+        assert!((4..16).all(|x|on(x,4)==0 && on(x,5)==0));
+    }
     #[test]
     fn renders_into_shared_memory(){
         let mut pixels=vec![0;240*60*4];
