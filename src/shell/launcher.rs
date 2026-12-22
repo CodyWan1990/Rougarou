@@ -1,5 +1,7 @@
 use super::*;
+use style::{FONT_BODY,FONT_CAPTION,FONT_MINI,FONT_TITLE,SPACE_MD,SPACE_SM,SPACE_XS};
 use ui::Action;
+use view::Variant;
 use std::sync::OnceLock;
 
 struct Expression<'a>(&'a [u8]);
@@ -74,23 +76,25 @@ pub fn results(query: &str, apps: &[App], state: &Value, status: &Status) -> Vec
     let (provider, arg) = q.split_once(' ').unwrap_or((q, ""));
     let arg = arg.trim();
     let browser=&status.launcher;
-    if let Some((i,_))=browser.menu && let Some(app)=apps.get(i) {
-        let pin=if browser.pins.contains(&i) {"Unpin from launcher"} else {"Pin to launcher"};
-        return vec![(format!("Launch {}",app.name),Action::Launch(i)),(pin.into(),Action::LauncherPin(i)),
-            ("Back to results".into(),Action::DismissMenu)];
-    }
+    let provider=if q.is_empty() && browser.view=="session" {"/session"} else {provider};
     if (q.is_empty() && matches!(browser.view.as_str(),"recent"|"pinned")) || matches!(provider,"/recent"|"/pinned") {
         let ids=if provider=="/recent" || q.is_empty() && browser.view=="recent" {&browser.recent} else {&browser.pins};
         return ids.iter().copied().filter(|&i|score(&apps[i].name,arg).is_some())
             .map(|i|(apps[i].name.clone(),Action::Launch(i))).collect();
     }
     match provider {
-        "/" => return PROVIDERS.iter().map(|&(name,prefix,_)|(name.into(),Action::PickProvider(prefix))).collect(),
-        "/session" => return super::session::actions(status.direct).into_iter().filter(|(name,_)|name.to_lowercase().contains(arg)).collect(),
-        "/win" => return ui::rows("windows",arg,&[],state,None,status).into_iter()
-            .filter(|(name,_)| name.to_lowercase().contains(arg)).collect(),
+        "/session" => return browser.session.iter().enumerate().filter(|(_,e)|e.words().contains(arg)).map(|(i,e)|(e.label().into(),Action::Session(i))).collect(),
+        "/win" => {
+            let mut found:Vec<_>=state["windows"].as_array().into_iter().flatten()
+                .map(|w|(ui::window_name(w),w["app_id"].as_str().unwrap_or_default(),w["id"].as_u64().unwrap_or_default()))
+                .filter(|(name,app,_)|score(&format!("{name} {app}"),arg).is_some()).collect();
+            found.sort_by_key(|w|w.0.to_lowercase());
+            return found.into_iter().map(|(name,_,id)|(name,Action::Window(id))).collect();
+        }
+        "/pan" => return browser.panels.iter().filter(|(name,..)|score(name,arg).is_some()).map(|&(name,_,id)|(name.into(),Action::Open(id))).collect(),
         "/wall" => {
             let mut choices=ui::browser_rows("wallpapers",arg,&status.browser);
+            choices.retain(|(_,action)|matches!(action,Action::Run(..)));
             if browser.sort {
                 choices.sort_by_key(|(_,action)|match action {
                     Action::Run(cmd,_)=>std::cmp::Reverse(cmd.strip_prefix("wallpaper-set ")
@@ -103,18 +107,28 @@ pub fn results(query: &str, apps: &[App], state: &Value, status: &Status) -> Vec
         "/emo" => {
             static EMOJI: OnceLock<Vec<Emoji>> = OnceLock::new();
             let all = EMOJI.get_or_init(|| serde_json::from_slice(include_bytes!("../../assets/shell/emoji.json")).unwrap_or_default());
-            return all.iter().filter(|e| e.name.contains(arg) || e.emoji == arg || e.category.contains(arg)
-                || e.keywords.iter().any(|word| word.contains(arg)))
-                .map(|e| (format!("{}    {}",e.emoji,e.name),Action::Copy(e.emoji.clone()))).collect();
+            let mut found:Vec<_>=all.iter().filter_map(|e| {
+                let rank=if e.emoji==arg {0} else {
+                    score(&e.name,arg).filter(|n|*n<1000).or_else(||e.keywords.iter().any(|w|w.contains(arg)).then_some(1000))
+                        .or_else(||e.category.contains(arg).then_some(2000))?
+                };
+                Some((rank,e))
+            }).collect();
+            found.sort_by_key(|(rank,_)|*rank);
+            return found.into_iter().map(|(_,e)|(e.name.clone(),Action::Copy(e.emoji.clone()))).collect();
         }
         "/settings" => return ui::rows("settings",arg,&[],state,None,status),
+        "/calc" => {}
+        // Not one of them yet: those it could become.
+        _ if provider.starts_with('/') => return PROVIDERS.iter().filter(|(name,prefix,_)|score(&format!("{name} {prefix}"),provider.trim_start_matches('/')).is_some())
+            .map(|&(name,prefix,_)|(name.into(),Action::PickProvider(prefix))).collect(),
         _ => {}
     }
     let mut rows = vec![];
     let explicit = provider == "/calc" || q.starts_with('=');
     let math = if provider == "/calc" { arg } else { q.trim_start_matches('=') };
     if (explicit || math.contains(['+', '-', '*', '/', '%', '^'])) && let Some(answer) = calculate(math) {
-        rows.push((format!("= {answer}    ·    Copy result"),Action::Copy(answer)));
+        rows.push((format!("= {answer}"),Action::Copy(answer)));
     }
     if explicit { return rows; }
     let mut matches = apps.iter().enumerate().filter_map(|(i,a)| {
@@ -153,6 +167,8 @@ pub struct Options {
     pub show_settings_button:bool,
     pub show_session_button:bool,
     pub show_icons:bool,
+    pub show_app_origin_indicator:bool,
+    pub compact:bool,
     pub track_usage:bool,
     pub sort_by_usage:bool,
 }
@@ -160,7 +176,7 @@ pub struct Options {
 impl Default for Options {
     fn default()->Self {
         Self {default_view:"all".into(),categories:true,category_icons_only:false,
-            show_settings_button:true,show_session_button:true,show_icons:true,track_usage:true,sort_by_usage:true}
+            show_settings_button:true,show_session_button:true,show_icons:true,show_app_origin_indicator:true,compact:true,track_usage:true,sort_by_usage:true}
     }
 }
 
@@ -175,36 +191,42 @@ impl Options {
     }
 }
 
-const CATEGORIES: &[(&str,&str,char)]=&[
-    ("Internet","Network",'\u{eb54}'), ("Multimedia","AudioVideo;Audio;Video",'\u{ed46}'),
-    ("Development","Development",'\u{ea77}'), ("Games","Game",'\u{f1d2}'),
-    ("Graphics","Graphics",'\u{eb0a}'), ("Office","Office",'\u{ea46}'),
-    ("Education","Education;Science",'\u{ecf7}'), ("System","System",'\u{eb20}'),
-    ("Utilities","Utility;Settings",'\u{eb40}'),
+const CATEGORIES: &[(&str,&str,&str)]=&[
+    ("Internet","Network","world"), ("Multimedia","AudioVideo;Audio;Video","player-play"),
+    ("Development","Development","code"), ("Games","Game","device-gamepad-2"),
+    ("Graphics","Graphics","photo"), ("Office","Office","briefcase"),
+    ("Education","Education;Science","school"), ("System","System","settings"),
+    ("Utilities","Utility;Settings","tool"),
 ];
 
 pub fn category(tokens:&str)->Option<usize> {
     tokens.split(';').find_map(|token|CATEGORIES.iter().position(|(_,keys,_)|keys.split(';').any(|k|k==token)))
 }
 
-const PROVIDERS:&[(&str,&str,char)]=&[
-    ("Windows","/win ",'\u{eb2d}'),("Calculator","/calc ",'\u{eb80}'),
-    ("Emoji","/emo ",'\u{eaf7}'),("Wallpapers","/wall ",'\u{eb0a}'),
-    ("Settings","/settings ",'\u{eb20}'),("Session","/session ",'\u{eb0d}'),
+const PROVIDERS:&[(&str,&str,&str)]=&[
+    ("Wallpaper","/wall ","wallpaper-selector"),("Windows","/win ","app-window"),("Panels","/pan ","rectangle"),
+    ("Session","/session ","power"),("Calculator","/calc ","calculator"),("Emoji","/emo ","mood-smile-beam"),
 ];
 
 #[derive(Default)]
 pub struct Browser {
-    pub hint:Option<&'static str>,
     pub view:String,
     pub category:Option<usize>,
-    pub menu:Option<(usize,usize)>,
     pins:Vec<usize>,
     recent:Vec<usize>,
     counts:Vec<u64>,
     wallpaper_counts:std::collections::HashMap<String,u64>,
     simple:bool,
     sort:bool,
+    session:Vec<super::session::Entry>,
+    /// Name, glyph and id of the panels that can be opened.
+    panels:Vec<(&'static str,&'static str,&'static str)>,
+    pub cursor:bool,
+    scroll:std::cell::Cell<f64>,
+    /// How far the results scroll, and what was selected and how many fitted when they were last drawn.
+    limit:std::cell::Cell<f64>,
+    seen:std::cell::Cell<Option<usize>>,
+    pub shown:std::cell::Cell<(usize,usize)>,
 }
 
 fn document(path:&std::path::Path)->std::io::Result<serde_json::Map<String,Value>> {
@@ -251,6 +273,10 @@ impl Browser {
         self.pins=settings.launcher_pins.iter().filter_map(|id|App::find(apps,id)).collect();
         self.simple=settings.launcher_simple;
         self.sort=settings.launcher.track_usage && settings.launcher.sort_by_usage;
+        self.session=super::session::entries(settings).into_iter().cloned().collect();
+        self.panels=[("Clipboard","clipboard","clipboard"),("Session","power","session"),("Themes","palette","themes"),("Wallpaper","wallpaper-selector","wallpapers")].into_iter()
+            .filter(|p|p.2!="clipboard" || settings.shell.clipboard_enabled).chain(super::center::list(settings)).collect();
+        self.panels.sort_by_key(|p|p.0);
         self.recent.clear();
         self.counts.clear();
         self.wallpaper_counts.clear();
@@ -263,6 +289,13 @@ impl Browser {
             self.view="all".into();
         }
         if self.simple && !settings.launcher.categories {self.category=None;self.view="all".into();}
+        self.show(self.view.clone(),self.category,apps);
+    }
+
+    /// Categories always show one of them, first the first in use.
+    pub fn show(&mut self,view:String,category:Option<usize>,apps:&[App]) {
+        self.category=if view=="categories" {category.or_else(||apps.iter().filter_map(|a|a.category).min())} else {category};
+        self.view=view;
     }
 
     fn load(&mut self,dir:&std::path::Path,apps:&[App]) {
@@ -286,12 +319,29 @@ fn find_launch(rows:&[(String,Action)],index:usize)->usize {
 }
 
 impl Shell {
-    pub fn app_menu(&mut self,index:usize) {
-        if self.status.launcher.menu.is_none() {
-            self.status.launcher.menu=Some((index,self.selected));
-            self.selected=0;
-            self.redraw();
-        }
+    /// The menu of an application, opened at a point on the launcher.
+    pub fn app_menu(&mut self,index:usize,at:(f64,f64)) {
+        let (Some(app),Some(s))=(self.apps.get(index),self.surfaces.iter().find(|s|s.kind==Kind::Panel)) else {return};
+        let mut rows=vec![popup::Row::text("Open",Some(Action::Launch(index)))];
+        rows.extend(app.actions().into_iter().map(|(id,name)|popup::Row::text(&name,Some(Action::AppAction(index,id)))));
+        let pinned=self.status.launcher.pins.contains(&index);
+        rows.push(popup::Row::text(if pinned {"Unpin from Launcher"} else {"Pin to Launcher"},Some(Action::LauncherPin(index))));
+        let surface=s.layer.wl_surface().clone();
+        self.open_menu(&surface,at,8.,0.,240.,rows,None);
+    }
+
+    pub fn launcher_scroll(&mut self,pixels:f64) {
+        let b=&self.status.launcher;
+        b.scroll.set((b.scroll.get()+pixels).clamp(0.,b.limit.get()));
+        self.redraw();
+    }
+
+    /// Blinks the text cursor.
+    pub fn poll_launcher(&mut self) {
+        if !matches!(self.panel.as_deref(),Some("launcher"|"dmenu"|"wallpapers")) {return;}
+        let Some(s)=self.surfaces.iter_mut().find(|s|s.kind==Kind::Panel) else {return};
+        let on=s.entered.is_some_and(|t|t.elapsed().as_millis()/530%2==0);
+        if self.status.launcher.cursor!=on {self.status.launcher.cursor=on;s.dirty=true;}
     }
 
     pub fn save_launcher(&mut self,key:&str,value:toml::Value) {
@@ -301,7 +351,6 @@ impl Shell {
             self.notify("Launcher".into(),err.to_string());
             return;
         }
-        self.status.launcher.menu=None;
         let reply=self.message("config-reload");
         if reply.starts_with("error:") {self.notify("Launcher".into(),reply);return;}
         if let Some(i)=current {
@@ -314,166 +363,253 @@ impl Shell {
 pub fn hint(action:&Action,settings:&Settings)->Option<&'static str> {
     Some(match action {
         Action::Browse(_,Some(index))=>CATEGORIES[*index].0,
-        Action::Browse("pinned",_)=>"Pinned applications",
-        Action::Browse("recent",_)=>"Recently used",
+        Action::Browse("pinned",_)=>"Pinned",
+        Action::Browse("recent",_)=>"Recent",
         Action::Browse("categories",_)=>"Categories",
-        Action::Browse(..)=>"All applications",
+        Action::Browse("session",_)=>"Power",
+        Action::Browse(..)=>"All Apps",
         Action::Provider("/")=>"Providers",
-        Action::Provider("/settings ")=>"Search desktop settings",
-        Action::Tab("settings")=>"Open Settings",
-        Action::Tab("session")=>"Session actions",
-        Action::LauncherToggle("shell.launcher.app_grid")=>if settings.launcher_grid {"List view"} else {"Grid view"},
-        Action::LauncherToggle(_)=>if settings.launcher.sort_by_usage {"Alphabetical order"} else {"Sort by frequency"},
+        Action::Open("settings")=>"Settings",
+        Action::LauncherToggle("shell.launcher.app_grid")=>if settings.launcher_grid {"Show List View"} else {"Show Grid View"},
+        Action::LauncherToggle(_)=>if settings.launcher.sort_by_usage {"Use Default Ordering"} else {"Prioritize Frequent Results"},
         _=>return None,
     })
 }
 
-pub fn grid(query:&str,list:&[(String,Action)])->bool {
-    (query=="/" || !query.starts_with('/') || query.starts_with("/pinned")) &&
-        list.iter().all(|(_,a)|matches!(a,Action::Launch(_)|Action::PickProvider(_)))
+const INSET:f64=22.;
+const TOOLBAR:f64=66.;
+const FIELD:f64=38.;
+const PROFILE:f64=180.;
+const COLUMNS:usize=5;
+
+pub fn size(settings:&Settings,panel:&str)->(f64,f64) {
+    if settings.launcher_simple || panel=="dmenu" {(560.,500.)} else {(f64::from(settings.launcher_width),620.)}
 }
 
-pub fn draw(c:&Canvas,settings:&Settings,apps:&[App],state:&Value,status:&Status,query:&str,
-            selected:usize,hits:&mut Vec<ui::Hit>,colors:[u32;5]) {
-    let [bg,fg,muted,tile,accent]=colors;
-    let ink=settings.color("mOnPrimary",bg);
-    let opts=&settings.launcher;
-    let browser=&status.launcher;
-    let simple=settings.launcher_simple;
-    let bottom=!simple && settings.search_bottom;
-    let toolbar=if bottom {c.h-62} else {14};
-    let mut top=if bottom {14} else {72};
-    let mut right=c.w-16;
-    let mut tool=|glyph,action,active| {
-        right-=42;
-        c.rect(right,toolbar+2,42,42,14,if active {accent}else{tile});
-        c.symbol(glyph,right+21,toolbar+23,if active {ink}else{fg});
-        hits.push(ui::Hit{x:right,y:toolbar+2,w:42,h:42,action});
-        right-=8;
-    };
-    tool('\u{eb55}',Action::Close,false);
-    if !simple && opts.show_session_button {tool('\u{eb0d}',Action::Tab("session"),false);}
-    if !simple && opts.show_settings_button {tool('\u{eb20}',Action::Tab("settings"),false);}
-    let left=if simple {16} else {
-        c.rect(16,toolbar+1,44,44,22,accent);
-        c.symbol('\u{eb4d}',38,toolbar+23,ink);
-        hits.push(ui::Hit{x:16,y:toolbar+1,w:44,h:44,action:Action::Provider("/settings ")});
-        70
-    };
-    c.rect(left,toolbar,right-left,46,16,tile);
-    c.symbol('\u{eb1c}',left+22,toolbar+23,accent);
-    let prompt=if right-left<380 {"Search apps or type /"} else {"Search applications or type / for providers"};
-    c.text(left+44,toolbar+14,right-left-56,if query.is_empty() {prompt} else {query},if query.is_empty(){muted}else{fg});
-    let list=results(query,apps,state,status);
-    let view=if query.starts_with('/') {"providers"} else if !query.is_empty() {"all"}
-        else if browser.view.is_empty() {"all"} else {&browser.view};
-    let categories:Vec<_>=CATEGORIES.iter().enumerate().filter(|(i,_)|apps.iter().any(|a|a.category==Some(*i))).collect();
-    if !simple {
+/// Whether these results show as tiles.
+pub fn grid(settings:&Settings,query:&str,list:&[(String,Action)])->bool {
+    let targeted=query.starts_with('/') && !list.iter().all(|(_,a)|matches!(a,Action::PickProvider(_)));
+    settings.launcher_grid && settings.launcher.show_icons && !list.is_empty() && !targeted &&
+        (!settings.launcher_simple || list.iter().all(|(_,a)|matches!(a,Action::Launch(_)|Action::PickProvider(_))))
+}
+
+fn distro()->&'static str {
+    static NAME:OnceLock<String>=OnceLock::new();
+    NAME.get_or_init(||std::fs::read_to_string("/etc/os-release").ok()
+        .and_then(|text|text.lines().find_map(|l|l.strip_prefix("PRETTY_NAME=").map(|n|n.trim_matches('"').to_owned()))).unwrap_or_else(||"Linux".into()))
+}
+
+pub struct View<'a> {
+    pub apps:&'a [App],
+    pub state:&'a Value,
+    pub status:&'a Status,
+    pub query:&'a str,
+    pub selected:usize,
+    pub menu:Option<&'a menu::Menu>,
+    pub opacity:f64,
+    pub pictures:&'a pictures::Pictures,
+}
+
+impl View<'_> {
+    pub fn draw(&self,v:&mut view::View,[x,y,w,h]:draw::Rect) {
+        let settings=v.settings;
+        let opts=&settings.launcher;
+        let browser=&self.status.launcher;
+        let tint=style::alpha(settings.role("surface_variant"),self.opacity);
+        let list=ui::rows(if self.menu.is_some() {"dmenu"} else {"launcher"},self.query,self.apps,self.state,self.menu,self.status);
+        let categories:Vec<_>=CATEGORIES.iter().enumerate().filter(|(i,_)|self.apps.iter().any(|a|a.category==Some(*i)))
+            .map(|(i,(name,_,glyph))|(*glyph,*name,Action::Browse("categories",Some(i)))).collect();
+        let overview=self.query.starts_with('/') && list.iter().all(|(_,a)|matches!(a,Action::PickProvider(_)));
+        if settings.launcher_simple || self.menu.is_some() {
+            let (x,w)=(x+center::PAD,w-2.*center::PAD);
+            let mut top=y+center::PAD;
+            self.field(v,[x,top,w,FIELD]);
+            top+=FIELD+SPACE_SM;
+            if self.menu.is_none() && opts.categories && self.query.is_empty() && !categories.is_empty() {
+                let mut chips=vec![("layout-grid","",Action::Browse("all",None))];
+                if !browser.recent.is_empty() {chips.push(("history","",Action::Browse("recent",None)));}
+                let first=chips.len();
+                chips.extend(categories);
+                let chosen=if browser.view=="recent" {Some(1)} else {browser.category.and_then(|c|chips[first..].iter().position(|t|matches!(t.2,Action::Browse(_,Some(i)) if i==c))).map_or(Some(0),|i|Some(first+i))};
+                v.tabs([x,top,w,center::BUTTON],&chips,chosen,tint,true,opts.category_icons_only);
+                top+=center::BUTTON+SPACE_SM;
+            }
+            return self.results(v,[x,top,w,y+h-center::PAD-top],list);
+        }
+        let (x,w)=(x+INSET,w-2.*INSET);
+        let mut top=y+INSET+if settings.search_bottom {0.} else {TOOLBAR+SPACE_SM};
+        let bottom=y+h-INSET-if settings.search_bottom {TOOLBAR+SPACE_SM} else {0.};
+        self.toolbar(v,[x,if settings.search_bottom {bottom+SPACE_SM} else {y+INSET},w,TOOLBAR]);
+
+        let view=if overview {"providers"} else if !self.query.is_empty() {"all"} else if browser.view.is_empty() {"all"} else {&browser.view};
         let mut tabs=vec![];
-        if !browser.recent.is_empty() {tabs.push(("Recent","recent",'\u{ebea}'));}
-        if !browser.pins.is_empty() {tabs.push(("Pinned","pinned",'\u{f68d}'));}
-        tabs.push(("All","all",'\u{ebb6}'));
-        if !categories.is_empty() {tabs.push(("Categories","categories",'\u{10096}'));}
-        tabs.push(("Providers","providers",'\u{f6d7}'));
-        let mut limit=c.w-16;
-        for (key,glyph) in [("shell.launcher.app_grid",if settings.launcher_grid {'\u{eb6b}'} else {'\u{edba}'}),
-            ("shell.launcher.sort_by_usage",if opts.sort_by_usage {'\u{ef18}'} else {'\u{fd96}'})] {
-            if key.ends_with("sort_by_usage") && (!opts.track_usage || !matches!(view,"all"|"categories")) {continue;}
-            limit-=38;
-            c.rect(limit,top,38,36,12,tile);
-            c.symbol(glyph,limit+19,top+18,fg);
-            hits.push(ui::Hit{x:limit,y:top,w:38,h:36,action:Action::LauncherToggle(key)});
-            limit-=8;
+        if !browser.recent.is_empty() {tabs.push(("history","Recent",Action::Browse("recent",None)));}
+        if !browser.pins.is_empty() {tabs.push(("pin-filled","Pinned",Action::Browse("pinned",None)));}
+        tabs.push(("apps","All",Action::Browse("all",None)));
+        if !categories.is_empty() {tabs.push(("tag","Categories",Action::Browse("categories",None)));}
+        tabs.push(("sparkles","Providers",Action::Provider("/")));
+        let chosen=tabs.iter().position(|t|match t.2 {Action::Browse(id,_)=>id==view,_=>view=="providers"});
+        v.tabs([x,top,w-2.*(center::BUTTON+SPACE_SM),center::BUTTON],&tabs,chosen,tint,false,w+2.*INSET<680.);
+        let mut right=x+w-center::BUTTON;
+        v.tool([right,top,center::BUTTON,center::BUTTON],if settings.launcher_grid {"list"} else {"layout-grid"},FONT_BODY,"",Variant::Ghost,Some(Action::LauncherToggle("shell.launcher.app_grid")));
+        if opts.track_usage && matches!(view,"all"|"categories") {
+            right-=center::BUTTON+SPACE_XS;
+            v.tool([right,top,center::BUTTON,center::BUTTON],if opts.sort_by_usage {"sort-ascending-letters"} else {"sort-descending-small-big"},FONT_BODY,"",Variant::Ghost,Some(Action::LauncherToggle("shell.launcher.sort_by_usage")));
         }
-        let span=((limit-16)/tabs.len() as i32).min(134);
-        for (i,(label,id,glyph)) in tabs.into_iter().enumerate() {
-            let x=16+i as i32*span;
-            let active=view==id;
-            let color=if active {ink}else{fg};
-            c.rect(x,top,span-6,36,12,if active {accent}else{tile});
-            if c.w<680 || span<98 {c.symbol(glyph,x+(span-6)/2,top+18,color);}
-            else {c.centered(x+2,top+9,span-10,label,color);}
-            let action=if id=="providers" {Action::Provider("/")} else {Action::Browse(id,None)};
-            hits.push(ui::Hit{x,y:top,w:span-6,h:36,action});
+        top+=center::BUTTON+SPACE_SM;
+        if view=="categories" {
+            let chosen=browser.category.and_then(|c|categories.iter().position(|t|matches!(t.2,Action::Browse(_,Some(i)) if i==c))).unwrap_or(0);
+            v.tabs([x,top,w,center::BUTTON],&categories,Some(chosen),tint,true,opts.category_icons_only);
+            top+=center::BUTTON+SPACE_SM;
         }
-        top+=44;
+        self.results(v,[x,top,w,bottom-top],list);
     }
-    if query.is_empty() && (simple && opts.categories || view=="categories") && !categories.is_empty() {
-        let mut chips=vec![("All",'\u{ebb6}',if simple {"all"} else {"categories"},None)];
-        if simple && !browser.recent.is_empty() {chips.push(("Recent",'\u{ebea}',"recent",None));}
-        chips.extend(categories.iter().map(|(i,(name,_,glyph))|(*name,*glyph,"categories",Some(*i))));
-        let span=((c.w-32)/chips.len() as i32).min(126);
-        for (i,(name,glyph,id,cat)) in chips.into_iter().enumerate() {
-            let x=16+i as i32*span;
-            let active=browser.category==cat && (id=="recent")== (view=="recent");
-            c.rect(x,top,span-5,30,11,if active {accent}else{tile});
-            let color=if active {ink}else{fg};
-            if span<104 || opts.category_icons_only {c.symbol(glyph,x+(span-5)/2,top+15,color);}
-            else {c.centered(x+1,top+6,span-7,name,color);}
-            hits.push(ui::Hit{x,y:top,w:span-5,h:30,action:Action::Browse(id,cat)});
+
+    fn field(&self,v:&mut view::View,rect:draw::Rect) {
+        let prompt=self.menu.map_or("Search applications…",|m|if m.prompt.is_empty() {"Search…"} else {&m.prompt});
+        v.field(rect,self.query,prompt,self.opacity,self.status.launcher.cursor);
+        if !self.query.is_empty() {
+            let side=24.;
+            v.tool([rect[0]+rect[2]-side-7.,rect[1]+(rect[3]-side)/2.,side,side],"close",FONT_CAPTION,"",Variant::Ghost,Some(Action::Provider("")));
         }
-        top+=38;
     }
-    let footer=if bottom {toolbar-31} else {c.h-33};
-    let available=footer-top-5;
-    let step=ui::page_size("launcher",(c.w as u32,c.h as u32));
-    let first=selected/step*step;
-    let pages=list.len().div_ceil(step);
-    let grid=settings.launcher_grid && grid(query,&list);
-    let options=matches!(list.get(selected),Some((_,Action::Launch(_))));
-    if list.is_empty() {
-        c.centered(20,top+available/2-10,c.w-40,if query.starts_with("/calc") {"Try /calc 12 * (7 + 3)"} else {"No matching results"},muted);
-    }
-    for (index,(label,action)) in list.into_iter().enumerate().skip(first).take(step) {
-        let slot=(index-first) as i32;
-        let (x,y,w,h)=if grid {
-            let col=(c.w-26)/4;
-            (16+slot%4*col,top+slot/4*(available/2),col-6,available/2-6)
-        } else {
-            let stride=(available/step as i32).min(51);
-            (16,top+slot*stride,c.w-32,stride-4)
+
+    fn toolbar(&self,v:&mut view::View,[x,y,w,h]:draw::Rect) {
+        let settings=v.settings;
+        v.card([x,y,w,h],self.opacity);
+        let (left,middle)=(x+center::PAD,y+h/2.);
+        let (name,_,picture)=center::user();
+        let avatar=[left,middle-22.,44.,44.];
+        let icon=if picture.as_ref().is_some_and(|path|draw::with_image(path,|image| {
+            let (iw,ih)=image.size();
+            let full=44.*f64::from(iw.max(ih))/f64::from(iw.min(ih).max(1));
+            v.c.clip(avatar,[22.;4],||v.c.picture(image,left+22.-full/2.,middle-full/2.,full,1.));
+        }).is_some()) {44.} else {v.c.glyph(style::glyph("user-circle"),38.,left+19.,middle,settings.role("primary"));38.};
+        let text=left+icon+SPACE_SM;
+        let lines=[(name.as_str(),FONT_BODY,600,"on_surface"),(distro(),FONT_MINI,400,"on_surface_variant")].map(|(text,size,weight,role)|(v.c.line(v.font(size,weight),text,Some(120.)),settings.role(role)));
+        let mut at=middle-(lines[0].0.h+lines[1].0.h)/2.;
+        for (line,ink) in &lines {v.c.write(line,text,at,*ink);at+=line.h;}
+        let mut right=x+w-center::PAD;
+        let mut tool=|v:&mut view::View,glyph,action| {
+            v.tool([right-FIELD,middle-FIELD/2.,FIELD,FIELD],glyph,FONT_TITLE,"",Variant::Ghost,Some(action));
+            right-=FIELD+SPACE_SM;
         };
-        let active=selected==index;
-        let text=if active {ink} else {fg};
-        c.rect(x,y,w,h,if grid {16} else {10},if active {accent}else{tile});
-        let size=if grid {(h-41).min(66)} else {(h-4).min(32)};
-        let cx=if grid {x+w/2} else {x+15+size/2};
-        let cy=y+if grid {(h-25)/2} else {h/2};
-        let icon=match action {
-            Action::Launch(i) if opts.show_icons=> {
-                if let Some(icon)=apps[i].icon() {c.icon(icon,cx-size/2,cy-size/2,size,1.);}
-                else {c.symbol('\u{ebb6}',cx,cy,text);}
-                true
-            }
-            Action::PickProvider(prefix)=> {
-                if let Some((_,_,glyph))=PROVIDERS.iter().find(|(_,p,_)|*p==prefix) {c.symbol(*glyph,cx,cy,text);}
-                true
-            }
-            _=>false,
-        };
-        let pinned=matches!(action,Action::Launch(i) if browser.pins.contains(&i));
-        if pinned { c.symbol('\u{f68d}',x+w-18,if grid {y+18} else {cy},text); }
-        if grid {c.centered(x+6,if icon {y+h-30} else {y+h/2-9},w-12,&label,text);}
-        else {
-            let inset=if icon {size+26} else {14};
-            let room=w-inset-if pinned {40} else {15};
-            if let Action::Launch(i)=action && h>=36 && !apps[i].subtitle.is_empty() && browser.menu.is_none() {
-                c.text(x+inset,cy-18,room,&label,text);
-                c.text(x+inset,cy,room,&apps[i].subtitle,if active {ink}else{muted});
-            } else { c.text(x+inset,y+(h-18)/2,room,&label,text); }
-        }
-        hits.push(ui::Hit{x,y,w,h,action});
+        if settings.launcher.show_session_button {tool(v,"shutdown",Action::Browse(if self.status.launcher.view=="session" {"all"} else {"session"},None));}
+        if settings.launcher.show_settings_button {tool(v,"settings",Action::Open("settings"));}
+        // The separator between them is as short as in the original: a dot.
+        let from=left+PROFILE+SPACE_SM+9.+SPACE_SM;
+        self.field(v,[from,middle-FIELD/2.,right-from,FIELD]);
     }
-    let keys=if browser.menu.is_some() {"Enter   Select     Esc   Back"}
-        else if options {"Enter   Open     Shift+Enter   Options     Esc   Close"} else {"Enter   Select     Esc   Close"};
-    c.text(20,footer,c.w-178,browser.hint.unwrap_or(keys),muted);
-    if pages>1 {
-        c.centered(c.w-118,footer,68,&format!("{} / {pages}",first/step+1),fg);
-        for (x,label,delta) in [(c.w-152,"‹",-1),(c.w-46,"›",1)] {
-            c.rect(x,footer-3,30,24,8,tile);
-            c.centered(x,footer,30,label,fg);
-            hits.push(ui::Hit{x,y:footer-3,w:30,h:24,action:Action::Page(delta)});
+
+    fn results(&self,v:&mut view::View,area:draw::Rect,list:Vec<(String,Action)>) {
+        let settings=v.settings;
+        let opts=&settings.launcher;
+        let browser=&self.status.launcher;
+        let [x,y,w,h]=area;
+        if list.is_empty() {
+            browser.limit.set(0.);
+            browser.shown.set((1,1));
+            let line=v.c.line(v.font(FONT_CAPTION,400),"No results found",Some(w));
+            return v.c.write(&line,x,y,settings.role("on_surface_variant"));
         }
+        let tiles=self.menu.is_none() && grid(settings,self.query,&list);
+        let icon=if opts.compact {28.} else {40.};
+        let caption=v.height(FONT_CAPTION);
+        let text=v.c.height(v.font(FONT_BODY,600))+if opts.compact {0.} else {caption};
+        let icons=opts.show_icons && self.menu.is_none();
+        let row=if tiles {2.*SPACE_SM+icon+SPACE_XS+2.*caption} else {(if icons {text.max(icon)} else {text}+if opts.compact {4.} else {8.}).ceil()};
+        let (columns,gap)=if tiles {(COLUMNS,SPACE_SM)} else {(1,SPACE_XS)};
+        let total=list.len().div_ceil(columns) as f64*(row+gap)-gap;
+        browser.shown.set((columns,((h+gap)/(row+gap)).floor().max(1.) as usize*columns));
+        let limit=(total-h).max(0.);
+        browser.limit.set(limit);
+        if browser.seen.replace(Some(self.selected))!=Some(self.selected) {
+            // Brings a new selection into view, and nothing else.
+            let top=(self.selected/columns) as f64*(row+gap);
+            browser.scroll.set(browser.scroll.get().min(top).max(top+row-h));
+        }
+        let offset=browser.scroll.get().clamp(0.,limit);
+        browser.scroll.set(offset);
+        v.scroll([x,y,w,h],offset,limit>0.,|v,x,top,w| {
+            for (i,(label,action)) in list.into_iter().enumerate() {
+                let wide=(w-gap*(columns-1) as f64)/columns as f64;
+                let rect=[x+(i%columns) as f64*(wide+gap),top+(i/columns) as f64*(row+gap),wide,row];
+                if rect[1]+row<y || rect[1]>y+h {continue;}
+                self.item(v,rect,&label,&action,i==self.selected,tiles,icons.then_some(icon));
+                v.hits.push(bar::hit(rect,action));
+            }
+            top+total
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn item(&self,v:&mut view::View,rect:draw::Rect,label:&str,action:&Action,chosen:bool,tile:bool,icon:Option<f64>) {
+        let (c,settings,browser)=(v.c,v.settings,&self.status.launcher);
+        let [x,y,w,h]=rect;
+        let hot=v.over(rect);
+        let fill=if chosen {settings.role("primary")} else if hot {settings.role("hover")}
+            else if settings.shell.panel.list_item_background {style::alpha(settings.role("surface_variant"),self.opacity)} else {0};
+        c.fill(rect,[settings.radius(6.);4],fill);
+        let ink=settings.role(if chosen {"on_primary"} else if hot {"on_hover"} else {"on_surface"});
+        let soft=if chosen || hot {style::alpha(ink,0.7)} else {settings.role("on_surface_variant")};
+        let app=match action {
+            Action::Launch(i)=>self.apps.get(*i),
+            Action::Window(id)=>self.state["windows"].as_array().into_iter().flatten().find(|w|w["id"].as_u64()==Some(*id))
+                .and_then(|w|App::find(self.apps,w["app_id"].as_str()?)).and_then(|i|self.apps.get(i)),
+            _=>None,
+        };
+        let wallpaper=if let Action::Run(command,_)=action {command.strip_prefix("wallpaper-set ")} else {None};
+        let mut lead=x+SPACE_SM;
+        if let Some(size)=icon {
+            let at=if tile {[x+(w-size)/2.,y+SPACE_SM]} else {[lead,y+(h-size)/2.]};
+            let mut wide=size;
+            let glyph=match action {
+                Action::PickProvider(prefix)=>PROVIDERS.iter().find(|p|p.1==*prefix).map_or("app-window",|p|p.2),
+                Action::Session(i)=>browser.session.get(*i).map_or("power",|e|e.glyph()),
+                Action::Open(id)=>browser.panels.iter().find(|p|p.2==*id).map_or("settings",|p|p.1),
+                Action::Run(..)=>"wallpaper-selector",
+                Action::Copy(_)=>"calculator",
+                _=>"app-window",
+            };
+            let picture=wallpaper.is_some_and(|path|self.pictures.draw(c,std::path::Path::new(path),[at[0],at[1],size,size],[0.;4])!=Some(false));
+            if let Action::Copy(emoji)=action && !label.starts_with("= ") {
+                let line=c.line(v.font(size,400),emoji,None);
+                wide=line.w.max(size);
+                c.write(&line,at[0]+if tile {(size-line.w)/2.} else {0.},at[1]+(size-line.h)/2.,ink);
+            } else if let Some(icon)=app.and_then(App::icon) {c.picture(icon,at[0],at[1],size,1.);}
+            else if !picture {c.glyph(style::glyph(glyph),size,at[0]+size/2.,at[1]+size/2.,ink);}
+            lead+=wide+if settings.launcher.compact {SPACE_SM} else {SPACE_MD};
+        }
+        let pinned=matches!(action,Action::Launch(i) if browser.pins.contains(i));
+        let packaged=settings.launcher.show_app_origin_indicator && matches!(action,Action::Launch(_)) && app.is_some_and(App::packaged);
+        if tile {
+            let size=icon.unwrap_or(0.);
+            let title=c.block(draw::Font{family:&settings.font_family,size:FONT_CAPTION,weight:400},label,w-2.*SPACE_SM,2);
+            c.centred(&title,x+SPACE_SM,y+SPACE_SM+size+SPACE_XS,w-2.*SPACE_SM,ink);
+            if pinned {c.glyph(style::glyph("pin-filled"),FONT_BODY,x+w-SPACE_SM-7.,y+SPACE_SM+7.,soft);}
+            if packaged {c.glyph(style::glyph("package"),FONT_BODY,x+w-SPACE_SM-7.,y+h-SPACE_SM-7.,soft);}
+            return;
+        }
+        let (mut right,middle)=(x+w-SPACE_SM,y+h/2.);
+        for glyph in [pinned.then_some("pin-filled"),packaged.then_some("package")].into_iter().flatten() {
+            c.glyph(style::glyph(glyph),FONT_BODY,right-7.,middle,soft);
+            right-=FONT_BODY+SPACE_SM;
+        }
+        let title=c.line(v.font(FONT_BODY,600),label,Some(right-lead));
+        let below=if settings.launcher.compact || self.menu.is_some() {String::new()} else {match action {
+            Action::Launch(_)=>app.map_or(String::new(),|a|a.subtitle.clone()),
+            Action::Window(id)=>self.state["windows"].as_array().into_iter().flatten().find(|w|w["id"].as_u64()==Some(*id)).and_then(|w|w["app_id"].as_str()).unwrap_or_default().into(),
+            Action::PickProvider(prefix)=>prefix.trim().into(),
+            Action::Session(i)=>browser.session.get(*i).map_or("",|e|if e.action=="command" {"Run configured command"} else {"Run session action"}).into(),
+            Action::Open(id) if center::tab(id).is_some()=>"Control Center".into(),
+            Action::Copy(_) if label.starts_with("= ")=>self.query.trim_start_matches("/calc").trim_start_matches('=').trim().into(),
+            _=>wallpaper.unwrap_or_default().into(),
+        }};
+        if below.is_empty() {return c.write(&title,lead,middle-title.h/2.,ink);}
+        let below=c.line(v.font(FONT_CAPTION,400),&below,Some(right-lead));
+        let top=middle-(title.h+below.h)/2.;
+        c.write(&title,lead,top,ink);
+        c.write(&below,lead,top+title.h,soft);
     }
 }
 
@@ -530,8 +666,8 @@ fn views_respect_categories_pins_and_disabled_tracking() {
     settings.launcher_simple=true;
     status.launcher=Browser::open(&settings,&apps);
     assert_eq!(results("",&apps,&Value::Null,&status)[0].0,"Beta");
-    status.launcher.menu=Some((1,0));
-    assert!(matches!(results("",&apps,&Value::Null,&status)[1].1,Action::LauncherPin(1)));
+    status.launcher.view="session".into();
+    assert!(matches!(results("",&apps,&Value::Null,&status)[0].1,Action::Session(0)));
 }
 
 #[test]
@@ -547,21 +683,36 @@ fn toolbar_category_and_provider_targets_fit_full_and_simple_launchers() {
     status.launcher.view="categories".into();
     status.launcher.pins=vec![1,2];
     status.launcher.recent=vec![3];
-    for (n,(w,h,simple,grid,query)) in [(760,500,false,true,""),(560,380,false,false,""),
-        (560,500,true,false,""),(760,500,false,true,"/"),(560,380,false,true,"")].into_iter().enumerate() {
-        settings.launcher_simple=simple;
-        settings.launcher_grid=grid;
-        let mut hits=vec![];
-        let mut pixels=vec![0;(w*h*4) as usize];
-        Canvas::paint(&mut pixels,w,h,1,|c|ui::draw(c,Kind::Panel,&settings,&Value::Null,&apps,
-            Some("launcher"),query,0,None,None,&status,&mut hits));
-        assert_eq!(hits.iter().filter(|h|matches!(h.action,Action::PickProvider(_))).count(),if query=="/" {6} else {0});
-        assert_eq!(hits.iter().filter(|h|matches!(h.action,Action::Browse(_,Some(_)))).count(),if query=="/" {0} else {9});
-        for (i,a) in hits.iter().enumerate() {
-            assert!(a.x>=0 && a.y>=0 && a.w>0 && a.h>0 && a.x+a.w<=w && a.y+a.h<=h,"case {n}");
-            for b in &hits[..i] {
-                assert!(a.x+a.w<=b.x || b.x+b.w<=a.x || a.y+a.h<=b.y || b.y+b.h<=a.y,"case {n}");
-            }
+    for (w,h,simple,grid,query,shown) in [(760,620,false,true,"",9),(560,620,false,false,"",9),(560,500,true,false,"",9),(760,620,false,true,"/",0),(560,620,false,false,"education",0)] {
+        (settings.launcher_simple,settings.launcher_grid)=(simple,grid);
+        for bottom in [true,false] {
+            settings.search_bottom=bottom;
+            let mut hits=vec![];
+            let mut pixels=vec![0;(w*h*4) as usize];
+            Canvas::paint(&mut pixels,w,h,1,|c|View {apps:&apps,state:&Value::Null,status:&status,query,selected:0,menu:None,opacity:1.,pictures:&Default::default()}
+                .draw(&mut view::View {c,settings:&settings,pointer:None,hits:&mut hits},[0.,0.,f64::from(w),f64::from(h)]));
+            assert_eq!(hits.iter().filter(|h|matches!(h.action,Action::PickProvider(_))).count(),if query=="/" {6} else {0});
+            assert_eq!(hits.iter().filter(|h|matches!(h.action,Action::Browse(_,Some(_)))).count(),shown);
+            // The clear button sits on the field, which is not a target itself.
+            ui::assert_separate(&hits,w,h);
         }
     }
+}
+
+#[test]
+fn a_new_selection_scrolls_into_view_and_the_wheel_leaves_it_alone() {
+    let apps:Vec<_>=(0..60).map(|i|App::fixture(&format!("App {i:02}"))).collect();
+    let settings=Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
+    let status=Status::default();
+    let visible=|selected| {
+        let mut hits=vec![];
+        let mut pixels=vec![0;760*620*4];
+        Canvas::paint(&mut pixels,760,620,1,|c|View {apps:&apps,state:&Value::Null,status:&status,query:"",selected,menu:None,opacity:1.,pictures:&Default::default()}
+            .draw(&mut view::View {c,settings:&settings,pointer:None,hits:&mut hits},[0.,0.,760.,620.]));
+        hits.iter().filter_map(|h|if let Action::Launch(i)=h.action {Some(i)} else {None}).collect::<Vec<_>>()
+    };
+    assert_eq!(visible(0)[0],0);
+    assert_eq!(*visible(40).last().unwrap(),40);
+    status.launcher.scroll.set(0.);
+    assert_eq!(visible(40)[0],0);
 }

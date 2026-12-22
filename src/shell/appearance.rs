@@ -3,17 +3,19 @@ use std::{fs, path::{Path, PathBuf}};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Themes {
-    presets: Vec<Preset>,
-    applied: String,
+    pub presets: Vec<Preset>,
+    pub applied: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct Preset {
-    id: String,
-    title: String,
-    palette: String,
-    wallpapers: Vec<PathBuf>,
-    index: usize,
+pub struct Preset {
+    pub id: String,
+    pub title: String,
+    /// Empty when its colours do not come from a bundled palette.
+    pub palette: String,
+    pub wallpapers: Vec<PathBuf>,
+    pub index: usize,
+    pub screenshot: Option<PathBuf>,
 }
 
 fn adjacent(current: Option<usize>, count: usize, direction: &str) -> Option<usize> {
@@ -30,7 +32,7 @@ fn adjacent(current: Option<usize>, count: usize, direction: &str) -> Option<usi
     })
 }
 
-fn image_file(path: &Path) -> bool {
+pub fn image_file(path: &Path) -> bool {
     path.is_absolute() && path.extension().is_some_and(|s| matches!(s.to_string_lossy().to_ascii_lowercase().as_str(),"jpg"|"jpeg"|"png"|"webp"|"bmp"|"gif"|"tif"|"tiff"|"jxl")) && path.is_file()
 }
 
@@ -54,9 +56,29 @@ impl Themes {
                 None | Some("builtin") => item["palette"].as_str().unwrap_or_default(),
                 _ => "",
             };
-            themes.presets.push(Preset { id: id.into(), title: title.into(), palette: palette.into(), wallpapers, index });
+            themes.presets.push(Preset { id: id.into(), title: title.into(), palette: palette.into(), wallpapers, index,
+                screenshot: item["screenshotPath"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from) });
         }
         themes
+    }
+
+    pub fn current(&self) -> Option<&Preset> { self.presets.iter().find(|p| p.id == self.applied) }
+
+    /// Remembers which theme is applied and which of its wallpapers shows, keeping everything else in the file.
+    pub fn save(&self) -> super::Result<()> {
+        let path = settings::root("STATE", ".local/state")?.join("themes.json");
+        let mut doc: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
+        self.record(&mut doc);
+        Ok(crate::config::editor::write(&path, &serde_json::to_string_pretty(&doc)?)?)
+    }
+
+    fn record(&self, doc: &mut Value) {
+        doc["lastAppliedId"] = self.applied.clone().into();
+        let Some(preset) = self.current() else { return };
+        for item in doc["themes"].as_array_mut().into_iter().flatten() {
+            let id = item["id"].as_str().filter(|s| !s.is_empty()).or(item["title"].as_str());
+            if id == Some(&preset.id) { item["wallpaperIndex"] = preset.index.into(); return; }
+        }
     }
 
     fn find(&self, query: &str) -> Option<usize> {
@@ -85,12 +107,15 @@ pub struct Choice {
 }
 
 impl Settings {
-    fn wallpapers(&self) -> Vec<PathBuf> {
-        let dir = self.wall_dirs[if self.light { 1 } else { 2 }].clone()
+    pub fn wallpaper_dir(&self) -> Option<PathBuf> {
+        self.wall_dirs[if self.light { 1 } else { 2 }].clone()
             .or_else(|| self.wall_dirs[0].clone())
             .or_else(|| self.wallpaper.as_ref()?.parent().map(Path::to_owned))
-            .or_else(|| std::env::home_dir().map(|p| p.join("Pictures")));
-        let mut paths: Vec<_> = dir.and_then(|d| fs::read_dir(d).ok()).into_iter().flatten()
+            .or_else(|| std::env::home_dir().map(|p| p.join("Pictures")))
+    }
+
+    fn wallpapers(&self) -> Vec<PathBuf> {
+        let mut paths: Vec<_> = self.wallpaper_dir().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten()
             .filter_map(Result::ok).map(|entry| entry.path()).filter(|p| image_file(p)).collect();
         paths.sort();
         paths
@@ -147,9 +172,9 @@ impl Settings {
                 self.palette_name.clone_from(&preset.palette);
                 self.themes.applied.clone_from(&preset.id);
             }
-            "theme-wallpaper-next" | "theme-wallpaper-previous" | "theme-wallpaper-random" => {
+            "theme-wallpaper-next" | "theme-wallpaper-previous" | "theme-wallpaper-random" | "theme-wallpaper-show" => {
                 let preset = &mut self.themes.presets[current.ok_or("no applied theme")?];
-                let i = adjacent(Some(preset.index), preset.wallpapers.len(), cmd.trim_start_matches("theme-wallpaper-")).ok_or("no theme wallpapers")?;
+                let i = if cmd == "theme-wallpaper-show" { arg.trim().parse().ok().filter(|i| *i < preset.wallpapers.len()) } else { adjacent(Some(preset.index), preset.wallpapers.len(), cmd.trim_start_matches("theme-wallpaper-")) }.ok_or("no theme wallpapers")?;
                 if !image_file(&preset.wallpapers[i]) { return Err("theme wallpaper must be an available image"); }
                 preset.index = i;
                 self.wallpaper = Some(preset.wallpapers[i].clone());
@@ -185,6 +210,11 @@ fn saved_theme_lookup_and_atomic_apply() {
     assert!(s.themes.list().starts_with("* ocean"));
     assert_eq!(s.wallpaper, Some(path));
     s.appearance("theme-wallpaper-next").unwrap();
+    s.appearance("theme-wallpaper-show 0").unwrap();
+    assert!(s.appearance("theme-wallpaper-show 1").is_err());
+    let mut doc = serde_json::json!({"lastAppliedId":"sky","extra":1,"themes":[{"id":"sky","wallpaperIndex":3},{"id":"ocean","wallpaperIndex":3}]});
+    s.themes.record(&mut doc);
+    assert_eq!(doc, serde_json::json!({"lastAppliedId":"ocean","extra":1,"themes":[{"id":"sky","wallpaperIndex":3},{"id":"ocean","wallpaperIndex":0}]}));
     assert!(s.appearance("theme-next").is_err());
     assert_eq!(s.palette_name, "Nord");
     assert!(s.browse("themes").iter().any(|choice| choice.label == "One" && choice.swatches.is_some()));

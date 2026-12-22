@@ -12,6 +12,8 @@ pub struct Settings {
     pub shadow: super::look::Shadow,
     pub shell: super::look::Shell,
     pub weather: super::look::Weather,
+    pub osd: super::look::Osd,
+    pub notification: super::look::Notification,
     pub auto_locate: bool,
     pub address: String,
     pub minimum_brightness: f64,
@@ -40,6 +42,8 @@ pub struct Settings {
     pub dock: bool,
     pub light: bool,
     pub wallpaper: Option<PathBuf>,
+    /// Favourite wallpapers as they are stored: a path, and perhaps the look to use with it.
+    pub favorites: Vec<toml::Table>,
     pub bar: bool,
     pub daemon: bool,
     pub monitor: bool,
@@ -239,6 +243,14 @@ impl Settings {
                 Some(value) => value.clone().try_into().map_err(io::Error::other)?,
                 None => Default::default(),
             },
+            osd: match get("osd") {
+                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
+                None => Default::default(),
+            },
+            notification: match get("notification") {
+                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
+                None => Default::default(),
+            },
             auto_locate: flag("location.auto_locate", false)?,
             address: get("location.address").and_then(Value::as_str).unwrap_or_default().trim().into(),
             minimum_brightness: get("brightness.minimum_brightness").and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64))).unwrap_or(0.).clamp(0., 1.),
@@ -290,6 +302,8 @@ impl Settings {
             ],
             light, palette,
             wallpaper: path("wallpaper.default.path"),
+            favorites: get("wallpaper.favorite").and_then(Value::as_array).into_iter().flatten()
+                .filter_map(|f| f.as_table().filter(|t| t.get("path").is_some_and(Value::is_str)).cloned()).collect(),
         };
         if settings.auto_mode { settings.light = super::light::daylight(&settings); }
         Ok(settings)
@@ -423,18 +437,19 @@ impl Settings {
                 (&bar("auto_hide"), cmd.ends_with(" on").into()),
                 (&bar("smart_auto_hide"), cmd.ends_with(" smart").into()),
             ])?,
-            _ if cmd.starts_with("wallpaper-") || cmd.starts_with("theme-apply ") || cmd.starts_with("color-scheme-set ") => {
+            _ if cmd.starts_with("wallpaper-") || cmd.starts_with("theme-apply ") || cmd.starts_with("theme-wallpaper-") || cmd.starts_with("color-scheme-set ") => {
                 let mut next = self.clone();
                 next.appearance(cmd)?;
                 let mut changes = vec![];
-                if !cmd.starts_with("wallpaper-") {
+                if cmd.starts_with("theme-apply ") || cmd.starts_with("color-scheme-set ") {
                     changes.push(("theme.source", "builtin".into()));
-                    changes.push(("theme.builtin", next.palette_name.into()));
+                    changes.push(("theme.builtin", next.palette_name.clone().into()));
                 }
                 if cmd.starts_with("wallpaper-") || next.wallpaper != self.wallpaper {
-                    changes.push(("wallpaper.default.path", next.wallpaper.unwrap_or_default().to_string_lossy().into_owned().into()));
+                    changes.push(("wallpaper.default.path", next.wallpaper.clone().unwrap_or_default().to_string_lossy().into_owned().into()));
                 }
                 save(&changes)?;
+                if cmd.starts_with("theme-") { next.themes.save()?; }
             }
             _ => return Ok(false),
         }

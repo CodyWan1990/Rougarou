@@ -6,6 +6,7 @@ use std::{collections::HashMap, sync::OnceLock};
 pub const SPACE_XS: f64 = 4.;
 pub const SPACE_SM: f64 = 8.;
 pub const SPACE_MD: f64 = 12.;
+pub const SPACE_LG: f64 = 16.;
 pub const FONT_MINI: f64 = 11.;
 pub const FONT_CAPTION: f64 = 13.;
 pub const FONT_BODY: f64 = 14.;

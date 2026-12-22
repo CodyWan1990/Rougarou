@@ -1,11 +1,6 @@
 use super::*;
 
-pub fn page_size(panel: &str, size: (u32,u32)) -> usize {
-    match panel {
-        "launcher" if size.0 >= 560 && size.1 >= 380 => 8,
-        _ => 7,
-    }
-}
+pub fn page_size(_: &str) -> usize { 7 }
 
 #[derive(Clone)]
 pub enum Action{
@@ -15,14 +10,15 @@ pub enum Action{
     Tray(String), TrayMenu(String,i32), TrayClick(String,i32),
     /// An extra action from an application's desktop file.
     AppAction(usize,String),
+    Theme(themes::Act), Wall(wallpapers::Act),
     Commands(Vec<Value>), Clip(clipboard::Act),
     Tab(&'static str), Center(center::Act),
-    Browse(&'static str,Option<usize>), LauncherToggle(&'static str), LauncherPin(usize), DismissMenu,
+    Browse(&'static str,Option<usize>), LauncherToggle(&'static str), LauncherPin(usize),
     PickProvider(&'static str),
-    Provider(&'static str), Invoke(Option<usize>), Pin(String), Session(&'static str), Confirm(&'static str),
+    Provider(&'static str), Invoke(u64, Option<usize>), Pin(String), Session(usize), Window(u64),
     Copy(String), Shortcut(usize), Field(usize),
     Run(String, Option<[u32; 3]>), Read(String, String), Back, Page(isize),
-    Toggle(Radio),Open(&'static str),Close,Choose(usize),Launch(usize),Command(Value),Message(&'static str),Dismiss,
+    Toggle(Radio),Open(&'static str),Close,Choose(usize),Launch(usize),Command(Value),Message(&'static str),Dismiss(u64),
 }
 pub struct Hit{pub(super) x:i32,pub(super) y:i32,pub(super) w:i32,pub(super) h:i32,pub action:Action}
 impl Hit{
@@ -84,8 +80,6 @@ pub(super) fn rows(panel:&str,query:&str,apps:&[App],state:&Value,menu:Option<&m
                 }
             }
         },
-        "confirm-session" => return status.context.clone(),
-        "session" => return session::actions(status.direct),
         "launcher" => return launcher::results(&query, apps, state, status),
         "windows"=>for w in array(&state["windows"]){
             rows.push((window_name(w),Action::Command(json!({"cmd":"focus-window","id":w["id"]}))))
@@ -174,14 +168,14 @@ impl Shell{
             Action::AppAction(i,name) => if let Some(app)=self.apps.get(i) { app.launch_action(&name); },
             Action::Commands(list) => for cmd in list { self.control.action(cmd); },
             Action::Clip(act) => self.clip_act(act),
+            Action::Theme(act) => self.theme_act(act),
+            Action::Wall(act) => self.wall_act(act),
             Action::Tab(id) if center::tab(id).is_some() => self.switch_tab(id),
             Action::Tab(id) => self.open(id,"",output),
             Action::Center(act) => self.center_act(act),
             Action::Browse(view,category) => {
                 self.query.clear();
-                self.status.launcher.menu=None;
-                self.status.launcher.view=view.into();
-                self.status.launcher.category=category;
+                self.status.launcher.show(view.into(),category,&self.apps);
                 self.selected=0;
                 self.redraw();
             }
@@ -192,16 +186,11 @@ impl Shell{
                 if pins.len()==self.settings.launcher_pins.len() {pins.push(format!("{}.desktop",app.id));}
                 self.save_launcher("shell.launcher.pinned",pins.into());
             }
-            Action::DismissMenu => {
-                if let Some((_,old))=self.status.launcher.menu.take() { self.selected=old; }
-                self.redraw();
-            }
             Action::LauncherToggle(key) => {
                 let old=if key=="shell.launcher.app_grid" {self.settings.launcher_grid} else {self.settings.launcher.sort_by_usage};
                 self.save_launcher(key,(!old).into());
             }
             Action::PickProvider(prefix) | Action::Provider(prefix) => {
-                self.status.launcher.menu=None;
                 self.query = prefix.into();
                 self.selected = 0;
                 if prefix.starts_with("/wall") { self.status.browser = self.settings.browse("wallpapers"); }
@@ -215,8 +204,8 @@ impl Shell{
                     Err(e) => self.notify("Dock".into(),e.to_string()),
                 }
             }
-            Action::Session(id) => if let Err(e)=self.confirm_session(id) {self.notify("Session".into(),e.to_string());},
-            Action::Confirm(id) => self.finish_session(id),
+            Action::Session(i) => self.session_act(i),
+            Action::Window(id) => self.switcher_pick(Some(id)),
             Action::Copy(text) => match self.copy_selection(selection::Offer::Text(text).into()) {
                 Ok(()) => self.close(),
                 Err(err) => self.notify("Clipboard".into(),err.to_string()),
@@ -237,7 +226,7 @@ impl Shell{
                 };
                 self.open(target, "", output);
             }
-            Action::Page(n) => self.scroll_panel(n),
+            Action::Page(n) => { let page=self.page_rows(); self.selected=self.selected.saturating_add_signed(n*page as isize); self.clamp_selected(); self.redraw(); }
             Action::Toggle(radio) => self.request_radio(radio, Request::Toggle, None),
             Action::Choose(index)=>{
                 if let Some((_,mut stream))=self.menu.take(){
@@ -260,22 +249,20 @@ impl Shell{
                 }
             }
             Action::Message(cmd)=>self.command(cmd,output),
-            Action::Invoke(index)=>if !self.invoke_notice(index) { self.dismiss(); },
-            Action::Dismiss=>self.dismiss(),
+            Action::Invoke(key,index)=>{ self.invoke_notice(key,index); }
+            Action::Dismiss(key)=>self.dismiss_toast(key,2),
         }
     }
-    pub fn scroll_panel(&mut self, pages: isize) {
-        let Some(panel) = self.panel.as_deref() else { return };
-        let menu = self.menu.as_ref().map(|(menu, _)| menu);
-        let count = rows(panel, &self.query, &self.apps, &self.snapshot, menu, &self.status).len();
-        let size = self.surfaces.iter().find(|s|s.kind==Kind::Panel).map_or((0,0),|s|s.size);
-        let per_page = page_size(panel,size);
-        let last_page = count.saturating_sub(1) / per_page;
-        let page = (self.selected / per_page).saturating_add_signed(pages).min(last_page);
-        if page != self.selected / per_page {
-            self.selected = (page * per_page + self.selected % per_page).min(count.saturating_sub(1));
-            self.redraw();
-        }
+    /// How many results a page holds.
+    fn page_rows(&self) -> usize {
+        let panel = self.panel.as_deref().unwrap_or_default();
+        if matches!(panel, "launcher" | "dmenu") { return self.status.launcher.shown.get().1.max(1); }
+        page_size(panel)
+    }
+
+    fn clamp_selected(&mut self) {
+        let count = rows(self.panel.as_deref().unwrap_or_default(), &self.query, &self.apps, &self.snapshot, self.menu.as_ref().map(|(menu, _)| menu), &self.status).len();
+        self.selected = self.selected.min(count.saturating_sub(1));
     }
 
     pub fn key(&mut self,key:xkb::Keysym,text:String){
@@ -283,30 +270,38 @@ impl Shell{
         let Some(panel)=self.panel.as_deref() else{return};
         if center::tab(panel).is_some() { return self.center_key(key, text); }
         if panel == "clipboard" { return self.clip_key(key, text); }
+        if panel == "session" { return self.session_key(key); }
+        if panel == "themes" { return self.themes_key(key); }
+        if panel == "wallpapers" { return self.walls_key(key, text); }
+        if panel == "windows" { return self.switcher_key(key); }
         let choices=rows(panel,&self.query,&self.apps,&self.snapshot,self.menu.as_ref().map(|(menu,_)|menu),&self.status);
         match key{
-            xkb::Keysym::Escape if panel=="launcher" && self.status.launcher.menu.is_some()=>self.activate(Action::DismissMenu,None),
             xkb::Keysym::Escape=>self.close(),
-            xkb::Keysym::Return|xkb::Keysym::KP_Enter if panel=="launcher" && self.status.launcher.menu.is_none()
+            xkb::Keysym::Return|xkb::Keysym::KP_Enter if panel=="launcher"
                 && self.keys.as_ref().is_some_and(|k|k.mod_name_is_active(xkb::MOD_NAME_SHIFT,xkb::STATE_MODS_EFFECTIVE))
-                && let Some((_,Action::Launch(i)))=choices.get(self.selected) => self.app_menu(*i),
+                && let Some((_,Action::Launch(i)))=choices.get(self.selected) => {
+                    let index=*i;
+                    let at=self.surfaces.iter().find(|s|s.kind==Kind::Panel).and_then(|s|s.hits.iter().find(|h|matches!(h.action,Action::Launch(n) if n==index)))
+                        .map(|h|(f64::from(h.x)+36.,f64::from(h.y+h.h)-4.));
+                    if let Some(at)=at { self.app_menu(index,at); }
+                }
             xkb::Keysym::Left | xkb::Keysym::Right | xkb::Keysym::Up | xkb::Keysym::Down
-                if panel=="launcher" && self.settings.launcher_grid &&
-                self.surfaces.iter().any(|s|s.kind==Kind::Panel && page_size(panel,s.size)==8) &&
-                launcher::grid(&self.query,&choices) => {
-                let delta = match key { xkb::Keysym::Up => -4, xkb::Keysym::Down => 4, xkb::Keysym::Left => -1, _=>1 };
-                self.selected=self.selected.saturating_add_signed(delta).min(choices.len().saturating_sub(1));
+                if panel=="launcher" && self.status.launcher.shown.get().0>1 => {
+                let across=self.status.launcher.shown.get().0 as isize;
+                let delta = match key { xkb::Keysym::Up => -across, xkb::Keysym::Down => across, xkb::Keysym::Left => -1, _=>1 };
+                self.selected=frame::step(Some(self.selected),delta,choices.len()).unwrap_or(0);
             }
-            xkb::Keysym::Page_Up => self.scroll_panel(-1),
-            xkb::Keysym::Page_Down => self.scroll_panel(1),
+            xkb::Keysym::Page_Up => return self.activate(Action::Page(-1),None),
+            xkb::Keysym::Page_Down => return self.activate(Action::Page(1),None),
             xkb::Keysym::Up|xkb::Keysym::ISO_Left_Tab=>self.selected=self.selected.checked_sub(1).unwrap_or(choices.len().saturating_sub(1)),
             xkb::Keysym::Down|xkb::Keysym::Tab=>self.selected=(self.selected+1)%choices.len().max(1),
             xkb::Keysym::Return|xkb::Keysym::KP_Enter=>if let Some((_,action))=choices.get(self.selected){self.activate(action.clone(),None)},
-            _ if panel=="launcher" && self.status.launcher.menu.is_some()=>return,
             xkb::Keysym::BackSpace if self.query.is_empty() && is_settings(panel) => self.activate(Action::Back, None),
             xkb::Keysym::BackSpace=>{self.query.pop();self.selected=0},
             _ if matches!(panel,"launcher"|"settings"|"dmenu"|"themes"|"wallpapers") && !text.chars().any(char::is_control) && self.query.len()<256=>{
                 self.query.push_str(&text);self.selected=0;
+                // Searching always covers everything.
+                if panel=="launcher" { self.status.launcher.view="all".into(); self.status.launcher.category=None; }
                 if panel=="launcher" && self.query.eq_ignore_ascii_case("/wall") { self.status.browser=self.settings.browse("wallpapers"); }
             }
             _=>()
@@ -387,17 +382,8 @@ pub(super) fn current(action: &Action, label: &str, settings: &Settings, status:
     }
 }
 
-fn meter(c: &Canvas, x: i32, y: i32, width: i32, value: i32, track: u32, fill: u32) {
-    if width < 4 { return; }
-    c.rect(x, y, width, 4, 2, track);
-    let progress = width * value.clamp(0, 100) / 100;
-    if progress > 0 {
-        c.rect(x, y, progress.max(4), 4, 2, fill);
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
-pub fn draw(c:&Canvas,kind:Kind,settings:&Settings,state:&Value,apps:&[App],panel:Option<&str>,query:&str,selected:usize,toast:Option<&(String,String,Instant)>,menu:Option<&menu::Menu>,status:&Status,hits:&mut Vec<Hit>){
+pub fn draw(c:&Canvas,kind:Kind,settings:&Settings,state:&Value,apps:&[App],panel:Option<&str>,query:&str,selected:usize,menu:Option<&menu::Menu>,status:&Status,hits:&mut Vec<Hit>){
     let (bg,fg,muted,tile,accent)=if settings.light{(0xfaf4f6ff,0xff182039,0xff535f77,0xffe2e7f6,0xffb3ccff)}else{(0xf8191c2b,0xfff2f5ff,0xffaab3ce,0xff30354b,0xff99d9d4)};
     let bg = settings.color("mSurface", bg);
     let fg = settings.color("mOnSurface", fg);
@@ -458,13 +444,8 @@ pub fn draw(c:&Canvas,kind:Kind,settings:&Settings,state:&Value,apps:&[App],pane
         Kind::Panel=>{
             let panel=panel.unwrap_or("");
             c.rect(0,0,c.w,c.h,22,bg);
-            let per_page = page_size(panel,(c.w as u32,c.h as u32));
-            if panel == "launcher" && per_page == 8 {
-                launcher::draw(c,settings,apps,state,status,query,selected,hits,[bg,fg,muted,tile,accent]);
-                return;
-            }
+            let per_page = page_size(panel);
             let title=match panel{
-                "session"=>"Session", "confirm-session"=>"Confirm session action",
                 "themes"=>"Search themes and palettes", "wallpapers"=>"Search wallpapers",
                 "bar"=>"Top bar","dmenu"=>menu.map_or("Choose",|m|m.prompt.as_str()),"settings"=>"Search desktop settings","launcher"=>"Search apps    /calc    /emo    /win    /wall    /settings","windows"=>"Windows",_=>""};
             let left = if is_settings(panel) {
@@ -506,28 +487,17 @@ pub fn draw(c:&Canvas,kind:Kind,settings:&Settings,state:&Value,apps:&[App],pane
             };
             c.text(24, c.h-29, c.w - if pages > 1 { 176 } else { 42 }, hint, muted);
         }
-        Kind::Osd => {
-            if let Some((device, level, _)) = status.osd {
-                c.rect(0, 0, c.w, c.h, 18, bg);
-                c.text(18, 13, c.w - 110, device.label(), fg);
-                c.text(c.w - 74, 13, 68, &level.label(), accent);
-                meter(c, 18, 46, c.w - 36, level.percent, tile, if level.muted { muted } else { accent });
-            }
-        }
-        Kind::Toast=>{
-            if let Some((title,body,_))=toast{
-                c.rect(0,0,c.w,c.h,16,bg);
-                c.text(18,15,c.w-72,title,fg);
-                button(c.w-43,8,34,29,"×",false,Action::Dismiss);
-                c.text(18,44,c.w-36,body,muted);
-                if !status.actions.is_empty() && c.h>=120 {
-                    let slot=(c.w-24)/status.actions.len() as i32;
-                    for (i,label) in status.actions.iter().enumerate() {
-                        button(12+i as i32*slot,80,slot-5,32,label,false,Action::Invoke(Some(i)));
-                    }
-                }
-                hits.push(Hit{x:0,y:0,w:c.w-46,h:76,action:Action::Invoke(None)});
-            }
+        Kind::Toast | Kind::Osd => {}
+    }
+}
+
+/// Every target is on the surface and none covers another.
+#[cfg(test)]
+pub fn assert_separate(hits: &[Hit], w: i32, h: i32) {
+    for (i, a) in hits.iter().enumerate() {
+        assert!(a.x >= 0 && a.y >= 0 && a.w > 0 && a.h > 0 && a.x + a.w <= w && a.y + a.h <= h, "{:?}", a.rect());
+        for b in &hits[..i] {
+            assert!(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, "{:?} over {:?}", a.rect(), b.rect());
         }
     }
 }
@@ -546,12 +516,11 @@ fn filtered_menu_returns_original_index() {
 #[test]
 fn desktop_surfaces_paint_without_a_display() {
     let settings = Settings::from_values(&toml::from_str("theme.builtin='Tokyo-Night'").unwrap()).unwrap();
-    let toast = ("Ready".into(), "Desktop".into(), Instant::now());
-    for (kind,w,h) in [(Kind::Background,640,360), (Kind::Panel,480,408), (Kind::Toast,340,84)] {
+    for (kind,w,h) in [(Kind::Background,640,360), (Kind::Panel,480,408)] {
         let mut pixels = vec![0; (w*h*4) as usize];
         let mut hits = Vec::new();
         Canvas::paint(&mut pixels,w,h,1,|canvas| {
-            draw(canvas, kind,&settings,&Value::Null,&[],Some("bar"),"",0,Some(&toast),None,&Status::default(),&mut hits);
+            draw(canvas, kind,&settings,&Value::Null,&[],Some("bar"),"",0,None,&Status::default(),&mut hits);
         });
         assert!(pixels.chunks_exact(4).any(|p|p[3] != 0));
         if kind == Kind::Background {
@@ -563,36 +532,21 @@ fn desktop_surfaces_paint_without_a_display() {
 }
 
 #[test]
-fn icon_buttons_keep_their_targets_after_paging_and_dock_resizing() {
+fn dock_icons_keep_their_targets() {
     let apps: Vec<_> = (0..9).map(|i| App::fixture(&format!("app{i}"))).collect();
     let settings = Settings::from_values(&toml::from_str("dock.pinned=['app8']").unwrap()).unwrap();
-    let state = json!({"windows":[{"app_id":"app8","id":42,"focused":true,"output":"DP-1"}]});
+    let windows = [json!({"app_id":"app8","id":42,"focused":true,"output":"DP-1"})];
     let place = dock::place(&settings, "DP-1", 1, 0.);
-    for (kind, width, height, x, y) in [
-        (Kind::Panel, 480, 408, 39, 125),
-        (Kind::Dock, place.size.0 as i32, place.size.1 as i32, (place.body[0] + 22.) as i32, (place.body[1] + 22.) as i32),
-    ] {
-        let mut hits = vec![];
-        let mut pixels = vec![0; (width * height * 4) as usize];
-        Canvas::paint(&mut pixels, width, height, 1, |c| if kind == Kind::Dock {
-            dock::Dock { output: "DP-1", settings: &settings, windows: array(&state["windows"]), apps: &apps, pointer: None }
-                .draw(c, &place, &mut Default::default(), &mut hits);
-        } else {
-            draw(c, kind, &settings, &state, &apps, Some("launcher"), "", 8, None, None, &Status::default(), &mut hits);
-        });
-        let hit = hits.iter().find(|hit| hit.contains(x, y)).unwrap();
-        let colors = (x - 9..x + 9).map(|column| {
-            let offset = ((y * width + column) * 4) as usize;
-            &pixels[offset..offset+4]
-        }).collect::<std::collections::HashSet<_>>();
-        assert!(colors.len() > 2, "expected icon detail for {kind:?}");
-        if kind == Kind::Panel {
-            assert!(matches!(hit.action, Action::Launch(8)));
-        } else {
-            assert!(matches!(&hit.action, Action::Command(v) if v["id"] == 42 && v["cmd"] == "minimize-window"));
-            assert_eq!(hits.len(), 1);
-        }
-    }
+    let (width, height) = (place.size.0 as i32, place.size.1 as i32);
+    let (x, y) = ((place.body[0] + 22.) as i32, (place.body[1] + 22.) as i32);
+    let (mut hits, mut pixels) = (vec![], vec![0; (width * height * 4) as usize]);
+    Canvas::paint(&mut pixels, width, height, 1, |c| {
+        dock::Dock { output: "DP-1", settings: &settings, windows: &windows, apps: &apps, pointer: None }.draw(c, &place, &mut Default::default(), &mut hits);
+    });
+    let colors: std::collections::HashSet<_> = (x - 9..x + 9).map(|column| &pixels[((y * width + column) * 4) as usize..][..4]).collect();
+    assert!(colors.len() > 2, "expected icon detail");
+    assert_eq!(hits.len(), 1);
+    assert!(hits[0].contains(x, y) && matches!(&hits[0].action, Action::Command(v) if v["id"] == 42 && v["cmd"] == "minimize-window"));
 }
 
 #[test]
@@ -620,36 +574,19 @@ fn status_controls_fit_across_bar_widths() {
 }
 
 #[test]
-fn osd_level_fills_the_requested_fraction() {
-    let settings = Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
-    let mut status = Status::default();
-    status.osd = Some((Device::Speakers, Level { percent: 50, muted: false }, Instant::now()));
-    let mut pixels = vec![0; 304*70*4];
-    Canvas::paint(&mut pixels, 304, 70, 1, |canvas| {
-        draw(canvas, Kind::Osd, &settings, &Value::Null, &[], None, "", 0,
-            None, None, &status, &mut vec![]);
-    });
-    let sample = |x: usize| &pixels[(48*304+x)*4..(48*304+x+1)*4];
-    assert_eq!(sample(100), 0xff99d9d4u32.to_ne_bytes());
-    assert_eq!(sample(200), 0xff30354bu32.to_ne_bytes());
-}
-
-#[test]
 fn settings_panels_have_non_overlapping_controls_and_searchable_rows() {
     let settings = Settings::from_values(&toml::from_str("theme.builtin='Tokyo-Night'").unwrap()).unwrap();
     let mut status = Status::default();
     status.remember("Build finished", "All checks passed.");
     status.remember("Calendar", "Design review in 15 minutes");
     status.devices = ["balanced".into(), "50%".into(), "Music   Artist — Title".into()];
-    status.browser = settings.browse("themes");
-    for panel in ["settings", "themes", "keyboard", "bar", "wallpapers"] {
-        if panel == "wallpapers" { status.browser.clear(); }
+    for panel in ["settings", "keyboard", "bar"] {
         for (width, height) in [(480,408), (360,325)] {
             let mut data = vec![0; (width * height * 4) as usize];
             let mut hits = Vec::new();
             Canvas::paint(&mut data, width, height, 1, |c| {
                 draw(c, Kind::Panel, &settings, &Value::Null, &[], Some(panel), "",
-                    0, None, None, &status, &mut hits);
+                    0, None, &status, &mut hits);
             });
             assert!(hits.iter().any(|h| matches!(h.action, Action::Close)));
             assert!(hits.iter().any(|h| matches!(h.action, Action::Back | Action::Open("notifications"))));
@@ -664,29 +601,4 @@ fn settings_panels_have_non_overlapping_controls_and_searchable_rows() {
     }
     let result = rows("settings", "POWER", &[], &Value::Null, None, &status);
     assert!(matches!(result.as_slice(), [(_, Action::Open("power"))]));
-}
-
-#[test]
-fn launcher_providers_and_app_targets_fit_both_search_positions() {
-    let apps: Vec<_> = (0..9).map(|i| App::fixture(&format!("Application {i}"))).collect();
-    let mut settings = Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
-    settings.launcher_simple = false;
-    for (width,height,grid,bottom,selected) in [(760,500,true,false,0),(560,380,false,true,8)] {
-        settings.launcher_grid = grid;
-        settings.search_bottom = bottom;
-        let mut hits = vec![];
-        let mut data = vec![0; (width * height * 4) as usize];
-        Canvas::paint(&mut data, width, height, 1, |c| {
-            draw(c, Kind::Panel, &settings, &Value::Null, &apps, Some("launcher"), "", selected, None, None, &Status::default(), &mut hits);
-        });
-        assert_eq!(hits.iter().filter(|h| matches!(h.action,Action::Launch(_))).count(),if selected==0 {8} else {1});
-        assert!(hits.iter().any(|h| matches!(h.action, Action::Provider("/settings "))));
-        assert!(hits.iter().any(|h| matches!(h.action, Action::Launch(i) if i == selected)));
-        for (i,a) in hits.iter().enumerate() {
-            assert!(a.x >= 0 && a.y >= 0 && a.x+a.w <= width && a.y+a.h <= height);
-            for b in &hits[..i] {
-                assert!(a.x+a.w <= b.x || b.x+b.w <= a.x || a.y+a.h <= b.y || b.y+b.h <= a.y);
-            }
-        }
-    }
 }

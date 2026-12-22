@@ -65,6 +65,8 @@ for label in "${labels[@]}"; do
     if [[ -n $settings && -f $settings ]]; then
         awk 'BEGIN { keep = 1 } /^[ \t]*\[+[a-z]/ { keep = $0 !~ /^[ \t]*\[+(theme\.templates|hooks|idle|calendar|location|weather)[].]/ } keep' \
             "$settings" >"$home/paw2-shell/settings.toml"
+        themes=$(dirname "$settings")/themes.json
+        [[ ! -f $themes ]] || cp "$themes" "$home/paw2-shell/themes.json"
     fi
     cat >>"$home/paw2-shell/settings.toml" <<'TOML'
 

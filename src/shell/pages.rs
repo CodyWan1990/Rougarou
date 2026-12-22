@@ -535,7 +535,7 @@ impl Page<'_> {
 
     pub fn filters(&self, v: &mut View, [x, y, w, _]: Rect) -> f64 {
         let items: Vec<_> = ["All", "Today", "Yesterday", "Older"].iter().enumerate().map(|(i, name)| ("", *name, act(Act::Filter(i)))).collect();
-        v.segmented([x, y, w, ROW], &items, Some(self.state.filter), style::alpha(self.role("surface_variant"), self.card()));
+        v.segmented([x, y, w, ROW], &items, Some(self.state.filter), style::alpha(self.role("surface_variant"), self.card()), FONT_BODY);
         ROW + SPACE_MD
     }
 
@@ -602,7 +602,7 @@ impl Page<'_> {
                 for (i, label) in n.buttons.iter().enumerate() {
                     let wide = v.button_width("", label).min(room);
                     if from + wide > x + w - SPACE_MD { break; }
-                    v.button([from, at + SPACE_SM, wide, BUTTON], "", label, Variant::Default, Action::Invoke(Some(i)));
+                    v.button([from, at + SPACE_SM, wide, BUTTON], "", label, Variant::Default, Action::Invoke(n.key, Some(i)));
                     from += wide + SPACE_XS;
                 }
             }
@@ -818,7 +818,7 @@ impl Page<'_> {
             let content = ROW + if degraded { SPACE_SM + small } else { 0. };
             let at = card(v, y, "Power Profile", content);
             let items: Vec<_> = order.iter().map(|o| (o.1, o.2, run(&[&["busctl", "set-property", feed::PROFILES.0, feed::PROFILES.1, feed::PROFILES.0, "ActiveProfile", "s", o.0]], Source::Power))).collect();
-            v.segmented([left, at, inner, ROW], &items, order.iter().position(|o| o.0 == p.profile), style::alpha(self.role("surface"), self.card()));
+            v.segmented([left, at, inner, ROW], &items, order.iter().position(|o| o.0 == p.profile), style::alpha(self.role("surface"), self.card()), FONT_CAPTION);
             if degraded {
                 let middle = at + ROW + SPACE_SM + small / 2.;
                 v.c.glyph(style::glyph("alert-triangle"), FONT_CAPTION, left + 6.5, middle, self.role("error"));
@@ -937,7 +937,7 @@ impl Page<'_> {
 
         let (at, wide) = (x + left + 2. * SPACE_MD, w - left - 3. * SPACE_MD);
         let hourly = self.state.hourly;
-        v.segmented([at, y + SPACE_MD, wide, BUTTON], &[("", "Daily", act(Act::Hourly(false))), ("", "Hourly", act(Act::Hourly(true)))], Some(usize::from(hourly)), style::alpha(self.role("surface"), 0.75));
+        v.segmented([at, y + SPACE_MD, wide, BUTTON], &[("", "Daily", act(Act::Hourly(false))), ("", "Hourly", act(Act::Hourly(true)))], Some(usize::from(hourly)), style::alpha(self.role("surface"), 0.75), FONT_CAPTION);
         let top = y + SPACE_MD + BUTTON + SPACE_XS;
         let hours = &doc["hourly"];
         // Tomorrow comes first; today is on the left.
@@ -972,7 +972,7 @@ impl Page<'_> {
     pub fn ranges(&self, v: &mut View, [x, y, w, _]: Rect) -> f64 {
         let days = [1, 3, 14];
         let items: Vec<_> = ["Today", "3 days", "14 days"].iter().zip(days).map(|(name, n)| ("", *name, act(Act::Range(n)))).collect();
-        v.segmented([x, y, w, ROW], &items, days.iter().position(|n| *n == self.state.range), style::alpha(self.role("surface_variant"), self.card()));
+        v.segmented([x, y, w, ROW], &items, days.iter().position(|n| *n == self.state.range), style::alpha(self.role("surface_variant"), self.card()), FONT_CAPTION);
         ROW + SPACE_SM
     }
 
@@ -1122,11 +1122,12 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
         for tab in ["control-center", "sound", "network", "bluetooth", "monitor", "media", "notifications", "calendar", "weather", "system", "power", "screen-time"] {
             for prompt in [false, tab == "network"] {
                 state.prompt = prompt.then(|| center::Prompt { ssid: name("Network 4"), reveal: false });
-                let (place, edge) = state.place(&settings, "DP-1", (1280, 800));
+                let place = frame::place(&settings, "DP-1", tab, (1280, 800), state.size(&settings));
+                let edge = frame::edge(&settings, "DP-1", tab);
                 let (w, h) = (place.size.0 as i32, place.size.1 as i32);
                 let (mut hits, mut data) = (vec![], vec![0; (w * h * 4) as usize]);
                 Canvas::paint(&mut data, w, h, 1, |c| Page {
-                    settings: &settings, status: &status, state: &state, apps: &[], background: &Default::default(), query: "secret", displays: &displays, edge: edge.map(|e| (e, 1.)),
+                    settings: &settings, status: &status, state: &state, apps: &[], background: &Default::default(), query: "secret", displays: &displays, edge,
                 }.draw(c, tab, place.body, None, &mut hits, 1., 1.));
                 assert!(hits.len() > 8, "{tab}");
                 let [x, y, bw, bh] = place.body.map(|n| n as i32);

@@ -77,6 +77,9 @@ impl Config {
 
 pub fn tab(panel: &str) -> Option<usize> { TABS.iter().position(|t| t.0 == panel) }
 
+/// Name, glyph and id of the tabs that can be opened.
+pub fn list(settings: &Settings) -> impl Iterator<Item = (&'static str, &'static str, &'static str)> { TABS.iter().filter(|t| visible(t.0, settings)).map(|t| if t.3 == 0 { ("Control Center", "adjustments", t.0) } else { (t.1, t.2, t.0) }) }
+
 /// The panel a tab name from the original's commands opens.
 pub fn named(name: &str, settings: &Settings) -> Option<&'static str> {
     let name = match name { "home" => "control-center", "audio" => "sound", "display" => "monitor", name => name };
@@ -169,41 +172,10 @@ impl Center {
     /// Whether the last change was from one tab to another, rather than opening.
     pub fn switching(&self) -> bool { self.from.is_some() }
 
-    pub fn place(&self, settings: &Settings, name: &str, size: (i32, i32)) -> (bar::Place, Option<Edge>) { place(settings, name, size, self.section) }
+    pub fn size(&self, settings: &Settings) -> (f64, f64) { (settings.center.width(self.section), HEIGHT) }
 
     /// A slider's position: where it is dragged to, or where the system says it is.
     pub fn value(&self, key: Key, actual: f64) -> f64 { self.drag.as_ref().filter(|d| d.key == key).map_or(actual, |d| d.value) }
-}
-
-/// Where the panel goes on an output, and the bar edge it grows from.
-fn place(settings: &Settings, name: &str, (w, h): (i32, i32), section: bool) -> (bar::Place, Option<Edge>) {
-    let (w, h) = (f64::from(w), f64::from(h));
-    let bar = settings.bars.get(name);
-    let edge = (settings.bar && bar.enabled).then_some(bar.position);
-    let shadow = settings.shadow.bleed();
-    let size = (settings.center.width(section).min(w - 32.).max(320.).floor(), HEIGHT.min(h - 64.).max(240.));
-    let Some(edge) = edge else {
-        let at = (((w - size.0) / 2. - shadow[0]).floor() as i32, ((h - size.1) / 2. - shadow[1]).floor() as i32);
-        return (bar::Place {
-            anchor: Anchor::TOP | Anchor::LEFT, zone: -1, margin: [at.1, 0, 0, at.0], body: [shadow[0], shadow[1], size.0, size.1],
-            size: ((size.0 + shadow[0] + shadow[2]) as u32, (size.1 + shadow[1] + shadow[3]) as u32),
-        }, None);
-    };
-    let start = (bar.margin_edge + bar.thickness - bar.panel_overlap) as i32;
-    // The corners that curve out to the bar need room beside the body.
-    let side = |a: f64, b: f64| a.max(b).ceil() + settings.radius(12.).ceil() + 2.;
-    let middle = |room: f64, length: f64, side: f64| ((room - length) / 2. - side).floor() as i32;
-    let (across, down) = (side(shadow[0], shadow[2]), side(shadow[1], shadow[3]));
-    let place = |anchor, margin, extra: (f64, f64), at: (f64, f64)| bar::Place {
-        anchor, margin, zone: -1, size: ((size.0 + extra.0) as u32, (size.1 + extra.1) as u32), body: [at.0, at.1, size.0, size.1],
-    };
-    let (x, y) = (middle(w, size.0, across), middle(h, size.1, down));
-    (match edge {
-        Edge::Top => place(Anchor::TOP | Anchor::LEFT, [start, 0, 0, x], (2. * across, shadow[3] + 2.), (across, 0.)),
-        Edge::Bottom => place(Anchor::BOTTOM | Anchor::LEFT, [0, 0, start, x], (2. * across, shadow[1] + 2.), (across, shadow[1] + 2.)),
-        Edge::Left => place(Anchor::LEFT | Anchor::TOP, [y, 0, 0, start], (shadow[2] + 2., 2. * down), (0., down)),
-        Edge::Right => place(Anchor::RIGHT | Anchor::TOP, [y, start, 0, 0], (shadow[0] + 2., 2. * down), (shadow[0] + 2., down)),
-    }, Some(edge))
 }
 
 pub struct Tile { pub glyph: &'static str, pub label: String, pub on: bool, pub action: Action }
@@ -278,7 +250,7 @@ pub fn tip(action: &Action) -> Option<&'static str> {
 }
 
 /// Who is logged in: full name, `user@host` and a picture.
-fn user() -> &'static (String, String, Option<std::path::PathBuf>) {
+pub fn user() -> &'static (String, String, Option<std::path::PathBuf>) {
     static USER: OnceLock<(String, String, Option<std::path::PathBuf>)> = OnceLock::new();
     USER.get_or_init(|| {
         let text = |p| unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned();
@@ -322,37 +294,12 @@ pub struct Page<'a> {
 }
 
 impl Page<'_> {
-    pub fn card(&self) -> f64 {
-        let panel = &self.settings.shell.panel;
-        self.edge.map_or(panel.card(), |(_, bar)| panel.attached_card(bar))
-    }
+    pub fn card(&self) -> f64 { frame::card(self.settings, self.edge) }
 
     /// The panel, `opened` and `switched` running from 0 to 1 as it appears and changes tab.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(&self, c: &Canvas, panel: &str, body: Rect, pointer: Option<(f64, f64)>, hits: &mut Vec<Hit>, opened: f64, switched: f64) {
-        let (settings, [x, y, w, h]) = (self.settings, body);
-        let Some((edge, opacity)) = self.edge else {
-            let look = &settings.shell.panel;
-            let opacity = look.opacity();
-            return c.transition(opened, || {
-                bar::chrome(c, settings, body, [settings.radius(12.); 4], opacity, look.shadow.then_some(&settings.shadow), ("", 0.));
-                if look.borders { c.border(body, [settings.radius(12.); 4], look.border_width, style::alpha(settings.role("outline"), opacity)); }
-                self.content(c, panel, body, pointer, hits, switched);
-            });
-        };
-        let hidden = 1. - opened;
-        let shift = match edge { Edge::Top => (0., -h * hidden), Edge::Bottom => (0., h * hidden), Edge::Left => (-w * hidden, 0.), Edge::Right => (w * hidden, 0.) };
-        c.shift(shift.0, shift.1, || {
-            let shadow = &settings.shadow;
-            if self.settings.shell.panel.shadow {
-                // Reaches back under the bar, so it does not fade out before getting there.
-                let back = 2. * shadow.size + shadow.offset().0.abs();
-                let from = match edge { Edge::Top => [x, y - back, w, h + back], Edge::Bottom => [x, y, w, h + back], Edge::Left => [x - back, y, w + back, h], Edge::Right => [x, y, w + back, h] };
-                c.shadow(from, [settings.radius(12.); 4], shadow.size, shadow.offset(), style::alpha(0xff000000, shadow.alpha.clamp(0., 1.) * opacity * opened));
-            }
-            c.attached(body, settings.radius(12.), edge, style::alpha(settings.role("surface"), opacity));
-            self.content(c, panel, body, pointer, hits, switched);
-        });
+        frame::chrome(c, self.settings, body, self.edge, opened, || self.content(c, panel, body, pointer, hits, switched));
     }
 
     fn content(&self, c: &Canvas, panel: &str, [x, y, w, h]: Rect, pointer: Option<(f64, f64)>, hits: &mut Vec<Hit>, switched: f64) {
@@ -398,7 +345,7 @@ impl Page<'_> {
         let pages: Vec<_> = TABS.iter().filter(|t| t.3 == group && (t.0 == panel || visible(t.0, settings))).collect();
         if pages.len() > 1 {
             let items: Vec<_> = pages.iter().map(|t| (t.2, t.1, Action::Tab(t.0))).collect();
-            v.segmented([left, at, width, BUTTON], &items, pages.iter().position(|t| t.0 == panel), settings.role("surface_variant"));
+            v.segmented([left, at, width, BUTTON], &items, pages.iter().position(|t| t.0 == panel), settings.role("surface_variant"), FONT_CAPTION);
             at += BUTTON + SPACE_MD;
         }
         // A pixel short of the sidebar, like the original.

@@ -123,6 +123,8 @@ impl Drop for Line {
 }
 
 /// Covers a rounded rectangle with whole-pixel boxes, for input and blur regions.
+pub fn inside([x, y, w, h]: Rect, px: f64, py: f64) -> bool { px >= x && px < x + w && py >= y && py < y + h }
+
 pub fn rounded_rows([x, y, w, h]: Rect, radii: Radii) -> Vec<[i32; 4]> {
     let [tl, tr, br, bl] = radii.map(|r| r.min(w / 2.).min(h / 2.).max(0.));
     let inset = |r: f64, from: f64| if from < r { r - (r * r - (r - from).powi(2)).sqrt() } else { 0. };
@@ -419,6 +421,19 @@ impl Canvas {
         }
     }
 
+    /// Part of a circle's outline, from the top clockwise. `r` is its outer radius.
+    pub fn ring(&self, x: f64, y: f64, r: f64, width: f64, part: f64, color: u32) {
+        let from = -std::f64::consts::FRAC_PI_2;
+        self.color(color);
+        unsafe {
+            cairo_new_path(self.ctx);
+            cairo_set_line_cap(self.ctx, 0);
+            cairo_set_line_width(self.ctx, width);
+            cairo_arc(self.ctx, x, y, r - width / 2., from, from + std::f64::consts::TAU * part.clamp(0., 1.));
+            cairo_stroke(self.ctx);
+        }
+    }
+
     /// A line through `points`, with a fill fading out towards `base`.
     pub fn plot(&self, points: &[(f64, f64)], base: f64, width: f64, color: u32) {
         let (Some(first), Some(last)) = (points.first(), points.last()) else { return };
@@ -549,6 +564,14 @@ impl Canvas {
         reach.map_or(font.size * 1.32, |(up, down)| (up + down) / 1024. / self.scale).round()
     }
 
+    /// The whole pixels a line takes above and below its baseline.
+    pub fn room(&self, font: Font) -> f64 {
+        let layout = self.layout(font, "", None);
+        let reach = Self::reach(layout);
+        unsafe { g_object_unref(layout); }
+        reach.map_or((font.size * 1.4).ceil(), |(up, down)| [up, down].map(|n| (n / 1024. / self.scale).ceil()).iter().sum())
+    }
+
     /// Measures a single line, ellipsized to `max` when given.
     pub fn line(&self, font: Font, text: &str, max: Option<f64>) -> Line {
         let (mut ink, mut logical) = (Extents::default(), Extents::default());
@@ -584,6 +607,15 @@ impl Canvas {
         }
     }
 
+    /// A block with each of its lines centred in `width`.
+    pub fn centred(&self, block: &Line, x: f64, y: f64, width: f64, color: u32) {
+        unsafe {
+            pango_layout_set_alignment(block.layout, 1);
+            pango_layout_set_width(block.layout, (width * self.scale * 1024.) as i32);
+        }
+        self.write(block, x, y, color);
+    }
+
     pub fn write(&self, line: &Line, x: f64, y: f64, color: u32) {
         self.color(color);
         unsafe {
@@ -616,11 +648,6 @@ impl Canvas {
             pango_layout_set_text(self.layout,s.as_ptr().cast(),s.len() as i32);
             pango_cairo_show_layout(self.ctx,self.layout);
         }
-    }
-    pub fn centered(&self,x:i32,y:i32,w:i32,text:&str,color:u32) {
-        unsafe {pango_layout_set_alignment(self.layout,1);}
-        self.text(x,y,w,text,color);
-        unsafe {pango_layout_set_alignment(self.layout,0);}
     }
     pub fn heading(&self, x:i32, y:i32, w:i32, text:&str, color:u32) {
         unsafe {
@@ -701,6 +728,26 @@ impl Canvas {
             cairo_restore(self.ctx);
         }
     }
+    /// The whole picture as large as fits in `rect`, centred.
+    pub fn fitted(&self, icon: &Icon, [x, y, w, h]: Rect) {
+        let (iw, ih) = icon.size();
+        let (iw, ih) = (f64::from(iw.max(1)), f64::from(ih.max(1)));
+        let size = (w / iw).min(h / ih) * iw.max(ih);
+        self.picture(icon, x + (w - size) / 2., y + (h - size) / 2., size, 1.);
+    }
+
+    /// Draws at `factor` of the size, around a point.
+    pub fn scaled(&self, x: f64, y: f64, factor: f64, draw: impl FnOnce()) {
+        unsafe {
+            cairo_save(self.ctx);
+            cairo_translate(self.ctx, x, y);
+            cairo_scale(self.ctx, factor, factor);
+            cairo_translate(self.ctx, -x, -y);
+        }
+        draw();
+        unsafe { cairo_restore(self.ctx); }
+    }
+
     pub fn shift(&self, x: f64, y: f64, draw: impl FnOnce()) {
         unsafe { cairo_save(self.ctx); cairo_translate(self.ctx, x, y); }
         draw();

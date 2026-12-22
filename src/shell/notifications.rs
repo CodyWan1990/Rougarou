@@ -5,16 +5,9 @@ use std::{ffi::{CStr, CString, c_char}, ptr, sync::mpsc};
 const NAME: &CStr = c"org.freedesktop.Notifications";
 const PATH: &CStr = c"/org/freedesktop/Notifications";
 
-struct Notice {
-    id: u32,
-    app: String,
-    icon: String,
-    title: String,
-    body: String,
-    action: Option<CString>,
-    buttons: Vec<(CString,String)>,
-    timeout: Option<Duration>,
-}
+/// A notification as it arrives. Pictures become icons on the shell's own thread.
+#[derive(Default)]
+struct Notice { id: u32, app: String, icon: String, title: String, body: String, action: Option<CString>, buttons: Vec<(CString,String)>, timeout: Option<Duration>, urgency: u8, image: Option<wallpaper::Image> }
 
 enum Incoming { Show(Notice), Close(u32) }
 enum Reply { Closed(u32,u32), Invoke(u32,CString) }
@@ -25,6 +18,20 @@ fn timeout(ms: i32) -> Option<Duration> {
         n if n < 0 => Some(Duration::from_secs(5)),
         n => Some(Duration::from_millis(n as u64)),
     }
+}
+
+/// The `image-data` hint: width, height, row length, alpha, bits, channels and the pixels.
+fn picture(value: &bus::Value) -> Option<wallpaper::Image> {
+    let [w, h, stride, _, bits, channels, bus::Value::Bytes(data)] = value.list() else { return None };
+    let [w, h, stride, bits, channels] = [w, h, stride, bits, channels].map(|n| n.number().and_then(|n| usize::try_from(n).ok()).unwrap_or(0));
+    if !(1..=2048).contains(&w) || !(1..=2048).contains(&h) || bits != 8 || !(3..=4).contains(&channels) || stride < w * channels || data.len() < stride.checked_mul(h - 1)? + w * channels { return None; }
+    let pixels = (0..h).flat_map(|y| (0..w).map(move |x| y * stride + x * channels)).map(|at| {
+        let alpha = if channels == 4 { u32::from(data[at + 3]) } else { 255 };
+        // Cairo wants the colours multiplied by the opacity.
+        let [r, g, b] = [0, 1, 2].map(|i| u32::from(data[at + i]) * alpha / 255);
+        alpha << 24 | r << 16 | g << 8 | b
+    }).collect();
+    Some(wallpaper::Image { w: w as i32, h: h as i32, pixels })
 }
 
 fn read_notice(msg: Ptr, next: &mut u32) -> Option<Notice> {
@@ -51,15 +58,21 @@ fn read_notice(msg: Ptr, next: &mut u32) -> Option<Notice> {
                 }
             }
         }
-        if sd_bus_message_exit_container(msg) < 0 || sd_bus_message_skip(msg,c"a{sv}".as_ptr()) <= 0 ||
-            sd_bus_message_read(msg,c"i".as_ptr(),&mut ms) <= 0 { return None; }
+        if sd_bus_message_exit_container(msg) < 0 { return None; }
+        // Only a borrowed view of the caller's message.
+        let hints = bus::Value::read(&std::mem::ManuallyDrop::new(Message(msg)))?;
+        if sd_bus_message_read(msg,c"i".as_ptr(),&mut ms) <= 0 { return None; }
         if id == 0 { *next = next.wrapping_add(1).max(1); id = *next; }
         let short = |s: Str| CStr::from_ptr(s).to_string_lossy().chars().take(1024).collect::<String>();
-        let (name, icon) = (short(app), short(icon));
+        let (name, mut icon) = (short(app), short(icon));
+        if let Some(path) = ["image-path", "image_path"].iter().find_map(|k| hints.get(k)) { icon = path.text().chars().take(1024).collect(); }
+        if icon.is_empty() && let Some(entry) = hints.get("desktop-entry") { icon = entry.text().chars().take(1024).collect(); }
+        let image = ["image-data", "image_data", "icon_data"].iter().find_map(|k| hints.get(k)).and_then(picture);
+        let urgency = hints.get("urgency").and_then(bus::Value::number).map_or(1, |n| n.clamp(0, 2) as u8);
         let title = CStr::from_ptr(title);
         let title = if title.is_empty() { CStr::from_ptr(app) } else { title };
         Some(Notice { id, app: name, icon, title: title.to_string_lossy().chars().take(256).collect(),
-            body: CStr::from_ptr(body).to_string_lossy().chars().take(2048).collect(), action, buttons, timeout:timeout(ms) })
+            body: plain(&CStr::from_ptr(body).to_string_lossy().chars().take(2048).collect::<String>()), action, buttons, timeout: timeout(ms), urgency, image })
     }
 }
 
@@ -135,7 +148,6 @@ fn serve(tx: mpsc::SyncSender<Incoming>, rx: mpsc::Receiver<Reply>) {
 pub struct Service {
     rx: mpsc::Receiver<Incoming>,
     tx: mpsc::Sender<Reply>,
-    active: Option<Notice>,
 }
 
 impl Service {
@@ -144,71 +156,39 @@ impl Service {
         let (send,rx) = mpsc::sync_channel(64);
         let (tx,recv) = mpsc::channel();
         std::thread::spawn(move || serve(send,recv));
-        Some(Self { rx,tx,active:None })
+        Some(Self { rx,tx })
     }
 
-    pub fn close(&mut self, reason:u32) {
-        if let Some(n) = self.active.take() { let _ = self.tx.send(Reply::Closed(n.id,reason)); }
-    }
+    pub fn closed(&self, id: u32, reason: u32) { let _ = self.tx.send(Reply::Closed(id, reason)); }
+    pub fn invoke(&self, id: u32, key: CString) { let _ = self.tx.send(Reply::Invoke(id, key)); }
 }
 
 impl Shell {
-    pub fn invoke_notice(&mut self,index:Option<usize>) -> bool {
-        let Some(service) = &self.notifications else { return false };
-        let Some(n) = &service.active else { return false };
-        let key = match index {
-            None => n.action.as_ref(),
-            Some(i) => n.buttons.get(i).map(|b|&b.0),
-        };
-        let Some(key) = key else {return false};
-        let _ = service.tx.send(Reply::Invoke(n.id,key.clone()));
-        self.dismiss();
-        true
-    }
-
     pub fn poll_notifications(&mut self) {
         for _ in 0..8 {
-            let Some(service) = &mut self.notifications else { break };
-            let Ok(event) = service.rx.try_recv() else { break };
+            let Some(Ok(event)) = self.notifications.as_ref().map(|s| s.rx.try_recv()) else { break };
             match event {
-                Incoming::Close(id) => if service.active.as_ref().is_some_and(|n| n.id == id) {
-                    service.close(3);
-                    self.dismiss();
-                },
+                Incoming::Close(id) => self.toast_withdraw(id),
                 Incoming::Show(n) => {
-                    if service.active.as_ref().is_some_and(|old| old.id == n.id) {
-                        service.active = None;
-                        self.status.history.retain(|h| h.id != Some(n.id));
-                        self.status.unread = self.status.unread.saturating_sub(1);
-                    }
-                    self.notify(n.title.clone(),n.body.clone());
-                    if let Some(note) = self.status.history.front_mut() {
-                        if !n.app.is_empty() { note.app = n.app.clone(); }
-                        note.icon = n.icon.clone();
-                        note.id = self.toast.is_some().then_some(n.id);
-                        note.buttons = n.buttons.iter().map(|b| b.1.clone()).collect();
-                    }
-                    if self.toast.is_some() && !n.buttons.is_empty() {
-                        self.status.actions=n.buttons.iter().map(|(_,label)|label.clone()).collect();
-                        if let Some(surface)=self.surfaces.iter().find(|s|s.kind==Kind::Toast) {
-                            surface.layer.set_size(340,124);
-                            surface.layer.commit();
-                        }
-                    }
-                    if let Some(s) = &mut self.notifications {
-                        s.active = Some(n);
-                        if self.toast.is_none() { s.close(1); }
-                    }
+                    self.toast_replace(n.id);
+                    self.push_toast(popups::Toast {
+                        id: Some(n.id), app: n.app, icon: n.icon, image: n.image.as_ref().and_then(draw::Icon::from_image), title: n.title, body: n.body,
+                        action: n.action, buttons: n.buttons, timeout: n.timeout, urgency: n.urgency, ..Default::default()
+                    });
                 }
             }
         }
-        let timeout = self.notifications.as_ref().and_then(|s|s.active.as_ref())
-            .map_or(Some(Duration::from_secs(5)), |n|n.timeout);
-        if let (Some(delay),Some((_,_,start))) = (timeout,&self.toast) && start.elapsed() >= delay {
-            if let Some(s) = &mut self.notifications { s.close(1); }
-            self.dismiss();
-        }
+        self.poll_toasts();
     }
+}
+
+#[test]
+fn sent_pictures_are_checked_before_use() {
+    use bus::Value::{Bytes, List, Number};
+    let hint = |w, stride, data| List(vec![Number(w), Number(1), Number(stride), Number(1), Number(8), Number(4), Bytes(data)]);
+    let image = picture(&hint(2, 8, vec![255, 0, 0, 255, 0, 255, 0, 0])).unwrap();
+    assert_eq!((image.w, image.h, image.pixels), (2, 1, vec![0xffff0000, 0]));
+    assert!(picture(&hint(2, 8, vec![0; 7])).is_none() && picture(&hint(-2, 8, vec![0; 8])).is_none() && picture(&hint(2, 4, vec![0; 8])).is_none());
 }
 
 #[test]
@@ -216,4 +196,32 @@ fn persistent_and_server_selected_timeouts() {
     assert_eq!(timeout(0),None);
     assert_eq!(timeout(-1),Some(Duration::from_secs(5)));
     assert_eq!(timeout(400),Some(Duration::from_millis(400)));
+}
+
+/// Text without the markup notifications may contain. Anything else in angle brackets stays.
+fn plain(mut text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    while let Some(at) = text.find(['<', '&']) {
+        out.push_str(&text[..at]);
+        text = &text[at..];
+        if let Some(end) = text.find('>').filter(|_| text.starts_with('<')) {
+            let tag = text[1..end].trim().to_lowercase();
+            if matches!(tag.as_str(), "b" | "/b" | "i" | "/i" | "u" | "/u" | "br" | "br/" | "br /" | "/br" | "/a") || tag.starts_with("a href=") || tag.starts_with("img src=") {
+                if tag.starts_with("br") { out.push('\n'); }
+                text = &text[end + 1..];
+                continue;
+            }
+        }
+        let (from, to) = [("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&"), ("&quot;", "\""), ("&apos;", "'")].into_iter()
+            .find(|(name, _)| text.starts_with(name)).unwrap_or((&text[..1], &text[..1]));
+        out.push_str(to);
+        text = &text[from.len()..];
+    }
+    out + text
+}
+
+#[test]
+fn markup_is_removed_and_other_brackets_stay() {
+    assert_eq!(plain("<b>Hi</b> &amp;lt; <A HREF=\"x\">you</a><br/>é < 3 <you@example> &c"), "Hi &lt; you\né < 3 <you@example> &c");
+    assert_eq!(plain("a <b"), "a <b");
 }

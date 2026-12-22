@@ -22,7 +22,6 @@ unsafe extern "C" {
     pub fn sd_bus_message_get_interface(msg: Ptr) -> Str;
     pub fn sd_bus_message_is_method_call(msg: Ptr, interface: Str, member: Str) -> c_int;
     pub fn sd_bus_message_read(msg: Ptr, types: Str, ...) -> c_int;
-    pub fn sd_bus_message_skip(msg: Ptr, types: Str) -> c_int;
     pub fn sd_bus_message_enter_container(msg: Ptr, kind: c_char, contents: Str) -> c_int;
     pub fn sd_bus_message_exit_container(msg: Ptr) -> c_int;
     pub fn sd_bus_message_new_method_return(call: Ptr, msg: *mut Ptr) -> c_int;

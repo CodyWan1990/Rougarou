@@ -183,7 +183,7 @@ impl Popup {
 
 impl Shell {
     /// Opens a popup next to `target`, on the side `toward` faces. `parent` is a bar or dock, or a menu.
-    fn popup(&mut self, parent: &WlSurface, target: Rect, toward: Edge, gap: f64, least: f64, content: Content) {
+    pub fn popup(&mut self, parent: &WlSurface, target: Rect, toward: Edge, gap: f64, least: f64, content: Content) {
         let layer = self.surfaces.iter().find(|s| s.layer.wl_surface() == parent).map(|s| s.layer.clone());
         let above = self.popups.iter().find(|p| p.is(parent)).map(|p| p.popup.clone());
         let (w, h) = content.size(&self.settings, least);
@@ -369,7 +369,11 @@ impl Shell {
             Some(Tip::Text(dock::tooltip(dock::items(&self.settings, &self.apps, windows, &name).get(target), &self.apps)))
         } else {
             match &hit.action {
-                action if s.kind == Kind::Panel => super::center::tip(action).map(|t| Tip::Text(t.into())),
+                action if s.kind == Kind::Panel => super::center::tip(action).or_else(|| match self.panel.as_deref() {
+                    Some("launcher") => super::launcher::hint(action, &self.settings),
+                    Some("wallpapers") => super::wallpapers::hint(action, &self.settings, &self.walls),
+                    _ => None,
+                }).map(|t| Tip::Text(t.into())),
                 Action::Tray(id) => self.tray.find(id).map(|i| Tip::Text(i.tooltip())),
                 Action::Widget(id) => bar::tooltip(&self.settings, &self.status, &self.snapshot, &name, id),
                 _ => None,

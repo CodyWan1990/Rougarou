@@ -224,6 +224,8 @@ pub struct Shell {
     pub show_location: bool,
     pub screen_time_enabled: bool,
     pub panel: Panel,
+    pub session: super::session::Config,
+    pub window_switcher: super::switcher::Config,
 }
 
 impl Default for Shell {
@@ -234,16 +236,47 @@ impl Default for Shell {
             clipboard_confirm_clear_history: true, clipboard_image_action_command: String::new(),
             card_borders: false, time_format: "{:%H:%M}".into(), date_format: "%A, %x".into(), avatar_path: String::new(),
             show_location: true, screen_time_enabled: false, panel: Panel::default(),
+            session: Default::default(), window_switcher: Default::default(),
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
-pub struct Panel { pub transparency_mode: String, pub borders: bool, pub border_width: f64, pub shadow: bool, pub list_item_background: bool }
+pub struct Panel {
+    pub transparency_mode: String,
+    pub borders: bool,
+    pub border_width: f64,
+    pub shadow: bool,
+    pub list_item_background: bool,
+    pub wallpaper_show_names: bool,
+    pub floating_layer: String,
+    pub floating_offset: f64,
+    /// `attached` to the bar or `floating`.
+    pub launcher_placement: String,
+    pub clipboard_placement: String,
+    pub control_center_placement: String,
+    pub wallpaper_placement: String,
+    pub session_placement: String,
+    /// Where a floating panel goes; `auto` is next to the bar.
+    pub launcher_position: String,
+    pub clipboard_position: String,
+    pub control_center_position: String,
+    pub wallpaper_position: String,
+    pub session_position: String,
+}
 
 impl Default for Panel {
-    fn default() -> Self { Self { transparency_mode: "solid".into(), borders: true, border_width: 1., shadow: true, list_item_background: false } }
+    fn default() -> Self {
+        let [floating, attached, center, auto] = ["floating", "attached", "center", "auto"].map(String::from);
+        Self {
+            transparency_mode: "solid".into(), borders: true, border_width: 1., shadow: true, list_item_background: false,
+            wallpaper_show_names: true, floating_layer: "overlay".into(), floating_offset: 8.,
+            launcher_placement: floating.clone(), clipboard_placement: floating, control_center_placement: attached.clone(),
+            wallpaper_placement: attached.clone(), session_placement: attached, launcher_position: center.clone(), clipboard_position: center,
+            control_center_position: auto.clone(), wallpaper_position: auto.clone(), session_position: auto,
+        }
+    }
 }
 
 impl Panel {
@@ -255,6 +288,66 @@ impl Panel {
     }
     /// Opacity of the cards on it.
     pub fn card(&self) -> f64 { match self.transparency_mode.as_str() { "soft" => 0.88, "glass" => 0.65, _ => 1. } }
+}
+
+/// `[osd]`; how long it shows and for what is read separately.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Osd {
+    pub enabled: bool,
+    pub position: String,
+    pub position_vertical: String,
+    pub orientation: String,
+    pub scale: f64,
+    pub background_opacity: f64,
+    pub border: bool,
+    pub border_color: String,
+    pub border_width: f64,
+    pub follow_focused_output: bool,
+    pub offset_x: f64,
+    pub offset_y: f64,
+    pub monitors: Vec<String>,
+}
+
+impl Default for Osd {
+    fn default() -> Self {
+        Self {
+            enabled: true, position: "top_center".into(), position_vertical: "top_center".into(), orientation: "horizontal".into(),
+            scale: 1., background_opacity: 0.97, border: true, border_color: "outline".into(), border_width: 1.,
+            follow_focused_output: false, offset_x: 20., offset_y: 8., monitors: vec![],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Notification {
+    pub show_app_name: bool,
+    pub show_actions: bool,
+    pub position: String,
+    pub layer: String,
+    pub scale: f64,
+    pub width: f64,
+    pub background_opacity: f64,
+    pub border: bool,
+    pub border_color: String,
+    pub border_width: f64,
+    pub follow_focused_output: bool,
+    pub offset_x: f64,
+    pub offset_y: f64,
+    pub monitors: Vec<String>,
+    /// 0 shows as many as fit.
+    pub max_visible: usize,
+}
+
+impl Default for Notification {
+    fn default() -> Self {
+        Self {
+            show_app_name: true, show_actions: true, position: "top_right".into(), layer: "top".into(), scale: 1., width: 360.,
+            background_opacity: 0.97, border: true, border_color: "outline".into(), border_width: 1., follow_focused_output: false,
+            offset_x: 20., offset_y: 8., monitors: vec![], max_visible: 0,
+        }
+    }
 }
 
 /// A table with optional `[….monitor.<connector>]` overrides.

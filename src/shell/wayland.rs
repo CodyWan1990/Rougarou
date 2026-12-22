@@ -157,6 +157,7 @@ impl Dispatch<WlKeyboard,()> for Shell{
             }
             Event::Modifiers{mods_depressed,mods_latched,mods_locked,group,..}=>{
                 if let Some(keys)=&mut state.keys{keys.update_mask(mods_depressed,mods_latched,mods_locked,0,0,group);}
+                state.switcher_modifiers();
             }
             Event::Enter { ref surface, .. } | Event::Leave { ref surface, .. } => {
                 if let Some(w) = &mut state.preferences && w.window.wl_surface() == surface {
@@ -212,21 +213,54 @@ impl Shell {
 }
 
 impl Shell {
-    /// Pointer events on the clipboard panel.
-    fn clip_pointer(&mut self, event: &PointerEvent) -> bool {
-        if self.panel.as_deref() != Some("clipboard") { return false; }
+    /// Pointer events on panels that draw their own controls.
+    fn sheet_pointer(&mut self, event: &PointerEvent) -> bool {
+        let Some(panel @ ("clipboard" | "session" | "windows" | "launcher" | "dmenu" | "themes" | "wallpapers")) = self.panel.as_deref() else { return false };
+        let (clip, windows, launcher) = (panel == "clipboard", panel == "windows", matches!(panel, "launcher" | "dmenu"));
+        let (themes, walls) = (panel == "themes", panel == "wallpapers");
         let Some(s) = self.surfaces.iter_mut().find(|s| s.kind == Kind::Panel && s.layer.wl_surface() == &event.surface) else { return false };
         let (x, y) = event.position;
         match event.kind {
-            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => (s.pointer, s.dirty) = (Some((x, y)), true),
-            PointerEventKind::Leave { .. } => (s.pointer, s.dirty) = (None, true),
-            PointerEventKind::Axis { vertical, .. } => {
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                (s.pointer, s.dirty) = (Some((x, y)), true);
+                let target = s.hits.iter().position(|h| h.contains(x as i32, y as i32));
+                self.hover(&event.surface, target);
+            }
+            PointerEventKind::Leave { .. } => { (s.pointer, s.dirty) = (None, true); self.hover(&event.surface, None); }
+            PointerEventKind::Press { button: 0x111, .. } if launcher => {
+                let app = s.hits.iter().find(|h| h.contains(x as i32, y as i32)).and_then(|h| if let ui::Action::Launch(i) = h.action { Some(i) } else { None });
+                if let Some(app) = app { self.app_menu(app, (x, y)); }
+            }
+            PointerEventKind::Press { button: 0x111, .. } if themes => {
+                let card = s.hits.iter().find(|h| h.contains(x as i32, y as i32)).is_some_and(|h| matches!(h.action, ui::Action::Theme(themes::Act::Pick(_))));
+                if card && !self.gallery.wallpapers { self.theme_act(themes::Act::Edit); }
+            }
+            PointerEventKind::Axis { horizontal, vertical, .. } if themes => {
+                let axis = if vertical.absolute == 0. && vertical.value120 == 0 { horizontal } else { vertical };
+                self.themes_scroll(if axis.value120 != 0 { f64::from(axis.value120) / 120. * 56. } else { axis.absolute });
+            }
+            PointerEventKind::Axis { vertical, .. } if launcher || walls => {
+                let pixels = if vertical.value120 != 0 { f64::from(vertical.value120) / 120. * 56. } else { vertical.absolute };
+                if walls { self.walls_scroll(pixels) } else { self.launcher_scroll(pixels) }
+            }
+            PointerEventKind::Axis { vertical, .. } if clip => {
                 let pixels = if vertical.value120 != 0 { f64::from(vertical.value120) / 120. * 52. } else { vertical.absolute };
                 self.clip_scroll(x, pixels);
             }
+            PointerEventKind::Axis { horizontal, vertical, .. } if windows => {
+                let axis = if vertical.absolute == 0. && vertical.value120 == 0 { horizontal } else { vertical };
+                let steps = scroll_steps(&mut s.scroll, axis);
+                self.switcher_scroll(steps);
+            }
             PointerEventKind::Press { button: 0x110, .. } => {
                 let action = s.hits.iter().find(|h| h.contains(x as i32, y as i32)).map(|h| h.action.clone());
-                if let Some(action) = action { self.activate(action, None); }
+                match action {
+                    // Closing a window leaves the switcher open.
+                    Some(ui::Action::Command(command)) if windows => self.control.action(command),
+                    Some(action) => self.activate(action, None),
+                    None if windows => self.close(),
+                    None => (),
+                }
             }
             _ => (),
         }
@@ -241,7 +275,7 @@ impl PointerHandler for Shell {
                 if let (PointerEventKind::Enter { .. }, Some(p)) = (&event.kind, &self.pointer) { let _ = p.set_cursor(conn, CursorIcon::Default); }
                 continue;
             }
-            if self.clip_pointer(event) || self.center_pointer(event) {
+            if self.sheet_pointer(event) || self.center_pointer(event) {
                 if let (PointerEventKind::Enter { .. }, Some(p)) = (&event.kind, &self.pointer) { let _ = p.set_cursor(conn, CursorIcon::Default); }
                 continue;
             }
@@ -258,8 +292,16 @@ impl PointerHandler for Shell {
                 s.dirty=true;
                 continue;
             }
+            if s.kind == Kind::Toast {
+                s.pointer = (!matches!(event.kind, PointerEventKind::Leave { .. })).then_some((x, y));
+                s.dirty = true;
+            }
             let hit = s.hits.iter().find(|h| h.contains(x as i32, y as i32));
             match event.kind {
+                PointerEventKind::Press { button: 0x111, .. } if s.kind == Kind::Toast => {
+                    // Whatever is under the pointer, the card it belongs to goes.
+                    if let Some(ui::Action::Invoke(key, _) | ui::Action::Dismiss(key)) = hit.map(|h| h.action.clone()) { self.dismiss_toast(key, 2); }
+                }
                 PointerEventKind::Leave { .. } if matches!(s.kind,Kind::Bar|Kind::Dock) => {
                     s.hovered = false;
                     s.pointer = None;
@@ -279,14 +321,10 @@ impl PointerHandler for Shell {
                     }
                 }
                 PointerEventKind::Motion { .. } if s.kind == Kind::Panel => {
-                    if self.panel.as_deref()==Some("launcher") {
-                        let hint=hit.and_then(|h|launcher::hint(&h.action,&self.settings));
-                        if self.status.launcher.hint!=hint { self.status.launcher.hint=hint; s.dirty=true; }
-                    }
                     let row = s.hits.iter().filter(|h| !matches!(h.action, ui::Action::Browse(..) | ui::Action::LauncherToggle(_) | ui::Action::Tab(_) | ui::Action::Close | ui::Action::Back | ui::Action::Provider(_) | ui::Action::Page(_)))
                         .position(|h| h.contains(x as i32, y as i32));
                     if let Some(row) = row {
-                        let page = ui::page_size(self.panel.as_deref().unwrap_or_default(),s.size);
+                        let page = ui::page_size(self.panel.as_deref().unwrap_or_default());
                         let index = self.selected / page * page + row;
                         if self.selected != index {
                             self.selected = index;
@@ -297,11 +335,8 @@ impl PointerHandler for Shell {
                 PointerEventKind::Axis { vertical, .. } if s.kind == Kind::Panel => {
                     let steps = scroll_steps(&mut s.scroll, vertical);
                     if steps != 0 {
-                        self.scroll_panel(steps);
+                        self.activate(ui::Action::Page(steps), None);
                     }
-                }
-                PointerEventKind::Press {button:0x111,..} if s.kind==Kind::Panel && self.panel.as_deref()==Some("launcher") => {
-                    if let Some(ui::Hit{action:ui::Action::Launch(i),..})=hit {let index=*i; self.app_menu(index);}
                 }
                 PointerEventKind::Motion { .. } if matches!(s.kind,Kind::Bar|Kind::Dock) => {
                     let at = |p: Option<(f64,f64)>| p.and_then(|(x,y)| s.hits.iter().position(|h| h.contains(x as i32,y as i32)));

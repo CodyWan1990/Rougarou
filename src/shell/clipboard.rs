@@ -66,19 +66,6 @@ fn matches(store: &Store, query: &str) -> Vec<usize> {
     store.entries.iter().enumerate().filter(|(_, e)| e.title.to_lowercase().contains(&query)).map(|(i, _)| i).collect()
 }
 
-/// Where the panel goes: the middle of an output, with room for its shadow.
-pub fn place(settings: &Settings, (w, h): (i32, i32)) -> bar::Place {
-    let (w, h) = (f64::from(w), f64::from(h));
-    let bleed = if settings.shell.panel.shadow { settings.shadow.bleed() } else { [0.; 4] };
-    let size = (SIZE.0.min(w - 32.).max(320.), SIZE.1.min(h - 32.).max(240.));
-    let at = (((w - size.0) / 2. - bleed[0]).floor() as i32, ((h - size.1) / 2. - bleed[1]).floor() as i32);
-    bar::Place {
-        anchor: Anchor::TOP | Anchor::LEFT, zone: -1, margin: [at.1, 0, 0, at.0],
-        size: ((size.0 + bleed[0] + bleed[2]) as u32, (size.1 + bleed[1] + bleed[3]) as u32),
-        body: [bleed[0], bleed[1], size.0, size.1],
-    }
-}
-
 impl Panel {
     fn row(&self, v: &mut View, entry: &Entry, rect: Rect, index: usize) {
         let (settings, [x, y, w, h]) = (v.settings, rect);
@@ -135,16 +122,7 @@ impl Panel {
         h
     }
 
-    pub fn draw(&self, c: &Canvas, body: Rect, settings: &Settings, store: &Store, query: &str, pointer: Option<(f64, f64)>, hits: &mut Vec<Hit>) {
-        let look = &settings.shell.panel;
-        let round = [settings.radius(12.); 4];
-        if look.shadow {
-            let shadow = &settings.shadow;
-            c.shadow(body, round, shadow.size, shadow.offset(), style::alpha(0xff000000, shadow.alpha.clamp(0., 1.) * look.opacity()));
-        }
-        c.fill(body, round, style::alpha(settings.role("surface"), look.opacity()));
-        if look.borders { c.border(body, round, look.border_width, style::alpha(settings.role("outline"), look.opacity())); }
-
+    pub fn draw(&self, c: &Canvas, body: Rect, settings: &Settings, store: &Store, query: &str, opacity: f64, pointer: Option<(f64, f64)>, hits: &mut Vec<Hit>) {
         let mut v = View { c, settings, pointer, hits };
         let shown = matches(store, query);
         let entry = shown.get(self.selected).map(|i| &store.entries[*i]);
@@ -179,7 +157,7 @@ impl Panel {
             v.button([(left + inner - BUTTON).round(), head - BUTTON / 2., BUTTON, BUTTON], if clearing { "warning" } else { "trash" }, "", Variant::Destructive, Action::Clip(Act::Clear));
         }
         let field = [left, head + BUTTON / 2. + SPACE_SM, inner, FIELD];
-        v.field(field, query, "Filter clipboard…", look.card(), self.cursor);
+        v.field(field, query, "Filter clipboard…", opacity, self.cursor);
         let top = field[1] + FIELD + SPACE_SM;
         let list = [left, top, inner, (bottom - SPACE_SM - top).max(0.)];
         let row_height = (c.height(v.font(FONT_BODY, 600)) + c.height(v.font(FONT_CAPTION, 400))).max(THUMB).ceil() + 2. * SPACE_XS;
@@ -234,7 +212,7 @@ impl Panel {
 
         let top = top + height + SPACE_SM;
         let card = [left, top, inner, (bottom - SPACE_SM - top).max(0.)];
-        c.fill(card, [settings.radius(12.); 4], style::alpha(settings.role("surface_variant"), look.card()));
+        c.fill(card, [settings.radius(12.); 4], style::alpha(settings.role("surface_variant"), opacity));
         let area = [left + PAD, top + PAD, inner - 2. * PAD, (card[3] - 2. * PAD).max(0.)];
         let mut limit = 0.;
         c.clip(area, [0.; 4], || match entry {
@@ -419,6 +397,6 @@ fn labels_colours_and_geometry_match_the_original() {
     assert_eq!((ago(Instant::now()).as_str(), css("#f80"), css(" #ff8800 ")), ("just now", Some(0xffff8800), Some(0xffff8800)));
     assert_eq!((css("#11223380"), css("rgba(1, 2, 3, 0.5)"), css("#12"), css("#nothex"), css("rgb(1,2)")), (Some(0x80112233), Some(0x80010203), None, None, None));
     let settings = Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
-    let p = place(&settings, (1698, 1382));
+    let p = frame::place(&settings, "", "clipboard", (1698, 1382), SIZE);
     assert_eq!((f64::from(p.margin[3]) + p.body[0], f64::from(p.margin[0]) + p.body[1]), (489., 411.));
 }

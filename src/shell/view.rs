@@ -2,8 +2,9 @@
 use super::{Canvas, Settings, bar, draw::{Font, Rect}, style, ui::{Action, Hit}};
 use style::{FONT_BODY, FONT_CAPTION, SPACE_MD, SPACE_SM, SPACE_XS};
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Variant { Default, Primary, Destructive, Ghost }
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Variant { #[default] Default, Primary, Secondary, Destructive, Outline, Ghost }
 
 pub struct View<'a> {
     pub c: &'a Canvas,
@@ -15,7 +16,7 @@ pub struct View<'a> {
 impl View<'_> {
     pub fn font(&self, size: f64, weight: i32) -> Font<'_> { Font { family: &self.settings.font_family, size, weight } }
 
-    pub fn over(&self, [x, y, w, h]: Rect) -> bool { self.pointer.is_some_and(|(px, py)| px >= x && px < x + w && py >= y && py < y + h) }
+    pub fn over(&self, rect: Rect) -> bool { self.pointer.is_some_and(|(x, y)| super::draw::inside(rect, x, y)) }
 
     /// The height of a line of text.
     pub fn height(&self, size: f64) -> f64 { self.c.line(self.font(size, 400), "H", None).h }
@@ -24,6 +25,29 @@ impl View<'_> {
     fn snap(&self, [x, y, w, h]: Rect) -> Rect {
         let on = |n: f64| (n * self.c.scale).round() / self.c.scale;
         [on(x), on(y), on(x + w) - on(x), on(y + h) - on(y)]
+    }
+
+    /// Fill and ink of a button.
+    pub fn colors(&self, variant: Variant, hot: bool, chosen: bool) -> (u32, u32) {
+        let pair = |fill: &str, ink: &str| (self.settings.role(fill), self.settings.role(ink));
+        match variant {
+            _ if chosen => pair("primary", "on_primary"),
+            _ if hot => pair("hover", "on_hover"),
+            Variant::Default => pair("surface_variant", "on_surface"),
+            Variant::Primary => pair("primary", "on_primary"),
+            Variant::Secondary => pair("secondary", "on_secondary"),
+            Variant::Destructive => pair("error", "on_error"),
+            Variant::Outline => pair("surface", "on_surface"),
+            Variant::Ghost => (0, self.settings.role("on_surface")),
+        }
+    }
+
+    pub fn pressed(&self, variant: Variant) -> (u32, u32) {
+        match variant {
+            Variant::Destructive => self.colors(variant, false, false),
+            Variant::Ghost => self.colors(Variant::Default, false, false),
+            _ => self.colors(Variant::Primary, false, false),
+        }
     }
 
     /// One line of text, centred on `middle`. Returns its width.
@@ -48,13 +72,7 @@ impl View<'_> {
     pub fn tool(&mut self, rect: Rect, glyph: &str, size: f64, label: &str, variant: Variant, action: Option<Action>) {
         let rect = self.snap(rect);
         let (settings, hot) = (self.settings, action.is_some() && self.over(rect));
-        let (fill, ink) = match variant {
-            _ if hot => (settings.role("hover"), settings.role("on_hover")),
-            Variant::Default => (settings.role("surface_variant"), settings.role("on_surface")),
-            Variant::Primary => (settings.role("primary"), settings.role("on_primary")),
-            Variant::Destructive => (settings.role("error"), settings.role("on_error")),
-            Variant::Ghost => (0, settings.role("on_surface")),
-        };
+        let (fill, ink) = self.colors(variant, hot, false);
         let dim = if action.is_some() { 1. } else { 0.55 };
         let (fill, ink) = (style::alpha(fill, dim), style::alpha(ink, dim));
         let round = [settings.radius(if label.is_empty() { 6. } else { 3. }); 4];
@@ -83,8 +101,8 @@ impl View<'_> {
         if self.settings.shell.card_borders { self.c.border(rect, round, 1., self.settings.role("outline")); }
     }
 
-    /// Joined buttons of equal width, one of them chosen.
-    pub fn segmented(&mut self, [x, y, w, h]: Rect, items: &[(&str, &str, Action)], chosen: Option<usize>, fill: u32) {
+    /// Joined buttons of equal width, one of them chosen, with text of the given size.
+    pub fn segmented(&mut self, [x, y, w, h]: Rect, items: &[(&str, &str, Action)], chosen: Option<usize>, fill: u32, size: f64) {
         let settings = self.settings;
         let r = settings.radius(6.);
         self.c.fill([x, y, w, h], [r; 4], fill);
@@ -97,13 +115,97 @@ impl View<'_> {
             if on || hot { self.c.fill(rect, [round[0], round[1], round[1], round[0]], settings.role(if on { "primary" } else { "hover" })); }
             if i > 0 { self.rule([rect[0] - 1., y, 1., h]); }
             let ink = settings.role(if on { "on_primary" } else if hot { "on_hover" } else { "on_surface" });
-            let line = self.c.line(self.font(FONT_CAPTION, 400), label, Some(each - 2. * SPACE_SM));
-            let icon = if glyph.is_empty() { 0. } else { FONT_CAPTION + SPACE_XS };
+            let line = self.c.line(self.font(size, 400), label, Some(each - 2. * SPACE_SM));
+            let icon = if glyph.is_empty() { 0. } else { size + SPACE_XS };
             let left = rect[0] + (each - icon - line.w) / 2.;
-            if icon > 0. { self.c.glyph(style::glyph(glyph), FONT_CAPTION, left + FONT_CAPTION / 2., y + h / 2., ink); }
+            if icon > 0. { self.c.glyph(style::glyph(glyph), size, left + size / 2., y + h / 2., ink); }
             self.c.write(&line, left + icon, y + (h - line.h) / 2., ink);
             self.hits.push(bar::hit(rect, action.clone()));
         }
+    }
+
+    /// Choices in one strip, as wide as their contents or, with `fill`, dividing the whole width and shortening their labels.
+    pub fn tabs(&mut self, [x, y, w, h]: Rect, items: &[(&str, &str, Action)], chosen: Option<usize>, card: u32, fill: bool, icons: bool) {
+        let count = items.len().max(1) as f64;
+        let each = (w - count + 1.) / count;
+        let rows: Vec<_> = items.iter().map(|(_, label, _)| (!icons && !label.is_empty()).then(|| {
+            self.c.line(self.font(FONT_BODY, 400), label, fill.then_some((each - 2. * SPACE_SM - FONT_BODY - SPACE_XS).max(0.)))
+        })).collect();
+        let content = |row: &Option<super::draw::Line>| FONT_BODY + row.as_ref().map_or(0., |l| SPACE_XS + l.w);
+        let widths: Vec<f64> = rows.iter().map(|row| if fill { each } else { 2. * SPACE_SM + content(row) }).collect();
+        let (settings, r) = (self.settings, self.settings.radius(6.));
+        self.c.fill([x, y, widths.iter().sum::<f64>() + count - 1., h], [r; 4], card);
+        let mut left = x;
+        for (i, ((glyph, _, action), wide)) in items.iter().zip(widths).enumerate() {
+            let rect = [left, y, wide, h];
+            let (on, hot) = (chosen == Some(i), self.over(rect));
+            let (start, end) = (if i == 0 { r } else { 0. }, if i + 1 == items.len() { r } else { 0. });
+            if on || hot { self.c.fill(rect, [start, end, end, start], settings.role(if on { "primary" } else { "hover" })); }
+            if i > 0 && !fill { self.rule([left - 1., y, 1., h]); }
+            let ink = settings.role(if on { "on_primary" } else if hot { "on_hover" } else { "on_surface" });
+            let at = left + (wide - content(&rows[i])) / 2. + FONT_BODY / 2.;
+            self.c.glyph(style::glyph(glyph), FONT_BODY, at, y + h / 2., ink);
+            if let Some(line) = &rows[i] { self.c.write(line, at + FONT_BODY / 2. + SPACE_XS, y + (h - line.h) / 2., ink); }
+            self.hits.push(bar::hit(rect, action.clone()));
+            left += wide + 1.;
+        }
+    }
+
+    /// The width of buttons in one strip, each as wide as its contents and `pad` on both sides.
+    pub fn strip_width(&self, items: &[(&str, &str, Action)], pad: f64) -> f64 {
+        items.iter().map(|(glyph, label, _)| self.wide(glyph, label) - 2. * SPACE_MD + 2. * pad).sum::<f64>() + (items.len().max(1) - 1) as f64
+    }
+
+    /// Joined buttons, each as wide as its contents, one of them chosen.
+    pub fn strip(&mut self, [x, y, w, h]: Rect, items: &[(&str, &str, Action)], chosen: Option<usize>, card: u32, pad: f64) {
+        let (settings, r) = (self.settings, self.settings.radius(6.));
+        self.c.fill([x, y, w, h], [r; 4], card);
+        let mut left = x;
+        for (i, (glyph, label, action)) in items.iter().enumerate() {
+            let rect = [left, y, self.wide(glyph, label) - 2. * SPACE_MD + 2. * pad, h];
+            let (on, hot) = (chosen == Some(i), self.over(rect));
+            let (start, end) = (if i == 0 { r } else { 0. }, if i + 1 == items.len() { r } else { 0. });
+            if on || hot { self.c.fill(rect, [start, end, end, start], settings.role(if on { "primary" } else { "hover" })); }
+            if i > 0 { self.rule([left - 1., y, 1., h]); }
+            let ink = settings.role(if on { "on_primary" } else if hot { "on_hover" } else { "on_surface" });
+            self.label([left + pad, y, rect[2] - 2. * pad, h], glyph, label, ink);
+            self.hits.push(bar::hit(rect, action.clone()));
+            left += rect[2] + 1.;
+        }
+    }
+
+    /// A glyph and text, centred.
+    fn label(&self, [x, y, w, h]: Rect, glyph: &str, text: &str, ink: u32) {
+        let line = self.c.line(self.font(FONT_BODY, 400), text, None);
+        let icon = if glyph.is_empty() { 0. } else { FONT_BODY + SPACE_XS };
+        let left = x + (w - icon - line.w) / 2.;
+        if icon > 0. { self.c.glyph(style::glyph(glyph), FONT_BODY, left + FONT_BODY / 2., y + h / 2., ink); }
+        self.c.write(&line, left + icon, y + (h - line.h) / 2., ink);
+    }
+
+    /// The width of a button of the usual height.
+    pub fn wide(&self, glyph: &str, text: &str) -> f64 {
+        self.c.line(self.font(FONT_BODY, 400), text, None).w + if glyph.is_empty() { 0. } else { FONT_BODY + SPACE_XS } + 2. * SPACE_MD
+    }
+
+    pub fn wide_button(&mut self, rect: Rect, glyph: &str, text: &str, variant: Variant, action: Action) {
+        let (fill, ink) = self.colors(variant, self.over(rect), false);
+        let round = [self.settings.radius(6.); 4];
+        self.c.fill(rect, round, fill);
+        if self.settings.shell.button_borders { self.c.border(rect, round, 1., self.settings.role("outline")); }
+        self.label(rect, glyph, text, ink);
+        self.hits.push(bar::hit(rect, action));
+    }
+
+    /// A choice that opens a list, showing the current one.
+    pub fn select(&mut self, rect: Rect, text: &str, (size, pad): (f64, f64), opacity: f64, action: Action) {
+        let (settings, [x, y, w, h]) = (self.settings, rect);
+        let hot = self.over(rect);
+        self.c.fill(rect, [settings.radius(6.); 4], if hot { settings.role("hover") } else { style::alpha(settings.role("surface_variant"), opacity) });
+        let ink = settings.role(if hot { "on_hover" } else { "on_surface" });
+        self.c.glyph(style::glyph("chevron-down"), size, x + w - pad - size / 2., y + h / 2., ink);
+        self.text(text, (size, 400), x + pad, y + h / 2., w - 2. * pad - size - SPACE_XS, ink);
+        self.hits.push(bar::hit(rect, action));
     }
 
     /// A separator that fades out at both ends.
@@ -170,10 +272,10 @@ impl View<'_> {
         let round = [settings.radius(6.); 4];
         self.c.fill(rect, round, style::alpha(settings.role("surface"), opacity));
         self.c.border(rect, round, 2., settings.role("secondary"));
-        let (left, room, middle) = (x + SPACE_MD, w - 2. * SPACE_MD, y + h / 2.);
+        let (left, room, middle) = (x + SPACE_MD + 3., w - 2. * SPACE_MD - 3., y + h / 2.);
         let mut end = left;
         if text.is_empty() {
-            self.text(placeholder, (FONT_BODY, 400), left + 3., middle, room - 3., style::alpha(settings.role("on_surface_variant"), 0.68));
+            self.text(placeholder, (FONT_BODY, 400), left, middle, room, style::alpha(settings.role("on_surface_variant"), 0.68));
         } else {
             let line = self.c.line(self.font(FONT_BODY, 400), text, None);
             // Long text shows its end, where typing happens.
@@ -189,6 +291,7 @@ impl View<'_> {
         if length <= h { return; }
         let thumb = (h * h / length).max(32.).min(h);
         let top = y + (h - thumb) * (offset / (length - h)).clamp(0., 1.);
-        self.c.fill([x, top, w, thumb], [self.settings.radius(3.); 4], style::alpha(self.settings.role("on_surface_variant"), 0.5));
+        self.c.fill([x, y, w, h], [w / 2.; 4], style::alpha(self.settings.role("outline"), 0.5));
+        self.c.fill([x, top, w, thumb], [w / 2.; 4], style::alpha(self.settings.role("on_surface_variant"), 0.5));
     }
 }

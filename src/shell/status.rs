@@ -27,12 +27,6 @@ pub struct Level {
     pub muted: bool,
 }
 
-impl Level {
-    pub fn label(self) -> String {
-        if self.muted { "Muted".into() } else { format!("{}%", self.percent) }
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Track {
     pub playing: bool,
@@ -130,14 +124,12 @@ pub struct Gpu { pub busy: Option<f64>, pub temp: Option<f64>, pub vram: Option<
 #[derive(Default)]
 pub struct Status {
     pub direct: bool,
-    pub actions: Vec<String>,
     pub launcher: super::launcher::Browser,
-    pub context: Vec<(String,super::ui::Action)>,
     pub player: String,
     pub devices: [String; 3],
     pub alerts: std::collections::BTreeSet<usize>,
     pub history: std::collections::VecDeque<Note>,
-    noted: u64,
+    pub noted: u64,
     pub browser: Vec<super::appearance::Choice>,
     previous: Option<(u64, u64)>,
     pub cpu: Option<u64>,

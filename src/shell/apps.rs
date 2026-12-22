@@ -23,6 +23,8 @@ unsafe extern "C" {
     fn g_app_info_get_all() -> *mut List;
     fn g_app_info_get_display_name(app: Ptr) -> *const c_char;
     fn g_app_info_get_id(app: Ptr) -> *const c_char;
+    fn g_desktop_app_info_has_key(info: Ptr, key: *const c_char) -> i32;
+    fn g_app_info_get_executable(app: Ptr) -> *const c_char;
     fn g_app_info_get_icon(app: Ptr) -> Ptr;
     fn g_icon_to_string(icon: Ptr) -> *mut c_char;
     fn g_shell_parse_argv(line:*const c_char,argc:*mut i32,argv:*mut *mut *mut c_char,error:*mut Ptr)->i32;
@@ -47,6 +49,7 @@ pub struct App {
     pub subtitle:String,
     pub category: Option<usize>,
     icon: OnceCell<Option<Icon>>,
+    packaged: OnceCell<bool>,
 }
 
 impl Drop for App {
@@ -90,6 +93,16 @@ impl App {
     }
 
     /// The desktop file's extra actions, as ids and names.
+    /// Whether it came as a Flatpak, a Snap or an AppImage.
+    pub fn packaged(&self) -> bool {
+        *self.packaged.get_or_init(|| sandboxed(&self.path) || !self.info.is_null() && {
+            // SAFETY: the strings belong to the app info.
+            if unsafe { g_type_check_instance_is_a(self.info, g_desktop_app_info_get_type()) != 0 && g_desktop_app_info_has_key(self.info, c"X-AppImage-Version".as_ptr()) != 0 } { return true; }
+            let program = unsafe { let p = g_app_info_get_executable(self.info); if p.is_null() { return false; } CStr::from_ptr(p).to_string_lossy().into_owned() };
+            appimage(std::path::Path::new(&program))
+        })
+    }
+
     pub fn actions(&self) -> Vec<(String, String)> {
         let mut found = vec![];
         if self.info.is_null() { return found; }
@@ -143,7 +156,7 @@ impl App {
                     let raw=g_desktop_app_info_get_categories(info);
                     if !raw.is_null() {category=super::launcher::category(&CStr::from_ptr(raw).to_string_lossy());}
                 }
-                let app = Self { info, id, name, path, category, subtitle, icon: OnceCell::new() };
+                let app = Self { info, id, name, path, category, subtitle, icon: OnceCell::new(), packaged: OnceCell::new() };
                 if !app.is_shell() {
                     apps.push(app);
                 }
@@ -152,9 +165,12 @@ impl App {
         }
         apps.push(Self {
             info: ptr::null_mut(), name: SHELL.into(), id: SHELL.into(), path: SHELL.into(),
-            category: None, subtitle: String::new(), icon: OnceCell::new(),
+            category: None, subtitle: String::new(), icon: OnceCell::new(), packaged: OnceCell::new(),
         });
-        apps.sort_by_cached_key(|a| a.name.to_lowercase());
+        let mut keyed: Vec<_> = apps.into_iter().map(|a| (std::ffi::CString::new(a.name.to_lowercase()).unwrap_or_default(), a)).collect();
+        // SAFETY: both are valid C strings.
+        keyed.sort_by(|a, b| unsafe { libc::strcoll(a.0.as_ptr(), b.0.as_ptr()) }.cmp(&0));
+        let apps: Vec<_> = keyed.into_iter().map(|(_, a)| a).collect();
         apps
     }
 
@@ -174,9 +190,30 @@ impl App {
             name: id.to_owned(),
             id: id.to_owned(),
             path:format!("/apps/{id}.desktop"), category:None, subtitle:String::new(),
-            icon: OnceCell::from(Icon::load(&super::settings::asset("paw2.svg"))),
+            icon: OnceCell::from(Icon::load(&super::settings::asset("paw2.svg"))), packaged: OnceCell::new(),
         }
     }
+}
+
+fn sandboxed(path: &str) -> bool {
+    path.contains("/flatpak/") && path.contains("/exports/share/applications/") || path.contains("/snap/") || path.contains("/snapd/desktop/applications/")
+}
+
+/// AppImages say so right after the start of the file.
+fn appimage(program: &std::path::Path) -> bool {
+    use std::io::Read;
+    let mut head = [0; 10];
+    program.is_absolute() && std::fs::File::open(program).and_then(|mut f| f.read_exact(&mut head)).is_ok() && head.starts_with(b"\x7fELF") && head.ends_with(b"AI")
+}
+
+#[test]
+fn packaged_applications_are_told_from_installed_ones() {
+    assert!(sandboxed("/var/lib/flatpak/exports/share/applications/a.desktop") && sandboxed("/var/lib/snapd/desktop/applications/a.desktop"));
+    assert!(!sandboxed("/usr/share/applications/flatpak.desktop"));
+    let file = std::env::temp_dir().join(format!("paw-appimage-{}", std::process::id()));
+    std::fs::write(&file, b"\x7fELF\x02\x01\x01\0AI\x02").unwrap();
+    assert!(appimage(&file) && !appimage(std::path::Path::new("/bin/sh")));
+    std::fs::remove_file(file).unwrap();
 }
 
 pub fn parse_command(text:&str) -> super::Result<Vec<String>> {
