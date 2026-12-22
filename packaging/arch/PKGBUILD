@@ -1,0 +1,29 @@
+pkgname=paw2-de-preview
+pkgver=1.1.0
+pkgrel=1
+pkgdesc='Preview of the integrated Paw2 Wayland desktop'
+arch=('x86_64' 'aarch64')
+license=('MIT' 'OFL-1.1')
+depends=('cairo' 'librsvg' 'pango' 'glib2' 'libdisplay-info' 'libglvnd' 'libinput' 'libxkbcommon'
+         'mesa' 'seatd' 'systemd-libs' 'wayland' 'xorg-xwayland')
+makedepends=('cargo' 'pkgconf')
+optdepends=('wireplumber: volume' 'playerctl: media' 'brightnessctl: backlight'
+            'networkmanager: Wi-Fi radio control' 'bluez-utils: Bluetooth radio control'
+            'power-profiles-daemon: power profiles' 'kitty: default terminal')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  cargo build --locked --release
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  cargo test --locked --release
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  sh packaging/install-preview.sh "$pkgdir"
+}

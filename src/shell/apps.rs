@@ -1,0 +1,113 @@
+use super::{draw::Icon, icons};
+use std::{cell::OnceCell, ffi::{CStr, c_char, c_void}, ptr};
+
+type Ptr = *mut c_void;
+
+#[repr(C)]
+struct List {
+    data: Ptr,
+    next: *mut List,
+    prev: *mut List,
+}
+
+#[link(name = "gio-2.0")]
+#[link(name = "glib-2.0")]
+#[link(name = "gobject-2.0")]
+unsafe extern "C" {
+    fn g_app_info_get_all() -> *mut List;
+    fn g_app_info_get_display_name(app: Ptr) -> *const c_char;
+    fn g_app_info_get_id(app: Ptr) -> *const c_char;
+    fn g_app_info_get_icon(app: Ptr) -> Ptr;
+    fn g_icon_to_string(icon: Ptr) -> *mut c_char;
+    fn g_free(data: Ptr);
+    fn g_app_info_should_show(app: Ptr) -> i32;
+    fn g_app_info_launch(app: Ptr, files: Ptr, context: Ptr, error: *mut Ptr) -> i32;
+    fn g_object_unref(o: Ptr);
+    fn g_list_free(list: *mut List);
+}
+
+pub struct App {
+    info: Ptr,
+    pub name: String,
+    pub id: String,
+    icon: OnceCell<Option<Icon>>,
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        if !self.info.is_null() {
+            unsafe { g_object_unref(self.info) }
+        }
+    }
+}
+
+impl App {
+    pub fn icon(&self) -> Option<&Icon> {
+        self.icon.get_or_init(|| {
+            let mut name = String::new();
+            // GAppInfo owns the icon, but the serialized icon name belongs to us.
+            unsafe {
+                let icon = g_app_info_get_icon(self.info);
+                if !icon.is_null() {
+                    let raw = g_icon_to_string(icon);
+                    if !raw.is_null() {
+                        name = CStr::from_ptr(raw).to_string_lossy().into_owned();
+                        g_free(raw.cast());
+                    }
+                }
+            }
+            icons::load(&name, &self.id)
+        }).as_ref()
+    }
+
+    pub fn launch(&self) {
+        if unsafe { g_app_info_launch(self.info, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) } == 0 {
+            tracing::warn!(app=self.id, "could not launch application");
+        }
+    }
+
+    pub fn all() -> Vec<Self> {
+        let mut apps = Vec::new();
+        unsafe {
+            let list = g_app_info_get_all();
+            let mut node = list;
+            while !node.is_null() {
+                let info = (*node).data;
+                node = (*node).next;
+                let id = g_app_info_get_id(info);
+                if id.is_null() || g_app_info_should_show(info) == 0 {
+                    g_object_unref(info);
+                    continue;
+                }
+                let id = CStr::from_ptr(id).to_string_lossy().trim_end_matches(".desktop").to_owned();
+                let name = CStr::from_ptr(g_app_info_get_display_name(info)).to_string_lossy().into_owned();
+                let app = Self { info, id, name, icon: OnceCell::new() };
+                if app.id != "paw2-shell" {
+                    apps.push(app);
+                }
+            }
+            g_list_free(list);
+        }
+        apps.sort_by_cached_key(|a| a.name.to_lowercase());
+        apps
+    }
+
+    pub fn find(apps: &[App], id: &str) -> Option<usize> {
+        let id = id.trim_end_matches(".desktop");
+        if id.is_empty() {
+            return None;
+        }
+        apps.iter().position(|a| a.id.eq_ignore_ascii_case(id))
+            .or_else(|| apps.iter().position(|a| a.name.eq_ignore_ascii_case(id)))
+    }
+
+    #[cfg(test)]
+    pub fn fixture(id: &str) -> Self {
+        Self {
+            info: ptr::null_mut(),
+            name: id.to_owned(),
+            id: id.to_owned(),
+            icon: OnceCell::from(Icon::load(&super::settings::asset("paw2.svg"))),
+        }
+    }
+}

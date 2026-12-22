@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Paw2
+Comment=Gaming-focused Wayland compositor
+Exec=paw2
+TryExec=paw2
+Type=Application
