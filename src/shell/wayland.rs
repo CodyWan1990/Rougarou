@@ -172,7 +172,11 @@ impl PointerHandler for Shell {
                     }
                 }
                 PointerEventKind::Motion { .. } if s.kind == Kind::Panel && self.panel.as_deref() != Some("calendar") => {
-                    let row = s.hits.iter().filter(|h| !matches!(h.action, ui::Action::Tab(_) | ui::Action::Slider(_) | ui::Action::Close | ui::Action::Back | ui::Action::Provider(_) | ui::Action::Page(_)))
+                    if self.panel.as_deref()==Some("launcher") {
+                        let hint=hit.and_then(|h|launcher::hint(&h.action,&self.settings));
+                        if self.status.launcher.hint!=hint { self.status.launcher.hint=hint; s.dirty=true; }
+                    }
+                    let row = s.hits.iter().filter(|h| !matches!(h.action, ui::Action::Browse(..) | ui::Action::LauncherToggle(_) | ui::Action::Tab(_) | ui::Action::Slider(_) | ui::Action::Close | ui::Action::Back | ui::Action::Provider(_) | ui::Action::Page(_)))
                         .position(|h| h.contains(x as i32, y as i32));
                     if let Some(row) = row {
                         let page = ui::page_size(self.panel.as_deref().unwrap_or_default(),s.size);
@@ -188,6 +192,9 @@ impl PointerHandler for Shell {
                     if steps != 0 {
                         self.scroll_panel(steps);
                     }
+                }
+                PointerEventKind::Press {button:0x111,..} if s.kind==Kind::Panel && self.panel.as_deref()==Some("launcher") => {
+                    if let Some(ui::Hit{action:ui::Action::Launch(i),..})=hit {let index=*i; self.app_menu(index);}
                 }
                 PointerEventKind::Press {button:0x111,..} if s.kind==Kind::Panel && self.panel.as_deref()==Some("control-center") => {
                     if let Some(action)=hit.and_then(|h|center::secondary(&h.action)) { self.activate(action,None); }

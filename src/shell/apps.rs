@@ -14,6 +14,12 @@ struct List {
 #[link(name = "glib-2.0")]
 #[link(name = "gobject-2.0")]
 unsafe extern "C" {
+    fn g_desktop_app_info_get_type() -> usize;
+    fn g_type_check_instance_is_a(info:Ptr,kind:usize) -> i32;
+    fn g_desktop_app_info_get_generic_name(info:Ptr) -> *const c_char;
+    fn g_app_info_get_description(info:Ptr) -> *const c_char;
+    fn g_desktop_app_info_get_filename(info:Ptr) -> *const c_char;
+    fn g_desktop_app_info_get_categories(info:Ptr) -> *const c_char;
     fn g_app_info_get_all() -> *mut List;
     fn g_app_info_get_display_name(app: Ptr) -> *const c_char;
     fn g_app_info_get_id(app: Ptr) -> *const c_char;
@@ -32,6 +38,9 @@ pub struct App {
     info: Ptr,
     pub name: String,
     pub id: String,
+    pub path: String,
+    pub subtitle:String,
+    pub category: Option<usize>,
     icon: OnceCell<Option<Icon>>,
 }
 
@@ -62,10 +71,12 @@ impl App {
         }).as_ref()
     }
 
-    pub fn launch(&self) {
+    pub fn launch(&self) -> bool {
         if unsafe { g_app_info_launch(self.info, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) } == 0 {
             tracing::warn!(app=self.id, "could not launch application");
+            return false;
         }
+        true
     }
 
     pub fn all() -> Vec<Self> {
@@ -83,7 +94,19 @@ impl App {
                 }
                 let id = CStr::from_ptr(id).to_string_lossy().trim_end_matches(".desktop").to_owned();
                 let name = CStr::from_ptr(g_app_info_get_display_name(info)).to_string_lossy().into_owned();
-                let app = Self { info, id, name, icon: OnceCell::new() };
+                let mut subtitle=String::new();
+                let mut path=id.clone();
+                let mut category=None;
+                if g_type_check_instance_is_a(info,g_desktop_app_info_get_type())!=0 {
+                    let mut desc=g_desktop_app_info_get_generic_name(info);
+                    if desc.is_null() {desc=g_app_info_get_description(info);}
+                    if !desc.is_null() {subtitle=CStr::from_ptr(desc).to_string_lossy().into_owned();}
+                    let file=g_desktop_app_info_get_filename(info);
+                    if !file.is_null() {path=CStr::from_ptr(file).to_string_lossy().into_owned();}
+                    let raw=g_desktop_app_info_get_categories(info);
+                    if !raw.is_null() {category=super::launcher::category(&CStr::from_ptr(raw).to_string_lossy());}
+                }
+                let app = Self { info, id, name, path, category, subtitle, icon: OnceCell::new() };
                 if app.id != "paw2-shell" {
                     apps.push(app);
                 }
@@ -109,6 +132,7 @@ impl App {
             info: ptr::null_mut(),
             name: id.to_owned(),
             id: id.to_owned(),
+            path:format!("/apps/{id}.desktop"), category:None, subtitle:String::new(),
             icon: OnceCell::from(Icon::load(&super::settings::asset("paw2.svg"))),
         }
     }

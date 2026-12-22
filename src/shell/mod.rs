@@ -395,7 +395,7 @@ impl Shell{
         self.probe_panel(panel);
         if panel=="launcher"{
             self.apps=App::all();
-            self.status.pins=self.settings.launcher_pins.clone();
+            self.status.launcher=launcher::Browser::open(&self.settings,&self.apps);
             if query.starts_with("/wall") {self.status.browser=self.settings.browse("wallpapers");}
         }
         self.redraw();
@@ -582,6 +582,10 @@ impl Shell{
                 self.revision = settings::revision().ok();
                 let old_daemon = self.settings.daemon;
                 self.settings=match Settings::load(None){Ok(s)=>s,Err(e)=>return format!("error: {e}")};
+                if self.panel.as_deref()==Some("launcher") {
+                    self.status.launcher.configure(&self.settings,&self.apps);
+                    self.selected=0;
+                }
                 if old_daemon != self.settings.daemon {
                     self.notifications = notifications::Service::start(self.settings.daemon);
                 }

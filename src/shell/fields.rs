@@ -38,6 +38,9 @@ impl Field {
             || self.key.starts_with("bar.") && self.key.ends_with(".position")) && !matches!(text,"top" | "bottom") {
             return Err("Choose top or bottom".into());
         }
+        if self.key=="shell.launcher.default_view" && !matches!(text,"recent"|"pinned"|"all"|"categories") {
+            return Err("Choose recent, pinned, all or categories".into());
+        }
         if self.key == "shell.launcher.layout" && !matches!(text,"simple" | "full") {
             return Err("Choose simple or full".into());
         }
@@ -158,6 +161,16 @@ pub fn shell(page: &str, s: &Settings) -> Vec<Field> {
         }
         "launcher" => {
             add("shell.launcher.layout","Launcher layout",if s.launcher_simple { "simple" } else { "full" }.into());
+            add("shell.launcher.default_view","Default view (recent, pinned, all, categories)",s.launcher.default_view.clone().into());
+            for (key,label,value) in [
+                ("categories","Simple layout categories",s.launcher.categories),
+                ("category_icons_only","Category icons only",s.launcher.category_icons_only),
+                ("show_icons","Show result icons",s.launcher.show_icons),
+                ("show_settings_button","Show Settings shortcut",s.launcher.show_settings_button),
+                ("show_session_button","Show session shortcut",s.launcher.show_session_button),
+                ("track_usage","Remember launches",s.launcher.track_usage),
+                ("sort_by_usage","Sort by frequency",s.launcher.sort_by_usage),
+            ] {add(&format!("shell.launcher.{key}"),label,value.into());}
             add("shell.launcher.app_grid","Application grid",s.launcher_grid.into());
             add("shell.launcher.search_position","Search position",if s.search_bottom { "bottom" } else { "top" }.into());
             add("shell.launcher.pinned","Pinned application IDs",Value::try_from(&s.launcher_pins).unwrap());

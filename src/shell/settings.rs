@@ -13,6 +13,7 @@ pub struct Settings {
     pub bar_bottom: bool,
     pub dock_top: bool,
     pub dock_hide: AutoHide,
+    pub launcher: super::launcher::Options,
     pub launcher_width: u32,
     pub launcher_grid: bool,
     pub search_bottom: bool,
@@ -62,7 +63,7 @@ impl AutoHide {
     }
 }
 
-fn root(kind: &str, fallback: &str) -> io::Result<PathBuf> {
+pub(super) fn root(kind: &str, fallback: &str) -> io::Result<PathBuf> {
     let path = [format!("PAW2_SHELL_{kind}_HOME"), format!("XDG_{kind}_HOME")]
         .iter()
         .filter_map(env::var_os)
@@ -233,6 +234,7 @@ impl Settings {
             dock_top: get("dock.position").and_then(Value::as_str) == Some("top"),
             dock_hide: if flag("dock.smart_auto_hide", false)? { AutoHide::Smart }
                 else if flag("dock.auto_hide", false)? { AutoHide::On } else { AutoHide::Off },
+            launcher: super::launcher::Options::read(get("shell.launcher"))?,
             launcher_width: number("shell.launcher.width", 760, 560, 1200)? as u32,
             launcher_grid: flag("shell.launcher.app_grid",false)?,
             search_bottom: get("shell.launcher.search_position").and_then(Value::as_str) != Some("top"),

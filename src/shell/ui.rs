@@ -11,6 +11,8 @@ pub fn page_size(panel: &str, size: (u32,u32)) -> usize {
 #[derive(Clone)]
 pub enum Action{
     Tab(&'static str), Slider(usize),
+    Browse(&'static str,Option<usize>), LauncherToggle(&'static str), LauncherPin(usize), DismissMenu,
+    PickProvider(&'static str),
     Provider(&'static str), Invoke(Option<usize>), Pin(String), Session(&'static str), Confirm(&'static str),
     Copy(String), Shortcut(usize), Field(usize),
     Run(String, Option<[u32; 3]>), Read(String, String), Back, Page(isize),
@@ -201,7 +203,31 @@ impl Shell{
             Action::Tab(id) if center::tab(id).is_some() => self.switch_tab(id),
             Action::Tab(id) => self.open(id,"",output),
             Action::Slider(_) => (),
-            Action::Provider(prefix) => {
+            Action::Browse(view,category) => {
+                self.query.clear();
+                self.status.launcher.menu=None;
+                self.status.launcher.view=view.into();
+                self.status.launcher.category=category;
+                self.selected=0;
+                self.redraw();
+            }
+            Action::LauncherPin(i) => {
+                let Some(app)=self.apps.get(i) else {return};
+                let mut pins=self.settings.launcher_pins.clone();
+                pins.retain(|id|App::find(&self.apps,id)!=Some(i));
+                if pins.len()==self.settings.launcher_pins.len() {pins.push(format!("{}.desktop",app.id));}
+                self.save_launcher("shell.launcher.pinned",pins.into());
+            }
+            Action::DismissMenu => {
+                if let Some((_,old))=self.status.launcher.menu.take() { self.selected=old; }
+                self.redraw();
+            }
+            Action::LauncherToggle(key) => {
+                let old=if key=="shell.launcher.app_grid" {self.settings.launcher_grid} else {self.settings.launcher.sort_by_usage};
+                self.save_launcher(key,(!old).into());
+            }
+            Action::PickProvider(prefix) | Action::Provider(prefix) => {
+                self.status.launcher.menu=None;
                 self.query = prefix.into();
                 self.selected = 0;
                 if prefix.starts_with("/wall") { self.status.browser = self.settings.browse("wallpapers"); }
@@ -250,7 +276,11 @@ impl Shell{
                 }
                 self.close();
             }
-            Action::Launch(i)=>{self.close();if let Some(app)=self.apps.get(i){app.launch()}},
+            Action::Launch(i)=>{
+                let track=self.panel.as_deref()==Some("launcher") && self.settings.launcher.track_usage;
+                self.close();
+                if let Some(app)=self.apps.get(i) && app.launch() && track { launcher::record("Applications",&app.path); }
+            },
             Action::Command(cmd)=>{self.close();self.control.action(cmd)},
             Action::Read(title, body) => {
                 self.open("notice", "", output);
@@ -259,6 +289,10 @@ impl Shell{
             Action::Run(cmd, _) => {
                 let result = self.message(&cmd);
                 if result.starts_with("error:") { self.notify("Appearance".into(), result); }
+                else if self.panel.as_deref()==Some("launcher") && let Some(path)=cmd.strip_prefix("wallpaper-set ") {
+                    if self.settings.launcher.track_usage {launcher::record("Wallpaper",path);}
+                    self.close();
+                }
             }
             Action::Message(cmd)=>{
                 if let Some(panel) = cmd.split_whitespace().next().and_then(devices::Panel::for_command) {
@@ -314,7 +348,11 @@ impl Shell{
             rows(panel,&self.query,&self.apps,&self.snapshot,self.menu.as_ref().map(|(menu,_)|menu),&self.status)
         };
         match key{
+            xkb::Keysym::Escape if panel=="launcher" && self.status.launcher.menu.is_some()=>self.activate(Action::DismissMenu,None),
             xkb::Keysym::Escape=>self.close(),
+            xkb::Keysym::Return|xkb::Keysym::KP_Enter if panel=="launcher" && self.status.launcher.menu.is_none()
+                && self.keys.as_ref().is_some_and(|k|k.mod_name_is_active(xkb::MOD_NAME_SHIFT,xkb::STATE_MODS_EFFECTIVE))
+                && let Some((_,Action::Launch(i)))=choices.get(self.selected) => self.app_menu(*i),
             xkb::Keysym::Left | xkb::Keysym::Right | xkb::Keysym::Up | xkb::Keysym::Down if panel == "control-center" => {
                 self.selected = if wide && choices.len()<=2 {self.selected ^ usize::from(choices.len()==2)}
                     else {grid_move(self.selected, key, choices.len())};
@@ -322,7 +360,7 @@ impl Shell{
             xkb::Keysym::Left | xkb::Keysym::Right | xkb::Keysym::Up | xkb::Keysym::Down
                 if panel=="launcher" && self.settings.launcher_grid &&
                 self.surfaces.iter().any(|s|s.kind==Kind::Panel && page_size(panel,s.size)==8) &&
-                choices.iter().all(|(_,a)|matches!(a,Action::Launch(_))) => {
+                launcher::grid(&self.query,&choices) => {
                 let delta = match key { xkb::Keysym::Up => -4, xkb::Keysym::Down => 4, xkb::Keysym::Left => -1, _=>1 };
                 self.selected=self.selected.saturating_add_signed(delta).min(choices.len().saturating_sub(1));
             }
@@ -331,6 +369,7 @@ impl Shell{
             xkb::Keysym::Up|xkb::Keysym::ISO_Left_Tab=>self.selected=self.selected.checked_sub(1).unwrap_or(choices.len().saturating_sub(1)),
             xkb::Keysym::Down|xkb::Keysym::Tab=>self.selected=(self.selected+1)%choices.len().max(1),
             xkb::Keysym::Return|xkb::Keysym::KP_Enter=>if let Some((_,action))=choices.get(self.selected){self.activate(action.clone(),None)},
+            _ if panel=="launcher" && self.status.launcher.menu.is_some()=>return,
             xkb::Keysym::BackSpace if self.query.is_empty() && is_settings(panel) => self.activate(Action::Back, None),
             xkb::Keysym::BackSpace=>{self.query.pop();self.selected=0},
             _ if matches!(panel,"launcher"|"settings"|"dmenu"|"themes"|"wallpapers") && !text.chars().any(char::is_control) && self.query.len()<256=>{
@@ -548,72 +587,7 @@ pub fn draw(c:&Canvas,kind:Kind,name:&str,settings:&Settings,state:&Value,apps:&
             c.rect(0,0,c.w,c.h,22,bg);
             let per_page = page_size(panel,(c.w as u32,c.h as u32));
             if panel == "launcher" && per_page == 8 {
-                let list=rows(panel,query,apps,state,menu,status);
-                let step=per_page;
-                let first=selected/step*step;
-                let pages=list.len().div_ceil(step);
-                let bottom = settings.search_bottom;
-                let search_y = if bottom {c.h-65} else {14};
-                let top = if bottom {16} else {76};
-                let available=c.h-116;
-                let side = if settings.launcher_simple {16} else {172};
-                c.rect(16,search_y,c.w-84,46,14,tile);
-                c.symbol('\u{eb1c}',39,search_y+23,accent);
-                c.text(62,search_y+14,c.w-154,if query.is_empty() {"Search applications or type / for providers"} else {query},fg);
-                button(c.w-57,search_y+3,40,40,"×",false,Action::Close);
-                if !settings.launcher_simple {
-                    let providers=[("Applications",""),("Pinned","/pinned "),("Windows","/win "),("Calculator","/calc "),
-                        ("Emoji","/emo "),("Wallpapers","/wall "),("Settings","/settings "),("Session","/session ")];
-                    let stride = (available/8).min(48);
-                    for (i,(label,prefix)) in providers.iter().enumerate() {
-                        let active = if prefix.is_empty() {!query.starts_with('/')} else {query.starts_with(prefix.trim())};
-                        button(16,top+i as i32*stride,140,stride-5,label,active,Action::Provider(prefix));
-                    }
-                }
-                let grid = settings.launcher_grid && list.iter().all(|(_,a)|matches!(a,Action::Launch(_)));
-                if list.is_empty() {
-                    let tip=if query.starts_with("/calc") {"Enter an expression, for example 12 * (7 + 3)"}
-                        else if query.starts_with("/pinned") {"Add applications in Settings → Launcher"}
-                        else {"No matching results"};
-                    c.text(side+12,top+34,c.w-side-36,tip,muted);
-                }
-                let width=c.w-side-16;
-                for (index,(label,action)) in list.into_iter().enumerate().skip(first).take(step) {
-                    let slot=(index-first) as i32;
-                    if grid && let Action::Launch(i)=action {
-                        let x=side+slot%4*(width/4);
-                        let y=top+slot/4*(available/2);
-                        let w=width/4-6;
-                        let h=available/2-8;
-                        c.rect(x,y,w,h,16,if selected==index {accent}else{tile});
-                        let size=(w-20).min(h-48).min(64);
-                        if let Some(icon)=apps[i].icon() { c.icon(icon,x+(w-size)/2,y+(h-size-28)/2,size,1.); }
-                        c.text(x+10,y+h-34,w-20,&label,if selected==index {bg}else{fg});
-                        hits.push(Hit{x,y,w,h,action:Action::Launch(i)});
-                    } else {
-                        let stride=available/step as i32;
-                        let y=top+slot*stride;
-                        c.rect(side,y,width,stride-5,11,if selected==index {accent}else{tile});
-                        let mut inset=14;
-                        if let Action::Launch(i)=&action && let Some(icon)=apps[*i].icon() {
-                            let size=(stride-11).min(32);
-                            c.icon(icon,side+10,y+(stride-5-size)/2,size,1.);
-                            inset=size+22;
-                        }
-                        c.text(side+inset,y+(stride-23)/2,width-inset-14,&label,if selected==index {bg}else{fg});
-                        hits.push(Hit{x:side,y,w:width,h:stride-5,action});
-                    }
-                }
-                let footer = if bottom { c.h-95 } else { c.h-33 };
-                c.text(22,footer,c.w-180,"↑ ↓   Select     Enter   Open     Esc   Close",muted);
-                if pages>1 {
-                    c.text(c.w-102,footer,80,&format!("{} / {pages}",first/step+1),fg);
-                    for (x,label,delta) in [(c.w-144,"‹",-1),(c.w-48,"›",1)] {
-                        c.rect(x,footer-3,30,24,8,tile);
-                        c.text(x+10,footer,18,label,fg);
-                        hits.push(Hit{x,y:footer-3,w:30,h:24,action:Action::Page(delta)});
-                    }
-                }
+                launcher::draw(c,settings,apps,state,status,query,selected,hits,[bg,fg,muted,tile,accent]);
                 return;
             }
             if panel == "calendar" {

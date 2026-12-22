@@ -41,7 +41,7 @@ pub struct Status {
     pub section_open: bool,
     pub drag: Option<(usize,i32)>,
     pub actions: Vec<String>,
-    pub pins: Vec<String>,
+    pub launcher: super::launcher::Browser,
     pub context: Vec<(String,super::ui::Action)>,
     pub player: String,
     pub devices: [String; 3],

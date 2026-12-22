@@ -2,7 +2,7 @@
 
 Name:           paw2-de-preview
 Version:        1.1.0
-Release:        6%{?dist}
+Release:        7%{?dist}
 Summary:        Preview of the integrated Paw2 Wayland desktop
 License:        MIT AND OFL-1.1
 URL:            https://github.com/CodyWan1990/paw2
