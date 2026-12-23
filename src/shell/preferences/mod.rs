@@ -2,6 +2,7 @@
 pub(super) mod catalog;
 mod controls;
 mod keys;
+mod stage;
 mod displays;
 mod lanes;
 mod page;
@@ -152,6 +153,8 @@ pub struct Page {
     rows: Vec<Row>,
     nav: Vec<catalog::Nav>,
     outputs: Vec<Output>,
+    /// A small copy of the wallpaper, for the pictures.
+    pub wallpaper: Option<Rc<super::wallpaper::Image>>,
     /// The keyboard layouts in use.
     layouts: Vec<String>,
     page: String,
@@ -227,6 +230,9 @@ impl Page {
     fn rebuild(&mut self) {
         self.rows = catalog::rows(&self.store, &self.outputs, self.keys.as_ref());
         self.nav = catalog::navigation(&self.store);
+        for item in self.nav.iter_mut().filter(|n| n.level == 2) {
+            if let Some((_, name)) = item.page.split_once('/') { item.label = self.outputs.iter().find(|o| o.name == name).map_or(name, |o| o.title()).into(); }
+        }
         if !self.nav.iter().any(|n| n.level > 0 && n.page == self.page) { self.page = "appearance".into(); }
     }
 
@@ -637,6 +643,8 @@ impl Preferences {
         self.dirty = true;
     }
 
+    pub fn wallpaper(&mut self, image: Option<Rc<super::wallpaper::Image>>) { (self.page.wallpaper, self.dirty) = (image, true); }
+
     pub fn poll(&mut self) { self.dirty |= self.page.poll(); }
 
     pub fn paint(&mut self, pool: &mut SlotPool, settings: &Settings) -> Result<()> {
@@ -712,7 +720,9 @@ impl Shell {
     fn screens(&self) -> Vec<Output> {
         let mut all: Vec<_> = self.outputs.outputs().filter_map(|o| self.outputs.info(&o)).filter_map(|info| {
             let ((x, y), (w, h)) = (info.logical_position.unwrap_or(info.location), info.logical_size?);
-            Some(Output::new(info.name?, info.description.unwrap_or_default(), [x, y, w, h].map(i64::from), &self.snapshot))
+            let (across, down) = info.physical_size;
+            let inches = f64::from(across).hypot(f64::from(down)) / 25.4;
+            Some(Output { inches, ..Output::new(info.name?, info.description.unwrap_or_default(), [x, y, w, h].map(i64::from), &self.snapshot) })
         }).collect();
         all.sort_by(|a, b| a.name.cmp(&b.name));
         all
@@ -739,7 +749,7 @@ impl Shell {
             // On a small display the window must still fit.
             window.set_min_size(Some(bounds.map_or(MIN_SIZE, |(w, h)| (MIN_SIZE.0.min(w), MIN_SIZE.1.min(h)))));
             window.commit();
-            let mut page = Page { outputs, layouts: self.layouts(), page: "appearance".into(), ..Page::default() };
+            let mut page = Page { outputs, wallpaper: self.background.small(), layouts: self.layouts(), page: "appearance".into(), ..Page::default() };
             page.reload();
             self.preferences = Some(Preferences { window, extra, dirty: false, configured: false, focused: false, scale: 1., cursor: None, size: initial_size(bounds), pointer: None, hits: vec![], page });
         } else {
@@ -752,8 +762,7 @@ impl Shell {
         w.page.go(&page);
         w.page.asks.clear();
         if let Some(group) = group {
-            if !w.page.opened(group, false) { w.page.flip(group); }
-            w.page.jump = Some(group.into());
+            w.page.reveal(group.into(), None);
         }
     }
 
@@ -995,7 +1004,7 @@ mod tests {
         let user = of("theme.builtin='Tokyo-Night'\n[bar.default.monitor.DP-1]\nthickness=20\n[[bar.default.capsule_group]]\nid='g'\nmembers=['cpu','ram']\n[bar.default]\nend=['group:g','session']");
         let paw = crate::config::editor::Editor::sample(of("[scratchpads.notes]\ncommand=['kitty']\napp_id='notes'"));
         let settings = Settings::from_values(&user).unwrap();
-        let outputs = ["DP-1", "DP-2"].iter().enumerate().map(|(i, name)| Output { now: None, about: String::new(), name: name.to_string(), area: [1920 * i as i64, 0, 1920, 1080], modes: vec![([1920, 1080], 60.)] }).collect();
+        let outputs = ["DP-1", "DP-2"].iter().enumerate().map(|(i, name)| Output { now: None, inches: 0., maker: String::new(), model: String::new(), name: name.to_string(), area: [1920 * i as i64, 0, 1920, 1080], modes: vec![([1920, 1080], 60.)] }).collect();
         let mut page = Page { store: Store::new(of(""), user, Some(paw)), outputs, keys: Some(crate::config::shortcuts::Editor::preview()), page: "appearance".into(), ..Page::default() };
         page.rebuild();
         (page, settings)
@@ -1145,5 +1154,25 @@ mod tests {
         page.run(Act::Layer("Super+Shift".into()));
         let (_, other) = find(&page, None).unwrap();
         assert!(page.keys.as_ref().unwrap().rows[other.unwrap()].keys.iter().any(|k| k.contains("Shift")));
+    }
+
+    #[test]
+    fn pictures_show_real_settings_and_change_them() {
+        let (mut page, settings) = page();
+        for name in page.nav.iter().filter(|n| n.level == 1).map(|n| n.page.clone()).collect::<Vec<_>>() {
+            page.go(&name);
+            for tile in stage::tiles(name.split(':').next().unwrap()) {
+                let path = store::resolve(tile, &catalog::root(&name));
+                assert!(page.rows.iter().any(|r| r.page == name && r.path == path), "{name}: {tile}");
+            }
+        }
+        let sets = |page: &Page, key: &str, value: &str| draw(page, &settings, (1540, 900)).iter().any(|h| matches!(&h.action,
+            Action::Settings(Act::Set(all)) if all.iter().any(|(path, v)| path.join(".") == key && v.as_ref().map(store::text).as_deref() == Some(value))));
+        for (name, key, value) in [("bar:default", "bar.default.position", "left"), ("bar:default/DP-1", "bar.default.monitor.DP-1.position", "bottom"), ("dock", "dock.position", "right"),
+            ("launcher", "shell.panel.launcher_position", "bottom_left"), ("panels", "shell.panel.control_center_placement", "floating"), ("notifications", "notification.position", "bottom_right"),
+            ("notifications", "osd.position", "center_left"), ("rougarou", "rougarou.layout.default", "monocle"), ("screenshot", "shell.screenshot.ask_action", "false")] {
+            page.go(name);
+            assert!(sets(&page, key, value), "{name}: {key}");
+        }
     }
 }

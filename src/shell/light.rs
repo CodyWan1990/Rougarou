@@ -68,7 +68,8 @@ fn solar(day: i32, offset: i32, lat: f64, lon: f64) -> (i32, i32) {
     (normalize(noon-delta),normalize(noon+delta))
 }
 
-fn times(s: &Settings) -> Option<(i32,i32,i32)> {
+/// The minute of the day it is now, and those of sunrise and sunset, if they are known.
+pub fn times(s: &Settings) -> Option<(i32,i32,i32)> {
     let mut local = unsafe { std::mem::zeroed() };
     let now = unsafe { libc::time(std::ptr::null_mut()) };
     if unsafe { libc::localtime_r(&now, &mut local) }.is_null() { return None; }

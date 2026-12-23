@@ -170,18 +170,22 @@ impl Page {
             let mapped = self.page == keys::PAGE;
             for group in sections.iter().filter(|_| !mapped).flat_map(|s| &s.2) {
                 let id = key(group[0]);
-                let label = catalog::group(&group[0].group);
-                let line = v.c.line(v.font(FONT_CAPTION, 400), &label, None);
-                let wide = line.w + 2. * SPACE_MD;
-                if left > inset && left + wide > x + w - SPACE_LG { (left, y) = (inset, y + TALL + SPACE_XS); }
-                let rect = [left, y, wide, TALL];
-                let (fill, ink) = v.colors(if open.contains(&id) { Variant::Primary } else { Variant::Default }, v.over(rect), false);
-                v.c.fill(rect, [settings.radius(6.); 4], fill);
-                v.c.write(&line, left + SPACE_MD, y + (TALL - line.h) / 2., ink);
+                let label = self.named(&group[0].group);
+                let line = v.c.line(v.font(FONT_CAPTION, 700), &label, None);
+                let wide = line.w + FONT_BODY + SPACE_XS + 2. * SPACE_MD;
+                if left > inset && left + wide > x + w - SPACE_LG { (left, y) = (inset, y + SMALL + SPACE_XS); }
+                let rect = [left, y, wide, SMALL];
+                let (on, accent) = (open.contains(&id), settings.role("primary"));
+                let round = [settings.radius(SMALL / 2.); 4];
+                if on || v.over(rect) { v.c.fill(rect, round, style::alpha(accent, if on { 0.2 } else { 0.08 })); }
+                v.c.border(rect, round, 1., if on { style::alpha(accent, 0.7) } else { style::alpha(settings.role("outline"), 0.5) });
+                let ink = if on { accent } else { settings.role("on_surface") };
+                v.c.glyph(style::glyph(keys::emblem(&group[0].group).unwrap_or("settings")), FONT_BODY, left + SPACE_MD + FONT_BODY / 2., y + SMALL / 2., ink);
+                v.c.write(&line, left + SPACE_MD + FONT_BODY + SPACE_XS, y + (SMALL - line.h) / 2., ink);
                 v.hits.push(bar::hit(rect, act(Act::Group(id, true))));
                 left += wide + SPACE_XS;
             }
-            if !mapped { y += TALL + SPACE_SM; }
+            if !mapped { y += SMALL + SPACE_SM; }
         }
         if rows.is_empty() {
             let middle = y + (bottom - y) / 2.;
@@ -210,6 +214,7 @@ impl Page {
             }
             y += SPACE_LG;
             if !self.searching() && self.page == "rougarou-displays" && !self.outputs.is_empty() { y = self.arrangement(v, x, y, w) + SPACE_SM; }
+            if !self.searching() { y = self.stage(v, x, y, w); }
             if !self.searching() && self.page == keys::PAGE { y = self.keyboard(v, x, y, w) + SPACE_LG; }
             for (i, (_, _, groups)) in sections.iter().enumerate() {
                 if i > 0 || self.searching() {
@@ -252,7 +257,7 @@ impl Page {
                     c.write(&count, end, at + (line - count.h) / 2., settings.role("on_surface_variant"));
                 }
             }
-            v.text(&catalog::group(&rows[0].group), (FONT_TITLE, 700), from, at + line / 2., end - from - SPACE_SM, ink);
+            v.text(&self.named(&rows[0].group), (FONT_TITLE, 700), from, at + line / 2., end - from - SPACE_SM, ink);
             if !self.searching() {
                 v.c.glyph(style::glyph(if open { "chevron-up" } else { "chevron-down" }), FONT_BODY, left + room - FONT_BODY / 2., at + line / 2., ink);
                 v.hits.push(bar::hit(head, act(Act::Group(id.into(), false))));
@@ -289,6 +294,12 @@ impl Page {
         })
     }
 
+    /// The heading of a group. A display goes by the name it advertises.
+    fn named(&self, group: &str) -> String {
+        let shown = group.strip_prefix("rougarou-output:").and_then(|name| self.outputs.iter().find(|o| o.name == name)).filter(|o| !o.model.is_empty());
+        shown.map_or_else(|| catalog::group(group), |o| format!("{}  ·  {}", o.model, o.name))
+    }
+
     /// A small label with a tint. Returns its width.
     pub fn badge(&self, v: &View, key: &str, role: &str, strength: f64, x: f64, middle: f64) -> f64 {
         let ink = v.settings.role(role);
@@ -321,10 +332,11 @@ impl Page {
         let settings = v.settings;
         let size = self.size(v, row);
         let changed = self.changed(row);
-        let reset = tr("settings.actions.reset");
-        let badge = v.c.line(v.font(FONT_CAPTION, 700), tr("settings.badges.override"), None).w + 2. * SPACE_XS;
-        let undo = v.button_width("", reset);
-        let tools = size.map_or(0., |s| s.0) + if changed { badge + undo + SPACE_SM + if size.is_some() { SPACE_SM } else { 0. } } else { 0. };
+        let id = row.path.join(".");
+        let sure = changed && self.confirm.as_ref() == Some(&id);
+        let reset = if sure { tr("settings.actions.reset") } else { "" };
+        let undo = if sure { v.button_width("arrow-back-up", reset) } else { SMALL };
+        let tools = size.map_or(0., |s| s.0) + if changed { undo + if size.is_some() { SPACE_SM } else { 0. } } else { 0. };
         let room = w - tools - if tools > 0. { SPACE_XS } else { 0. };
         let title = v.height(FONT_BODY);
         // Without room for words, a note keeps to one line.
@@ -342,12 +354,12 @@ impl Page {
         if let Some(note) = note { v.c.write(&note, x, top + title + SPACE_XS, settings.role("on_surface_variant")); }
         // Above a control that fills the width, the tools sit at the top.
         let centre = y + 2. + if size.is_some() { tall } else { SMALL } / 2.;
-        let mut at = x + (w - tools).max(SPACE_XS);
+        let at = x + (w - tools).max(SPACE_XS);
         if changed {
-            at += self.badge(v, "settings.badges.override", "primary", 0.15, at, centre) + SPACE_SM;
+            v.c.fill([x - 9., middle - 2.5, 5., 5.], [2.5; 4], settings.role("primary"));
             let also = match &row.control { Control::Range { high, .. } => Some(high.clone()), Control::AutoHide => { let mut p = row.path.clone(); if let Some(l) = p.last_mut() { *l = "smart_auto_hide".into(); } Some(p) } _ => None };
             let changes = std::iter::once(row.path.clone()).chain(also).map(|p| (p, None)).collect();
-            self.sure(v, [at, centre - SMALL / 2., undo, SMALL], reset, &row.path, Act::Set(changes));
+            v.tool([at, centre - SMALL / 2., undo, SMALL], "arrow-back-up", FONT_BODY, reset, if sure { Variant::Destructive } else { Variant::Ghost }, Some(act(Act::Confirm(id, Rc::new(Act::Set(changes))))));
         }
         if let Some((wide, high)) = size {
             self.control(v, row, [x + (w - wide).max(tools - wide + SPACE_XS), centre - high / 2., wide, high]);

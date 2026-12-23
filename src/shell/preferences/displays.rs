@@ -2,7 +2,7 @@
 use super::super::{bar, draw::Rect, style::{self, *}, view::{Variant, View}};
 use super::{Act, Grab, Page, catalog::{Output, tr}, controls::{SMALL, act}, store::{number, text as store_text, trimmed}};
 
-const HEIGHT: f64 = 232.;
+const HEIGHT: f64 = 300.;
 const PAD: f64 = 28.;
 /// How near an edge must come to stick, in pixels on screen.
 const SNAP: f64 = 16.;
@@ -37,20 +37,16 @@ impl Page {
         let any = (0..areas.len()).any(clash);
         let several = areas.len() > 1;
         let (head, foot) = (v.height(FONT_TITLE), if several { SMALL } else { v.height(FONT_CAPTION) });
-        let tall = 2. * INSET + head + foot + HEIGHT + 2. * SPACE_SM;
+        let tall = 2. * INSET + head + SMALL + foot + HEIGHT + 3. * SPACE_SM;
         v.card([x, y, w, tall], 0.4);
         let chosen = self.chosen.as_ref().and_then(|name| self.outputs.iter().position(|o| o.name == *name)).unwrap_or(0);
-        let [ax, ay, aw, ah] = areas[chosen];
-        let summary = [("name", self.outputs[chosen].name.clone()), ("width", aw.to_string()), ("height", ah.to_string()), ("x", ax.to_string()), ("y", ay.to_string())]
-            .into_iter().fold(text("selected-summary"), |text, (key, value)| text.replace(&format!("{{{key}}}"), &value));
-        let line = v.c.line(v.font(FONT_CAPTION, 400), &summary, Some(room / 2.));
-        v.c.write(&line, left + room - line.w, y + INSET + (head - line.h) / 2., settings.role("on_surface_variant"));
         v.text(&text("title"), (FONT_TITLE, 700), left, y + INSET + head / 2., room / 2., settings.role("on_surface"));
         let canvas = [left, y + INSET + head + SPACE_SM, room, HEIGHT];
         let round = [settings.radius(9.); 4];
         v.c.fill(canvas, round, style::alpha(settings.role("surface"), 0.85));
         v.c.border(canvas, round, 1., style::alpha(settings.role("outline"), 0.35));
-        let bottom = canvas[1] + HEIGHT + SPACE_SM;
+        self.facts(v, &self.outputs[chosen], left, canvas[1] + HEIGHT + SPACE_SM, room);
+        let bottom = canvas[1] + HEIGHT + SMALL + 2. * SPACE_SM;
         let mut right = left + room;
         if several {
             let moved = !self.moved.is_empty();
@@ -69,7 +65,7 @@ impl Page {
         // Everything fits, with some air to drag into.
         let edge = |i: usize, far: bool| { let all = areas.iter().map(|a| a[i] + if far { a[i + 2] } else { 0 }); if far { all.max() } else { all.min() }.unwrap_or(0) as f64 };
         let (wide, high) = ((edge(0, true) - edge(0, false)).max(640.), (edge(1, true) - edge(1, false)).max(640.));
-        let fit = ((room - 2. * PAD) / wide).min((HEIGHT - 2. * PAD) / high) * if areas.len() == 1 { 0.72 } else { 0.68 };
+        let fit = ((room - 2. * PAD) / wide).min((HEIGHT - 2. * PAD) / high) * if areas.len() == 1 { 0.8 } else { 0.86 };
         let factor = self.drag.as_ref().and_then(|d| d.grab.display.as_ref()).map_or(fit, |d| d.2);
         let centre = self.drag.as_ref().and_then(|d| d.grab.display.as_ref()).map_or(((edge(0, true) + edge(0, false)) / 2., (edge(1, true) + edge(1, false)) / 2.), |d| d.3);
         let mut tiles = vec![];
@@ -81,33 +77,38 @@ impl Page {
         v.c.clip(canvas, [0.; 4], || for (i, output, area, at) in &tiles {
             let dragged = self.drag.as_ref().and_then(|d| d.grab.display.as_ref()).is_some_and(|d| d.0 == output.name);
             let chosen = *i == chosen;
-            let round = [settings.radius(6.); 4];
             let role = |name, alpha| style::alpha(settings.role(name), alpha);
-            let (fill, edge, wide) = match () {
-                _ if clash(*i) => (role("error", 0.24), role("error", 1.), 2.),
-                _ if dragged => (role("primary", 0.28), role("primary", 1.), 2.),
-                _ if chosen => (role("primary", 0.2), role("primary", 1.), 2.),
-                _ if v.over(*at) => (role("hover", 0.75), role("outline", 1.), 1.),
-                _ => (role("surface_variant", 0.85), role("outline", 0.65), 1.),
+            let (edge, wide) = match () {
+                _ if clash(*i) => (role("error", 1.), 3.),
+                _ if dragged || chosen => (role("primary", 1.), 2.5),
+                _ if v.over(*at) => (role("on_surface", 0.8), 1.5),
+                _ => (role("outline", 0.9), 1.),
             };
-            v.c.fill(*at, round, fill);
-            v.c.border(*at, round, wide, edge);
+            // A monitor from the front, showing the wallpaper.
+            v.c.shadow(*at, [9.; 4], if dragged { 22. } else { 12. }, (0., if dragged { 9. } else { 4. }), style::alpha(settings.role("shadow"), 0.55));
+            v.c.fill(*at, [9.; 4], 0xff10_1116);
+            let screen = [at[0] + 6., at[1] + 6., at[2] - 12., at[3] - 12.];
+            self.scenery(v, screen, 4.);
+            v.c.fill(screen, [4.; 4], if clash(*i) { role("error", 0.5) } else { role("surface", if chosen || dragged { 0.1 } else { 0.4 }) });
+            v.c.border(*at, [9.; 4], wide, edge);
             let own = |key: &str| self.store.get(&["rougarou".into(), "monitors".into(), output.name.clone(), key.into()]);
-            let first = own("focus_at_startup").and_then(|f| f.as_bool()).unwrap_or(false);
             let ([mw, mh], hz) = output.now.unwrap_or(([area[2], area[3]], 0.));
             let mut mode = format!("{mw} × {mh}");
-            if hz > 0. { mode += &format!(" · {} Hz", trimmed((hz * 100.).round() / 100.)); }
-            if let Some(scale) = own("scale").as_ref().and_then(number).filter(|s| (s - 1.).abs() >= 0.005) { mode += &format!(" · {}×", trimmed((scale * 100.).round() / 100.)); }
-            if let Some(turn) = own("transform").as_ref().map(store_text).filter(|t| t != "normal") { mode += &format!(" · {turn}"); }
-            let mut lines = vec![((FONT_CAPTION, 700), if first { text("primary-tag").replace("{name}", &output.name) } else { output.name.clone() }, "on_surface")];
-            if at[3] >= 52. { lines.push(((FONT_MINI, 400), mode, "on_surface_variant")); }
-            if at[3] >= 72. { lines.push(((FONT_MINI, 400), format!("{}, {}", area[0], area[1]), "on_surface_variant")); }
-            let lines: Vec<_> = lines.into_iter().map(|((size, weight), text, ink)| (v.c.line(v.font(size, weight), &text, Some(at[2] - SPACE_SM)), ink)).collect();
-            let mut top = at[1] + (at[3] - lines.iter().map(|(l, _)| l.h).sum::<f64>() - 2. * (lines.len() - 1) as f64) / 2.;
+            if hz > 0. { mode += &format!(" · {} Hz", trimmed(hz.round())); }
+            let mut lines = vec![((FONT_TITLE, 700), output.title().to_string(), "on_surface")];
+            if at[3] >= 76. && !output.model.is_empty() { lines.push(((FONT_MINI, 700), output.name.clone(), "primary")); }
+            if at[3] >= 96. { lines.push(((FONT_MINI, 400), mode, "on_surface_variant")); }
+            let lines: Vec<_> = lines.into_iter().map(|((size, weight), text, ink)| (v.c.line(v.font(size, weight), &text, Some(at[2] - 2. * SPACE_LG)), ink)).collect();
+            let high = lines.iter().map(|(l, _)| l.h).sum::<f64>() + 2. * (lines.len() - 1) as f64;
+            let across = lines.iter().map(|(l, _)| l.w).fold(0., f64::max) + 2. * SPACE_MD;
+            let mut top = at[1] + (at[3] - high) / 2.;
+            // Words stay readable on any wallpaper.
+            v.c.fill([at[0] + (at[2] - across) / 2., top - SPACE_XS, across, high + 2. * SPACE_XS], [settings.radius(8.); 4], role("surface", 0.86));
             for (line, ink) in lines {
                 v.c.write(&line, at[0] + (at[2] - line.w) / 2., top, settings.role(ink));
                 top += line.h + 2.;
             }
+            if own("focus_at_startup").and_then(|f| f.as_bool()).unwrap_or(false) { v.c.glyph(style::glyph("star"), 14., at[0] + 18., at[1] + 18., role("primary", 1.)); }
         });
         for (_, output, _, at) in tiles.iter().rev() {
             let to = [at[0].max(canvas[0]), at[1].max(canvas[1])];
@@ -119,6 +120,30 @@ impl Page {
             }
         }
         y + tall
+    }
+
+    /// What there is to know about a display, in a row of labels.
+    fn facts(&self, v: &mut View, output: &Output, x: f64, y: f64, w: f64) {
+        let settings = v.settings;
+        let own = |key: &str| self.store.get(&["rougarou".into(), "monitors".into(), output.name.clone(), key.into()]);
+        let [px, py, ..] = self.standing(output);
+        let mut all = vec![("device-desktop", [output.maker.as_str(), output.title()].join(" ").trim().to_string()), ("plug", output.name.clone())];
+        if output.inches >= 1. { all.push(("ruler-2", format!("{}″", output.inches.round()))); }
+        if let Some(([w, h], hz)) = output.now { all.extend([("aspect-ratio", format!("{w} × {h}")), ("refresh", format!("{} Hz", trimmed(hz.round())))]); }
+        if let Some(scale) = own("scale").as_ref().and_then(number) { all.push(("zoom-in", format!("{}×", trimmed((scale * 100.).round() / 100.)))); }
+        if let Some(turn) = own("transform").as_ref().map(store_text).filter(|t| t != "normal") { all.push(("rotate", turn)); }
+        all.push(("map-pin", format!("{px}, {py}")));
+        let mut left = x;
+        for (i, (glyph, words)) in all.into_iter().enumerate() {
+            let line = v.c.line(v.font(FONT_CAPTION, if i == 0 { 700 } else { 400 }), &words, None);
+            let wide = line.w + FONT_BODY + SPACE_XS + 2. * SPACE_SM;
+            if left + wide > x + w { break; }
+            let accent = settings.role("primary");
+            v.c.fill([left, y, wide, SMALL], [settings.radius(SMALL / 2.); 4], style::alpha(if i == 0 { accent } else { settings.role("surface") }, if i == 0 { 0.2 } else { 0.6 }));
+            v.c.glyph(style::glyph(glyph), FONT_BODY, left + SPACE_SM + FONT_BODY / 2., y + SMALL / 2., accent);
+            v.c.write(&line, left + SPACE_SM + FONT_BODY + SPACE_XS, y + (SMALL - line.h) / 2., settings.role("on_surface"));
+            left += wide + SPACE_XS;
+        }
     }
 
     /// Follows the pointer with a display.

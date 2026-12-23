@@ -156,6 +156,14 @@ impl Background {
         changed
     }
 
+    /// A copy small enough for the pictures in Settings.
+    pub fn small(&self) -> Option<std::rc::Rc<Image>> {
+        const WIDE: f64 = 1000.;
+        let image = self.current.as_ref()?;
+        let high = WIDE * f64::from(image.h) / f64::from(image.w.max(1));
+        shrink(image, WIDE, high).map(std::rc::Rc::new)
+    }
+
     pub fn card(&self,c:&Canvas,rect:draw::Rect) {
         let [x,y,w,h]=rect.map(|n|n.round() as i32);
         if let Some(image)=&self.current { c.image_area(image,x,y,w,h,0,1.); }

@@ -281,7 +281,7 @@ pub fn rows(store: &Store, outputs: &[Output], keys: Option<&shortcuts::Editor>)
                 }
             }
             ("wallpaper", "monitors") => for output in outputs {
-                for line in lines { rows.push(row(line, section, section, group, &["wallpaper".into(), "monitor".into(), output.name.clone()], &output.name)); }
+                for line in lines { rows.push(row(line, section, section, group, &["wallpaper".into(), "monitor".into(), output.name.clone()], output.title())); }
             },
             _ => {
                 if *section == "shell-shortcuts" && let Some(keys) = keys { shortcut_rows(keys, &mut rows); }
@@ -339,8 +339,11 @@ fn shortcut_rows(keys: &shortcuts::Editor, rows: &mut Vec<Row>) {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Output {
     pub name: String,
-    /// Its maker and model.
-    pub about: String,
+    /// What it says of itself, if anything.
+    pub maker: String,
+    pub model: String,
+    /// Its diagonal, or zero.
+    pub inches: f64,
     /// Position and size in logical pixels.
     pub area: [i64; 4],
     /// Width, height and refresh rate of what it can show.
@@ -357,8 +360,30 @@ impl Output {
         let all = || entry.and_then(|o| o["modes"].as_array()).into_iter().flatten();
         let mut modes: Vec<_> = all().filter_map(mode).collect();
         modes.dedup();
-        Self { name, about, area, modes, now: all().find(|m| m["current"] == true).and_then(mode) }
+        let (maker, model) = advertised(&about, &name);
+        Self { name, maker, model, inches: 0., area, modes, now: all().find(|m| m["current"] == true).and_then(mode) }
     }
+
+    /// What to call it: its model, or else the port it is on.
+    pub fn title(&self) -> &str { if self.model.is_empty() { &self.name } else { &self.model } }
+}
+
+/// The maker and model in "GIGA-BYTE TECHNOLOGY CO., LTD. - M27Q P - DP-2".
+fn advertised(about: &str, name: &str) -> (String, String) {
+    const FIRM: [&str; 12] = ["technology", "technologies", "electronics", "electric", "computer", "display", "co", "ltd", "inc", "corp", "corporation", "company"];
+    let known = |text: &str| Some(text.trim()).filter(|t| !t.is_empty() && !t.eq_ignore_ascii_case("unknown") && !t.starts_with("PNP(")).unwrap_or_default().to_string();
+    let Some((maker, model)) = about.strip_suffix(name).and_then(|rest| rest.strip_suffix(" - ")).and_then(|rest| rest.split_once(" - ")) else { return Default::default() };
+    let words: Vec<_> = maker.split_whitespace().enumerate().take_while(|(i, word)| *i == 0 || !FIRM.contains(&word.trim_matches(['.', ',']).to_lowercase().as_str())).map(|(_, word)| word.trim_end_matches(',')).collect();
+    (known(&words.join(" ")), known(model))
+}
+
+#[test]
+fn displays_go_by_the_name_they_advertise() {
+    let of = |about: &str| { let o = Output::new("DP-2".into(), about.into(), [0; 4], &serde_json::Value::Null); (o.title().to_string(), o.maker) };
+    assert_eq!(of("GIGA-BYTE TECHNOLOGY CO., LTD. - M27Q P - DP-2"), ("M27Q P".into(), "GIGA-BYTE".into()));
+    assert_eq!(of("LG Electronics - LG - HDR 4K - DP-2"), ("LG - HDR 4K".into(), "LG".into()));
+    assert_eq!(of("Unknown - Unknown - DP-2"), ("DP-2".into(), String::new()));
+    assert_eq!(of(""), ("DP-2".into(), String::new()));
 }
 
 fn display_rows(outputs: &[Output], rows: &mut Vec<Row>) {
@@ -530,7 +555,7 @@ pub fn source(name: &str, settings: &settings::Settings, outputs: &[Output]) -> 
         "cursors" => plain(themes("icons", &["cursors"])),
         "icons" => plain(themes("icons", &["index.theme"])),
         "gtk" => plain(themes("themes", &["gtk-3.0", "gtk-4.0"])),
-        "outputs" => outputs.iter().map(|o| (o.name.clone(), if o.about.is_empty() { o.name.clone() } else { format!("{} ({})", o.name, o.about) }, vec![])).collect(),
+        "outputs" => outputs.iter().map(|o| (o.name.clone(), if o.model.is_empty() { o.name.clone() } else { format!("{} ({})", o.model, o.name) }, vec![])).collect(),
         "layouts" => known("settings.schema.rougarou.layout.names", &["scrolling", "dwindle", "master_stack", "monocle"]),
         "shortcuts" => {
             let mut all = known("control-center.shortcuts", &["wifi", "bluetooth", "nightlight", "notification", "dark_mode", "caffeine", "audio", "mic_mute", "power_profile", "media",

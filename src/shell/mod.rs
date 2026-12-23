@@ -323,6 +323,7 @@ fn run()->Result<()>{
         let room = state.outputs.outputs().filter_map(|o| state.outputs.info(&o)).map(|info| wallpaper::room(&info)).fold((0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)));
         if state.background.update(path,room,state.settings.animations && state.settings.transition_ms > 0) {
             for s in &mut state.surfaces { if s.kind == Kind::Background { s.dirty = true; } }
+            if let Some(w) = &mut state.preferences { w.wallpaper(state.background.small()); }
         }
         state.paint()?;
         state.paint_popups()?;

@@ -85,7 +85,27 @@ fn key_shape(v: &View, [x, y, w, h]: Rect, look: &Look) -> Rect {
 
 /// The icon of a group of shortcuts.
 pub fn emblem(group: &str) -> Option<&'static str> {
-    if group == "panel-keys" { return Some("keyboard"); }
+    if let Some(glyph) = match group.split(':').next().unwrap_or(group) {
+        "panel-keys" => Some("keyboard"),
+        "theme" => Some("palette"), "interface" => Some("typography"), "borders" => Some("border-outer"), "motion" => Some("player-play"),
+        "desktop-theme" => Some("brush"), "accessibility" => Some("accessible"), "built-in" | "providers" => Some("apps"),
+        "windows" => Some("app-window"), "shadows" | "shape" => Some("shadow"), "blur" => Some("blur"), "transparency" => Some("droplet"),
+        "panel-surfaces" | "layout" | "desktop" => Some("layout-dashboard"), "general" | "behavior" => Some("adjustments"), "directories" => Some("folder"),
+        "monitors" | "display" | "rougarou-output" => Some("device-desktop"), "transition" | "effects" => Some("sparkles"), "automation" => Some("refresh"), "picker" => Some("photo"),
+        "focus-styling" => Some("focus-2"), "pinned-apps" => Some("pin"), "clipboard" => Some("clipboard"), "navigation" => Some("compass"), "home" => Some("home"),
+        "widgets" | "widget-list" => Some("layout-grid"), "screen-corners" => Some("border-radius"), "hot-corners" => Some("pointer"), "capsules" => Some("capsule-horizontal"),
+        "dead-zone" => Some("square-off"), "network" => Some("network"), "authentication" => Some("key"), "lock-screen" => Some("lock"), "privacy" => Some("eye-off"),
+        "screenshot-capture" => Some("camera"), "screenshot-annotation" => Some("pencil"), "screenshot-output" => Some("download"), "launcher" => Some("rocket"),
+        "osd" | "toasts" => Some("message-circle"), "kinds" => Some("list-check"), "history" | "screen-time" => Some("history"), "filtering" => Some("filter"),
+        "profile" => Some("user"), "formats" => Some("clock"), "monitor" => Some("activity"), "monitor-polling" => Some("refresh"), "monitor-thresholds" => Some("gauge"),
+        "location" => Some("map-pin"), "weather" => Some("cloud"), "calendar-reminders" => Some("bell"), "calendar-accounts" => Some("users"),
+        "audio" => Some("volume"), "media" => Some("music"), "session-panel" | "power" => Some("power"), "idle" => Some("moon"), "battery" => Some("battery"),
+        "brightness" => Some("sun"), "night-light" => Some("moon"), "lifecycle" => Some("player-play"),
+        "rougarou-tiling" => Some("layout-grid"), "rougarou-tiling-scrolling" => Some("arrows-horizontal"), "rougarou-tiling-master-stack" => Some("layout-sidebar"),
+        "rougarou-tiling-dwindle" => Some("layout-dashboard"), "rougarou-tiling-monocle" => Some("square"), "rougarou-overview" => Some("grid-dots"),
+        "rougarou-input" => Some("mouse"), "window-switcher" => Some("switch-horizontal"), "rougarou-scratchpads" | "rougarou-scratchpad" => Some("notes"),
+        _ => None,
+    } { return Some(glyph); }
     Some(match group.strip_prefix("rougarou-keys-").or_else(|| group.strip_prefix("shell-keys-"))? {
         "focus" => "arrows-move", "windows" => "app-window", "layout" => "layout-dashboard", "sizing" => "arrows-horizontal",
         "workspaces" => "stack-2", "monitors" => "device-desktop", "tabs" => "folders", "commands" => "terminal-2", "file" => "file-text",
@@ -404,7 +424,7 @@ pub fn numbered(title: &str) -> Option<(&str, &str)> { title.rsplit_once(' ').fi
 #[test]
 fn keys_and_groups_have_their_icons_and_modifiers_one_order() {
     assert!(ICONS.iter().all(|(_, glyph, _)| glyph.is_empty() || style::glyph(glyph) != style::glyph("no-such-glyph")));
-    for row in super::catalog::rows(&Default::default(), &[], Some(&crate::config::shortcuts::Editor::preview())).iter().filter(|r| r.page == PAGE && r.group.contains("-keys-")) {
+    for row in super::catalog::rows(&Default::default(), &[], Some(&crate::config::shortcuts::Editor::preview())).iter().filter(|r| !r.group.is_empty()) {
         assert!(emblem(&row.group).is_some_and(|glyph| style::glyph(glyph) != style::glyph("no-such-glyph")), "{}", row.group);
     }
     assert_eq!((split("Shift+Super+h"), split("Control+Mod4+plus"), split("Print")), (("Super+Shift".into(), "h"), ("Super+Ctrl".into(), "plus"), (String::new(), "Print")));
