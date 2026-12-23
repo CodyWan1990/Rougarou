@@ -145,7 +145,7 @@ pub fn load(name: &str, id: &str) -> Option<Icon> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shell::{draw::Canvas, settings};
+    use crate::shell::draw::Canvas;
 
     #[test]
     fn themes_come_before_their_parents_and_drawings_before_pictures() {
@@ -166,7 +166,9 @@ mod tests {
     fn absolute_svg_and_missing_icon() {
         assert!(find("../bad", &[], &[]).is_none());
         assert!(load("invalid/icon", "invalid/icon").is_none());
-        let name = settings::asset("rougarou.svg");
+        let dir = crate::dirs::Tree::new("svg");
+        let name = dir.join("a.svg");
+        std::fs::write(&name, "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><rect width='8' height='8'/></svg>").unwrap();
         let icon = load(name.to_str().unwrap(), "").unwrap();
         let mut pixels = vec![0; 64 * 64 * 4];
         Canvas::paint(&mut pixels, 64, 64, 1, |canvas| {

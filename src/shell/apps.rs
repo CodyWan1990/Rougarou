@@ -62,7 +62,7 @@ impl Drop for App {
 impl App {
     pub fn icon(&self) -> Option<&Icon> {
         self.icon.get_or_init(|| {
-            if self.info.is_null() { return Icon::load(&super::settings::asset("rougarou.svg")); }
+            if self.info.is_null() { return Icon::load(&super::settings::asset("rougarou.png")); }
             icons::load(&self.icon_name, &self.id)
         }).as_ref()
     }
@@ -197,7 +197,7 @@ impl App {
             name: id.to_owned(),
             id: id.to_owned(),
             path:format!("/apps/{id}.desktop"), category:None, subtitle:String::new(), icon_name:String::new(),
-            icon: OnceCell::from(Icon::load(&super::settings::asset("rougarou.svg"))), packaged: OnceCell::new(),
+            icon: OnceCell::from(Icon::load(&super::settings::asset("rougarou.png"))), packaged: OnceCell::new(),
         }
     }
 }

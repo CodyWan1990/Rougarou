@@ -56,7 +56,7 @@ fn renamed(text: &str) -> String {
         ("\"paw2-shell\"", "\"rougarou\""), ("'paw2-shell'", "'rougarou'"), ("bin/paw2-shell", "bin/rougarou"), ("paw2-shell msg", "rougarou msg"),
         ("\"paw-MAX\"", "\"rougarou\""), ("'paw-MAX'", "'rougarou'"), ("/paw-MAX", "/rougarou"), ("paw-MAX msg", "rougarou msg"),
         ("paw2_layout", "rougarou_layout"), ("paw2-layout", "rougarou-layout"), ("paw2-overview", "rougarou-overview"),
-        ("paw2-displays", "rougarou-displays"), ("paw2-shortcuts", "rougarou-shortcuts"), ("\"paw2.svg\"", "\"rougarou.svg\""), ("__paw2_numbered_", "__rougarou_numbered_"),
+        ("paw2-displays", "rougarou-displays"), ("paw2-shortcuts", "rougarou-shortcuts"), ("\"paw2.svg\"", "\"rougarou.png\""), ("__paw2_numbered_", "__rougarou_numbered_"),
     ] { text = text.replace(old, new); }
     text
 }

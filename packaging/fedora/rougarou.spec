@@ -68,6 +68,6 @@ sh packaging/install.sh "%{buildroot}"
 %{_datadir}/wayland-sessions/rougarou.desktop
 %{_datadir}/xdg-desktop-portal/rougarou-portals.conf
 %{_userunitdir}/rougarou-session.target
-%{_datadir}/icons/hicolor/scalable/apps/rougarou.svg
+%{_datadir}/icons/hicolor/*/apps/rougarou.png
 %{_datadir}/doc/rougarou/
 %{_datadir}/licenses/rougarou/

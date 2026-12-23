@@ -408,7 +408,7 @@ date = { type = "clock", format = "{:%a %d %b}" }
 active_window = { type = "active_window", max_length = 260, min_length = 80, icon_size = 14 }
 media = { type = "media", max_length = 220, min_length = 80, art_size = 16, hide_when_no_media = true }
 clock = { type = "clock", format = "{:%h %d, %Y. %H:%M %p}", style = "underline" }
-control-center = { type = "control-center", custom_image = "rougarou.svg", scale = 1.5, style = "none" }
+control-center = { type = "control-center", custom_image = "rougarou.png", scale = 1.5, style = "none" }
 launcher = { type = "launcher", style = "capsule" }
 rougarou_layout = { type = "rougarou_layout", style = "capsule" }
 workspaces = { type = "workspaces", style = "underline", underline_width = 1.5, scale = 1.2, focused_output_only = true }

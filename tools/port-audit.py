@@ -36,10 +36,10 @@ for path in (source / "assets").rglob("*"):
     if path.is_file():
         name = str(path.relative_to(source / "assets"))
         copy = project / "assets/shell" / plain(name)
-        # The settings entry was rewritten for this desktop.
-        if name.endswith(".desktop"):
+        # The settings entry, icon and default wallpaper are this desktop's own.
+        if name.endswith(".desktop") or name in ("paw2.svg", "paw2-default-bg.png"):
             continue
-        if not copy.is_file() or copy.read_bytes() != renamed(name, path.read_bytes()):
+        if not copy.is_file() or copy.read_bytes() != renamed(name, path.read_bytes()).replace(b"rougarou.svg", b"rougarou.png"):
             raise SystemExit(f"Asset differs: {path.name}")
 schema = (source / "src/cli/schema_msg.h").read_text()
 commands = {plain(name) for name in re.findall(r'Command\s+\w+\{\s*"([\w-]+)"', schema)}

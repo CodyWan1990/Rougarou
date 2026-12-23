@@ -181,17 +181,22 @@ pub fn export(full: bool) -> super::Result<String> {
     Ok(toml::to_string_pretty(&doc)?)
 }
 
+/// What a new installation looks like, together with the default wallpaper.
+pub const DEFAULT_PALETTE: &str = "Tokyo-Night";
+
 impl Settings {
     pub fn load(path: Option<&Path>) -> io::Result<Self> {
         let mut values = read_values(path)?;
         if crate::config::editor::get(&values,"theme.builtin").is_none() {
-            crate::config::editor::set(&mut values,"theme.builtin",Some("Tokyo-Night".into()))
+            crate::config::editor::set(&mut values,"theme.builtin",Some(DEFAULT_PALETTE.into()))
                 .map_err(|err| io::Error::other(err.to_string()))?;
         }
         let mut settings = Self::from_values(&values)?;
-        if path.is_none() && let Ok(data) = fs::read(root("STATE", ".local/state")?.join("themes.json"))
-            && let Ok(doc) = serde_json::from_slice(&data) {
+        if path.is_none() {
+            let doc = fs::read(root("STATE", ".local/state")?.join("themes.json")).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
             settings.themes = super::appearance::Themes::read(&doc);
+            let untouched = settings.wallpaper.is_none() && settings.palette_name == DEFAULT_PALETTE;
+            settings.themes.offer_default(untouched && doc["lastAppliedId"].is_null());
         }
         Ok(settings)
     }

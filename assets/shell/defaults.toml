@@ -623,7 +623,7 @@ style = "underline"
 type = "clock"
 
 [widget.control-center]
-custom_image = "rougarou.svg"
+custom_image = "rougarou.png"
 scale = 1.5
 style = "none"
 type = "control-center"

@@ -62,12 +62,26 @@ impl Themes {
         themes
     }
 
+    /// Puts the look Rougarou comes with first, unless a saved theme took its place.
+    pub fn offer_default(&mut self, applied: bool) {
+        const ID: &str = "rougarou";
+        if !self.presets.iter().any(|p| p.id == ID) {
+            self.presets.insert(0, Preset { id: ID.into(), title: "Rougarou".into(), palette: settings::DEFAULT_PALETTE.into(),
+                wallpapers: vec![settings::asset("rougarou-default-bg.png")], index: 0, screenshot: None });
+        }
+        if applied { self.applied = ID.into(); }
+    }
+
     pub fn current(&self) -> Option<&Preset> { self.presets.iter().find(|p| p.id == self.applied) }
 
     /// Remembers which theme is applied and which of its wallpapers shows, keeping everything else in the file.
     pub fn save(&self) -> super::Result<()> {
         let path = settings::root("STATE", ".local/state")?.join("themes.json");
-        let mut doc: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
+        let mut doc: Value = match fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => serde_json::json!({"version": 1, "themes": []}),
+            Err(error) => return Err(error.into()),
+        };
         self.record(&mut doc);
         Ok(crate::config::editor::write(&path, &serde_json::to_string_pretty(&doc)?)?)
     }
@@ -110,7 +124,8 @@ impl Settings {
     pub fn wallpaper_dir(&self) -> Option<PathBuf> {
         self.wall_dirs[if self.light { 1 } else { 2 }].clone()
             .or_else(|| self.wall_dirs[0].clone())
-            .or_else(|| self.wallpaper.as_ref()?.parent().map(Path::to_owned))
+            // The bundled wallpaper sits among the program's own files.
+            .or_else(|| self.wallpaper.as_ref().filter(|p| **p != settings::asset("rougarou-default-bg.png"))?.parent().map(Path::to_owned))
             .or_else(|| std::env::home_dir().map(|p| p.join("Pictures")))
     }
 
@@ -195,6 +210,21 @@ impl Settings {
         }
         Ok(())
     }
+}
+
+#[test]
+fn the_default_look_is_always_a_theme() {
+    let mut s = Settings::read("theme.builtin='Nord'");
+    s.themes = Themes::read(&serde_json::json!({"lastAppliedId":"mine","themes":[{"id":"mine","palette":"One"}]}));
+    s.themes.offer_default(false);
+    s.themes.offer_default(false);
+    assert_eq!((s.themes.presets.len(), s.themes.applied.as_str()), (2, "mine"));
+    s.appearance("theme-apply rougarou").unwrap();
+    assert_eq!((s.palette_name.as_str(), s.wallpaper.clone()), (settings::DEFAULT_PALETTE, Some(settings::asset("rougarou-default-bg.png"))));
+    assert_ne!(s.wallpaper_dir().as_deref(), settings::asset("rougarou-default-bg.png").parent());
+    let mut new = Themes::default();
+    new.offer_default(true);
+    assert_eq!(new.current().unwrap().name(), "Rougarou");
 }
 
 #[test]
