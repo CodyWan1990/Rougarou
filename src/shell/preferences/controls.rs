@@ -105,7 +105,7 @@ impl Page {
     }
 
     /// A stepper is as wide as its longest value needs.
-    fn stepper(&self, v: &View, suffix: &str, (min, max): (i64, i64)) -> f64 {
+    pub fn stepper(&self, v: &View, suffix: &str, (min, max): (i64, i64)) -> f64 {
         let wide = [min, max].map(|n| v.c.line(v.font(FONT_BODY, 400), &format!("{n}{suffix}"), None).w);
         (wide[0].max(wide[1]) + 2. * TALL + 2. * 11.).max(100.)
     }
@@ -228,7 +228,7 @@ impl Page {
                 // Made only when it opens: these read folders and thousands of names.
                 let kind = *kind;
                 let ask = Act::Open(Rc::new(move || match kind {
-                    Kind::Glyph => popups::Ask::glyphs(commit.clone()),
+                    Kind::Glyph => popups::Ask::glyphs(&now, commit.clone()),
                     kind => popups::Ask::files(&now, kind == Kind::Folder, commit.clone()),
                 }));
                 v.tool([x + w - TALL, y, TALL, TALL], button, FONT_BODY, "", Variant::Default, Some(act(ask)));
@@ -324,7 +324,7 @@ impl Page {
         self.input(v, &path.join("."), rect, &if int { trimmed(value.round()) } else { format!("{value:.2}") }, "", FONT_CAPTION, typed(path, range, int));
     }
 
-    fn step(&self, v: &mut View, [x, y, w, h]: Rect, path: &Path, value: i64, shown: &str, (min, max, by): (i64, i64, i64)) {
+    pub fn step(&self, v: &mut View, [x, y, w, h]: Rect, path: &Path, value: i64, shown: &str, (min, max, by): (i64, i64, i64)) {
         let settings = v.settings;
         let r = settings.radius(6.);
         v.c.fill([x, y, w, h], [r; 4], settings.role("surface_variant"));
@@ -463,7 +463,7 @@ impl Page {
                     // The keys of a new one wait here until it has a command.
                     let given = key.or_else(|| self.pending.as_ref().filter(|(id, _)| id == "command").map(|(_, chord)| chord));
                     let recording = matches!(&self.recording, Some((Record::Command(k, _), _)) if *k == old);
-                    self.recorder(v, [x, y, wide, TALL], given.map(String::as_str), recording, Record::Command(old, argv.clone()));
+                    self.recorder(v, [x, y, wide, TALL], given.map(String::as_str), tr("settings.controls.keybind.add"), recording, Record::Command(old, argv.clone()));
                     v.text("->", (FONT_BODY, 400), x + wide + SPACE_SM, y + TALL / 2., arrow + 1., v.settings.role("on_surface_variant"));
                     let (from, chord) = (key.cloned(), given.cloned());
                     self.input(v, &format!("command.{}", key.map_or("", String::as_str)), [left, y, wide, TALL], &store::join(&argv), "kitty --single-instance", FONT_BODY,
@@ -610,7 +610,7 @@ impl Page {
         y + TALL
     }
 
-    fn recorder(&self, v: &mut View, rect @ [x, y, w, h]: Rect, key: Option<&str>, recording: bool, record: Record) {
+    pub fn recorder(&self, v: &mut View, rect @ [x, y, w, h]: Rect, key: Option<&str>, empty: &str, recording: bool, record: Record) {
         let settings = v.settings;
         let round = [settings.radius(6.); 4];
         v.c.fill(rect, round, if recording { style::alpha(settings.role("primary"), 0.12) } else { settings.role("surface_variant") });
@@ -618,7 +618,7 @@ impl Page {
         let label = match key {
             _ if recording => tr("settings.controls.keybind.recording-placeholder").into(),
             Some(key) => key_label(key),
-            None => tr("settings.controls.keybind.add").into(),
+            None => empty.into(),
         };
         let ink = |plain| settings.role(if recording { "primary" } else { plain });
         v.text(&label, (FONT_CAPTION, 400), x + SPACE_SM, y + h / 2., w - 2. * SPACE_SM - FONT_CAPTION - SPACE_XS, ink(if key.is_some() { "on_surface" } else { "on_surface_variant" }));
@@ -637,7 +637,7 @@ impl Page {
             let key = keys.get(i).cloned().unwrap_or_default();
             let target = record(key.clone());
             let recording = self.recording.as_ref().is_some_and(|(r, _)| *r == target);
-            self.recorder(v, [left, top, wide, SMALL], (!key.is_empty()).then_some(key.as_str()), recording, target);
+            self.recorder(v, [left, top, wide, SMALL], (!key.is_empty()).then_some(key.as_str()), tr("settings.controls.keybind.add"), recording, target);
             if !key.is_empty() { self.icon(v, [left + wide + SPACE_XS, top, SMALL, SMALL], "close", Some(take(&key))); }
         }
         y + count.div_ceil(across) as f64 * (SMALL + SPACE_XS) - SPACE_XS
@@ -664,7 +664,9 @@ impl Page {
             y += TALL + SPACE_XS;
         }
         let label = tr(match row.control { Control::Session => "settings.session-actions.add", Control::Idle => "settings.idle.behavior.add", _ => "settings.notifications.filter.add" });
-        v.wide_button([x, y, w, TALL], "add", label, Variant::Default, act(Act::Edit(row.path.clone(), None)));
+        // A new button works as it is; the others are set up first.
+        let add = if row.control == Control::Session { Act::Set(self.store.entry(&row.path, None, Some(popups::blank(&row.control)))) } else { Act::Edit(row.path.clone(), None) };
+        v.wide_button([x, y, w, TALL], "add", label, Variant::Default, act(add));
         y + TALL
     }
 

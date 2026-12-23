@@ -35,7 +35,13 @@ impl Page {
         let mut under = vec![];
         let pointer = v.pointer.filter(|_| !covered);
         self.main(&mut View { c: v.c, settings, pointer, hits: &mut under }, w, h);
-        match self.asks.last() { Some(open) => self.popup(v, open, w, h), None => v.hits.append(&mut under) }
+        match self.asks.split_last() {
+            Some((open, below)) => {
+                for open in below { self.popup(&mut View { c: v.c, settings, pointer: None, hits: &mut under }, open, w, h); }
+                self.popup(v, open, w, h);
+            }
+            None => v.hits.append(&mut under),
+        }
         if let Some(rect) = self.ring.and_then(|i| v.hits.get(i)).map(|hit| hit.rect()) {
             v.c.border([rect[0] - 2., rect[1] - 2., rect[2] + 4., rect[3] + 4.], [settings.radius(6.); 4], 2., settings.role("secondary"));
         }
@@ -243,7 +249,8 @@ impl Page {
                     v.c.write(&note, left, at, settings.role("on_surface_variant"));
                     at += note.h + SPACE_SM;
                 }
-                for row in rows { at = self.row(v, row, left, at, room) + SPACE_SM; }
+                // In a narrow window, controls end at the card's edge.
+                c.clip([left - 2., at - 2., room + 4., 1e5], [0.; 4], || for row in rows { at = self.row(v, row, left, at, room) + SPACE_SM; });
                 at -= SPACE_SM;
             }
             at + pad
@@ -293,7 +300,8 @@ impl Page {
         let tools = size.map_or(0., |s| s.0) + if changed { badge + undo + SPACE_SM + if size.is_some() { SPACE_SM } else { 0. } } else { 0. };
         let room = w - tools - if tools > 0. { SPACE_XS } else { 0. };
         let title = v.height(FONT_BODY);
-        let note = (!row.note.is_empty()).then(|| v.c.block(v.font(FONT_CAPTION, 400), &row.note, room, 5));
+        // Without room for words, a note keeps to one line.
+        let note = (!row.note.is_empty()).then(|| v.c.block(v.font(FONT_CAPTION, 400), &row.note, room.max(1.), if room < 40. { 1 } else { 5 }));
         let copy = title + note.as_ref().map_or(0., |n| SPACE_XS + n.h);
         let tall = copy.max(size.map_or(if changed { SMALL } else { 0. }, |s| s.1)).max(if size.is_some() { TALL } else { 0. });
         let top = y + 2. + (tall - copy) / 2.;

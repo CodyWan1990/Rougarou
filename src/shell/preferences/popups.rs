@@ -19,6 +19,8 @@ pub enum Ask {
     Menu { at: Rect, items: Vec<Item>, chosen: String, pick: Pick },
     /// Choices to search, in the middle of the window. `free` takes what was typed as one of them.
     Search { title: String, items: Vec<Item>, chosen: String, pick: Pick, free: bool },
+    /// Every glyph of the font, in a grid.
+    Glyphs { chosen: String, category: String, pick: Pick },
     /// Hue, saturation and value, 0–1.
     Color { hsv: [f64; 3], pick: Pick },
     Sheet(Sheet),
@@ -39,11 +41,7 @@ impl Ask {
 
     pub fn color(start: u32, pick: Pick) -> Self { Self::Color { hsv: hsv(start), pick } }
 
-    /// Every glyph of the font, by name.
-    pub fn glyphs(pick: Pick) -> Self {
-        let items = style::glyphs().iter().map(|name| Item { glyph: name.clone(), ..Item::new(name, name) }).collect();
-        Self::search(tr("settings.session-actions.glyph-label"), items, "", pick)
-    }
+    pub fn glyphs(now: &str, pick: Pick) -> Self { Self::Glyphs { chosen: now.into(), category: String::new(), pick } }
 
     /// The folder `now` is in, or the one it names.
     pub fn files(now: &str, folder: bool, pick: Pick) -> Self {
@@ -75,7 +73,18 @@ impl Open {
     pub fn new(ask: Ask) -> Self {
         let selected = match &ask { Ask::Menu { items, chosen, .. } | Ask::Search { items, chosen, .. } => items.iter().position(|i| i.value == *chosen).unwrap_or(0), _ => 0 };
         let row = if let Ask::Menu { .. } = ask { SMALL } else { TALL + SPACE_XS };
-        Self { ask, query: String::new(), selected, scroll: (selected as f64 - 3.).max(0.) * row }
+        let mut open = Self { ask, query: String::new(), selected, scroll: (selected as f64 - 3.).max(0.) * row };
+        if let Ask::Glyphs { chosen, .. } = &open.ask {
+            open.scroll = open.glyphs().iter().position(|n| n == chosen).map_or(0., |i| ((i / ACROSS) as f64 - 2.).max(0.) * PITCH);
+        }
+        open
+    }
+
+    /// The glyphs left after searching.
+    pub fn glyphs(&self) -> Vec<&'static str> {
+        let Ask::Glyphs { category, .. } = &self.ask else { return vec![] };
+        let query = self.query.trim().to_lowercase();
+        style::glyphs().iter().filter(|(name, kind)| (category.is_empty() || kind == category) && name.contains(&query)).map(|g| g.0).collect()
     }
 
     /// The choices left after searching.
@@ -95,10 +104,12 @@ impl Open {
     }
 
     pub fn pick(&self, value: &str) -> Act {
-        match &self.ask { Ask::Menu { pick, .. } | Ask::Search { pick, .. } | Ask::Color { pick, .. } => pick(value), Ask::Sheet(_) => Act::Nothing }
+        match &self.ask { Ask::Menu { pick, .. } | Ask::Search { pick, .. } | Ask::Glyphs { pick, .. } => pick(value),
+            // What was typed last counts, although the button was drawn before.
+            Ask::Color { pick, hsv } => pick(&hex(rgb(*hsv))), Ask::Sheet(_) => Act::Nothing }
     }
 
-    pub fn searches(&self) -> bool { matches!(self.ask, Ask::Search { .. }) }
+    pub fn searches(&self) -> bool { matches!(self.ask, Ask::Search { .. } | Ask::Glyphs { .. }) }
 }
 
 pub fn hsv(color: u32) -> [f64; 3] {
@@ -108,6 +119,12 @@ pub fn hsv(color: u32) -> [f64; 3] {
     let hue = if range == 0. { 0. } else if max == r { ((g - b) / range).rem_euclid(6.) } else if max == g { (b - r) / range + 2. } else { (r - g) / range + 4. };
     [hue / 6., if max == 0. { 0. } else { range / max }, max]
 }
+
+fn hex(color: u32) -> String { format!("#{:06x}", color & 0xff_ffff) }
+
+/// The glyph grid: tiles in a row, and from one row to the next.
+pub const ACROSS: usize = 8;
+pub const PITCH: f64 = (540. - 2. * SPACE_SM - 6. - SPACE_SM + SPACE_XS) / ACROSS as f64;
 
 pub fn rgb([h, s, v]: [f64; 3]) -> u32 {
     let part = |n: f64| { let k = (n + h * 6.) % 6.; v - v * s * k.min(4. - k).clamp(0., 1.) };
@@ -151,19 +168,13 @@ impl Page {
                 frame(v, card);
                 let (left, room) = (card[0] + SPACE_SM, wide - 2. * SPACE_SM);
                 let mut y = self.header(v, [left, card[1] + SPACE_SM, room], title, None);
-                let hint = tr("settings.controls.app-picker.placeholder").split(' ').next().unwrap_or("Search");
-                v.c.fill([left, y, room, TALL], [settings.radius(6.); 4], settings.role("surface_variant"));
-                v.c.border([left, y, room, TALL], [settings.radius(6.); 4], 2., settings.role("primary"));
-                let ink = settings.role("on_surface");
-                let used = if open.query.is_empty() { v.text(hint, (FONT_BODY, 400), left + SPACE_SM, y + TALL / 2., room, style::alpha(ink, 0.6)); 0. }
-                    else { v.text(&open.query, (FONT_BODY, 400), left + SPACE_SM, y + TALL / 2., room - 2. * SPACE_SM, ink) };
-                v.c.fill([left + SPACE_SM + used, y + TALL / 2. - 9., 1.25, 18.], [0.; 4], settings.role("primary"));
+                self.query_box(v, [left, y, room, TALL], &open.query, tr("ui.controls.search-picker.placeholder"));
                 y += TALL + SPACE_SM;
                 let items = open.items();
                 let area = [left, y, room, card[1] + tall - SPACE_SM - y];
                 let each = |item: &Item| if item.note.is_empty() { TALL } else { 44. };
                 let full: f64 = items.iter().map(|i| each(i) + SPACE_XS).sum();
-                if items.is_empty() { v.text(tr("settings.window.no-results"), (FONT_BODY, 400), left + SPACE_SM, y + TALL / 2., room, settings.role("on_surface_variant")); }
+                if items.is_empty() { v.text(tr("ui.controls.search-picker.empty"), (FONT_BODY, 400), left + SPACE_SM, y + TALL / 2., room, settings.role("on_surface_variant")); }
                 let limit = v.scroll(area, open.scroll, full > area[3], |v, x, mut y, w| {
                     for (i, item) in items.iter().enumerate() {
                         let tall = each(item);
@@ -177,37 +188,211 @@ impl Page {
                 });
                 self.limits.borrow_mut()[2] = limit;
             }
+            Ask::Glyphs { chosen, category, .. } => {
+                let (wide, tall) = (540f64.min(w - 32.), 540f64.min(h - 32.));
+                card = [(w - wide) / 2., (h - tall) / 2., wide, tall];
+                frame(v, card);
+                let (left, room, bottom) = (card[0] + SPACE_SM, wide - 2. * SPACE_SM, card[1] + tall - SPACE_SM - TALL);
+                let y = self.heading(v, [left, card[1] + SPACE_SM, room], tr("ui.dialogs.glyph-picker.title"));
+                self.query_box(v, [left, y, room - 180. - SPACE_SM, TALL], &open.query, tr("ui.dialogs.glyph-picker.search-placeholder"));
+                let all = tr("ui.dialogs.glyph-picker.all-categories");
+                let kinds: std::collections::BTreeSet<_> = style::glyphs().iter().map(|g| g.1).collect();
+                let items = std::iter::once(Item::new("", all)).chain(kinds.into_iter().map(|k| Item::new(k, k))).collect();
+                let label = if category.is_empty() { all } else { category };
+                self.dropdown(v, [left + room - 180., y, 180., TALL], label, items, category, Rc::new(|k| Act::Category(k.into())));
+                let names = open.glyphs();
+                let area = [left, y + TALL + SPACE_MD, room, bottom - SPACE_MD - y - TALL - SPACE_MD];
+                let each = |w: f64| (w + SPACE_XS) / ACROSS as f64;
+                let full = names.len().div_ceil(ACROSS) as f64 * each(room - 6. - SPACE_SM) - SPACE_XS;
+                let limit = v.scroll(area, open.scroll, full > area[3], |v, x, y, w| {
+                    let pitch = each(w);
+                    // Only the rows that show are drawn, of the hundreds there are.
+                    let first = ((area[1] - y) / pitch).floor().max(0.) as usize * ACROSS;
+                    let count = ((area[3] / pitch).ceil() as usize + 1) * ACROSS;
+                    for (i, name) in names.iter().enumerate().skip(first).take(count) {
+                        let rect = [x + (i % ACROSS) as f64 * pitch, y + (i / ACROSS) as f64 * pitch, pitch - SPACE_XS, pitch - SPACE_XS];
+                        let (fill, ink) = if name == chosen { ("primary", "on_primary") } else if v.over(rect) { ("hover", "on_hover") } else { ("", "on_surface") };
+                        if !fill.is_empty() { v.c.fill(rect, [settings.radius(6.); 4], settings.role(fill)); }
+                        v.c.glyph(style::glyph(name), 28., rect[0] + rect[2] / 2., rect[1] + rect[3] / 2., settings.role(ink));
+                        v.hits.push(super::super::bar::hit(rect, act(Act::Choose(name.to_string()))));
+                    }
+                    y + names.len().div_ceil(ACROSS) as f64 * pitch - SPACE_XS
+                });
+                self.limits.borrow_mut()[2] = limit;
+                self.answers(v, left + room, bottom, names.contains(&chosen.as_str()).then(|| Act::Pick(chosen.clone())));
+            }
             Ask::Color { hsv, .. } => {
-                let (wide, tall) = (300., 336.);
+                let wide = 440f64.min(w - 32.);
+                let (room, caption) = (wide - 2. * SPACE_SM, v.height(FONT_CAPTION));
+                let fields = caption + 2. + SMALL;
+                let around = 2. * SPACE_SM + SMALL + 2. * SPACE_MD + 2. * SPACE_SM + 12. + fields + TALL;
+                // Square, unless the window is too low for that.
+                let side = room.min(h - 32. - around).max(60.);
+                let tall = side + around;
                 card = [(w - wide) / 2., ((h - tall) / 2.).max(0.), wide, tall];
                 frame(v, card);
-                let (left, room) = (card[0] + SPACE_SM, wide - 2. * SPACE_SM);
-                let y = self.header(v, [left, card[1] + SPACE_SM, room], tr("settings.dialogs.color-picker.title"), None);
-                let area = [left, y, room, 180.];
+                let left = card[0] + SPACE_SM;
+                let y = self.heading(v, [left, card[1] + SPACE_SM, room], tr("settings.dialogs.color-picker.title"));
+                let area = [left, y, room, side];
                 v.c.gradient(area, [0.; 4], false, &[(0., 0xffff_ffff), (1., rgb([hsv[0], 1., 1.]))]);
                 v.c.gradient(area, [0.; 4], true, &[(0., 0), (1., 0xff00_0000)]);
-                let dot = [left + hsv[1] * room - 7., y + (1. - hsv[2]) * 180. - 7., 14., 14.];
-                v.c.fill(dot, [7.; 4], rgb(*hsv));
-                v.c.border(dot, [7.; 4], 2., 0xffff_ffff);
-                v.hits.push(super::super::bar::hit(area, act(Act::Tint(area, false))));
-                let bar = [left, y + 180. + SPACE_SM, room, 18.];
+                v.c.border(area, [0.; 4], 1., settings.role("outline"));
+                let bar = [left, y + side + SPACE_SM, room, 12.];
                 let stops: Vec<_> = (0..=6).map(|i| (f64::from(i) / 6., rgb([f64::from(i % 6) / 6., 1., 1.]))).collect();
-                v.c.gradient(bar, [settings.radius(6.); 4], false, &stops);
-                v.c.border([left + hsv[0] * room - 3., bar[1] - 2., 6., 22.], [3.; 4], 2., 0xffff_ffff);
-                v.hits.push(super::super::bar::hit(bar, act(Act::Tint(bar, true))));
-                let line = bar[1] + 18. + SPACE_SM;
+                v.c.gradient(bar, [0.; 4], false, &stops);
+                let dot = [left + (hsv[1] * room - 12.).clamp(0., room - 24.), y + ((1. - hsv[2]) * side - 12.).clamp(0., side - 24.), 24., 24.];
+                v.c.border(dot, [12.; 4], 2.5, 0xffff_ffff);
+                let dot = [left + (hsv[0] * room - 10.).clamp(0., room - 20.), bar[1] - 4., 20., 20.];
+                v.c.fill(dot, [10.; 4], rgb([hsv[0], 1., 1.]));
+                v.c.border(dot, [10.; 4], 2., 0xffff_ffff);
+                v.hits.push(super::super::bar::hit(area, act(Act::Tint(area, false))));
+                v.hits.push(super::super::bar::hit([left, bar[1] - 4., room, 20.], act(Act::Tint(bar, true))));
                 let color = rgb(*hsv);
-                v.c.fill([left, line, TALL, TALL], [settings.radius(6.); 4], color);
-                let hex = format!("#{:06x}", color & 0xff_ffff);
-                self.input(v, "color", [left + TALL + SPACE_SM, line, 110., TALL], &hex, "", FONT_BODY, Rc::new(|t: &str| Act::Hex(t.into())));
-                let label = tr("common.actions.apply");
-                let button = v.wide("", label);
-                v.wide_button([left + room - button, line, button, TALL], "", label, Variant::Primary, act(Act::Pick(hex)));
+                let (mut x, line) = (left, bar[1] + 12. + SPACE_SM);
+                for (i, (name, wide)) in [("Hex", 108.), ("R", 56.), ("G", 56.), ("B", 56.)].into_iter().enumerate() {
+                    v.text(name, (FONT_CAPTION, 400), x, line + caption / 2., wide, settings.role("on_surface_variant"));
+                    let shift = 24 - 8 * i as u32;
+                    let now = if i == 0 { hex(color) } else { (color >> shift & 255).to_string() };
+                    let commit: Pick = if i == 0 { Rc::new(|t| Act::Hex(t.into())) } else {
+                        Rc::new(move |t| t.trim().parse::<u32>().map_or_else(|_| Act::Fail(format!("\"{t}\" is not a number.")), |n| Act::Hex(hex(color & !(255 << shift) | n.min(255) << shift))))
+                    };
+                    self.input(v, name, [x, line + caption + 2., wide, SMALL], &now, "", FONT_CAPTION, commit);
+                    x += wide + SPACE_SM;
+                }
+                self.answers(v, left + room, line + fields + SPACE_MD, Some(Act::Pick(String::new())));
             }
             Ask::Sheet(sheet) => card = self.sheet(v, sheet, open, w, h, &frame),
         }
         v.hits.push(super::super::bar::hit(card, act(Act::Nothing)));
         v.hits.push(super::super::bar::hit([0., 0., w, h], act(Act::Dismiss)));
+    }
+
+    /// Where to type what to look for. It has the keyboard while its popup is open.
+    fn query_box(&self, v: &mut View, rect @ [x, y, w, h]: Rect, query: &str, hint: &str) {
+        let settings = v.settings;
+        let (round, ink, middle) = ([settings.radius(6.); 4], settings.role("on_surface"), y + h / 2.);
+        v.c.fill(rect, round, settings.role("surface_variant"));
+        v.c.border(rect, round, 2., settings.role("primary"));
+        let used = if query.is_empty() { v.text(hint, (FONT_BODY, 400), x + 11., middle, w - 22., style::alpha(settings.role("on_surface_variant"), 0.68)); 0. }
+            else { v.text(query, (FONT_BODY, 400), x + 11., middle, w - 22., ink) };
+        v.c.fill([x + 11. + used, middle - 9., 1.25, 18.], [0.; 4], settings.role("primary"));
+    }
+
+    /// The title of a dialog. Returns where its contents start.
+    fn heading(&self, v: &mut View, [x, y, w]: [f64; 3], title: &str) -> f64 {
+        let close = v.settings.shell.show_close_buttons;
+        if close { v.button([x + w - SMALL, y, SMALL, SMALL], "close", "", Variant::Default, act(Act::Dismiss)); }
+        v.text(title, (FONT_TITLE, 700), x, y + SMALL / 2., w - SMALL - SPACE_SM, v.settings.role("primary"));
+        y + SMALL + SPACE_MD
+    }
+
+    /// Cancel and Apply, ending at `right`.
+    fn answers(&self, v: &mut View, mut right: f64, y: f64, apply: Option<Act>) {
+        for (key, variant, run) in [("common.actions.apply", Variant::Primary, apply), ("common.actions.cancel", Variant::Secondary, Some(Act::Dismiss))] {
+            let label = tr(key);
+            let wide = v.wide("", label).max(92.);
+            v.wide_button([right - wide, y, wide, TALL], "", label, variant, run.map(act));
+            right -= wide + SPACE_SM;
+        }
+    }
+
+    /// The fields of a list's entry, each with its name above. Returns where they end.
+    fn form(&self, v: &mut View, control: &Control, mut x: f64, mut y: f64, mut w: f64) -> f64 {
+        let Some(draft) = &self.store.draft else { return y };
+        let settings = v.settings;
+        let (caption, muted) = (v.height(FONT_CAPTION), settings.role("on_surface_variant"));
+        let at = |key: &str| vec!["#".to_string(), key.to_string()];
+        let held = |key: &str| draft.table.get(key).map(store::text).unwrap_or_default();
+        let set = |key: &str, value: Option<Value>| Act::Set(vec![(at(key), value)]);
+        let name = |v: &mut View, key: &str, x: f64, y: f64| v.text(tr(key), (FONT_CAPTION, 400), x, y + caption / 2., 400., muted);
+        let gap = if *control == Control::Session { SPACE_SM } else { SPACE_MD };
+        let mut start = y;
+        if *control == Control::Session {
+            let (own, action) = (held("glyph"), held("action"));
+            let shown = if own.is_empty() { super::super::session::about(&action).map_or("terminal", |a| a.1) } else { &own };
+            let side = name(v, "settings.session-actions.glyph-label", x, y).max(TALL);
+            let top = y + caption + SPACE_SM;
+            let (now, pick): (_, Pick) = (own.clone(), Rc::new(move |g| Act::Set(vec![(vec!["#".into(), "glyph".into()], Some(g.into()))])));
+            v.tool([x, top, TALL, TALL], shown, FONT_BODY, "", Variant::Default, Some(act(Act::Open(Rc::new(move || Ask::glyphs(&now, pick.clone()))))));
+            let mut wide = side;
+            if !own.is_empty() {
+                let label = tr("settings.session-actions.clear-glyph");
+                let button = v.button_width("", label);
+                v.button([x + TALL + SPACE_XS, top, button, TALL], "", label, Variant::Ghost, act(set("glyph", Some("".into()))));
+                wide = wide.max(TALL + SPACE_XS + button);
+            }
+            start = top + TALL;
+            x += wide + SPACE_MD;
+            w -= wide + SPACE_MD;
+        }
+        // A setting on one line, with its switch at the end.
+        let switch = |v: &mut View, label: &str, y: f64, on: bool, run: Option<Act>| {
+            v.text(label, (FONT_BODY, 400), x, y + SMALL / 2., w, settings.role("on_surface"));
+            v.toggle(x + w, y + SMALL / 2., false, on, run.map(act))
+        };
+        for row in entry(control, draft.index.is_none()).iter().filter(|r| r.visible(&self.store)) {
+            let key = row.path[1].as_str();
+            match (&row.control, key) {
+                (Control::Toggle, _) => {
+                    if key == "show_toast" { name(v, "settings.notifications.filter.flags-label", x, y); y += caption + SPACE_SM; }
+                    let on = draft.table.get(key).and_then(Value::as_bool).unwrap_or(key != "bypass_dnd");
+                    switch(v, &row.title, y, on, Some(set(key, Some((!on).into()))));
+                    // The flags stand closer together than the fields.
+                    y += SMALL + SPACE_SM;
+                    continue;
+                }
+                (Control::Multi(options), _) => {
+                    // An empty list lets all of them through, and one always stays.
+                    let listed = self.store.strings(&row.path);
+                    let on = |id: &String| listed.is_empty() || listed.contains(id);
+                    let left = options.iter().filter(|(id, _)| on(id)).count();
+                    v.text(&row.title, (FONT_CAPTION, 400), x, y + caption / 2., w, muted);
+                    y += caption;
+                    for (id, label) in options {
+                        y += SPACE_SM;
+                        let next: Vec<_> = options.iter().map(|(o, _)| o).filter(|o| on(o) != (*o == id)).cloned().collect();
+                        let next = if next.len() == options.len() { vec![] } else { next };
+                        let run = if on(id) && left == 1 { Act::Nothing } else { set(key, Some(next.into())) };
+                        switch(v, label, y, on(id), Some(run));
+                        y += SMALL;
+                    }
+                }
+                (_, "override_duration") => {
+                    let now = draft.table.get(key).and_then(Value::as_integer);
+                    let value = now.unwrap_or(6000);
+                    let toggle = switch(v, &row.title, y + 3., now.is_some(), Some(set(key, now.is_none().then(|| value.into()))));
+                    let wide = self.stepper(v, " ms", (0, 3_600_000));
+                    let range = if now.is_some() { (0, 3_600_000, 1000) } else { (value, value, 0) };
+                    self.step(v, [x + w - toggle - SPACE_SM - wide, y, wide, TALL], &row.path, value, &format!("{value} ms"), range);
+                    y += TALL;
+                }
+                (_, "shortcut") => {
+                    let left = x + name(v, "settings.session-actions.shortcut-label", x, y + (SMALL - caption) / 2.) + SPACE_XS;
+                    let now = held(key);
+                    let record = super::Record::Setting(row.path.clone(), now.clone());
+                    let recording = self.recording.as_ref().is_some_and(|(r, _)| *r == record);
+                    self.recorder(v, [left, y, 220., SMALL], (!now.is_empty()).then_some(&now), tr("settings.controls.keybind.unset-placeholder"), recording, record);
+                    if !now.is_empty() { self.icon(v, [left + 220. + SPACE_XS, y, SMALL, SMALL], "close", Some(set(key, Some("".into())))); }
+                    y += SMALL;
+                }
+                _ => {
+                    v.text(&row.title, (FONT_CAPTION, 400), x, y + caption / 2., w, muted);
+                    y += caption + if *control == Control::Session && key == "action" { SPACE_SM } else { SPACE_XS };
+                    if key == "countdown_seconds" {
+                        let value = self.store.get(&row.path).as_ref().and_then(store::number).unwrap_or(0.).round().clamp(0., 60.) as i64;
+                        self.step(v, [x, y, w, TALL], &row.path, value, &format!("{value}s"), (0, 60, 1));
+                    } else { self.control(v, row, [x, y, w, TALL]); }
+                    y += TALL;
+                }
+            }
+            y += gap;
+        }
+        y = (y - gap).max(start);
+        if *control == Control::Session { return y; }
+        y += SPACE_MD;
+        let typed = self.focus.as_ref().is_some_and(|f| f.id.starts_with("#.match") && !f.text.trim().is_empty());
+        v.wide_button([x, y, w, TALL], "check", tr("common.actions.apply"), Variant::Default, (typed || ready(draft)).then(|| act(Act::Add)));
+        y + TALL
     }
 
     /// A popup's title and close button. Returns where its contents start.
@@ -226,7 +411,10 @@ impl Page {
     fn choice(&self, v: &mut View, rect @ [x, y, w, h]: Rect, item: &Item, selected: bool, chosen: bool, action: Action) {
         let settings = v.settings;
         let hot = v.over(rect);
-        let round = [settings.radius(3.); 4];
+        // Search results are taller and rounder, and keep the highlight under the pointer.
+        let search = h >= TALL;
+        let hot = hot && !(search && selected);
+        let round = [settings.radius(if search { 6. } else { 3. }); 4];
         if hot || selected { v.c.fill(rect, round, settings.role(if hot { "hover" } else { "primary" })); }
         else if chosen { v.c.fill(rect, round, style::alpha(settings.role("primary"), 0.16)); }
         let ink = settings.role(if hot { "on_hover" } else if selected { "on_primary" } else { "on_surface" });
@@ -252,7 +440,7 @@ impl Page {
             v.text(&item.label, (FONT_BODY, 400), left, y + h / 2., right - left, ink);
         } else {
             v.text(&item.label, (FONT_BODY, 700), left, y + h / 2. - 9., right - left, ink);
-            v.text(&item.note, (FONT_CAPTION, 400), left, y + h / 2. + 10., right - left, style::alpha(ink, 0.75));
+            v.text(&item.note, (FONT_CAPTION, 400), left, y + h / 2. + 10., right - left, if hot || selected { ink } else { settings.role("on_surface_variant") });
         }
         v.hits.push(super::super::bar::hit(rect, action));
     }
@@ -263,18 +451,16 @@ impl Page {
             Sheet::Widget(id) => (catalog::widget(&self.store, id).0, None),
             Sheet::Group => (tr("settings.entities.widget.group.title").into(), None),
             Sheet::Export => (tr("settings.export-config.title").into(), None),
-            Sheet::Entry(control) => (draft.map(|d| super::controls::summary(control, &(d.table.get("name").map(store::text).unwrap_or_default(), d.table.clone()))).unwrap_or_default(),
+            Sheet::Entry(control) => (draft.map(|d| self.about(control, d)).unwrap_or_default(),
                 draft.filter(|d| d.index.is_some()).map(|_| Act::Remove)),
         };
         let rows = match sheet {
             Sheet::Widget(id) => catalog::widget_rows(&self.store, id),
             Sheet::Group => groups(),
-            Sheet::Entry(control) => entry(control, draft.is_some_and(|d| d.index.is_none())),
-            Sheet::Export => vec![],
+            Sheet::Entry(_) | Sheet::Export => vec![],
         };
-        let adding = draft.is_some_and(|d| d.index.is_none()) && matches!(sheet, Sheet::Entry(_));
-        let foot = if adding { TALL + SPACE_SM } else { 0. };
         let body = |v: &mut View, x: f64, mut y: f64, w: f64| {
+            if let Sheet::Entry(control) = sheet { return self.form(v, control, x, y, w); }
             if let Sheet::Export = sheet {
                 for (key, full) in [("merged-user", false), ("full-effective", true)] {
                     let label = tr("settings.export-config.export");
@@ -316,7 +502,7 @@ impl Page {
         let (pad, room) = (12. + SPACE_SM, wide - 2. * (12. + SPACE_SM));
         let (mut natural, mut unused) = (0., vec![]);
         v.c.clip([0.; 4], [0.; 4], || natural = body(&mut View { c: v.c, settings: v.settings, pointer: None, hits: &mut unused }, 0., 0., room));
-        let around = 2. * pad + SMALL + SPACE_SM + foot;
+        let around = 2. * pad + SMALL + SPACE_SM;
         let tall = (natural + around).min(h - 48.);
         let card = [(w - wide) / 2., (h - tall) / 2., wide, tall];
         v.c.fill([0., 0., w, h], [0.; 4], style::alpha(v.settings.role("shadow"), 0.38));
@@ -326,13 +512,26 @@ impl Page {
         let area = [left, y, room, tall - around];
         let limit = v.scroll(area, open.scroll, natural > area[3] + 0.5, body);
         self.limits.borrow_mut()[2] = limit;
-        if adding {
-            let label = tr("settings.entities.widget.instance.create-save");
-            let button = v.wide("", label);
-            v.wide_button([left + room - button, card[1] + tall - pad - TALL, button, TALL], "", label, Variant::Primary, act(Act::Add));
-        }
         card
     }
+
+    /// What an entry's sheet is called.
+    fn about(&self, control: &Control, draft: &store::Draft) -> String {
+        let held = |key: &str| draft.table.get(key).map(store::text).unwrap_or_default();
+        let name = match draft.index { Some(i) => self.store.entries(&draft.list).get(i).map(|e| e.0.clone()).filter(|n| !n.is_empty()).unwrap_or(held("name")), None => held("name") };
+        match control {
+            Control::Idle if held("action") != "command" => tr(&format!("settings.idle.behavior.kind.{}", held("action").replace('_', "-"))).into(),
+            Control::Idle => name,
+            Control::Filters if draft.index.is_none() => tr("settings.notifications.filter.add-title").into(),
+            Control::Filters => [held("match"), name, tr("settings.notifications.filter.unnamed").into()].into_iter().find(|t| !t.is_empty()).unwrap_or_default(),
+            _ => super::controls::summary(control, &(name, draft.table.clone())),
+        }
+    }
+}
+
+/// Whether an entry says enough to be added: a filter must look for something.
+pub fn ready(draft: &store::Draft) -> bool {
+    !draft.table.contains_key("match_content") || ["match", "match_content"].iter().any(|key| draft.table.get(*key).is_some_and(|t| !store::text(t).trim().is_empty()))
 }
 
 fn plain(key: &str, title: &str, control: Control, when: &str) -> Row {
@@ -349,18 +548,15 @@ fn entry(control: &Control, new: bool) -> Vec<Row> {
         Control::Session => {
             let mut custom = pick("session.actions", &[("lock", "lock"), ("logout", "logout"), ("suspend", "suspend"), ("lock_and_suspend", "lock-and-suspend"), ("reboot", "reboot"), ("shutdown", "shutdown"), ("command", "command")]);
             if let Control::Pick { options, .. } = &mut custom && let Some(last) = options.last_mut() { last.1 = tr("common.states.custom").into(); }
-            let mut rows = vec![
+            vec![
                 plain("action", "settings.session-actions.kind-section-label", custom, ""),
+                plain("label", "settings.session-actions.label-field", line("settings.session-actions.label-placeholder"), ""),
                 plain("command", "settings.session-actions.command-label", command("settings.session-actions.command-placeholder"), "!#.action=command"),
                 plain("command", "settings.session-actions.command-label", command("settings.session-actions.command-required-placeholder"), "#.action=command"),
-                plain("label", "settings.session-actions.label-field", line("settings.session-actions.label-placeholder"), ""),
-                plain("glyph", "settings.session-actions.glyph-label", Control::Text { hint: String::new(), kind: Kind::Glyph }, ""),
-                plain("shortcut", "settings.session-actions.shortcut-label", line("settings.controls.keybind.unset-placeholder"), ""),
-                plain("countdown_seconds", "settings.session-actions.countdown-seconds-label", number(3600.), ""),
                 plain("variant", "settings.session-actions.variant-label", pick("settings.session-actions.variant", &["default", "primary", "secondary", "destructive", "outline", "ghost"].map(|v| (v, v))), ""),
-            ];
-            rows[6].note = tr("settings.session-actions.countdown-seconds-description").into();
-            rows
+                plain("shortcut", "settings.session-actions.shortcut-label", line("settings.controls.keybind.unset-placeholder"), ""),
+                plain("countdown_seconds", "settings.session-actions.countdown-seconds-label", number(60.), ""),
+            ]
         }
         Control::Idle => {
             let mut rows = vec![
@@ -370,7 +566,7 @@ fn entry(control: &Control, new: bool) -> Vec<Row> {
                 plain("command", "settings.idle.behavior.command-label", command("settings.idle.behavior.command-placeholder"), "#.action=command"),
                 plain("resume_command", "settings.idle.behavior.resume-command-label", command("settings.idle.behavior.resume-command-placeholder"), ""),
             ];
-            if new { rows.insert(1, plain("name", "settings.idle.behavior.name-label", line("settings.idle.behavior.name-placeholder"), "")); }
+            if new { rows.insert(1, plain("name", "settings.idle.behavior.name-label", line("settings.idle.behavior.name-placeholder"), "#.action=command")); }
             rows
         }
         _ => {
@@ -409,8 +605,8 @@ fn groups() -> Vec<Row> {
 /// The settings a new entry starts with.
 pub fn blank(control: &Control) -> toml::Table {
     let text = match control {
-        Control::Session => "action='command'\nenabled=true\ncommand='notify-send \"Session action\"'\nlabel=''\nglyph=''\nshortcut=''\ncountdown_seconds=0.0\nvariant='default'",
-        Control::Idle => "action='lock'\nenabled=true\ntimeout=600.0\nlocked_timeout=0.0\ncommand=''\nresume_command=''\nname=''",
+        Control::Session => "action='command'\nenabled=true\ncommand=\"notify-send 'paw2-shell' 'Custom session entry'\"\nlabel=''\nglyph=''\nshortcut=''\ncountdown_seconds=0.0\nvariant='default'",
+        Control::Idle => "action='command'\nenabled=false\ntimeout=600.0\nlocked_timeout=0.0\ncommand=''\nresume_command=''\nname='idle-behavior'",
         _ => "name='filter'\nenabled=true\nmatch=''\nmatch_content=''\nshow_toast=true\nsave_history=true\nplay_sound=true\nbypass_dnd=false\nallow_permanent=true\nallowed_urgencies=[]",
     };
     toml::from_str(text).expect("a new entry")

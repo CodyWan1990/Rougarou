@@ -42,7 +42,7 @@ impl Default for Config {
 }
 
 /// Label, glyph and extra search words of a built-in action.
-fn about(action: &str) -> Option<(&'static str, &'static str, &'static str)> {
+pub fn about(action: &str) -> Option<(&'static str, &'static str, &'static str)> {
     Some(match action {
         "lock" => ("Lock", "lock", "lock screen session"),
         "logout" => ("Log Out", "logout", "logout log out sign out exit session"),

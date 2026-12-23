@@ -188,13 +188,16 @@ impl View<'_> {
         self.c.line(self.font(FONT_BODY, 400), text, None).w + if glyph.is_empty() { 0. } else { FONT_BODY + SPACE_XS } + 2. * SPACE_MD
     }
 
-    pub fn wide_button(&mut self, rect: Rect, glyph: &str, text: &str, variant: Variant, action: Action) {
-        let (fill, ink) = self.colors(variant, self.over(rect), false);
+    pub fn wide_button(&mut self, rect: Rect, glyph: &str, text: &str, variant: Variant, action: impl Into<Option<Action>>) {
+        let action = action.into();
+        let (fill, ink) = self.colors(variant, action.is_some() && self.over(rect), false);
+        // Without an action it is disabled.
+        let (fill, ink) = if action.is_some() { (fill, ink) } else { (style::alpha(fill, 0.55), style::alpha(ink, 0.55)) };
         let round = [self.settings.radius(6.); 4];
         self.c.fill(rect, round, fill);
         if self.settings.shell.button_borders { self.c.border(rect, round, 1., self.settings.role("outline")); }
         self.label(rect, glyph, text, ink);
-        self.hits.push(bar::hit(rect, action));
+        if let Some(action) = action { self.hits.push(bar::hit(rect, action)); }
     }
 
     /// A choice that opens a list, showing the current one.

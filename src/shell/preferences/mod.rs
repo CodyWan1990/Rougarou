@@ -129,7 +129,7 @@ pub enum Act {
     Focus(Field), Commit,
     Slide(Slide), Step { path: Path, from: i64, by: i64, min: i64, max: i64 },
     Ask(Ask), Open(Rc<dyn Fn() -> Ask>), Source { source: String, title: String, chosen: String, path: Path }, Apps(Option<String>, String), Pick(String), Dismiss,
-    Tint([f64; 4], bool), Hex(String), Inspect, Copy(String),
+    Tint([f64; 4], bool), Hex(String), Category(String), Choose(String), Inspect, Copy(String),
     Record(Record), StopRecording, Keys(usize, Vec<String>), PadKeys(String, Vec<String>), Command(Option<String>, String, String), Unbind(String), Release, OpenFolder,
     ResetPad(String), DropPad(String), ResetUsage, Run(String), Export(bool), SaveExport(bool, String),
     /// The entries of a list: change one key, open one or a new one, move, remove, add the new one.
@@ -328,6 +328,8 @@ impl Page {
                 (Ok(color), Some(Open { ask: Ask::Color { hsv, .. }, .. })) if color <= 0xff_ffff => *hsv = popups::hsv(color),
                 _ => self.notice = Some((false, format!("\"{text}\" is not a colour."))),
             },
+            Act::Category(name) => if let Some(open) = self.asks.last_mut() && let Ask::Glyphs { category, .. } = &mut open.ask { (*category, open.scroll) = (name, 0.); },
+            Act::Choose(name) => if let Some(Open { ask: Ask::Glyphs { chosen, .. }, .. }) = self.asks.last_mut() { *chosen = name; },
             Act::Copy(text) => return Some(Effect::Copy(text)),
             Act::Record(record) => return Some(Effect::Record(record)),
             Act::StopRecording => self.recording = None,
@@ -377,9 +379,13 @@ impl Page {
             }
             Act::Swap(list, a, b) => return self.save(self.store.swap(&list, a, b)),
             Act::Remove | Act::Add => {
+                let adding = matches!(act, Act::Add);
+                if adding && !self.store.draft.as_ref().is_some_and(popups::ready) { return None; }
                 let draft = self.store.draft.take()?;
                 self.asks.clear();
-                let table = matches!(act, Act::Add).then_some(draft.table);
+                // What was changed in one that was there is saved already.
+                if adding && draft.index.is_some() { return None; }
+                let table = adding.then_some(draft.table);
                 return self.save(self.store.entry(&draft.list, draft.index, table));
             }
             Act::Arrange(next) => { self.picked.clear(); return self.save(self.arrange(&next)); }
@@ -503,6 +509,7 @@ impl Page {
             keys
         };
         match record {
+            Record::Setting(path, _) if path[0] == "#" => self.save(vec![(path, Some(chord.into()))]),
             Record::Setting(path, old) => { let keys = swap(self.store.strings(&path), &old); self.save(vec![(path, Some(keys.into()))]) }
             Record::Shortcut(index, old) => { let keys = swap(self.keys.as_ref()?.rows.get(index)?.keys.clone(), &old); self.run(Act::Keys(index, keys)) }
             Record::Pad(name, old) => {
@@ -543,6 +550,18 @@ impl Page {
         let limit = self.limits.borrow()[2];
         let open = self.asks.last_mut()?;
         if key == K::Escape { return Some(self.run(Act::Dismiss)); }
+        if let Ask::Glyphs { chosen, .. } = &open.ask {
+            let names = open.glyphs();
+            let at = names.iter().position(|n| n == chosen);
+            let by = match key { K::Left => -1, K::Right => 1, K::Up => -(popups::ACROSS as isize), K::Down => popups::ACROSS as isize, _ => 0 };
+            if by != 0 && !names.is_empty() {
+                let next = at.map_or(0, |at| at.saturating_add_signed(by).min(names.len() - 1));
+                let top = (next / popups::ACROSS) as f64 * popups::PITCH;
+                open.scroll = open.scroll.clamp((top - 5. * popups::PITCH).max(0.), top).min(limit);
+                return Some(self.run(Act::Choose(names[next].into())));
+            }
+            if matches!(key, K::Return | K::KP_Enter) { let name = names.get(at?)?.to_string(); return Some(self.run(Act::Pick(name))); }
+        }
         let items = open.items();
         if items.is_empty() && !open.searches() { return None; }
         let row = if open.searches() { 42. } else { 32. };
@@ -1017,6 +1036,37 @@ mod tests {
         page.query = "gap".into();
         assert!(page.shown().iter().any(|r| r.path.join(".") == "paw2.appearance.gaps"));
         draw(&page, &settings, (1538, 950));
+    }
+
+    #[test]
+    fn pickers_and_new_entries_keep_what_was_typed() {
+        let (mut page, settings) = page();
+        let seen = Rc::new(RefCell::new(String::new()));
+        let into = seen.clone();
+        let pick: popups::Pick = Rc::new(move |t| { *into.borrow_mut() = t.into(); Act::Nothing });
+        // Apply was drawn before the code was typed, and still takes the new colour.
+        page.ask(Ask::color(0xff00_0000, pick.clone()));
+        let hits = draw(&page, &settings, (1020, 500));
+        let apply = hits.into_iter().find_map(|h| match h.action { Action::Settings(a @ Act::Pick(_)) => Some(a), _ => None }).unwrap();
+        page.run(Act::Hex("#12ab34".into()));
+        page.run(apply);
+        assert_eq!(*seen.borrow(), "#12ab34");
+        page.ask(Ask::glyphs("bell", pick));
+        page.popup_key(xkb::Keysym::Right, "");
+        page.popup_key(xkb::Keysym::Return, "");
+        assert!(seen.borrow().starts_with("bell-") && page.asks.is_empty());
+        // A filter that looks for nothing is not added, and an open menu leaves its editor in place.
+        page.run(Act::Edit(store::path("notification.filter"), None));
+        assert!(page.run(Act::Add).is_none() && page.store.draft.is_some());
+        page.run(Act::Dismiss);
+        page.run(Act::Edit(store::path("idle.behavior"), None));
+        let menu = draw(&page, &settings, (1020, 700)).into_iter().find_map(|h| match h.action { Action::Settings(a @ Act::Ask(_)) => Some(a), _ => None }).unwrap();
+        page.run(menu);
+        page.run(Act::Pick("suspend".into()));
+        assert_eq!((page.asks.len(), page.store.draft.as_ref().unwrap().table["action"].as_str()), (1, Some("suspend")));
+        page.recording = Some((Record::Setting(vec!["#".into(), "shortcut".into()], String::new()), None));
+        page.recorded("Ctrl+l".into());
+        assert_eq!(page.store.draft.as_ref().unwrap().table["shortcut"].as_str(), Some("Ctrl+l"));
     }
 
     #[test]

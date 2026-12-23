@@ -184,7 +184,8 @@ impl Page {
             self.zones.borrow_mut().push((rest, Drop::Before(Spot { lane, index: layout.lanes[lane].len(), member: None })));
             let label = tr("settings.entities.widget.add");
             if layout.lanes[lane].is_empty() { top += CARD + SPACE_XS; }
-            v.button([inner, top, room, SMALL], "add", label, Variant::Ghost, act(Act::AddWidget(lane)));
+            let wide = v.button_width("add", label).min(room);
+            v.button([inner + (room - wide) / 2., top, wide, SMALL], "add", label, Variant::Ghost, act(Act::AddWidget(lane)));
         }
         if let Some(Drag { grab: Grab { spot: Some(from), .. }, at, .. }) = &self.drag && let Some((rect, to)) = self.drop(*at) {
             let ink = settings.role("primary");

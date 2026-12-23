@@ -55,22 +55,25 @@ fn code(text: &str) -> Option<char> {
     char::from_u32(u32::from_str_radix(text, 16).ok()?).filter(|c| *c != '\0')
 }
 
-fn names() -> &'static HashMap<String, char> {
-    static NAMES: OnceLock<HashMap<String, char>> = OnceLock::new();
+fn names() -> &'static HashMap<String, (char, String)> {
+    static NAMES: OnceLock<HashMap<String, (char, String)>> = OnceLock::new();
     NAMES.get_or_init(|| {
         let doc: serde_json::Value = std::fs::read(asset("fonts/tabler.json")).ok()
             .and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
         doc.as_object().into_iter().flatten().filter_map(|(name, entry)| {
-            Some((name.clone(), code(entry["codepoint"].as_str()?.strip_prefix("U+")?)?))
+            Some((name.clone(), (code(entry["codepoint"].as_str()?.strip_prefix("U+")?)?, entry["category"].as_str().unwrap_or_default().into())))
         }).collect()
     })
 }
 
-/// The names of every Tabler glyph.
-pub fn glyphs() -> Vec<String> {
-    let mut all: Vec<_> = names().keys().cloned().collect();
-    all.sort();
-    all
+/// The name and category of every glyph, aliases included, by name.
+pub fn glyphs() -> &'static [(&'static str, &'static str)] {
+    static ALL: OnceLock<Vec<(&str, &str)>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut all: std::collections::BTreeMap<&str, &str> = names().iter().map(|(name, (_, kind))| (name.as_str(), kind.as_str())).collect();
+        all.extend(ALIASES.iter().filter_map(|(name, to)| Some((*name, names().get(*to)?.1.as_str()))));
+        all.into_iter().collect()
+    })
 }
 
 /// A Tabler glyph by name, alias, or `U+XXXX` / `0xXXXX` literal.
@@ -79,7 +82,7 @@ pub fn glyph(name: &str) -> char {
         return c;
     }
     let name = ALIASES.iter().find(|(alias, _)| *alias == name).map_or(name, |(_, target)| target);
-    names().get(name).copied().unwrap_or(MISSING)
+    names().get(name).map_or(MISSING, |(glyph, _)| *glyph)
 }
 
 /// Multiplies a colour's own alpha.
