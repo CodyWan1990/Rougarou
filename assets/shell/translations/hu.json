@@ -725,12 +725,12 @@
       "battery-low-body": "{device}: {percent}% van hátra",
       "battery-low-title": "Alacsony akkumulátorszint",
       "calendar": "Naptár",
-      "config-migration-body": "A régi konfiguráció átvitel alatt áll a memóriában, beleértve a {path} elemet is. Frissítsd a forráskonfigurációt. A „Beállítások” menüpont és a paw2-shell beállítások érvényesítése megmutatja, mit kell kicserélni.",
+      "config-migration-body": "A régi konfiguráció átvitel alatt áll a memóriában, beleértve a {path} elemet is. Frissítsd a forráskonfigurációt. A „Beállítások” menüpont és a Rougarou beállítások érvényesítése megmutatja, mit kell kicserélni.",
       "config-migration-title": "A beállítások frissítésére van szükség",
       "dbus-disabled": "D-Bus értesítések letiltva",
       "desktop-widgets-editor": "Widget-szerkesztő",
       "desktop-widgets-editor-enabled": "Az asztali widget-szerkesztő be van kapcsolva. Válts egy üres munkaterületre, hogy lásd a szerkesztőfelületet.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "Ez a gyorsbillentyű egyetlen billentyűt fogad el módosítók nélkül.",
       "keybind-invalid-printable": "A nyomtatható billentyűk (betűk, számok, szimbólumok) módosító billentyűt igényelnek, mint például a Ctrl vagy az Alt.",
       "keybind-invalid-super": "A Super/Windows billentyű nem használható shell gyorsbillentyűkben.",
@@ -1186,7 +1186,7 @@
         "keybinds": "Billentyűkiosztás",
         "launcher": "Indító",
         "location": "Hely",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Értesítések",
         "osd": "Képernyőkijelzés",
         "panels": "Panelek",
@@ -1425,7 +1425,7 @@
           "label": "Sarokkerekítés"
         },
         "custom-palette": {
-          "description": "Válassz egy palettát a ~/.config/paw2-shell/palettes/ mappából",
+          "description": "Válassz egy palettát a ~/.config/rougarou/shell/palettes/ mappából",
           "label": "Egyéni paletta",
           "search-placeholder": "Egyéni paletták keresése…"
         },
@@ -1888,7 +1888,7 @@
             "label": "Leállításkor"
           },
           "started": {
-            "description": "Parancs, ami a paw2-shell indulása után lefut",
+            "description": "Parancs, ami a Rougarou indulása után lefut",
             "label": "Indításkor"
           },
           "theme-mode-changed": {
@@ -1896,7 +1896,7 @@
             "label": "Témamód megváltozásakor"
           },
           "wallpaper-changed": {
-            "description": "A háttérkép váltásakor futtatandó parancs; megadja a PAW2_SHELL_WALLPAPER_PATH és a\nPAW2_SHELL_WALLPAPER_CONNECTOR változókat",
+            "description": "A háttérkép váltásakor futtatandó parancs; megadja a ROUGAROU_WALLPAPER_PATH és a\nROUGAROU_WALLPAPER_CONNECTOR változókat",
             "label": "Háttérkép változásakor"
           },
           "wifi-disabled": {
@@ -2587,9 +2587,9 @@
           "label": "WAN-IP megjelenítése"
         },
         "launch-apps-as-systemd-services": {
-          "description": "Alkalmazásokat indít külön systemd szolgáltatásokban, hogy ne osszák meg paw2-shell cgroupját",
+          "description": "Alkalmazásokat indít külön systemd szolgáltatásokban, hogy ne osszák meg Rougarou cgroupját",
           "label": "Alkalmazások indítása systemd szolgáltatásként",
-          "requires-systemd-session": "Szükséges, hogy a paw2-shell systemd-felhasználói szolgáltatásként (uwsm vagy systemd-felhasználói egység) fusson"
+          "requires-systemd-session": "Szükséges, hogy a Rougarou systemd-felhasználói szolgáltatásként (uwsm vagy systemd-felhasználói egység) fusson"
         },
         "launch-apps-custom-command": {
           "description": "A programindítóból, a dokkból és a tálcáról elindított alkalmazásokat fogja közre; a $CMD-t az eredeti parancsra cseréli",
@@ -3536,8 +3536,8 @@
       "export-config": "Konfiguráció exportálása…",
       "export-config-saved": "Konfiguráció exportálása mentve.",
       "filter-overridden": "Felülírva",
-      "legacy-config-warning": "A régi konfiguráció átvitel alatt áll a memóriában: {issue}. Futtasd a paw2-shell beállítások érvényesítése parancsot a szükséges változtatásokhoz.",
-      "native-title": "paw2-shell Beállítások",
+      "legacy-config-warning": "A régi konfiguráció átvitel alatt áll a memóriában: {issue}. Futtasd a Rougarou beállítások érvényesítése parancsot a szükséges változtatásokhoz.",
+      "native-title": "Rougarou Beállítások",
       "no-results": "Nincsenek beállítások",
       "no-results-hint": "Próbálj meg egy másik beállításnevet vagy konfigurációs kulcsot.",
       "reset-page": "Oldal visszaállítása",

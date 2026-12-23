@@ -25,7 +25,7 @@ use crate::{
     config::{Action, ScrollDirection},
     handlers::KeyboardFocus,
     layout::MouseOperation,
-    state::Paw2,
+    state::Rougarou,
 };
 
 const BTN_LEFT: u32 = 0x110;
@@ -100,16 +100,16 @@ fn overview_key(modifiers: &ModifiersState, keysym: Keysym) -> Option<OverviewKe
 }
 
 struct MouseGrab {
-    start_data: GrabStartData<Paw2>,
+    start_data: GrabStartData<Rougarou>,
     operation: MouseOperation,
     location: Point<f64, Logical>,
 }
 
-impl PointerGrab<Paw2> for MouseGrab {
+impl PointerGrab<Rougarou> for MouseGrab {
     fn motion(
         &mut self,
-        data: &mut Paw2,
-        handle: &mut PointerInnerHandle<'_, Paw2>,
+        data: &mut Rougarou,
+        handle: &mut PointerInnerHandle<'_, Rougarou>,
         _focus: Option<(WlSurface, Point<f64, Logical>)>,
         event: &MotionEvent,
     ) {
@@ -126,8 +126,8 @@ impl PointerGrab<Paw2> for MouseGrab {
 
     fn relative_motion(
         &mut self,
-        data: &mut Paw2,
-        handle: &mut PointerInnerHandle<'_, Paw2>,
+        data: &mut Rougarou,
+        handle: &mut PointerInnerHandle<'_, Rougarou>,
         _focus: Option<(WlSurface, Point<f64, Logical>)>,
         event: &RelativeMotionEvent,
     ) {
@@ -136,8 +136,8 @@ impl PointerGrab<Paw2> for MouseGrab {
 
     fn button(
         &mut self,
-        data: &mut Paw2,
-        handle: &mut PointerInnerHandle<'_, Paw2>,
+        data: &mut Rougarou,
+        handle: &mut PointerInnerHandle<'_, Rougarou>,
         event: &ButtonEvent,
     ) {
         handle.button(data, event);
@@ -151,21 +151,21 @@ impl PointerGrab<Paw2> for MouseGrab {
 
     fn axis(
         &mut self,
-        data: &mut Paw2,
-        handle: &mut PointerInnerHandle<'_, Paw2>,
+        data: &mut Rougarou,
+        handle: &mut PointerInnerHandle<'_, Rougarou>,
         details: AxisFrame,
     ) {
         handle.axis(data, details);
     }
 
-    fn frame(&mut self, data: &mut Paw2, handle: &mut PointerInnerHandle<'_, Paw2>) {
+    fn frame(&mut self, data: &mut Rougarou, handle: &mut PointerInnerHandle<'_, Rougarou>) {
         handle.frame(data);
     }
 
     fn gesture_swipe_begin(
         &mut self,
-        data: &mut Paw2,
-        handle: &mut PointerInnerHandle<'_, Paw2>,
+        data: &mut Rougarou,
+        handle: &mut PointerInnerHandle<'_, Rougarou>,
         event: &GestureSwipeBeginEvent,
     ) {
         handle.gesture_swipe_begin(data, event);
@@ -173,8 +173,8 @@ impl PointerGrab<Paw2> for MouseGrab {
 
     fn gesture_swipe_update(
         &mut self,
-        data: &mut Paw2,
-        handle: &mut PointerInnerHandle<'_, Paw2>,
+        data: &mut Rougarou,
+        handle: &mut PointerInnerHandle<'_, Rougarou>,
         event: &GestureSwipeUpdateEvent,
     ) {
         handle.gesture_swipe_update(data, event);
@@ -182,8 +182,8 @@ impl PointerGrab<Paw2> for MouseGrab {
 
     fn gesture_swipe_end(
         &mut self,
-        data: &mut Paw2,
-        handle: &mut PointerInnerHandle<'_, Paw2>,
+        data: &mut Rougarou,
+        handle: &mut PointerInnerHandle<'_, Rougarou>,
         event: &GestureSwipeEndEvent,
     ) {
         handle.gesture_swipe_end(data, event);
@@ -191,8 +191,8 @@ impl PointerGrab<Paw2> for MouseGrab {
 
     fn gesture_pinch_begin(
         &mut self,
-        data: &mut Paw2,
-        handle: &mut PointerInnerHandle<'_, Paw2>,
+        data: &mut Rougarou,
+        handle: &mut PointerInnerHandle<'_, Rougarou>,
         event: &GesturePinchBeginEvent,
     ) {
         handle.gesture_pinch_begin(data, event);
@@ -200,8 +200,8 @@ impl PointerGrab<Paw2> for MouseGrab {
 
     fn gesture_pinch_update(
         &mut self,
-        data: &mut Paw2,
-        handle: &mut PointerInnerHandle<'_, Paw2>,
+        data: &mut Rougarou,
+        handle: &mut PointerInnerHandle<'_, Rougarou>,
         event: &GesturePinchUpdateEvent,
     ) {
         handle.gesture_pinch_update(data, event);
@@ -209,8 +209,8 @@ impl PointerGrab<Paw2> for MouseGrab {
 
     fn gesture_pinch_end(
         &mut self,
-        data: &mut Paw2,
-        handle: &mut PointerInnerHandle<'_, Paw2>,
+        data: &mut Rougarou,
+        handle: &mut PointerInnerHandle<'_, Rougarou>,
         event: &GesturePinchEndEvent,
     ) {
         handle.gesture_pinch_end(data, event);
@@ -218,8 +218,8 @@ impl PointerGrab<Paw2> for MouseGrab {
 
     fn gesture_hold_begin(
         &mut self,
-        data: &mut Paw2,
-        handle: &mut PointerInnerHandle<'_, Paw2>,
+        data: &mut Rougarou,
+        handle: &mut PointerInnerHandle<'_, Rougarou>,
         event: &GestureHoldBeginEvent,
     ) {
         handle.gesture_hold_begin(data, event);
@@ -227,22 +227,22 @@ impl PointerGrab<Paw2> for MouseGrab {
 
     fn gesture_hold_end(
         &mut self,
-        data: &mut Paw2,
-        handle: &mut PointerInnerHandle<'_, Paw2>,
+        data: &mut Rougarou,
+        handle: &mut PointerInnerHandle<'_, Rougarou>,
         event: &GestureHoldEndEvent,
     ) {
         handle.gesture_hold_end(data, event);
     }
 
-    fn start_data(&self) -> &GrabStartData<Paw2> {
+    fn start_data(&self) -> &GrabStartData<Rougarou> {
         &self.start_data
     }
 
-    fn unset(&mut self, _data: &mut Paw2) {}
+    fn unset(&mut self, _data: &mut Rougarou) {}
 }
 
 fn activate_pointer_constraint(
-    pointer: &smithay::input::pointer::PointerHandle<Paw2>,
+    pointer: &smithay::input::pointer::PointerHandle<Rougarou>,
     location: Point<f64, Logical>,
     under: Option<(WlSurface, Point<f64, Logical>)>,
 ) {
@@ -269,7 +269,7 @@ fn binding_allowed(inhibited: bool, action: Action) -> bool {
     !inhibited || action == Action::Quit
 }
 
-impl Paw2 {
+impl Rougarou {
     /// Whether the focused client asked for the keyboard to itself, either
     /// through `zwp_keyboard_shortcuts_inhibit_v1` or an XWayland grab.
     ///

@@ -5,4 +5,4 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 theme_file="$(bash "$script_dir/output-path.sh")"
 
 [ -z "$theme_file" ] || rm -f -- "$theme_file"
-emacsclient -e "(when (custom-theme-enabled-p 'paw2-shell) (disable-theme 'paw2-shell))" >/dev/null 2>&1 || true
+emacsclient -e "(when (custom-theme-enabled-p 'rougarou) (disable-theme 'rougarou))" >/dev/null 2>&1 || true

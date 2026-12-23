@@ -13,7 +13,7 @@ use smithay::{
     },
 };
 
-use crate::{layout::WORKSPACE_COUNT, state::Paw2};
+use crate::{layout::WORKSPACE_COUNT, state::Rougarou};
 
 pub struct WorkspaceState {
     _global: GlobalId,
@@ -81,7 +81,7 @@ pub struct WorkspaceData {
 impl WorkspaceState {
     pub fn new(display: &DisplayHandle) -> Self {
         Self {
-            _global: display.create_global::<Paw2, ExtWorkspaceManagerV1, _>(1, ()),
+            _global: display.create_global::<Rougarou, ExtWorkspaceManagerV1, _>(1, ()),
             managers: Vec::new(),
             pending: Vec::new(),
         }
@@ -193,7 +193,7 @@ fn add_output(
     if instance.outputs.iter().any(|item| item.name == output_name) {
         return;
     }
-    let Ok(group) = client.create_resource::<ExtWorkspaceGroupHandleV1, _, Paw2>(
+    let Ok(group) = client.create_resource::<ExtWorkspaceGroupHandleV1, _, Rougarou>(
         display,
         instance.manager.version(),
         (),
@@ -208,7 +208,7 @@ fn add_output(
 
     let mut workspaces = Vec::with_capacity(WORKSPACE_COUNT);
     for index in 0..WORKSPACE_COUNT {
-        let Ok(workspace) = client.create_resource::<ExtWorkspaceHandleV1, _, Paw2>(
+        let Ok(workspace) = client.create_resource::<ExtWorkspaceHandleV1, _, Rougarou>(
             display,
             instance.manager.version(),
             WorkspaceData {
@@ -252,7 +252,7 @@ fn add_output(
 ///
 /// What bounds the cost of letting everyone bind it is [`WorkspaceState::prune`],
 /// not a filter.
-impl GlobalDispatch<ExtWorkspaceManagerV1, ()> for Paw2 {
+impl GlobalDispatch<ExtWorkspaceManagerV1, ()> for Rougarou {
     fn bind(
         state: &mut Self,
         display: &DisplayHandle,
@@ -269,7 +269,7 @@ impl GlobalDispatch<ExtWorkspaceManagerV1, ()> for Paw2 {
     }
 }
 
-impl Dispatch<ExtWorkspaceManagerV1, ()> for Paw2 {
+impl Dispatch<ExtWorkspaceManagerV1, ()> for Rougarou {
     fn request(
         state: &mut Self,
         _client: &Client,
@@ -303,7 +303,7 @@ impl Dispatch<ExtWorkspaceManagerV1, ()> for Paw2 {
     }
 }
 
-impl Dispatch<ExtWorkspaceGroupHandleV1, ()> for Paw2 {
+impl Dispatch<ExtWorkspaceGroupHandleV1, ()> for Rougarou {
     fn request(
         _state: &mut Self,
         _client: &Client,
@@ -316,7 +316,7 @@ impl Dispatch<ExtWorkspaceGroupHandleV1, ()> for Paw2 {
     }
 }
 
-impl Dispatch<ExtWorkspaceHandleV1, WorkspaceData> for Paw2 {
+impl Dispatch<ExtWorkspaceHandleV1, WorkspaceData> for Rougarou {
     fn request(
         state: &mut Self,
         _client: &Client,

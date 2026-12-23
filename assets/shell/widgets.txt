@@ -69,7 +69,7 @@
 ~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  | ~.show_glyph | false
 ~.show_label | =settings.widgets.settings.show-label.label+=settings.widgets.settings.show-label.description | toggle |  |  | true
 ~.display | =settings.widgets.settings.display.label+=settings.widgets.settings.display.description | seg settings.widgets.options short=settings.widgets.options.short full=settings.widgets.options.full |  | ~.show_label | "short"
-@ paw2_layout layout-columns
+@ rougarou_layout layout-columns
 # widget widget
 ~.show_glyph | =settings.widgets.settings.show-glyph.label+=settings.widgets.settings.show-glyph.description | toggle |  |  | true
 ~.show_label | =settings.widgets.settings.show-label.label+=settings.widgets.settings.show-label.description | toggle |  |  | true

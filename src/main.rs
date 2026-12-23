@@ -9,6 +9,7 @@ mod drm;
 mod gamma;
 mod handlers;
 mod input;
+mod import;
 mod ipc;
 mod layout;
 mod render;
@@ -36,7 +37,7 @@ use smithay::reexports::{
     rustix::process::{Pid, Signal, kill_process},
     wayland_server::Display,
 };
-use state::Paw2;
+use state::Rougarou;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Mode {
@@ -45,24 +46,23 @@ enum Mode {
     CapturePreview,
 }
 
-const PREVIEW_DIR: &str = "/usr/lib/paw2-de-preview";
+const PREVIEW_DIR: &str = "/usr/lib/rougarou-preview";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     init_logging();
     let mut args = std::env::args_os();
     let invoked = args.next().unwrap_or_default();
     let name = std::path::Path::new(&invoked);
-    let legacy = name.ends_with("paw2-shell");
     let mut args = args.peekable();
     let first = args.peek().and_then(|s| s.to_str());
-    if legacy || matches!(first, Some("shell" | "msg" | "completions" | "config" | "theme" | "dmenu" | "--version" | "-v")) {
+    if matches!(first, Some("shell" | "msg" | "completions" | "config" | "theme" | "dmenu" | "--version" | "-v")) {
         return shell::cli(args.collect());
     }
     let desktop = first != Some("compositor");
     if !desktop {
         args.next();
     }
-    if args.peek().is_none() && (name.ends_with("paw2-preview")
+    if args.peek().is_none() && (name.ends_with("rougarou-preview")
         || std::env::current_exe().is_ok_and(|exe| exe.parent() == Some(std::path::Path::new(PREVIEW_DIR))))
     {
         return start(Mode::Nested(Vec::new()), desktop);
@@ -78,15 +78,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
     let clock = Instant::now();
     restrict_process_memory();
+    // Key bindings run `rougarou msg`, also from a build that is not installed.
+    let paths = std::env::var_os("PATH").unwrap_or_default();
     if let Ok(exe) = std::env::current_exe()
-        && exe.parent() == Some(std::path::Path::new(PREVIEW_DIR))
+        && !std::env::split_paths(&paths).any(|dir| dir.join("rougarou").is_file())
     {
-        let paths = std::env::var_os("PATH").unwrap_or_default();
         let path = std::env::join_paths(std::iter::once(exe.parent().unwrap().to_owned())
             .chain(std::env::split_paths(&paths)))?;
         // SAFETY: session setup runs before any threads or clients start.
         unsafe { std::env::set_var("PATH", path) };
     }
+    import::run();
     let cursor_defaults = cursor::CursorSettings::environment();
     let (config, config_watcher, config_error) = config::load()?;
     phase(&clock, "config loaded");
@@ -94,16 +96,19 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
     // every spawned client. The `gsettings` half is one cold process per key, so
     // it waits until the desktop is on screen.
     apply_theme_environment(&config.theme);
-    let mut event_loop: EventLoop<Paw2> = EventLoop::try_new()?;
+    let mut event_loop: EventLoop<Rougarou> = EventLoop::try_new()?;
     let display = Display::new()?;
-    let mut state = Paw2::new(&mut event_loop, display, config, cursor_defaults);
+    let mut state = Rougarou::new(&mut event_loop, display, config, cursor_defaults);
     phase(&clock, "compositor state ready");
     state.initialize_scratchpads();
     state
         .ipc
         .publish_config(config_watcher.document(), config_error);
     // SAFETY: a nested session must never send shell commands to its parent.
-    unsafe { std::env::remove_var("PAW2_SOCKET") };
+    unsafe {
+        std::env::remove_var("ROUGAROU_SOCKET");
+        std::env::remove_var("PAW2_SOCKET");
+    }
     ipc::init(&event_loop.handle(), &mut state);
     install_signal_handlers(event_loop.get_signal());
 
@@ -143,14 +148,14 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
     }
     phase(&clock, "backend ready");
 
-    // SAFETY: Paw2 is single-threaded and sets the child environment before
+    // SAFETY: Rougarou is single-threaded and sets the child environment before
     // spawning a client or entering the event loop.
     unsafe {
         std::env::set_var("WAYLAND_DISPLAY", &state.socket_name);
         if mode == Mode::Direct {
             std::env::set_var("XDG_SESSION_TYPE", "wayland");
-            std::env::set_var("XDG_CURRENT_DESKTOP", "Paw2");
-            std::env::set_var("XDG_SESSION_DESKTOP", "Paw2");
+            std::env::set_var("XDG_CURRENT_DESKTOP", "Rougarou");
+            std::env::set_var("XDG_SESSION_DESKTOP", "Rougarou");
         }
     }
     // Never let nested clients escape to the parent X server.
@@ -210,13 +215,13 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Hand the machine back the way Paw2 found it.
+/// Hand the machine back the way Rougarou found it.
 ///
 /// The order is load-bearing. DRM state can only be restored while the libseat
 /// session is still active, and the session is owned by an event source, so it
 /// is closed by dropping the event loop - which in turn only happens now that
 /// no source callback holds a strong `LoopHandle` back to it.
-fn shutdown(mut state: Paw2, event_loop: EventLoop<'static, Paw2>, mode: &Mode) {
+fn shutdown(mut state: Rougarou, event_loop: EventLoop<'static, Rougarou>, mode: &Mode) {
     state::start_shutdown();
     if *mode == Mode::Direct {
         update_graphical_session("stop");
@@ -234,22 +239,21 @@ fn shutdown(mut state: Paw2, event_loop: EventLoop<'static, Paw2>, mode: &Mode) 
     }
 }
 
-/// The variables Paw2 exports to the systemd user manager and the D-Bus
+/// The variables Rougarou exports to the systemd user manager and the D-Bus
 /// activation environment.
 ///
 /// That environment outlives the session, so exactly this list has to be unset
 /// again on the way out; otherwise the next compositor starts with a
-/// `WAYLAND_DISPLAY` pointing at a dead socket and Paw2's theme overrides.
+/// `WAYLAND_DISPLAY` pointing at a dead socket and Rougarou's theme overrides.
 fn activation_environment() -> Vec<&'static str> {
     let mut variables = vec![
         "WAYLAND_DISPLAY",
         "XDG_CURRENT_DESKTOP",
         "XDG_SESSION_DESKTOP",
     ];
-    if std::env::var_os("PAW2_SOCKET").is_some() {
-        variables.push("PAW2_SOCKET");
-    }
     for name in [
+        "ROUGAROU_SOCKET",
+        "PAW2_SOCKET",
         "DISPLAY",
         "GNOME_KEYRING_CONTROL",
         "XCURSOR_THEME",
@@ -276,7 +280,7 @@ const CONFIG_SETTLE: Duration = Duration::from_millis(100);
 /// Logs and carries on without it: the fallback poll still catches every edit,
 /// only later.
 fn watch_config(
-    handle: &LoopHandle<'static, Paw2>,
+    handle: &LoopHandle<'static, Rougarou>,
     config_watcher: &Rc<RefCell<config::ConfigWatcher>>,
 ) {
     use smithay::reexports::rustix::fs::inotify;
@@ -324,7 +328,7 @@ fn watch_config(
     }
 }
 
-fn reload_config(state: &mut Paw2, config_watcher: &mut config::ConfigWatcher) {
+fn reload_config(state: &mut Rougarou, config_watcher: &mut config::ConfigWatcher) {
     match config_watcher.reload() {
         Ok(Some(config)) => {
             let mut errors = drm::apply_monitor_changes(state, &config.monitors);
@@ -362,14 +366,14 @@ fn reload_config(state: &mut Paw2, config_watcher: &mut config::ConfigWatcher) {
             tracing::info!("reloaded configuration");
             if restart_required {
                 tracing::warn!(
-                    "backend, monitor order, VRR, startup focus, autostart, clipboard clients, Qt style, and font changes require restarting Paw2"
+                    "backend, monitor order, VRR, startup focus, autostart, clipboard clients, Qt style, and font changes require restarting Rougarou"
                 );
             }
         }
         Ok(None) => {}
         Err(error) => {
             tracing::warn!(%error, "could not reload configuration");
-            // The document is still the config Paw2 is running; a shell
+            // The document is still the config Rougarou is running; a shell
             // needs both that and the reason its edit did not take.
             state
                 .ipc
@@ -451,14 +455,14 @@ fn keyring_control(output: &str) -> Option<&str> {
 fn update_graphical_session(action: &str) {
     let mut command = std::process::Command::new("systemctl");
     command.arg("--user");
-    // Nothing in Paw2 waits on the target's units, so starting it is fire and
+    // Nothing in Rougarou waits on the target's units, so starting it is fire and
     // forget. Stopping stays blocking: `shutdown` needs those services gone
     // while the compositor is still alive to serve them.
     if action == "start" {
         command.arg("--no-block");
     }
     run(
-        command.args([action, "paw2-session.target"]),
+        command.args([action, "rougarou-session.target"]),
         "update the graphical session target",
     );
 }
@@ -628,22 +632,23 @@ fn children() -> MutexGuard<'static, Vec<std::process::Child>> {
 fn shell_startup(command: &[String]) -> bool {
     let Some((program, args)) = command.split_first() else { return false };
     match std::path::Path::new(program).file_name().and_then(OsStr::to_str) {
+        Some("rougarou") => matches!(args, [arg] if matches!(arg.as_str(), "shell" | "--daemon" | "-d")),
+        // The original's shell would draw a second bar.
         Some("paw2-shell") => args.is_empty() || args == ["--daemon"] || args == ["-d"],
-        Some("paw-MAX" | "paw2") => args == ["shell"],
         _ => false,
     }
 }
 
 fn supervise_shell(
-    handle: &LoopHandle<'static, Paw2>,
-    state: &mut Paw2,
+    handle: &LoopHandle<'static, Rougarou>,
+    state: &mut Rougarou,
     cursor: &cursor::CursorSettings,
     direct: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut command = std::process::Command::new(std::env::current_exe()?);
-    command.arg("shell").env("PAW_MAX_DIRECT", if direct { "1" } else { "0" }).envs(cursor.environment_values());
+    command.arg("shell").env("ROUGAROU_DIRECT", if direct { "1" } else { "0" }).envs(cursor.environment_values());
     if let Some(theme) = &state.config.theme.icon_theme {
-        command.env("PAW2_ICON_THEME", theme);
+        command.env("ROUGAROU_ICON_THEME", theme);
     }
     let mut child = command.spawn()?;
     state.shell = Some(child.id());
@@ -743,7 +748,7 @@ extern "C" fn on_terminate(_signal: libc::c_int) {
 
 /// Deny same-user ptrace and suppress core dumps.
 ///
-/// Paw2 holds every window's pixels, the clipboard, and the merged config in one
+/// Rougarou holds every window's pixels, the clipboard, and the merged config in one
 /// address space, and none of the allowlists mean anything to something reading
 /// that memory directly. `ptrace(2)` access rule (4) denies a tracer without
 /// `CAP_SYS_PTRACE` when the target is not dumpable, and a non-dumpable process
@@ -757,10 +762,10 @@ extern "C" fn on_terminate(_signal: libc::c_int) {
 /// `PR_SET_NO_NEW_PRIVS` is deliberately *not* set alongside this: that one *is*
 /// inherited, and would break `sudo` and `pkexec` in every such terminal.
 ///
-/// `PAW2_DUMPABLE` is the escape hatch for attaching a debugger to Paw2 itself.
+/// `ROUGAROU_DUMPABLE` is the escape hatch for attaching a debugger to Rougarou itself.
 fn restrict_process_memory() {
-    if std::env::var_os("PAW2_DUMPABLE").is_some() {
-        tracing::warn!("PAW2_DUMPABLE is set; core dumps and debugger attach are permitted");
+    if std::env::var_os("ROUGAROU_DUMPABLE").is_some() {
+        tracing::warn!("ROUGAROU_DUMPABLE is set; core dumps and debugger attach are permitted");
         return;
     }
     // SAFETY: `PR_SET_DUMPABLE` takes no pointers and touches only this
@@ -818,7 +823,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> io::Result<Option<Mod
 }
 
 fn print_usage() {
-    println!("Usage:\n  paw-MAX\n  paw-MAX compositor [--nested [COMMAND [ARG...]]]\n  paw-MAX shell\n  paw-MAX msg COMMAND [ARG...]\n  paw-MAX config validate [PATH]\n  paw-MAX config export [merged|full]\n  paw-MAX completions bash|fish|zsh\n  paw-MAX dmenu [-p PROMPT]\n  paw-MAX theme --list-templates\n  paw-MAX --nested [COMMAND [ARG...]]\n  paw-MAX --capture-preview\n  paw-MAX --help");
+    println!("Usage:\n  rougarou\n  rougarou compositor [--nested [COMMAND [ARG...]]]\n  rougarou shell\n  rougarou msg COMMAND [ARG...]\n  rougarou config validate [PATH]\n  rougarou config export [merged|full]\n  rougarou completions bash|fish|zsh\n  rougarou dmenu [-p PROMPT]\n  rougarou theme --list-templates\n  rougarou --nested [COMMAND [ARG...]]\n  rougarou --capture-preview\n  rougarou --help");
 }
 
 /// Startup phase timing, so a slow login is legible in the session log instead
@@ -900,9 +905,9 @@ mod tests {
     #[test]
     fn shell_autostart_does_not_swallow_commands() {
         assert!(shell_startup(&["/usr/bin/paw2-shell".into(), "--daemon".into()]));
-        assert!(shell_startup(&["paw-MAX".into(), "shell".into()]));
-        assert!(shell_startup(&["paw2".into(), "shell".into()]));
-        assert!(!shell_startup(&["paw2-shell".into(), "msg".into(), "status".into()]));
+        assert!(shell_startup(&["rougarou".into(), "shell".into()]));
+        assert!(shell_startup(&["/usr/bin/rougarou".into(), "--daemon".into()]));
+        assert!(!shell_startup(&["rougarou".into(), "msg".into(), "status".into()]));
         assert!(!shell_startup(&["waybar".into()]));
     }
 

@@ -128,7 +128,7 @@ fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
         let (name, keys) = known.iter().find(|(known, _)| known == name).ok_or_else(|| format!("Unknown action {name}"))?;
         let defaults: Vec<_> = keys.iter().map(|s| s.to_string()).collect();
         rows.push(Entry {
-            id: name.replace(['.', '_'], "-"), group: format!("paw2-keys-{}", group), message: None,
+            id: name.replace(['.', '_'], "-"), group: format!("rougarou-keys-{}", group), message: None,
             own: find(written, name).is_some(),
             keys: match find(&bindings, name) { Some(v) => v.clone().try_into()?, None => defaults.clone() },
             defaults, kind: Kind::Action(name),
@@ -142,7 +142,7 @@ fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
     ] {
         for i in 0..9 {
             rows.push(Entry {
-                id: format!("{label} {}", i+1), group: "paw2-keys-workspaces".into(), message: None,
+                id: format!("{label} {}", i+1), group: "rougarou-keys-workspaces".into(), message: None,
                 own: false,
                 keys: bindings[group][field][i].clone().try_into()?,
                 defaults: defaults[group][field][i].clone().try_into()?,
@@ -159,7 +159,7 @@ fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
         let mut keys = vec![];
         commands.retain(|(chord, cmd)| {
             let ours = cmd.len() == argv.len() && cmd[1..] == argv[1..] &&
-                (cmd[0] == argv[0] || matches!(Path::new(&cmd[0]).file_name().and_then(|s| s.to_str()), Some("paw2-shell" | "paw-MAX")));
+                (cmd[0] == argv[0] || matches!(Path::new(&cmd[0]).file_name().and_then(|s| s.to_str()), Some("rougarou")));
             if ours { keys.push(chord.clone()); }
             !ours
         });

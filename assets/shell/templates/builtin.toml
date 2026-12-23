@@ -58,19 +58,19 @@ category = "terminal"
 
 [templates.alacritty]
 input_path = "./alacritty/alacritty.toml"
-output_path = "$XDG_CONFIG_HOME/alacritty/themes/paw2-shell.toml"
+output_path = "$XDG_CONFIG_HOME/alacritty/themes/rougarou.toml"
 post_hook = "bash '{{ config_dir }}/alacritty/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/alacritty/undo.sh'"
 
 [templates.btop]
 input_path = "./btop/btop.theme"
-output_path = "$XDG_CONFIG_HOME/btop/themes/paw2-shell.theme"
+output_path = "$XDG_CONFIG_HOME/btop/themes/rougarou.theme"
 post_hook = "bash '{{ config_dir }}/btop/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/btop/undo.sh'"
 
 [templates.cava]
 input_path = "./cava/cava.ini"
-output_path = "$XDG_CONFIG_HOME/cava/themes/paw2-shell"
+output_path = "$XDG_CONFIG_HOME/cava/themes/rougarou"
 post_hook = "bash '{{ config_dir }}/cava/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/cava/undo.sh'"
 
@@ -82,19 +82,19 @@ undo_hook = "bash '{{ config_dir }}/emacs/undo.sh'"
 
 [templates.foot]
 input_path = "./foot/foot"
-output_path = "$XDG_CONFIG_HOME/foot/themes/paw2-shell"
+output_path = "$XDG_CONFIG_HOME/foot/themes/rougarou"
 post_hook = "bash '{{ config_dir }}/foot/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/foot/undo.sh'"
 
 [templates.ghostty]
 input_path = "./ghostty/ghostty"
-output_path = "$XDG_CONFIG_HOME/ghostty/themes/paw2-shell"
+output_path = "$XDG_CONFIG_HOME/ghostty/themes/rougarou"
 post_hook = "bash '{{ config_dir }}/ghostty/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/ghostty/undo.sh'"
 
 [templates.gtk3]
 input_path = "./gtk/gtk3.css"
-output_path = "$XDG_CONFIG_HOME/gtk-3.0/paw2-shell.css"
+output_path = "$XDG_CONFIG_HOME/gtk-3.0/rougarou.css"
 # gtk3 and gtk4 drive the same apply.sh, which rewrites both gtk.css files: keep the two
 # invocations from overlapping.
 post_hook = "bash '{{ config_dir }}/gtk/apply.sh' {{ mode }}"
@@ -103,42 +103,42 @@ undo_hook = "bash '{{ config_dir }}/gtk/undo-gtk3.sh'"
 
 [templates.gtk4]
 input_path = "./gtk/gtk4.css"
-output_path = "$XDG_CONFIG_HOME/gtk-4.0/paw2-shell.css"
+output_path = "$XDG_CONFIG_HOME/gtk-4.0/rougarou.css"
 post_hook = "bash '{{ config_dir }}/gtk/apply.sh' {{ mode }}"
 hook_async = false
 undo_hook = "bash '{{ config_dir }}/gtk/undo-gtk4.sh'"
 
 [templates.helix]
 input_path = "./helix/helix.toml"
-output_path = "$XDG_CONFIG_HOME/helix/themes/paw2-shell.toml"
+output_path = "$XDG_CONFIG_HOME/helix/themes/rougarou.toml"
 undo_hook = "bash '{{ config_dir }}/helix/undo.sh'"
 
 [templates.kcolorscheme]
 input_path = "./kde/kcolorscheme.colors"
-output_path = "$XDG_DATA_HOME/color-schemes/paw2-shell.colors"
+output_path = "$XDG_DATA_HOME/color-schemes/rougarou.colors"
 post_action = "kde-color-scheme"
 undo_hook = "bash '{{ config_dir }}/kde/undo.sh'"
 
 [templates.kitty]
 input_path = "./kitty/kitty.conf"
-output_path = "$XDG_CONFIG_HOME/kitty/themes/paw2-shell.conf"
+output_path = "$XDG_CONFIG_HOME/kitty/themes/rougarou.conf"
 post_hook = "bash '{{ config_dir }}/kitty/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/kitty/undo.sh'"
 
 [templates.qt]
 input_path = "./qt/qtct.conf"
-output_path = ["$XDG_CONFIG_HOME/qt5ct/colors/paw2-shell.conf", "$XDG_CONFIG_HOME/qt6ct/colors/paw2-shell.conf"]
+output_path = ["$XDG_CONFIG_HOME/qt5ct/colors/rougarou.conf", "$XDG_CONFIG_HOME/qt6ct/colors/rougarou.conf"]
 post_hook = "bash '{{ config_dir }}/qt/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/qt/undo.sh'"
 
 [templates.starship]
 input_path = "./starship/starship.toml"
-output_path = "$XDG_CACHE_HOME/paw2-shell/starship-palette.toml"
+output_path = "$XDG_CACHE_HOME/rougarou/starship-palette.toml"
 post_hook = "bash '{{ config_dir }}/starship/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/starship/undo.sh'"
 
 [templates.wezterm]
 input_path = "./wezterm/wezterm.toml"
-output_path = "$XDG_CONFIG_HOME/wezterm/colors/paw2-shell.toml"
+output_path = "$XDG_CONFIG_HOME/wezterm/colors/rougarou.toml"
 post_hook = "bash '{{ config_dir }}/wezterm/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/wezterm/undo.sh'"

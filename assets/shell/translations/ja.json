@@ -850,12 +850,12 @@
       "calendar-reminder-open": "開く",
       "calendar-reminder-untitled": "無題の予定",
       "calendar-reminder-with-location": "{when}\n{location}",
-      "config-migration-body": "ソースファイル内の{path}を更新してください。paw2-shellはこの置換を一時的にのみ適用しています。必要な変更をすべて確認するには、paw2-shell config validateを実行してください。",
+      "config-migration-body": "ソースファイル内の{path}を更新してください。Rougarouはこの置換を一時的にのみ適用しています。必要な変更をすべて確認するには、rougarou config validateを実行してください。",
       "config-migration-title": "設定の更新が必要です",
       "dbus-disabled": "DBus通知は無効です",
       "desktop-widgets-editor": "ウィジェット編集",
       "desktop-widgets-editor-enabled": "デスクトップウィジェットの編集が有効です。開いているウィンドウで編集画面が隠れないよう、空のワークスペースに切り替えてください。",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "このショートカットには、修飾キーを使わない単一のキーを指定できます。",
       "keybind-invalid-printable": "文字入力キー（英字、数字、記号）を使用するには、CtrlやAltなどの修飾キーが必要です。",
       "keybind-invalid-super": "シェルのキーバインドではSuper/Windowsキーを使用できません。",
@@ -1385,7 +1385,7 @@
           "label": "角の丸み"
         },
         "custom-palette": {
-          "description": "~/.config/paw2-shell/palettes/から配色を選択"
+          "description": "~/.config/rougarou/shell/palettes/から配色を選択"
         },
         "export-wallpaper-palette": {
           "button": "独自の配色として保存",
@@ -1414,7 +1414,7 @@
           "description": "暗いサーフェスを完全な黒に固定し、OLEDパネルでのバンディングを防止（ダークモードのみ）"
         },
         "shell-theme-mode": {
-          "description": "paw2-shell独自のライトまたはダークモードに固定します。「追従」ではテーマモードと同期します",
+          "description": "Rougarou独自のライトまたはダークモードに固定します。「追従」ではテーマモードと同期します",
           "label": "シェルのテーマモード"
         },
         "theme-mode": {
@@ -1828,14 +1828,14 @@
             "label": "シャットダウン時"
           },
           "started": {
-            "description": "paw2-shell起動後に実行するコマンド"
+            "description": "Rougarou起動後に実行するコマンド"
           },
           "theme-mode-changed": {
             "description": "確定したテーマモードがライトとダークの間で切り替わったときに実行するコマンドです",
             "label": "テーマモード変更時"
           },
           "wallpaper-changed": {
-            "description": "壁紙変更時に実行するコマンド。PAW2_SHELL_WALLPAPER_PATHとPAW2_SHELL_WALLPAPER_CONNECTORが利用できます。",
+            "description": "壁紙変更時に実行するコマンド。ROUGAROU_WALLPAPER_PATHとROUGAROU_WALLPAPER_CONNECTORが利用できます。",
             "label": "壁紙変更時"
           },
           "wifi-disabled": {
@@ -2527,9 +2527,9 @@
           "label": "WAN IPを表示"
         },
         "launch-apps-as-systemd-services": {
-          "description": "アプリを個別のsystemdサービスとして起動し、paw2-shellのcgroupを共有しないようにします。",
+          "description": "アプリを個別のsystemdサービスとして起動し、Rougarouのcgroupを共有しないようにします。",
           "label": "アプリをsystemdサービスとして起動",
-          "requires-systemd-session": "paw2-shellをsystemdユーザーサービスとして実行する必要があります（uwsmまたはsystemdユーザーユニット）"
+          "requires-systemd-session": "Rougarouをsystemdユーザーサービスとして実行する必要があります（uwsmまたはsystemdユーザーユニット）"
         },
         "launch-apps-custom-command": {
           "description": "ランチャー、ドック、タスクバーから起動するアプリをこのコマンド経由で起動し、$CMDを元のコマンドに置き換えます",
@@ -3461,7 +3461,7 @@
     "no-wallpaper-selected": "壁紙が選択されていません",
     "select-wallpaper": "壁紙を選択",
     "subtitle": "いくつかの簡単な設定を選んで始めましょう。",
-    "title": "paw2-shellへようこそ",
+    "title": "Rougarouへようこそ",
     "wallpaper": "壁紙",
     "wallpaper-scheme": "壁紙配色"
   },

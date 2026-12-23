@@ -223,7 +223,7 @@ pub fn battery() -> Option<u64> {
 impl Status {
     pub fn remember(&mut self, title: &str, body: &str) {
         self.noted += 1;
-        self.history.push_front(Note { key: self.noted, app: "paw-MAX".into(), at: super::style::now(),
+        self.history.push_front(Note { key: self.noted, app: "Rougarou".into(), at: super::style::now(),
             title: title.chars().take(256).collect(), body: body.chars().take(2048).collect(), ..Note::default() });
         self.history.truncate(50);
         self.unread += 1;

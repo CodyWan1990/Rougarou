@@ -25,7 +25,7 @@ use smithay::{
     },
 };
 
-use crate::state::Paw2;
+use crate::state::Rougarou;
 
 pub struct GammaState {
     _global: GlobalId,
@@ -49,7 +49,7 @@ pub struct GammaControlData {
 impl GammaState {
     pub fn new(display: &DisplayHandle) -> Self {
         Self {
-            _global: display.create_global::<Paw2, ZwlrGammaControlManagerV1, _>(1, ()),
+            _global: display.create_global::<Rougarou, ZwlrGammaControlManagerV1, _>(1, ()),
             controls: Vec::new(),
         }
     }
@@ -65,7 +65,7 @@ impl GammaState {
     }
 }
 
-impl Paw2 {
+impl Rougarou {
     /// Hand an output back to the linear ramp and forget its control.
     fn release_gamma(&mut self, output: &str) {
         let before = self.gamma.controls.len();
@@ -92,7 +92,7 @@ impl Paw2 {
 
 /// Visible only to unsandboxed clients: a sandboxed app has no business
 /// recolouring the whole screen.
-impl GlobalDispatch<ZwlrGammaControlManagerV1, ()> for Paw2 {
+impl GlobalDispatch<ZwlrGammaControlManagerV1, ()> for Rougarou {
     fn bind(
         _state: &mut Self,
         _display: &DisplayHandle,
@@ -109,7 +109,7 @@ impl GlobalDispatch<ZwlrGammaControlManagerV1, ()> for Paw2 {
     }
 }
 
-impl Dispatch<ZwlrGammaControlManagerV1, ()> for Paw2 {
+impl Dispatch<ZwlrGammaControlManagerV1, ()> for Rougarou {
     fn request(
         state: &mut Self,
         _client: &Client,
@@ -157,7 +157,7 @@ impl Dispatch<ZwlrGammaControlManagerV1, ()> for Paw2 {
     }
 }
 
-impl Dispatch<ZwlrGammaControlV1, GammaControlData> for Paw2 {
+impl Dispatch<ZwlrGammaControlV1, GammaControlData> for Rougarou {
     fn request(
         state: &mut Self,
         _client: &Client,
@@ -211,7 +211,7 @@ impl Dispatch<ZwlrGammaControlV1, GammaControlData> for Paw2 {
     }
 }
 
-impl Paw2 {
+impl Rougarou {
     /// Release `data.output` only if `resource` is the control that owns it; a
     /// refused second control must not reset the owner's ramp.
     fn release_gamma_of(&mut self, resource: &ZwlrGammaControlV1, data: &GammaControlData) {
@@ -300,6 +300,6 @@ mod tests {
 
     fn tempfile_in_memory() -> File {
         use smithay::reexports::rustix::fs::{MemfdFlags, memfd_create};
-        File::from(memfd_create("paw2-gamma-test", MemfdFlags::CLOEXEC).unwrap())
+        File::from(memfd_create("rougarou-gamma-test", MemfdFlags::CLOEXEC).unwrap())
     }
 }

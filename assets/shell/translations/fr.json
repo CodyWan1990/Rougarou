@@ -790,7 +790,7 @@
       "dbus-disabled": "Notifications DBus désactivées",
       "desktop-widgets-editor": "Éditeur de widgets",
       "desktop-widgets-editor-enabled": "L’éditeur de widgets de bureau est activé. Basculez sur un espace de travail vide pour ne pas superposer des fenêtres sur l'éditeur.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "Ce raccourci accepte une seule touche sans modificateur.",
       "keybind-invalid-printable": "Les touches imprimables (lettres, chiffres, symboles) nécessitent un modificateur tel que Ctrl ou Alt.",
       "keybind-invalid-super": "La touche Super/Windows ne peut pas être utilisée dans les raccourcis du shell.",
@@ -1244,7 +1244,7 @@
         "keybinds": "Raccourcis",
         "launcher": "Lanceur",
         "location": "Localisation",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Notifications",
         "osd": "OSD",
         "panels": "Panneaux",
@@ -1482,7 +1482,7 @@
           "label": "Arrondi des coins"
         },
         "custom-palette": {
-          "description": "Choisir une palette depuis ~/.config/paw2-shell/palettes/",
+          "description": "Choisir une palette depuis ~/.config/rougarou/shell/palettes/",
           "label": "Palette personnalisée",
           "search-placeholder": "Chercher des palettes personnalisées..."
         },
@@ -1914,7 +1914,7 @@
             "label": "Lors de l’arrêt du système"
           },
           "started": {
-            "description": "Commande à exécuter après le démarrage de paw2-shell",
+            "description": "Commande à exécuter après le démarrage de Rougarou",
             "label": "Après le démarrage"
           },
           "theme-mode-changed": {
@@ -1922,7 +1922,7 @@
             "label": "Lors du changement de mode du thème"
           },
           "wallpaper-changed": {
-            "description": "Commande à exécuter lorsque le fond d’écran change;  fourni PAW2_SHELL_WALLPAPER_PATH et PAW2_SHELL_WALLPAPER_CONNECTOR",
+            "description": "Commande à exécuter lorsque le fond d’écran change;  fourni ROUGAROU_WALLPAPER_PATH et ROUGAROU_WALLPAPER_CONNECTOR",
             "label": "Lors du changement de fond d’écran"
           },
           "wifi-disabled": {
@@ -2537,7 +2537,7 @@
           "label": "Format de date"
         },
         "launch-apps-as-systemd-services": {
-          "description": "Lance les applications dans des services systemd distincts afin qu’elles ne partagent pas le même cgroup que paw2-shell",
+          "description": "Lance les applications dans des services systemd distincts afin qu’elles ne partagent pas le même cgroup que Rougarou",
           "label": "Lancer les applications comme services systemd"
         },
         "launch-apps-custom-command": {
@@ -3164,7 +3164,7 @@
     },
     "window": {
       "export-config": "Exporter la configuration...",
-      "native-title": "Paramètres paw2-shell",
+      "native-title": "Paramètres Rougarou",
       "no-results": "Pas de paramètre trouvé",
       "offline-mode-notice": {
         "templates": "Les téléchargements des modèles de la communauté et des mises à jour ne vont pas fonctionner. ",
@@ -3185,7 +3185,7 @@
     "no-wallpaper-selected": "Pas de fond d'écran sélectionné",
     "select-wallpaper": "Choisir un fond d'écran",
     "subtitle": "Quelques options avant de commencer.",
-    "title": "Bienvenue sur paw2-shell",
+    "title": "Bienvenue sur Rougarou",
     "wallpaper": "Fond d'écran",
     "wallpaper-scheme": "Schéma de fond d’écran"
   },

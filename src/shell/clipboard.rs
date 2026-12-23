@@ -379,7 +379,7 @@ impl Shell {
 fn edit(command: &str, entry: &Entry) -> Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let dir = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR is not set")?;
-    let path = std::path::Path::new(&dir).join(format!("paw-clipboard-{}-{}.{}", std::process::id(), entry.id, entry.mime.trim_start_matches("image/")));
+    let path = std::path::Path::new(&dir).join(format!("rougarou-clipboard-{}-{}.{}", std::process::id(), entry.id, entry.mime.trim_start_matches("image/")));
     let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?;
     file.write_all(&entry.data)?;
     let quoted = format!("'{}'", path.display().to_string().replace('\'', r"'\''"));

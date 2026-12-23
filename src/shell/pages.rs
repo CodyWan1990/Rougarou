@@ -753,7 +753,7 @@ impl Page<'_> {
         let top = y + h - info;
         let [cpu, gpu, os, kernel] = machine();
         let up = format!("Up {} · {}", s.uptime.map_or("unknown".into(), duration), age());
-        let left: Vec<_> = [("cpu-usage", cpu.as_str()), ("video", gpu), ("device-desktop", os), ("layers-intersect", kernel), ("app-window", "paw-MAX"), ("clock", &up)].map(|(g, t)| (g, t.to_owned(), String::new())).to_vec();
+        let left: Vec<_> = [("cpu-usage", cpu.as_str()), ("video", gpu), ("device-desktop", os), ("layers-intersect", kernel), ("app-window", "Rougarou"), ("clock", &up)].map(|(g, t)| (g, t.to_owned(), String::new())).to_vec();
         let mut right = vec![("activity", "CPU Load".to_owned(), s.load.clone()), ("memory", "RAM".into(), format!("{:.1} / {:.1} GiB", gib(s.memory_used.unwrap_or(0)), gib(s.memory_total)))];
         if s.swap_used.1 > 0 { right.push(("arrows-exchange", "Swap".into(), format!("{:.1} / {:.1} GiB", gib(s.swap_used.0), gib(s.swap_used.1)))); }
         right.extend(disks().into_iter().map(|(path, used)| ("storage", path, used)));

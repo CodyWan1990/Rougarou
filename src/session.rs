@@ -32,11 +32,11 @@ use smithay::{
     },
 };
 
-use crate::state::Paw2;
+use crate::state::Rougarou;
 
 pub struct SessionState {
     pub lock_manager: SessionLockManagerState,
-    pub idle_notifier: IdleNotifierState<Paw2>,
+    pub idle_notifier: IdleNotifierState<Rougarou>,
     lock: LockStatus,
     /// One lock surface per output, by output name.
     lock_surfaces: HashMap<String, LockSurface>,
@@ -61,12 +61,12 @@ enum LockStatus {
 impl SessionState {
     pub fn new(
         display: &smithay::reexports::wayland_server::DisplayHandle,
-        loop_handle: smithay::reexports::calloop::LoopHandle<'static, Paw2>,
+        loop_handle: smithay::reexports::calloop::LoopHandle<'static, Rougarou>,
     ) -> Self {
         Self {
             // Not for sandboxed clients: a Flatpak app has no business locking
             // the session or watching how long the user has been away.
-            lock_manager: SessionLockManagerState::new::<Paw2, _>(
+            lock_manager: SessionLockManagerState::new::<Rougarou, _>(
                 display,
                 crate::state::is_unsandboxed,
             ),
@@ -79,7 +79,7 @@ impl SessionState {
     }
 }
 
-impl Paw2 {
+impl Rougarou {
     /// Whether the session is locked or locking. Everything that hides the
     /// desktop keys off this, not off the locker having been told `locked`.
     pub fn session_locked(&self) -> bool {
@@ -231,7 +231,7 @@ impl Paw2 {
     }
 }
 
-impl SessionLockHandler for Paw2 {
+impl SessionLockHandler for Rougarou {
     fn lock_state(&mut self) -> &mut SessionLockManagerState {
         &mut self.session.lock_manager
     }
@@ -297,13 +297,13 @@ impl SessionLockHandler for Paw2 {
     }
 }
 
-impl IdleNotifierHandler for Paw2 {
+impl IdleNotifierHandler for Rougarou {
     fn idle_notifier_state(&mut self) -> &mut IdleNotifierState<Self> {
         &mut self.session.idle_notifier
     }
 }
 
-impl IdleInhibitHandler for Paw2 {
+impl IdleInhibitHandler for Rougarou {
     // A game or video player holds an inhibitor while it plays; until every
     // one is gone, no idle client is told the user went away.
     fn inhibit(&mut self, surface: WlSurface) {

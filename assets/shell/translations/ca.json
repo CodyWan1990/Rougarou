@@ -734,12 +734,12 @@
       "battery-low-body": "{device}: {percent}% restant",
       "battery-low-title": "Bateria baixa",
       "calendar": "Calendari",
-      "config-migration-body": "Actualitza {path} al fitxer font. paw2-shell només aplica aquest canvi temporalment. Executa paw2-shell config validate per veure tots els canvis necessaris.",
+      "config-migration-body": "Actualitza {path} al fitxer font. Rougarou només aplica aquest canvi temporalment. Executa rougarou config validate per veure tots els canvis necessaris.",
       "config-migration-title": "Cal actualitzar la configuració",
       "dbus-disabled": "Notificacions DBus desactivades",
       "desktop-widgets-editor": "Editor de widgets",
       "desktop-widgets-editor-enabled": "L'editor de ginys d'escriptori està activat. Canvia a un espai de treball buit perquè les finestres obertes no cobreixin l'editor.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "Aquesta drecera accepta una sola tecla sense modificadors.",
       "keybind-invalid-printable": "Les tecles imprimibles (lletres, números, símbols) requereixen un modificador com Ctrl o Alt.",
       "keybind-invalid-super": "La tecla Super/Windows no es pot utilitzar a les dreceres del shell.",
@@ -1211,7 +1211,7 @@
         "keybinds": "Dreceres de teclat",
         "launcher": "Llançador",
         "location": "Ubicació",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Notificacions",
         "osd": "OSD",
         "panels": "Panells",
@@ -1460,7 +1460,7 @@
           "label": "Arrodoniment de cantonades"
         },
         "custom-palette": {
-          "description": "Tria una paleta de ~/.config/paw2-shell/palettes/",
+          "description": "Tria una paleta de ~/.config/rougarou/shell/palettes/",
           "label": "Paleta personalitzada",
           "search-placeholder": "Cerca paletes personalitzades…"
         },
@@ -1930,7 +1930,7 @@
             "label": "En apagar"
           },
           "started": {
-            "description": "Ordre a executar després que el paw2-shell s'iniciï",
+            "description": "Ordre a executar després que el Rougarou s'iniciï",
             "label": "En iniciar"
           },
           "theme-mode-changed": {
@@ -1938,7 +1938,7 @@
             "label": "En canviar el mode del tema"
           },
           "wallpaper-changed": {
-            "description": "Ordre a executar quan canvia el fons de pantalla; proporciona PAW2_SHELL_WALLPAPER_PATH i PAW2_SHELL_WALLPAPER_CONNECTOR",
+            "description": "Ordre a executar quan canvia el fons de pantalla; proporciona ROUGAROU_WALLPAPER_PATH i ROUGAROU_WALLPAPER_CONNECTOR",
             "label": "En canviar el fons de pantalla"
           },
           "wifi-disabled": {
@@ -2678,9 +2678,9 @@
           "label": "Etiquetes de disposició del teclat"
         },
         "launch-apps-as-systemd-services": {
-          "description": "Llança aplicacions en serveis systemd separats perquè no comparteixin el cgroup del paw2-shell",
+          "description": "Llança aplicacions en serveis systemd separats perquè no comparteixin el cgroup del Rougarou",
           "label": "Llança aplicacions com a serveis systemd",
-          "requires-systemd-session": "Requereix que paw2-shell s'executi com un servei d'usuari de systemd (uwsm o una unitat d'usuari de systemd)"
+          "requires-systemd-session": "Requereix que Rougarou s'executi com un servei d'usuari de systemd (uwsm o una unitat d'usuari de systemd)"
         },
         "launch-apps-custom-command": {
           "description": "Envolta les aplicacions iniciades des del llançador, el dock i la barra de tasques; substitueix $CMD per l'ordre original",
@@ -3732,8 +3732,8 @@
       "export-config": "Exporta la configuració…",
       "export-config-saved": "Exportació de la configuració desada.",
       "filter-overridden": "Sobreescrit",
-      "legacy-config-warning": "Configuració obsoleta: {issue}. Edita aquesta entrada font; paw2-shell només aplica aquest canvi temporalment. Executa paw2-shell config validate per veure tots els canvis necessaris.",
-      "native-title": "Configuració del paw2-shell",
+      "legacy-config-warning": "Configuració obsoleta: {issue}. Edita aquesta entrada font; Rougarou només aplica aquest canvi temporalment. Executa rougarou config validate per veure tots els canvis necessaris.",
+      "native-title": "Configuració del Rougarou",
       "no-results": "No s'han trobat paràmetres",
       "no-results-hint": "Prova amb un nom de paràmetre o una clau de configuració diferent.",
       "offline-mode-notice": {
@@ -3765,7 +3765,7 @@
     "no-wallpaper-selected": "No s'ha seleccionat cap fons de pantalla",
     "select-wallpaper": "Selecciona un fons de pantalla",
     "subtitle": "Unes quantes opcions ràpides per començar.",
-    "title": "Benvingut al paw2-shell",
+    "title": "Benvingut al Rougarou",
     "wallpaper": "Fons de pantalla",
     "wallpaper-scheme": "Esquema del fons de pantalla"
   },

@@ -1,9 +1,9 @@
 //! Window decorations, negotiated with `xdg-decoration` and KDE's legacy
 //! `org_kde_kwin_server_decoration` (the only one GTK3 reads).
 //!
-//! Like other tiling compositors, Paw2 tells every app that binds either
+//! Like other tiling compositors, Rougarou tells every app that binds either
 //! protocol to leave decorating to the compositor, whatever
-//! `appearance.titlebars` says: the setting only decides whether Paw2 then
+//! `appearance.titlebars` says: the setting only decides whether Rougarou then
 //! draws a bar. Apps that bind neither (libadwaita, X11) draw their own, so no
 //! window ever gets two bars.
 
@@ -27,7 +27,7 @@ use smithay::{
     },
 };
 
-use crate::state::Paw2;
+use crate::state::Rougarou;
 
 /// On a surface that has a KDE decoration object: whether it is server-side.
 struct KdeServerSide(Cell<bool>);
@@ -45,8 +45,8 @@ fn kde_server_side(surface: &WlSurface) -> bool {
     })
 }
 
-impl Paw2 {
-    /// Tell `toplevel` Paw2 decorates it, relayouting if that changed.
+impl Rougarou {
+    /// Tell `toplevel` Rougarou decorates it, relayouting if that changed.
     fn configure_decoration(&mut self, toplevel: &ToplevelSurface) {
         let changed = toplevel.with_pending_state(|state| {
             let changed = state.decoration_mode != Some(Mode::ServerSide);
@@ -62,7 +62,7 @@ impl Paw2 {
         }
     }
 
-    /// A decoration change only moves the layout when Paw2 draws bars.
+    /// A decoration change only moves the layout when Rougarou draws bars.
     fn relayout_for_decoration(&mut self) {
         if self.config.appearance.titlebars {
             self.relayout(true);
@@ -70,7 +70,7 @@ impl Paw2 {
     }
 }
 
-/// Whether `window` left decorating to Paw2, through either protocol. Paw2
+/// Whether `window` left decorating to Rougarou, through either protocol. Rougarou
 /// draws its titlebar only while `appearance.titlebars` is on.
 pub(crate) fn has_titlebar(window: &Window) -> bool {
     window.toplevel().is_some_and(|toplevel| {
@@ -79,12 +79,12 @@ pub(crate) fn has_titlebar(window: &Window) -> bool {
     })
 }
 
-impl XdgDecorationHandler for Paw2 {
+impl XdgDecorationHandler for Rougarou {
     fn new_decoration(&mut self, toplevel: ToplevelSurface) {
         self.configure_decoration(&toplevel);
     }
 
-    /// Paw2 decides, whatever the app would prefer.
+    /// Rougarou decides, whatever the app would prefer.
     fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: Mode) {
         self.configure_decoration(&toplevel);
     }
@@ -94,7 +94,7 @@ impl XdgDecorationHandler for Paw2 {
     }
 }
 
-impl KdeDecorationHandler for Paw2 {
+impl KdeDecorationHandler for Rougarou {
     fn kde_decoration_state(&self) -> &KdeDecorationState {
         &self.kde_decoration_state
     }

@@ -192,7 +192,7 @@ fn host(section: &str) -> &str {
     match section {
         "templates" => "appearance",
         "control-center" => "panels",
-        "shell-shortcuts" => "paw2-shortcuts",
+        "shell-shortcuts" => "rougarou-shortcuts",
         "osd" => "notifications",
         "location" => "calendar",
         "services" | "hooks" => "system",
@@ -210,7 +210,7 @@ pub fn navigation(store: &Store) -> Vec<Nav> {
     for (category, pages) in [
         ("look-and-feel", &[("appearance", "adjustments-horizontal"), ("wallpaper", "paint"), ("effects", "sparkles")][..]),
         ("desktop-shell", &[("bar", "crop-3-2"), ("dock", "layout-bottombar-inactive"), ("desktop", "layout-board"), ("launcher", "rocket"), ("panels", "layout-bottombar")]),
-        ("compositor-input", &[("paw2", "paw"), ("paw2-displays", "device-desktop"), ("paw2-shortcuts", "keyboard")]),
+        ("compositor-input", &[("rougarou", "paw"), ("rougarou-displays", "device-desktop"), ("rougarou-shortcuts", "keyboard")]),
         ("system-services", &[("notifications", "bell"), ("power", "bolt"), ("security", "shield-lock"), ("screenshot", "screenshot"), ("calendar", "calendar"), ("system", "activity-heartbeat")]),
     ] {
         add(category, tr(&format!("settings.navigation.categories.{category}")).into(), "", 0);
@@ -282,9 +282,9 @@ pub fn rows(store: &Store, outputs: &[Output], keys: Option<&shortcuts::Editor>)
             },
             _ => {
                 if *section == "shell-shortcuts" && let Some(keys) = keys { shortcut_rows(keys, &mut rows); }
-                if *section == "paw2-displays" && !std::mem::replace(&mut displays, true) { display_rows(outputs, &mut rows); }
+                if *section == "rougarou-displays" && !std::mem::replace(&mut displays, true) { display_rows(outputs, &mut rows); }
                 rows.extend(lines.iter().map(|line| row(line, host(section), section, group, &[], "")));
-                if (*section, *group) == ("paw2", "window-switcher") { pad_rows(store, &mut rows); }
+                if (*section, *group) == ("rougarou", "window-switcher") { pad_rows(store, &mut rows); }
             }
         }
     }
@@ -309,26 +309,26 @@ fn made(page: &str, section: &str, group: &str, path: Path, (title, note): (Stri
 }
 
 fn shortcut_rows(keys: &shortcuts::Editor, rows: &mut Vec<Row>) {
-    let mut add = |section: &str, group: &str, words, control| rows.push(made("paw2-shortcuts", section, group, vec![], words, control));
-    let binding = |key: &str| tr(&format!("settings.schema.paw2.bindings.{key}")).to_string();
+    let mut add = |section: &str, group: &str, words, control| rows.push(made("rougarou-shortcuts", section, group, vec![], words, control));
+    let binding = |key: &str| tr(&format!("settings.schema.rougarou.bindings.{key}")).to_string();
     let bound = |entry: &shortcuts::Entry| {
-        let key = format!("settings.schema.paw2.bindings.{}.{}", if entry.message.is_some() { "shell" } else { "actions" }, entry.id);
+        let key = format!("settings.schema.rougarou.bindings.{}.{}", if entry.message.is_some() { "shell" } else { "actions" }, entry.id);
         let label = tr(&key);
         let label = if label == key { entry.id.clone() } else { label.into() };
         let note = match entry.message {
-            Some(message) => fill("settings.schema.paw2.bindings.shell.runs", "command", &format!("paw2-shell msg {message}")),
+            Some(message) => fill("settings.schema.rougarou.bindings.shell.runs", "command", &format!("rougarou msg {message}")),
             None if entry.defaults.is_empty() => binding("no-default"),
-            None => fill("settings.schema.paw2.bindings.default", "keys", &entry.defaults.join(", ")),
+            None => fill("settings.schema.rougarou.bindings.default", "keys", &entry.defaults.join(", ")),
         };
         (label, note)
     };
     const ORDER: [&str; 8] = ["focus", "windows", "layout", "sizing", "workspaces", "monitors", "tabs", "session"];
-    for group in ORDER.map(|g| format!("paw2-keys-{g}")) {
-        for (i, entry) in keys.rows.iter().enumerate().filter(|(_, e)| e.group == group) { add("paw2-shortcuts", &group, bound(entry), Control::Shortcut(i)); }
+    for group in ORDER.map(|g| format!("rougarou-keys-{g}")) {
+        for (i, entry) in keys.rows.iter().enumerate().filter(|(_, e)| e.group == group) { add("rougarou-shortcuts", &group, bound(entry), Control::Shortcut(i)); }
     }
-    add("paw2-shortcuts", "paw2-keys-commands", (binding("commands.label"), binding("commands.description")), Control::Commands);
+    add("rougarou-shortcuts", "rougarou-keys-commands", (binding("commands.label"), binding("commands.description")), Control::Commands);
     let file = if keys.owned() { "file.owned" } else { "file.config" };
-    add("paw2-shortcuts", "paw2-keys-file", (binding(&format!("{file}.label")), binding(&format!("{file}.description"))), Control::KeysFile);
+    add("rougarou-shortcuts", "rougarou-keys-file", (binding(&format!("{file}.label")), binding(&format!("{file}.description"))), Control::KeysFile);
     for (i, entry) in keys.rows.iter().enumerate().filter(|(_, e)| e.message.is_some()) { add("shell-shortcuts", &entry.group, bound(entry), Control::Shortcut(i)); }
 }
 
@@ -360,21 +360,21 @@ impl Output {
 
 fn display_rows(outputs: &[Output], rows: &mut Vec<Row>) {
     for output in outputs {
-        let group = format!("paw2-output:{}", output.name);
-        let mut modes = vec![(Value::from("auto"), tr("settings.schema.paw2.monitor.mode.auto").to_string())];
+        let group = format!("rougarou-output:{}", output.name);
+        let mut modes = vec![(Value::from("auto"), tr("settings.schema.rougarou.monitor.mode.auto").to_string())];
         for ([w, h], hz) in &output.modes { modes.push((format!("{w}x{h}@{}", trimmed(*hz)).into(), format!("{w} × {h} @ {} Hz", trimmed((hz * 100.).round() / 100.)))); }
         let named = |key: &str, values: &[&str]| Control::Pick {
-            options: values.iter().map(|v| ((*v).into(), tr(&format!("settings.schema.paw2.monitor.{key}.options.{v}")).into())).collect(), joined: false };
+            options: values.iter().map(|v| ((*v).into(), tr(&format!("settings.schema.rougarou.monitor.{key}.options.{v}")).into())).collect(), joined: false };
         for (key, control, advanced) in [
             ("mode", Control::Pick { options: modes, joined: false }, false),
             ("scale", Control::Slider { min: 0.5, max: 3., step: 0.05, int: false, suffix: String::new() }, false),
             ("transform", named("transform", &["normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270"]), false),
             ("vrr", named("vrr", &["automatic", "always", "never"]), false),
-            ("position", Control::Text { hint: tr("settings.schema.paw2.monitor.position.placeholder").into(), kind: Kind::Plain }, true),
+            ("position", Control::Text { hint: tr("settings.schema.rougarou.monitor.position.placeholder").into(), kind: Kind::Plain }, true),
             ("focus-at-startup", Control::Toggle, true),
         ] {
-            let at = vec!["paw2".into(), "monitors".into(), output.name.clone(), key.replace('-', "_")];
-            let mut row = made("paw2-displays", "paw2-displays", &group, at, words(&format!("paw2.monitor.{key}"), ""), control);
+            let at = vec!["rougarou".into(), "monitors".into(), output.name.clone(), key.replace('-', "_")];
+            let mut row = made("rougarou-displays", "rougarou-displays", &group, at, words(&format!("rougarou.monitor.{key}"), ""), control);
             row.advanced = advanced;
             rows.push(row);
         }
@@ -382,16 +382,16 @@ fn display_rows(outputs: &[Output], rows: &mut Vec<Row>) {
 }
 
 fn pad_rows(store: &Store, rows: &mut Vec<Row>) {
-    let text = |key: &str| words(&format!("paw2.scratchpads.{key}"), "");
-    rows.push(made("paw2", "paw2", "paw2-scratchpads", path("paw2.scratchpads"), text("list"), Control::Pads));
-    for name in store.table("paw2.scratchpads").keys() {
+    let text = |key: &str| words(&format!("rougarou.scratchpads.{key}"), "");
+    rows.push(made("rougarou", "rougarou", "rougarou-scratchpads", path("rougarou.scratchpads"), text("list"), Control::Pads));
+    for name in store.table("rougarou.scratchpads").keys() {
         let slider = |min: f64, max: f64, int: bool| Control::Slider { min, max, step: 1., int, suffix: if int { "px" } else { "%" }.into() };
-        let hint = |key: &str| Control::Text { hint: tr(&format!("settings.schema.paw2.scratchpads.{key}.placeholder")).into(), kind: Kind::Plain };
-        let edges = ["top", "bottom", "left", "right"].map(|e| (e.into(), tr(&format!("settings.schema.paw2.scratchpads.edge.options.{e}")).into()));
+        let hint = |key: &str| Control::Text { hint: tr(&format!("settings.schema.rougarou.scratchpads.{key}.placeholder")).into(), kind: Kind::Plain };
+        let edges = ["top", "bottom", "left", "right"].map(|e| (e.into(), tr(&format!("settings.schema.rougarou.scratchpads.edge.options.{e}")).into()));
         for (key, control) in [("keys", Control::PadKeys), ("app-id", hint("app-id")), ("edge", Control::Pick { options: edges.into(), joined: false }),
             ("width", slider(1., 100., false)), ("height", slider(1., 100., false)), ("position", hint("position")), ("margin", slider(0., 256., true)), ("reset", Control::PadReset)] {
-            let at = vec!["paw2".into(), "scratchpads".into(), name.clone(), key.replace('-', "_")];
-            rows.push(made("paw2", "paw2", &format!("paw2-scratchpad:{name}"), at, text(key), control));
+            let at = vec!["rougarou".into(), "scratchpads".into(), name.clone(), key.replace('-', "_")];
+            rows.push(made("rougarou", "rougarou", &format!("rougarou-scratchpad:{name}"), at, text(key), control));
         }
     }
 }
@@ -399,8 +399,8 @@ fn pad_rows(store: &Store, rows: &mut Vec<Row>) {
 /// The heading of a group of rows.
 pub fn group(id: &str) -> String {
     match id.split_once(':') {
-        Some(("paw2-output", name)) => name.into(),
-        Some((_, name)) => fill("settings.navigation.groups.paw2-scratchpad", "name", name),
+        Some(("rougarou-output", name)) => name.into(),
+        Some((_, name)) => fill("settings.navigation.groups.rougarou-scratchpad", "name", name),
         None => tr(&format!("settings.navigation.groups.{id}")).into(),
     }
 }
@@ -469,7 +469,7 @@ pub fn widget_rows(store: &Store, id: &str) -> Vec<Row> {
 
 fn kind_name(kind: &str) -> String {
     // The original has no name for this one among its widgets.
-    if kind == "paw2_layout" { tr("control-center.shortcuts.paw2-layout").into() } else { tr(&format!("settings.widgets.types.{}", kebab(kind))).into() }
+    if kind == "rougarou_layout" { tr("control-center.shortcuts.rougarou-layout").into() } else { tr(&format!("settings.widgets.types.{}", kebab(kind))).into() }
 }
 
 /// Every kind of widget: its id, label and glyph.
@@ -528,10 +528,10 @@ pub fn source(name: &str, settings: &settings::Settings, outputs: &[Output]) -> 
         "icons" => plain(themes("icons", &["index.theme"])),
         "gtk" => plain(themes("themes", &["gtk-3.0", "gtk-4.0"])),
         "outputs" => outputs.iter().map(|o| (o.name.clone(), if o.about.is_empty() { o.name.clone() } else { format!("{} ({})", o.name, o.about) }, vec![])).collect(),
-        "layouts" => known("settings.schema.paw2.layout.names", &["scrolling", "dwindle", "master_stack", "monocle"]),
+        "layouts" => known("settings.schema.rougarou.layout.names", &["scrolling", "dwindle", "master_stack", "monocle"]),
         "shortcuts" => {
             let mut all = known("control-center.shortcuts", &["wifi", "bluetooth", "nightlight", "notification", "dark_mode", "caffeine", "audio", "mic_mute", "power_profile", "media",
-                "weather", "system", "screen_time", "keyboard_layout", "wallpaper", "themes", "session", "clipboard", "paw2_layout"]);
+                "weather", "system", "screen_time", "keyboard_layout", "wallpaper", "themes", "session", "clipboard", "rougarou_layout"]);
             for item in &mut all { if item.0 == "dark_mode" { item.1 = tr("control-center.shortcuts.dark-mode.dark").into(); } }
             all.retain(|(id, ..)| match id.as_str() {
                 "weather" => settings.weather.enabled,
@@ -605,7 +605,7 @@ fn every_row_has_a_label_and_every_condition_a_value() {
         assert!(nav.iter().any(|n| n.page == row.page), "{at} has no page");
         for test in row.when.split([',', '&']).filter(|t| !t.is_empty()) {
             let key = test.trim_start_matches('!').split('=').next().unwrap();
-            assert!(store.get(&resolve(key, &row.root)).is_some() || matches!(key, "paw2.appearance.window_blur" | "paw2.appearance.shell_blur"), "{at} asks for {key}");
+            assert!(store.get(&resolve(key, &row.root)).is_some() || matches!(key, "rougarou.appearance.window_blur" | "rougarou.appearance.shell_blur"), "{at} asks for {key}");
         }
     }
     let count = |page: &str| rows.iter().filter(|r| r.page == page).count();

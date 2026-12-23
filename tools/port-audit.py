@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 from collections import defaultdict
 
+from names import plain, renamed
+
 project = Path(__file__).resolve().parents[1]
 source = project.parent / "paw2-shell"
 coverage = (project / "docs/PORT.md").read_text()
@@ -32,11 +34,15 @@ for case in sorted((source / "tests").glob("*_test.cpp")):
         raise SystemExit(f"Missing regression case: {case.name}")
 for path in (source / "assets").rglob("*"):
     if path.is_file():
-        copy = project / "assets/shell" / path.relative_to(source / "assets")
-        if not copy.is_file() or copy.read_bytes() != path.read_bytes():
+        name = str(path.relative_to(source / "assets"))
+        copy = project / "assets/shell" / plain(name)
+        # The settings entry was rewritten for this desktop.
+        if name.endswith(".desktop"):
+            continue
+        if not copy.is_file() or copy.read_bytes() != renamed(name, path.read_bytes()):
             raise SystemExit(f"Asset differs: {path.name}")
 schema = (source / "src/cli/schema_msg.h").read_text()
-commands = set(re.findall(r'Command\s+\w+\{\s*"([\w-]+)"', schema))
+commands = {plain(name) for name in re.findall(r'Command\s+\w+\{\s*"([\w-]+)"', schema)}
 commands.discard("msg")
 rows = re.findall(r"^\| `([\w-]+)` \| (Preview|Pending) \|", coverage, re.M)
 listed = {name for name, _ in rows}

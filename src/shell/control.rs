@@ -5,7 +5,7 @@ pub fn socket()->io::Result<PathBuf>{
     let dir=env::var_os("XDG_RUNTIME_DIR").ok_or_else(||io::Error::other("XDG_RUNTIME_DIR unset"))?;
     let display=env::var("WAYLAND_DISPLAY").map_err(io::Error::other)?;
     if display.contains('/') {return Err(io::Error::other("expected a Wayland display name"))}
-    Ok(PathBuf::from(dir).join(format!("paw2-shell-{display}.sock")))
+    Ok(PathBuf::from(dir).join(format!("rougarou-shell-{display}.sock")))
 }
 pub fn send(args:&[String])->io::Result<()>{
     if args.is_empty(){return Err(io::Error::other("msg requires a command"))}
@@ -37,7 +37,7 @@ impl Drop for Control{
 }
 impl Control{
     pub fn new()->io::Result<Self>{
-        let stream=UnixStream::connect(env::var_os("PAW2_SOCKET").ok_or_else(||io::Error::other("PAW2_SOCKET unset"))?)?;
+        let stream=UnixStream::connect(env::var_os("ROUGAROU_SOCKET").ok_or_else(||io::Error::other("ROUGAROU_SOCKET unset"))?)?;
         stream.set_nonblocking(true)?;
         let path=socket()?;
         if let Ok(meta)=fs::symlink_metadata(&path){

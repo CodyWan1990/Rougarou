@@ -94,7 +94,7 @@ fn receive(msg: Ptr, next: &mut u32, tx: &mpsc::SyncSender<Incoming>) {
         } else if called(c"GetCapabilities") {
             sd_bus_reply_method_return(msg,c"as".as_ptr(),2i32,c"body".as_ptr(),c"actions".as_ptr());
         } else if called(c"GetServerInformation") {
-            sd_bus_reply_method_return(msg,c"ssss".as_ptr(),c"paw-MAX".as_ptr(),c"Paw".as_ptr(),c"1.1.0".as_ptr(),c"1.2".as_ptr());
+            sd_bus_reply_method_return(msg,c"ssss".as_ptr(),c"Rougarou".as_ptr(),c"Rougarou".as_ptr(),concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr(),c"1.2".as_ptr());
         } else if called(c"Notify") {
             if let Some(notice) = read_notice(msg,next) {
                 let id = notice.id;
@@ -152,7 +152,7 @@ pub struct Service {
 
 impl Service {
     pub fn start(enabled: bool) -> Option<Self> {
-        if !enabled || std::env::var_os("PAW_MAX_DIRECT").as_deref() != Some(std::ffi::OsStr::new("1")) { return None; }
+        if !enabled || std::env::var_os("ROUGAROU_DIRECT").as_deref() != Some(std::ffi::OsStr::new("1")) { return None; }
         let (send,rx) = mpsc::sync_channel(64);
         let (tx,recv) = mpsc::channel();
         std::thread::spawn(move || serve(send,recv));

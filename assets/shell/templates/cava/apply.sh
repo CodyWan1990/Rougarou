@@ -17,19 +17,19 @@ write_if_changed() {
 }
 
 if grep -q '^\[color\]' "$config_file"; then
-    if sed -n '/^\[color\]/,/^\[/p' "$config_file" | grep -qE '^theme\s*=\s*"paw2-shell"'; then
+    if sed -n '/^\[color\]/,/^\[/p' "$config_file" | grep -qE '^theme\s*=\s*"rougarou"'; then
         :
     elif sed -n '/^\[color\]/,/^\[/p' "$config_file" | grep -qE '^theme\s*='; then
         tmp_file="$(mktemp "${config_file}.tmp.XXXXXX")"
-        sed -E '/^\[color\]/,/^\[/{s/^theme\s*=.*/theme = "paw2-shell"/}' "$config_file" >"$tmp_file"
+        sed -E '/^\[color\]/,/^\[/{s/^theme\s*=.*/theme = "rougarou"/}' "$config_file" >"$tmp_file"
         write_if_changed "$config_file" "$tmp_file"
     else
         tmp_file="$(mktemp "${config_file}.tmp.XXXXXX")"
-        sed '/^\[color\]/a theme = "paw2-shell"' "$config_file" >"$tmp_file"
+        sed '/^\[color\]/a theme = "rougarou"' "$config_file" >"$tmp_file"
         write_if_changed "$config_file" "$tmp_file"
     fi
 else
-    printf '\n[color]\ntheme = "paw2-shell"\n' >>"$config_file"
+    printf '\n[color]\ntheme = "rougarou"\n' >>"$config_file"
 fi
 
 if pgrep -x cava >/dev/null; then

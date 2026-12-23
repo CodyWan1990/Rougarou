@@ -751,12 +751,12 @@
       "battery-low-body": "{device}: {percent}% verbleibend",
       "battery-low-title": "Akkustand niedrig",
       "calendar": "Kalender",
-      "config-migration-body": "Aktualisiere {path} in der Quelldatei. paw2-shell wendet diesen Ersatz nur vorübergehend an. Führe paw2-shell config validate aus, um alle erforderlichen Änderungen aufzulisten.",
+      "config-migration-body": "Aktualisiere {path} in der Quelldatei. Rougarou wendet diesen Ersatz nur vorübergehend an. Führe rougarou config validate aus, um alle erforderlichen Änderungen aufzulisten.",
       "config-migration-title": "Konfigurationsupdate erforderlich",
       "dbus-disabled": "DBus-Benachrichtigungen deaktiviert",
       "desktop-widgets-editor": "Widget-Editor",
       "desktop-widgets-editor-enabled": "Der Desktop-Widget-Editor ist aktiv. Wechsle zu einem leeren Arbeitsbereich, damit offene Fenster den Editor nicht verdecken.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "Dieses Tastenkürzel akzeptiert eine einzelne Taste ohne Zusatztasten.",
       "keybind-invalid-printable": "Druckbare Tasten (Buchstaben, Zahlen, Symbole) benötigen einen Modifikator wie Ctrl oder Alt.",
       "keybind-invalid-super": "Die Super-/Windows-Taste kann nicht für Shell-Tastenkombinationen verwendet werden.",
@@ -1228,7 +1228,7 @@
         "keybinds": "Tastenkombinationen",
         "launcher": "Launcher",
         "location": "Standort",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Benachrichtigungen",
         "osd": "OSD",
         "panels": "Panels",
@@ -1477,7 +1477,7 @@
           "label": "Eckenrundung"
         },
         "custom-palette": {
-          "description": "Wähle eine Palette aus ~/.config/paw2-shell/palettes/",
+          "description": "Wähle eine Palette aus ~/.config/rougarou/shell/palettes/",
           "label": "Benutzerdefinierte Palette",
           "search-placeholder": "Benutzerdefinierte Paletten suchen…"
         },
@@ -1951,7 +1951,7 @@
             "label": "Beim Herunterfahren"
           },
           "started": {
-            "description": "Befehl, der nach dem Start von paw2-shell ausgeführt wird",
+            "description": "Befehl, der nach dem Start von Rougarou ausgeführt wird",
             "label": "Nach dem Start"
           },
           "theme-mode-changed": {
@@ -1959,7 +1959,7 @@
             "label": "Beim Wechsel des Theme-Modus"
           },
           "wallpaper-changed": {
-            "description": "Befehl, der ausgeführt wird, wenn sich das Hintergrundbild ändert; stellt PAW2_SHELL_WALLPAPER_PATH und PAW2_SHELL_WALLPAPER_CONNECTOR bereit",
+            "description": "Befehl, der ausgeführt wird, wenn sich das Hintergrundbild ändert; stellt ROUGAROU_WALLPAPER_PATH und ROUGAROU_WALLPAPER_CONNECTOR bereit",
             "label": "Beim Wechsel des Hintergrundbilds"
           },
           "wifi-disabled": {
@@ -2699,9 +2699,9 @@
           "label": "Tastaturlayout-Beschriftungen"
         },
         "launch-apps-as-systemd-services": {
-          "description": "Startet Anwendungen in separaten systemd-Diensten, damit sie sich keine cgroup mit paw2-shell teilen",
+          "description": "Startet Anwendungen in separaten systemd-Diensten, damit sie sich keine cgroup mit Rougarou teilen",
           "label": "Apps als systemd-Dienste starten",
-          "requires-systemd-session": "Erfordert, dass paw2-shell als systemd-Benutzerdienst ausgeführt wird (uwsm oder eine systemd-Benutzereinheit)"
+          "requires-systemd-session": "Erfordert, dass Rougarou als systemd-Benutzerdienst ausgeführt wird (uwsm oder eine systemd-Benutzereinheit)"
         },
         "launch-apps-custom-command": {
           "description": "Wird für Apps verwendet, die vom Launcher, Dock und der Taskleiste gestartet werden; ersetzt $CMD durch den ursprünglichen Befehl",
@@ -3761,8 +3761,8 @@
       "export-config": "Konfiguration exportieren…",
       "export-config-saved": "Konfigurationsexport gespeichert.",
       "filter-overridden": "Überschreiben",
-      "legacy-config-warning": "Veraltete Einstellung: {issue}. Bearbeite diesen Quelleintrag; paw2-shell wendet den Ersatz nur vorübergehend an. Führe paw2-shell config validate aus, um alle erforderlichen Änderungen aufzulisten.",
-      "native-title": "paw2-shell-Einstellungen",
+      "legacy-config-warning": "Veraltete Einstellung: {issue}. Bearbeite diesen Quelleintrag; Rougarou wendet den Ersatz nur vorübergehend an. Führe rougarou config validate aus, um alle erforderlichen Änderungen aufzulisten.",
+      "native-title": "Rougarou-Einstellungen",
       "no-results": "Keine Einstellungen gefunden",
       "no-results-hint": "Versuche einen anderen Einstellungsnamen oder Konfigurationsschlüssel.",
       "offline-mode-notice": {
@@ -3794,7 +3794,7 @@
     "no-wallpaper-selected": "Kein Hintergrundbild ausgewählt",
     "select-wallpaper": "Hintergrundbild auswählen",
     "subtitle": "Ein paar schnelle Auswahlmöglichkeiten für den Einstieg.",
-    "title": "Willkommen bei paw2-shell",
+    "title": "Willkommen bei Rougarou",
     "wallpaper": "Hintergrundbild",
     "wallpaper-scheme": "Hintergrundbild-Farbschema"
   },

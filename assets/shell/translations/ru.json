@@ -862,12 +862,12 @@
       "calendar-reminder-open": "Открыть",
       "calendar-reminder-untitled": "Событие без названия",
       "calendar-reminder-with-location": "{when}\n{location}",
-      "config-migration-body": "Обновите {path} в исходном файле. paw2-shell применяет эту замену временно. Выполните «paw2-shell config validate», чтобы просмотреть список всех необходимых изменений.",
+      "config-migration-body": "Обновите {path} в исходном файле. Rougarou применяет эту замену временно. Выполните «rougarou config validate», чтобы просмотреть список всех необходимых изменений.",
       "config-migration-title": "Требуется обновление конфигурации",
       "dbus-disabled": "DBus-уведомления отключены",
       "desktop-widgets-editor": "Редактор виджетов",
       "desktop-widgets-editor-enabled": "Редактор виджетов рабочего стола включён. Переключитесь на пустое рабочее пространство, чтобы открытые окна не перекрывали редактор.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "Это сочетание клавиш принимает одну клавишу без модификаторов.",
       "keybind-invalid-printable": "Печатные клавиши (буквы, цифры, символы) требуют модификатор, например Ctrl или Alt.",
       "keybind-invalid-super": "Клавишу Super/Windows нельзя использовать в сочетаниях клавиш командной строки.",
@@ -1353,7 +1353,7 @@
         "keybinds": "Сочетания клавиш",
         "launcher": "Лаунчер",
         "location": "Местоположение",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Уведомления",
         "osd": "OSD",
         "panels": "Панели",
@@ -1624,7 +1624,7 @@
           "label": "Скругление углов"
         },
         "custom-palette": {
-          "description": "Выберите палитру из ~/.config/paw2-shell/palettes/",
+          "description": "Выберите палитру из ~/.config/rougarou/shell/palettes/",
           "label": "Пользовательская палитра",
           "search-placeholder": "Поиск пользовательских палитр…"
         },
@@ -1668,8 +1668,8 @@
           "label": "Чистый черный цвет"
         },
         "shell-theme-mode": {
-          "description": "Закрепить светлый или тёмный режим paw2-shell. Вариант \"Следовать\" синхронизирует его с общим режимом темы",
-          "label": "Режим темы paw2-shell"
+          "description": "Закрепить светлый или тёмный режим Rougarou. Вариант \"Следовать\" синхронизирует его с общим режимом темы",
+          "label": "Режим темы Rougarou"
         },
         "theme-mode": {
           "description": "Выберите тёмный, светлый или автоматический режим в зависимости от времени суток; также распространяется на приложения из шаблонов",
@@ -2110,7 +2110,7 @@
             "label": "При выключении"
           },
           "started": {
-            "description": "Команда для запуска после запуска paw2-shell",
+            "description": "Команда для запуска после запуска Rougarou",
             "label": "При запуске"
           },
           "theme-mode-changed": {
@@ -2118,7 +2118,7 @@
             "label": "При изменении режима темы"
           },
           "wallpaper-changed": {
-            "description": "Команда, запускаемая при смене обоев; предоставляет PAW2_SHELL_WALLPAPER_PATH и PAW2_SHELL_WALLPAPER_CONNECTOR",
+            "description": "Команда, запускаемая при смене обоев; предоставляет ROUGAROU_WALLPAPER_PATH и ROUGAROU_WALLPAPER_CONNECTOR",
             "label": "При смене обоев"
           },
           "wifi-disabled": {
@@ -2932,9 +2932,9 @@
           "label": "Метки раскладки"
         },
         "launch-apps-as-systemd-services": {
-          "description": "Запускать приложения в отдельных службах systemd, чтобы они не использовали cgroup paw2-shell",
+          "description": "Запускать приложения в отдельных службах systemd, чтобы они не использовали cgroup Rougarou",
           "label": "Запускать приложения как службы systemd",
-          "requires-systemd-session": "Требует, чтобы paw2-shell работала как пользовательская служба systemd (uwsm или пользовательский юнит systemd)"
+          "requires-systemd-session": "Требует, чтобы Rougarou работала как пользовательская служба systemd (uwsm или пользовательский юнит systemd)"
         },
         "launch-apps-custom-command": {
           "description": "Оборачивает приложения, запускаемые из лаунчера, дока и панели задач; вместо $CMD подставляется исходная команда",
@@ -3621,7 +3621,7 @@
             "label": "Выполнить действие последнего уведомления"
           },
           "notification-show": {
-            "description": "Показать внутреннее уведомление paw2-shell",
+            "description": "Показать внутреннее уведомление Rougarou",
             "label": "Показать уведомление"
           },
           "osd-disable": {
@@ -4539,8 +4539,8 @@
       "export-config": "Экспортировать конфигурацию…",
       "export-config-saved": "Экспорт конфигурации сохранён.",
       "filter-overridden": "Измененные",
-      "legacy-config-warning": "Устаревшая настройка: {issue}. Отредактируйте эту запись в исходном файле; paw2-shell применяет замену только временно. Выполните «paw2-shell config validate», чтобы просмотреть список всех необходимых изменений.",
-      "native-title": "Настройки paw2-shell",
+      "legacy-config-warning": "Устаревшая настройка: {issue}. Отредактируйте эту запись в исходном файле; Rougarou применяет замену только временно. Выполните «rougarou config validate», чтобы просмотреть список всех необходимых изменений.",
+      "native-title": "Настройки Rougarou",
       "no-results": "Настройки не найдены",
       "no-results-hint": "Попробуйте другое имя параметра или ключ конфигурации.",
       "offline-mode-notice": {
@@ -4573,7 +4573,7 @@
     "no-wallpaper-selected": "Обои не выбраны",
     "select-wallpaper": "Выбрать обои",
     "subtitle": "Несколько быстрых вариантов для начала.",
-    "title": "Добро пожаловать в paw2-shell",
+    "title": "Добро пожаловать в Rougarou",
     "wallpaper": "Обои",
     "wallpaper-scheme": "Схема обоев"
   },

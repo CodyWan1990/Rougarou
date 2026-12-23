@@ -1,9 +1,9 @@
 %global debug_package %{nil}
 
-Name:           paw2-de-preview
-Version:        1.1.0
-Release:        7%{?dist}
-Summary:        Preview of the integrated Paw2 Wayland desktop
+Name:           rougarou-preview
+Version:        0.1.0
+Release:        1%{?dist}
+Summary:        Preview of the integrated Rougarou Wayland desktop
 License:        MIT AND OFL-1.1
 URL:            https://github.com/CodyWan1990/paw2
 Source0:        %{name}-%{version}.tar.gz
@@ -40,7 +40,7 @@ Suggests:       upower
 Suggests:       kitty
 
 %description
-An isolated preview of the Rust Paw2 compositor and desktop shell.
+An isolated preview of the Rust Rougarou compositor and desktop shell.
 
 %prep
 %autosetup
@@ -55,10 +55,10 @@ cargo test --release --locked
 sh packaging/install-preview.sh "%{buildroot}"
 
 %files
-%{_bindir}/paw-MAX
-%{_bindir}/paw2-preview
-/usr/lib/paw2-de-preview/
-%{_datadir}/paw2-de-preview/
-%{_datadir}/icons/hicolor/scalable/apps/paw2-preview.svg
-%{_datadir}/doc/paw2-de-preview/
-%{_datadir}/licenses/paw2-de-preview/
+%{_bindir}/rougarou
+%{_bindir}/rougarou-preview
+/usr/lib/rougarou-preview/
+%{_datadir}/rougarou-preview/
+%{_datadir}/icons/hicolor/scalable/apps/rougarou-preview.svg
+%{_datadir}/doc/rougarou-preview/
+%{_datadir}/licenses/rougarou-preview/

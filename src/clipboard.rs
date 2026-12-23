@@ -1,10 +1,10 @@
-//! Paw2's own part in the clipboard, on top of smithay's selection protocols.
+//! Rougarou's own part in the clipboard, on top of smithay's selection protocols.
 //!
-//! Clients normally hand selections to each other directly; Paw2 steps in for
+//! Clients normally hand selections to each other directly; Rougarou steps in for
 //! two things a client cannot do for itself:
 //!
 //! - **Copy on select.** With `[input] copy_on_select`, highlighting text also
-//!   puts it on the clipboard. Paw2 reads the new primary selection and offers
+//!   puts it on the clipboard. Rougarou reads the new primary selection and offers
 //!   it as a clipboard selection of its own, so no helper such as
 //!   `wl-paste --watch wl-copy` has to run, and none opens a throwaway window to
 //!   do it.
@@ -26,16 +26,16 @@ use smithay::{
     },
 };
 
-use crate::state::Paw2;
+use crate::state::Rougarou;
 
-/// Who provides a selection that Paw2 set on the seat itself, rather than one a
+/// Who provides a selection that Rougarou set on the seat itself, rather than one a
 /// Wayland client set. Smithay hands this back whenever such a selection is read.
 #[derive(Clone, Debug)]
 pub enum SelectionOwner {
     /// An X11 app; reads go through the X11 window manager.
     X11,
-    /// Text Paw2 copied, e.g. the primary selection under copy on select.
-    Paw2(Arc<[u8]>),
+    /// Text Rougarou copied, e.g. the primary selection under copy on select.
+    Rougarou(Arc<[u8]>),
 }
 
 /// The text formats copy on select reads and offers, best first. The X11 names
@@ -57,7 +57,7 @@ pub struct ClipboardState {
     pending_copy: Option<RegistrationToken>,
 }
 
-impl Paw2 {
+impl Rougarou {
     /// A Wayland client set or cleared a selection.
     pub(crate) fn client_selection_changed(
         &mut self,
@@ -97,7 +97,7 @@ impl Paw2 {
         });
     }
 
-    /// A client is reading a selection Paw2 set on the seat.
+    /// A client is reading a selection Rougarou set on the seat.
     pub(crate) fn send_owned_selection(
         &mut self,
         target: SelectionTarget,
@@ -114,7 +114,7 @@ impl Paw2 {
                     tracing::warn!(?error, ?target, "could not read an X11 selection");
                 }
             }
-            SelectionOwner::Paw2(text) => {
+            SelectionOwner::Rougarou(text) => {
                 // A reader that never drains the pipe must not stall the
                 // compositor, so the write gets its own short-lived thread.
                 let text = Arc::clone(text);
@@ -190,7 +190,7 @@ impl Paw2 {
             &self.display_handle,
             &self.seat,
             mime_types,
-            SelectionOwner::Paw2(text.into()),
+            SelectionOwner::Rougarou(text.into()),
         );
         // Smithay only reports selections clients set, so X11 is told here.
         if let (Some(xwm), Some(x11_mimes)) = (self.xwm.as_mut(), x11_mimes)

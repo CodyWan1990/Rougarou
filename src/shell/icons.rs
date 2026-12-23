@@ -72,7 +72,7 @@ fn active(bases: &[PathBuf]) -> String {
         let text = std::fs::read_to_string(env::home_dir()?.join(format!(".config/gtk-{version}/settings.ini"))).ok()?;
         value(&text, "Settings", "gtk-icon-theme-name").map(str::to_owned)
     };
-    [desktop_theme(), ini("3.0"), ini("4.0"), env::var("PAW2_ICON_THEME").ok()].into_iter().flatten()
+    [desktop_theme(), ini("3.0"), ini("4.0"), env::var("ROUGAROU_ICON_THEME").ok()].into_iter().flatten()
         .find(|t| safe(t) && bases.iter().any(|b| b.join(t).is_dir())).unwrap_or_else(|| "hicolor".into())
 }
 
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn themes_come_before_their_parents_and_drawings_before_pictures() {
-        let base = env::temp_dir().join(format!("paw-icons-{}", std::process::id()));
+        let base = env::temp_dir().join(format!("rougarou-icons-{}", std::process::id()));
         let put = |path: &str, text: &str| { let path = base.join(path); std::fs::create_dir_all(path.parent().unwrap()).unwrap(); std::fs::write(path, text).unwrap(); };
         put("mine/index.theme", "[Icon Theme]\nInherits=other,mine\nDirectories=32/apps,96/apps,../../out\n[32/apps]\nSize=32\n[96/apps]\nSize=96\n");
         put("other/index.theme", "[Icon Theme]\nDirectories=apps\n[apps]\nSize=48\nType=Scalable\n");
@@ -171,7 +171,7 @@ mod tests {
     fn absolute_svg_and_missing_icon() {
         assert!(find("../bad", &[], &[]).is_none());
         assert!(load("invalid/icon", "invalid/icon").is_none());
-        let name = settings::asset("paw2.svg");
+        let name = settings::asset("rougarou.svg");
         let icon = load(name.to_str().unwrap(), "").unwrap();
         let mut pixels = vec![0; 64 * 64 * 4];
         Canvas::paint(&mut pixels, 64, 64, 1, |canvas| {

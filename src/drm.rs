@@ -72,7 +72,7 @@ use crate::{
     cursor::CursorSettings,
     render::{Effects, PawRenderElements, clear_color},
     screencopy::CaptureTarget,
-    state::Paw2,
+    state::Rougarou,
 };
 
 type Allocator = GbmAllocator<DrmDeviceFd>;
@@ -124,7 +124,7 @@ where
 /// between them, land inside a mapping of `length` bytes.
 ///
 /// Split out of [`copy_to_shm`] because it is the bounds check standing in front
-/// of the one raw pointer write in Paw2 driven by values a client chose, and it
+/// of the one raw pointer write in Rougarou driven by values a client chose, and it
 /// cannot be exercised through `copy_to_shm` itself without a live `WlBuffer`.
 /// Every step is checked rather than wrapping: `stride * height` is exactly the
 /// product a hostile descriptor would pick to overflow.
@@ -198,7 +198,7 @@ struct ActiveOutput {
 }
 
 pub struct DirectBackend {
-    handle: LoopHandle<'static, Paw2>,
+    handle: LoopHandle<'static, Rougarou>,
     _session: LibSeatSession,
     node: DrmNode,
     // Declaration order is drop order: every field below borrows GPU resources
@@ -220,8 +220,8 @@ pub struct DirectBackend {
 }
 
 pub fn init(
-    event_loop: &mut EventLoop<'static, Paw2>,
-    state: &mut Paw2,
+    event_loop: &mut EventLoop<'static, Rougarou>,
+    state: &mut Rougarou,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let clock = Instant::now();
     let mut attempt = 1;
@@ -240,7 +240,7 @@ pub fn init(
     info!(device = %path.display(), "using DRM device");
 
     if supports_syncobj_eventfd(&fd) {
-        state.drm_syncobj_state = Some(DrmSyncobjState::new::<Paw2>(
+        state.drm_syncobj_state = Some(DrmSyncobjState::new::<Rougarou>(
             &state.display_handle,
             fd.clone(),
         ));
@@ -335,7 +335,7 @@ pub fn init(
         .map_err(io::Error::other)?;
     state
         .dmabuf_state
-        .create_global_with_default_feedback::<Paw2>(&state.display_handle, &dmabuf_feedback);
+        .create_global_with_default_feedback::<Rougarou>(&state.display_handle, &dmabuf_feedback);
     state.direct = Some(backend);
 
     // A `LoopHandle` owns an `Rc` to the loop, and this callback is stored *in*
@@ -536,7 +536,7 @@ fn select_device(session: &LibSeatSession, configured: Option<PathBuf>) -> io::R
 /// the whole session down over fd exhaustion, which clears on its own.
 #[must_use]
 fn schedule_repaint(
-    handle: &LoopHandle<'static, Paw2>,
+    handle: &LoopHandle<'static, Rougarou>,
     crtc: crtc::Handle,
     delay: Duration,
 ) -> bool {
@@ -570,7 +570,7 @@ fn schedule_repaint(
 /// client on an idle monitor while the pointer moves on another, would be
 /// redrawn as fast as commits and input arrive rather than once a refresh.
 fn defer_frame_callbacks(
-    handle: &LoopHandle<'static, Paw2>,
+    handle: &LoopHandle<'static, Rougarou>,
     crtc: crtc::Handle,
     delay: Duration,
 ) -> bool {
@@ -606,7 +606,7 @@ fn defer_frame_callbacks(
 /// re-enters while `f` is running - a redraw reached from inside a render, say.
 /// That second case silently drops a frame, so say so rather than letting it
 /// look like the nested no-op.
-fn with_backend(state: &mut Paw2, f: impl FnOnce(&mut DirectBackend, &mut Paw2)) {
+fn with_backend(state: &mut Rougarou, f: impl FnOnce(&mut DirectBackend, &mut Rougarou)) {
     let Some(mut backend) = state.direct.take() else {
         trace!("no DRM backend for this call; nested session, or re-entered from within one");
         return;
@@ -617,7 +617,7 @@ fn with_backend(state: &mut Paw2, f: impl FnOnce(&mut DirectBackend, &mut Paw2))
 
 /// Entries per channel in `output`'s hardware gamma table, or `None` when it
 /// cannot be set: nested, or a CRTC with no gamma table at all.
-pub fn gamma_size(state: &mut Paw2, output: &Output) -> Option<u32> {
+pub fn gamma_size(state: &mut Rougarou, output: &Output) -> Option<u32> {
     let mut size = None;
     with_backend(state, |backend, _| {
         size = backend
@@ -633,7 +633,7 @@ pub fn gamma_size(state: &mut Paw2, output: &Output) -> Option<u32> {
 
 /// Load `ramp` - red, green and blue back to back - into `output`'s gamma
 /// table; `None` restores the linear ramp.
-pub fn set_gamma(state: &mut Paw2, output: &Output, ramp: Option<&[u16]>) -> Result<(), String> {
+pub fn set_gamma(state: &mut Rougarou, output: &Output, ramp: Option<&[u16]>) -> Result<(), String> {
     let mut result = Err("no hardware gamma on this backend".to_string());
     with_backend(state, |backend, _| {
         let Some(crtc) = backend
@@ -663,7 +663,7 @@ pub fn set_gamma(state: &mut Paw2, output: &Output, ramp: Option<&[u16]>) -> Res
     result
 }
 
-pub fn redraw(state: &mut Paw2) {
+pub fn redraw(state: &mut Rougarou) {
     if crate::state::shutting_down() {
         return;
     }
@@ -674,7 +674,7 @@ pub fn redraw(state: &mut Paw2) {
 ///
 /// A theme change empties the cache; within one theme every shape is read from
 /// disk at most once. See [`DirectBackend::cursor_cache`] for why that matters.
-fn set_cursor(state: &mut Paw2, settings: &CursorSettings, icon: CursorIcon) -> Result<(), String> {
+fn set_cursor(state: &mut Rougarou, settings: &CursorSettings, icon: CursorIcon) -> Result<(), String> {
     let mut result = Ok(());
     with_backend(state, |backend, _| {
         if backend.cursor_settings != *settings {
@@ -697,7 +697,7 @@ fn set_cursor(state: &mut Paw2, settings: &CursorSettings, icon: CursorIcon) -> 
 }
 
 /// The configured theme changed; reload whatever shape is currently showing.
-pub fn reload_cursor(state: &mut Paw2, theme: &ThemeConfig) -> Result<(), String> {
+pub fn reload_cursor(state: &mut Rougarou, theme: &ThemeConfig) -> Result<(), String> {
     let settings = state.cursor_settings(theme);
     let icon = match state.cursor_status {
         CursorImageStatus::Named(icon) => icon,
@@ -707,7 +707,7 @@ pub fn reload_cursor(state: &mut Paw2, theme: &ThemeConfig) -> Result<(), String
 }
 
 /// A client asked for a named shape.
-pub fn select_cursor_icon(state: &mut Paw2, icon: CursorIcon) {
+pub fn select_cursor_icon(state: &mut Rougarou, icon: CursorIcon) {
     let mut needs_reload = false;
     with_backend(state, |backend, state| {
         if backend.cursor_settings.matches(
@@ -729,7 +729,7 @@ pub fn select_cursor_icon(state: &mut Paw2, icon: CursorIcon) {
     }
 }
 
-pub fn apply_monitor_changes(state: &mut Paw2, monitors: &[MonitorConfig]) -> Vec<String> {
+pub fn apply_monitor_changes(state: &mut Rougarou, monitors: &[MonitorConfig]) -> Vec<String> {
     let mut errors = Vec::new();
     with_backend(state, |backend, state| {
         errors = backend.apply_monitor_changes(state, monitors)
@@ -757,7 +757,7 @@ fn present_feedback(
     output: &Output,
     vrr_active: bool,
     metadata: Option<&DrmEventMetadata>,
-    state: &Paw2,
+    state: &Rougarou,
 ) {
     let frame_duration = frame_duration(output);
     let hw_time: Option<Time<Monotonic>> = metadata.and_then(|metadata| match metadata.time {
@@ -823,7 +823,7 @@ impl DirectBackend {
 
     fn apply_monitor_changes(
         &mut self,
-        state: &mut Paw2,
+        state: &mut Rougarou,
         monitors: &[MonitorConfig],
     ) -> Vec<String> {
         let mut errors = Vec::new();
@@ -925,7 +925,7 @@ impl DirectBackend {
 
     /// Places every output again: the ones `monitors` positions where it says,
     /// the rest in the first free space from the left.
-    fn reflow_automatic_outputs(&self, state: &mut Paw2, monitors: &[MonitorConfig]) {
+    fn reflow_automatic_outputs(&self, state: &mut Rougarou, monitors: &[MonitorConfig]) {
         let specifications = self
             .outputs
             .iter()
@@ -962,7 +962,7 @@ impl DirectBackend {
         }
     }
 
-    fn rescan(&mut self, state: &mut Paw2) -> Result<(), Box<dyn std::error::Error>> {
+    fn rescan(&mut self, state: &mut Rougarou) -> Result<(), Box<dyn std::error::Error>> {
         let scan = self.scanner.scan_connectors(self.manager.device())?;
         // A changed connector keeps its layout; a disconnected one hands it over.
         for (connectors, preserve_layout) in [(&scan.disconnected, false), (&scan.changed, true)] {
@@ -1029,7 +1029,7 @@ impl DirectBackend {
 
     fn connect(
         &mut self,
-        state: &mut Paw2,
+        state: &mut Rougarou,
         connector: connector::Info,
         crtc: crtc::Handle,
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -1116,7 +1116,7 @@ impl DirectBackend {
                 warn!(connector = %name, ?error, "failed to query VRR support");
                 VrrSupport::NotSupported
             });
-        let global = output.create_global::<Paw2>(&state.display_handle);
+        let global = output.create_global::<Rougarou>(&state.display_handle);
         state.output_added(&output, position);
         self.outputs.push(ActiveOutput {
             connector: connector.handle(),
@@ -1151,7 +1151,7 @@ impl DirectBackend {
 
     fn disconnect(
         &mut self,
-        state: &mut Paw2,
+        state: &mut Rougarou,
         connector: connector::Handle,
         preserve_layout: bool,
     ) {
@@ -1178,7 +1178,7 @@ impl DirectBackend {
         } else {
             state.output_suspended(&name);
         }
-        state.display_handle.remove_global::<Paw2>(active.global);
+        state.display_handle.remove_global::<Rougarou>(active.global);
         info!(connector = %name, "disabled output");
     }
 
@@ -1194,19 +1194,19 @@ impl DirectBackend {
         }
     }
 
-    fn render(&mut self, state: &mut Paw2) {
+    fn render(&mut self, state: &mut Rougarou) {
         for index in 0..self.outputs.len() {
             self.render_output_at(state, index);
         }
     }
 
-    fn render_output(&mut self, state: &mut Paw2, crtc: crtc::Handle) {
+    fn render_output(&mut self, state: &mut Rougarou, crtc: crtc::Handle) {
         if let Some(index) = self.outputs.iter().position(|output| output.crtc == crtc) {
             self.render_output_at(state, index);
         }
     }
 
-    fn render_output_at(&mut self, state: &mut Paw2, index: usize) {
+    fn render_output_at(&mut self, state: &mut Rougarou, index: usize) {
         if self.outputs[index].frame_pending || self.outputs[index].repaint_scheduled {
             return;
         }
@@ -1311,7 +1311,7 @@ impl DirectBackend {
         }
     }
 
-    fn capture_output(&mut self, state: &mut Paw2, output: &Output) {
+    fn capture_output(&mut self, state: &mut Rougarou, output: &Output) {
         let mut captures = state.screencopy_state.take_for_output(output);
         // A window capture renders from the window's own bounding box, not from
         // the output being composited, so whichever output reaches here first
@@ -1328,7 +1328,7 @@ impl DirectBackend {
 
     fn render_capture(
         &mut self,
-        state: &mut Paw2,
+        state: &mut Rougarou,
         capture: crate::screencopy::PendingCapture,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let scene = self.capture_scene(state, &capture.target, capture.draw_cursor)?;
@@ -1392,7 +1392,7 @@ impl DirectBackend {
 
     fn capture_scene(
         &mut self,
-        state: &mut Paw2,
+        state: &mut Rougarou,
         target: &CaptureTarget,
         draw_cursor: bool,
     ) -> Result<CaptureScene, Box<dyn std::error::Error>> {
@@ -1482,7 +1482,7 @@ impl DirectBackend {
         renderer: &mut GlesRenderer,
         cursor: &Option<crate::cursor::Cursor>,
         fallback: &SolidColorBuffer,
-        state: &mut Paw2,
+        state: &mut Rougarou,
         output: &Output,
         elements: &mut Vec<PawRenderElements>,
     ) {
@@ -1740,7 +1740,7 @@ fn refresh_matches(actual: i32, requested: i32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    // Guards the only raw pointer write in Paw2 driven by client-chosen values.
+    // Guards the only raw pointer write in Rougarou driven by client-chosen values.
     #[test]
     fn shm_bounds_reject_a_buffer_that_does_not_fit() {
         // 4 rows of 100 bytes, tightly packed, exactly filling the mapping.

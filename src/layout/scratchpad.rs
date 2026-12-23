@@ -6,7 +6,7 @@
 
 use super::*;
 
-impl Paw2 {
+impl Rougarou {
     pub fn initialize_scratchpads(&mut self) {
         let path = scratchpad_state_path();
         self.scroller.scratchpad_geometry = path

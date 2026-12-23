@@ -1,7 +1,7 @@
 //! A JSON-lines control socket, for a shell that wants more than the Wayland
 //! protocols offer.
 //!
-//! Paw2 is fully usable without this: workspaces are on `ext-workspace-v1`, the
+//! Rougarou is fully usable without this: workspaces are on `ext-workspace-v1`, the
 //! window list on `ext-foreign-toplevel-list-v1`, capture on
 //! `ext-image-copy-capture-v1`. What a panel cannot get from any of those is a
 //! window's workspace, the active tiling layout, the keyboard layout and lock
@@ -17,7 +17,7 @@
 //! # What a peer is told
 //!
 //! Every process running as the user can reach this socket - the path is even
-//! published as `PAW2_SOCKET` in the D-Bus activation environment - so peers are
+//! published as `ROUGAROU_SOCKET` in the D-Bus activation environment - so peers are
 //! sorted the same way Wayland clients are, by [`state::client_trust`]: a
 //! program installed by the package manager is trusted, anything else is not.
 //!
@@ -53,10 +53,10 @@ use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generi
 
 use crate::{
     config::{Action, LayoutMode},
-    state::{self, Paw2},
+    state::{self, Rougarou},
 };
 
-/// A window, as a panel needs it. `id` is Paw2's own handle, the one every
+/// A window, as a panel needs it. `id` is Rougarou's own handle, the one every
 /// window command takes; `identifier` is the string
 /// `ext-foreign-toplevel-list-v1` hands out for the same window, so a shell can
 /// join the two views exactly instead of guessing by title.
@@ -103,7 +103,7 @@ pub struct OutputState {
     pub occupied: Vec<bool>,
     /// The active workspace's tiling layout.
     pub layout: String,
-    /// Every mode the display advertises. Paw2 has no
+    /// Every mode the display advertises. Rougarou has no
     /// wlr-output-management, so a settings UI writes `[[monitors]]`; the
     /// config watcher applies resolution, refresh, scale, and transform live.
     pub modes: Vec<ModeState>,
@@ -229,13 +229,13 @@ impl Drop for IpcState {
 ///
 /// A failure here is logged and swallowed: the socket is an optional extra, and
 /// losing it is not a reason to refuse to start a session.
-pub fn init(handle: &LoopHandle<'static, Paw2>, state: &mut Paw2) {
+pub fn init(handle: &LoopHandle<'static, Rougarou>, state: &mut Rougarou) {
     let Some(runtime_dir) = std::env::var_os("XDG_RUNTIME_DIR") else {
         tracing::warn!("XDG_RUNTIME_DIR is unset; the control socket is unavailable");
         return;
     };
     let path = PathBuf::from(runtime_dir)
-        .join(format!("paw2-{}.sock", state.socket_name.to_string_lossy()));
+        .join(format!("rougarou-{}.sock", state.socket_name.to_string_lossy()));
     // A socket left behind by a crash would refuse the bind; nothing can be
     // listening on it, because the Wayland socket it is named after was free.
     let _ = std::fs::remove_file(&path);
@@ -254,7 +254,7 @@ pub fn init(handle: &LoopHandle<'static, Paw2>, state: &mut Paw2) {
     // `bind` applies the umask, which leaves this 0755 under the usual 022.
     // It is private today only because `$XDG_RUNTIME_DIR` is 0700; say so here
     // rather than inheriting it as an assumption. Before `insert_source`, so
-    // Paw2 is never accepting on a socket anyone may connect to.
+    // Rougarou is never accepting on a socket anyone may connect to.
     if let Err(error) = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)) {
         tracing::warn!(?error, ?path, "could not restrict the control socket");
     }
@@ -280,14 +280,18 @@ pub fn init(handle: &LoopHandle<'static, Paw2>, state: &mut Paw2) {
         return;
     }
 
-    // SAFETY: Paw2 is single-threaded and sets the child environment before
+    // SAFETY: Rougarou is single-threaded and sets the child environment before
     // spawning a client or entering the event loop.
-    unsafe { std::env::set_var("PAW2_SOCKET", &path) };
+    unsafe {
+        std::env::set_var("ROUGAROU_SOCKET", &path);
+        // What was written for paw2, its shell included, still finds the socket.
+        std::env::set_var("PAW2_SOCKET", &path);
+    }
     tracing::info!(?path, "control socket ready");
     state.ipc.path = Some(path);
 }
 
-fn accept(state: &mut Paw2, stream: UnixStream) {
+fn accept(state: &mut Rougarou, stream: UnixStream) {
     if let Err(error) = stream.set_nonblocking(true) {
         tracing::warn!(?error, "could not accept a control client");
         return;
@@ -319,7 +323,7 @@ fn accept(state: &mut Paw2, stream: UnixStream) {
 }
 
 /// Drain whatever a client has sent, running each complete line.
-fn read_client(state: &mut Paw2, id: u64, reader: &UnixStream) -> PostAction {
+fn read_client(state: &mut Rougarou, id: u64, reader: &UnixStream) -> PostAction {
     // `&UnixStream` reads just fine; the event source only lends it out shared.
     let mut reader = reader;
     let mut chunk = [0u8; 4096];
@@ -367,7 +371,7 @@ fn take_lines(pending: &mut Vec<u8>) -> Vec<String> {
     lines
 }
 
-fn disconnect(state: &mut Paw2, id: u64) -> PostAction {
+fn disconnect(state: &mut Rougarou, id: u64) -> PostAction {
     state.ipc.clients.retain(|client| client.id != id);
     PostAction::Remove
 }
@@ -377,7 +381,7 @@ fn disconnect(state: &mut Paw2, id: u64) -> PostAction {
 /// Deserialised rather than picked apart by hand: serde gives the field types,
 /// the missing-field errors and the unknown-command error for free, and a
 /// command's shape is then stated once, here. Unknown *fields* are still
-/// ignored, as they always were, so a newer shell talking to an older Paw2
+/// ignored, as they always were, so a newer shell talking to an older Rougarou
 /// keeps working.
 #[derive(Deserialize)]
 #[serde(tag = "cmd", rename_all = "kebab-case")]
@@ -426,7 +430,7 @@ enum Command {
     // config watcher picks up within half a second.
 }
 
-fn run(state: &mut Paw2, line: &str, privileged: bool) {
+fn run(state: &mut Rougarou, line: &str, privileged: bool) {
     let line = line.trim();
     if line.is_empty() {
         return;
@@ -487,7 +491,7 @@ fn run(state: &mut Paw2, line: &str, privileged: bool) {
 }
 
 /// Send every client whatever it is owed, once per event-loop iteration.
-pub fn flush(state: &mut Paw2) {
+pub fn flush(state: &mut Rougarou) {
     if state.ipc.clients.is_empty() {
         state.ipc.dirty = false;
         state.ipc.config_dirty = false;
@@ -710,7 +714,7 @@ mod tests {
 
         let scratchpads = [ScratchpadState {
             name: "terminal".into(),
-            app_id: "paw2-terminal".into(),
+            app_id: "rougarou-terminal".into(),
             loaded: true,
             visible: false,
             output: Some("DP-1".into()),

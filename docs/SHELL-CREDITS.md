@@ -1,5 +1,7 @@
 # Credits
 
+Rougarou is a Rust port of paw2 and paw2-shell by codywan-kenobi. The credits of paw2-shell follow.
+
 paw2-shell is made possible by the work of many open-source projects and contributors.
 
 ## Based on Noctalia

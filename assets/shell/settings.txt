@@ -25,42 +25,42 @@ shell.card_borders | appearance.card-borders | toggle |  |  | card section outli
 shell.animation.enabled | appearance.animations | toggle |  |  | motion window
 shell.animation.speed | appearance.animation-speed | slider 0.1 4.0 0.05 |  |  | motion
 # appearance desktop-theme
-paw2.theme.cursor_theme | paw2.theme.cursor-theme | picker cursors 190 |  |  | 
-paw2.theme.cursor_size | paw2.theme.cursor-size | slider 8 96 1 int |  |  | 
-paw2.theme.icon_theme | paw2.theme.icon-theme | picker icons 190 |  |  | 
-paw2.theme.gtk_theme | paw2.theme.gtk-theme | picker gtk 190 |  |  | 
-paw2.theme.qt_style | paw2.theme.qt-style | text Breeze |  |  | 
-paw2.theme.qt_platform_theme | paw2.theme.qt-platform-theme | select settings.schema.paw2.theme.qt-platform-theme.options =settings.schema.paw2.theme.qt-platform-theme.options.automatic qt5ct qt6ct |  |  | 
+rougarou.theme.cursor_theme | rougarou.theme.cursor-theme | picker cursors 190 |  |  | 
+rougarou.theme.cursor_size | rougarou.theme.cursor-size | slider 8 96 1 int |  |  | 
+rougarou.theme.icon_theme | rougarou.theme.icon-theme | picker icons 190 |  |  | 
+rougarou.theme.gtk_theme | rougarou.theme.gtk-theme | picker gtk 190 |  |  | 
+rougarou.theme.qt_style | rougarou.theme.qt-style | text Breeze |  |  | 
+rougarou.theme.qt_platform_theme | rougarou.theme.qt-platform-theme | select settings.schema.rougarou.theme.qt-platform-theme.options =settings.schema.rougarou.theme.qt-platform-theme.options.automatic qt5ct qt6ct |  |  | 
 # appearance accessibility
 accessibility.ui_scale | appearance.ui-scale | slider 0.5 2.5 0.05 |  |  | size scale text panels
 accessibility.high_contrast | accessibility.high-contrast | toggle |  |  | accessibility high contrast visually impaired
 # effects windows
-paw2.appearance.gaps | paw2.appearance.gaps | slider 0 64 1 int |  |  | 
-paw2.appearance.smart_gaps | paw2.appearance.smart-gaps | toggle |  |  | 
-paw2.appearance.focus_ring_width | paw2.appearance.focus-ring-width | slider 0 16 1 int |  |  | 
-paw2.appearance.titlebars | paw2.appearance.titlebars | toggle |  |  | 
-paw2.appearance.titlebar_height | paw2.appearance.titlebar-height | slider 16 48 1 int | adv | paw2.appearance.titlebars | 
+rougarou.appearance.gaps | rougarou.appearance.gaps | slider 0 64 1 int |  |  | 
+rougarou.appearance.smart_gaps | rougarou.appearance.smart-gaps | toggle |  |  | 
+rougarou.appearance.focus_ring_width | rougarou.appearance.focus-ring-width | slider 0 16 1 int |  |  | 
+rougarou.appearance.titlebars | rougarou.appearance.titlebars | toggle |  |  | 
+rougarou.appearance.titlebar_height | rougarou.appearance.titlebar-height | slider 16 48 1 int | adv | rougarou.appearance.titlebars | 
 # effects shadows
 shell.shadow.size | appearance.global-shadow-size | slider 0 64 1 int |  |  | shadow size blur reach drop window dock bar panel
 shell.shadow.alpha | shared.shadow-alpha+appearance.global-shadow-alpha | slider 0.0 1.0 0.01 |  |  | shadow opacity
 shell.shadow.direction | shared.shadow-direction+appearance.global-shadow-direction | select settings.options.shell.shadow-direction center down up left right down_left down_right up_left up_right |  |  | shadow direction
 shell.popup_shadows | appearance.popup-shadows | toggle |  |  | shell popup menu dropdown drop shadow depth
-paw2.appearance.shadow | paw2.appearance.shadow | toggle |  |  | 
-paw2.appearance.shadow_radius | paw2.appearance.shadow-radius | slider 0 64 1 int |  | paw2.appearance.shadow | 
-paw2.appearance.shadow_opacity | paw2.appearance.shadow-opacity | slider 0 1 0.05 |  | paw2.appearance.shadow | 
-paw2.appearance.shadow_offset_x | paw2.appearance.shadow-offset-x | slider -64 64 1 int | adv | paw2.appearance.shadow | 
-paw2.appearance.shadow_offset_y | paw2.appearance.shadow-offset-y | slider -64 64 1 int | adv | paw2.appearance.shadow | 
-paw2.appearance.overview_shadows | paw2.appearance.overview-shadows | toggle |  |  | 
+rougarou.appearance.shadow | rougarou.appearance.shadow | toggle |  |  | 
+rougarou.appearance.shadow_radius | rougarou.appearance.shadow-radius | slider 0 64 1 int |  | rougarou.appearance.shadow | 
+rougarou.appearance.shadow_opacity | rougarou.appearance.shadow-opacity | slider 0 1 0.05 |  | rougarou.appearance.shadow | 
+rougarou.appearance.shadow_offset_x | rougarou.appearance.shadow-offset-x | slider -64 64 1 int | adv | rougarou.appearance.shadow | 
+rougarou.appearance.shadow_offset_y | rougarou.appearance.shadow-offset-y | slider -64 64 1 int | adv | rougarou.appearance.shadow | 
+rougarou.appearance.overview_shadows | rougarou.appearance.overview-shadows | toggle |  |  | 
 # effects blur
-paw2.appearance.blur | paw2.appearance.blur | toggle |  |  | 
-paw2.appearance.blur_radius | paw2.appearance.blur-radius | slider 0 64 1 int |  | paw2.appearance.blur,paw2.appearance.window_blur,paw2.appearance.shell_blur | 
-paw2.appearance.window_blur | paw2.appearance.window-blur | tri |  |  | 
-paw2.appearance.window_blur_radius | paw2.appearance.window-blur-radius | slider 0 64 1 int | adv | paw2.appearance.blur,paw2.appearance.window_blur | 
-paw2.appearance.shell_blur | paw2.appearance.shell-blur | tri |  |  | 
-paw2.appearance.shell_blur_radius | paw2.appearance.shell-blur-radius | slider 0 64 1 int | adv | paw2.appearance.blur,paw2.appearance.shell_blur | 
+rougarou.appearance.blur | rougarou.appearance.blur | toggle |  |  | 
+rougarou.appearance.blur_radius | rougarou.appearance.blur-radius | slider 0 64 1 int |  | rougarou.appearance.blur,rougarou.appearance.window_blur,rougarou.appearance.shell_blur | 
+rougarou.appearance.window_blur | rougarou.appearance.window-blur | tri |  |  | 
+rougarou.appearance.window_blur_radius | rougarou.appearance.window-blur-radius | slider 0 64 1 int | adv | rougarou.appearance.blur,rougarou.appearance.window_blur | 
+rougarou.appearance.shell_blur | rougarou.appearance.shell-blur | tri |  |  | 
+rougarou.appearance.shell_blur_radius | rougarou.appearance.shell-blur-radius | slider 0 64 1 int | adv | rougarou.appearance.blur,rougarou.appearance.shell_blur | 
 # effects transparency
-paw2.appearance.transparency | paw2.appearance.transparency | toggle |  |  | 
-paw2.appearance.opacity | paw2.appearance.opacity | slider 0.1 1 0.05 |  | paw2.appearance.transparency | 
+rougarou.appearance.transparency | rougarou.appearance.transparency | toggle |  |  | 
+rougarou.appearance.opacity | rougarou.appearance.opacity | slider 0.1 1 0.05 |  | rougarou.appearance.transparency | 
 shell.panel.transparency_mode | panels.transparency-mode | seg settings.options.shell.panel-transparency solid soft glass |  |  | shell glass alpha transparency translucent opacity cards blur panel
 shell.settings_window_translucent | shell.settings-window-translucent | toggle |  |  | shell settings window background alpha transparency translucent opacity
 # effects panel-surfaces
@@ -447,7 +447,7 @@ notification.filter | notifications.filters | filters |  |  | filter blacklist s
 ~.border_width | bar.border-width | slider 0 20.0 0.5 | adv |  | outline stroke
 # bar effects
 ~.background_opacity | shared.background-opacity+bar.background-opacity | slider 0.0 1.0 0.01 |  |  | alpha transparency translucent opacity
-~.compositor_blur | bar.compositor-blur | toggle | adv | paw2.appearance.blur,paw2.appearance.window_blur,paw2.appearance.shell_blur | blur frosted background effect wayland
+~.compositor_blur | bar.compositor-blur | toggle | adv | rougarou.appearance.blur,rougarou.appearance.window_blur,rougarou.appearance.shell_blur | blur frosted background effect wayland
 ~.shadow | shared.shadow+bar.shadow | toggle |  |  | shadow
 ~.contact_shadow | shared.contact-shadow+bar.contact-shadow | toggle | adv |  | shadow contact panel attached
 # bar widgets
@@ -480,30 +480,30 @@ notification.filter | notifications.filters | filters |  |  | filter blacklist s
 ~.dead_zone.actions.scroll_down | =settings.widgets.gestures.scroll-down+bar.dead-zone-action | gesture | adv |  | bar empty margin dead zone action command gesture scroll_down
 ~.dead_zone.actions.scroll_left | =settings.widgets.gestures.scroll-left+bar.dead-zone-action | gesture | adv |  | bar empty margin dead zone action command gesture scroll_left
 ~.dead_zone.actions.scroll_right | =settings.widgets.gestures.scroll-right+bar.dead-zone-action | gesture | adv |  | bar empty margin dead zone action command gesture scroll_right
-# paw2 paw2-tiling
-paw2.layout.enabled_layouts | paw2.layout.enabled-layouts | list layouts |  |  | 
-paw2.layout.default | paw2.layout.default | select settings.schema.paw2.layout.names scrolling dwindle master_stack monocle |  |  | 
-paw2.layout.tab_grouping | paw2.layout.tab-grouping | toggle |  |  | 
-# paw2 paw2-tiling-scrolling
-paw2.layout.scrolling.column_width | paw2.layout.scrolling.column-width | slider 0.1 1 0.05 |  |  | 
-paw2.layout.scrolling.center_focused_column | paw2.layout.scrolling.center-focused-column | toggle |  |  | 
-paw2.layout.scrolling.lone_window_full_width | paw2.layout.scrolling.lone-window-full-width | toggle |  |  | 
-# paw2 paw2-tiling-master-stack
-paw2.layout.master_stack.master_ratio | paw2.layout.master-stack.master-ratio | slider 0.1 0.9 0.05 |  |  | 
-paw2.layout.master_stack.master_count | paw2.layout.master-stack.master-count | slider 1 16 1 int |  |  | 
-paw2.layout.master_stack.position | paw2.layout.master-stack.position | select settings.schema.paw2.layout.master-stack.position.options left right top bottom |  |  | 
-# paw2 paw2-tiling-dwindle
-paw2.layout.dwindle.split_ratio | paw2.layout.dwindle.split-ratio | slider 0.1 0.9 0.05 |  |  | 
-paw2.layout.dwindle.split | paw2.layout.dwindle.split | select settings.schema.paw2.layout.dwindle.split.options alternate longest |  |  | 
-# paw2 paw2-tiling-monocle
-paw2.layout.monocle.gaps | paw2.layout.monocle.gaps | toggle |  |  | 
-# paw2 paw2-overview
-paw2.overview.zoom | paw2.overview.zoom | slider 0.2 0.75 0.05 |  |  | 
-paw2.overview.scratchpad_position | paw2.overview.scratchpad-position | select settings.schema.paw2.overview.scratchpad-position.options centered top bottom left right |  |  | 
-# paw2 paw2-input
-paw2.input.focus_follows_mouse | paw2.input.focus-follows-mouse | toggle |  |  | 
-paw2.input.middle_click_paste | paw2.input.middle-click-paste | toggle |  |  | 
-# paw2 window-switcher
+# rougarou rougarou-tiling
+rougarou.layout.enabled_layouts | rougarou.layout.enabled-layouts | list layouts |  |  | 
+rougarou.layout.default | rougarou.layout.default | select settings.schema.rougarou.layout.names scrolling dwindle master_stack monocle |  |  | 
+rougarou.layout.tab_grouping | rougarou.layout.tab-grouping | toggle |  |  | 
+# rougarou rougarou-tiling-scrolling
+rougarou.layout.scrolling.column_width | rougarou.layout.scrolling.column-width | slider 0.1 1 0.05 |  |  | 
+rougarou.layout.scrolling.center_focused_column | rougarou.layout.scrolling.center-focused-column | toggle |  |  | 
+rougarou.layout.scrolling.lone_window_full_width | rougarou.layout.scrolling.lone-window-full-width | toggle |  |  | 
+# rougarou rougarou-tiling-master-stack
+rougarou.layout.master_stack.master_ratio | rougarou.layout.master-stack.master-ratio | slider 0.1 0.9 0.05 |  |  | 
+rougarou.layout.master_stack.master_count | rougarou.layout.master-stack.master-count | slider 1 16 1 int |  |  | 
+rougarou.layout.master_stack.position | rougarou.layout.master-stack.position | select settings.schema.rougarou.layout.master-stack.position.options left right top bottom |  |  | 
+# rougarou rougarou-tiling-dwindle
+rougarou.layout.dwindle.split_ratio | rougarou.layout.dwindle.split-ratio | slider 0.1 0.9 0.05 |  |  | 
+rougarou.layout.dwindle.split | rougarou.layout.dwindle.split | select settings.schema.rougarou.layout.dwindle.split.options alternate longest |  |  | 
+# rougarou rougarou-tiling-monocle
+rougarou.layout.monocle.gaps | rougarou.layout.monocle.gaps | toggle |  |  | 
+# rougarou rougarou-overview
+rougarou.overview.zoom | rougarou.overview.zoom | slider 0.2 0.75 0.05 |  |  | 
+rougarou.overview.scratchpad_position | rougarou.overview.scratchpad-position | select settings.schema.rougarou.overview.scratchpad-position.options centered top bottom left right |  |  | 
+# rougarou rougarou-input
+rougarou.input.focus_follows_mouse | rougarou.input.focus-follows-mouse | toggle |  |  | 
+rougarou.input.middle_click_paste | rougarou.input.middle-click-paste | toggle |  |  | 
+# rougarou window-switcher
 shell.window_switcher.style | shell.window-switcher-style | select settings.options.shell.window-switcher-style carousel compact |  |  | window switcher alt tab style carousel compact
 shell.window_switcher.mru | shell.window-switcher-mru | toggle |  |  | window switcher alt tab mru most recently used
 shell.window_switcher.show_caption | shell.window-switcher-show-caption | toggle |  |  | window switcher alt tab caption title application name
@@ -524,11 +524,11 @@ keybinds.copy | keybinds.copy | keys |  |  | keybind shortcut hotkey copy clipbo
 keybinds.save | keybinds.save | keys |  |  | keybind shortcut hotkey save file
 keybinds.delete | keybinds.delete | keys |  |  | keybind shortcut hotkey delete remove clear
 shell.readline_shortcuts | shell.readline-shortcuts | toggle |  |  | readline emacs keyboard shortcuts text input line editing
-# paw2-displays brightness
+# rougarou-displays brightness
 brightness.enable_ddcutil | services.ddcutil | toggle |  |  | monitor ddcutil
 brightness.minimum_brightness | services.minimum-brightness | slider 0.0 1.0 0.01 |  |  | floor clamp
 brightness.sync_all_monitors | services.sync-monitor-brightness | toggle |  |  | monitor brightness
-# paw2-displays night-light
+# rougarou-displays night-light
 nightlight.enabled | services.night-light | toggle |  |  | nightlight
 nightlight.force | services.force-night-light | toggle |  | nightlight.enabled | nightlight
 nightlight.temperature_day | services.day-temperature | slider 1000 10000 100 int K |  | nightlight.enabled | nightlight kelvin

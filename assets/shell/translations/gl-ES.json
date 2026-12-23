@@ -673,12 +673,12 @@
       "battery-low-body": "{device}: queda un {percent}%",
       "battery-low-title": "Batería baixa",
       "calendar": "Calendario",
-      "config-migration-body": "A configuración antiga estase migrando na memoria, incluído {path}. Actualiza a configuración de orixe; Configuración e paw2-shell config validate mostran a substitución requirida.",
+      "config-migration-body": "A configuración antiga estase migrando na memoria, incluído {path}. Actualiza a configuración de orixe; Configuración e rougarou config validate mostran a substitución requirida.",
       "config-migration-title": "Cómpre actualizar a configuración",
       "dbus-disabled": "Notificacións DBus desactivadas",
       "desktop-widgets-editor": "Editor de widgets do escritorio",
       "desktop-widgets-editor-enabled": "O editor de widgets do escritorio está activado. Cambia a un espazo de traballo baleiro para ver a capa do editor.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "Este atallo acepta unha soa tecla sen modificadores.",
       "keybind-invalid-printable": "As teclas imprimibles (letras, números e símbolos) requiren un modificador como Ctrl ou Alt.",
       "keybind-invalid-super": "A tecla Super/Windows non se pode usar nos atallos da shell.",
@@ -1114,7 +1114,7 @@
         "keybinds": "Atallos",
         "launcher": "Launcher",
         "location": "Localización",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Notificacións",
         "osd": "OSD",
         "panels": "Paneis",
@@ -1353,7 +1353,7 @@
           "label": "Redondez dos cantos"
         },
         "custom-palette": {
-          "description": "Escolle unha paleta de ~/.config/paw2-shell/palettes/",
+          "description": "Escolle unha paleta de ~/.config/rougarou/shell/palettes/",
           "label": "Paleta personalizada",
           "search-placeholder": "Buscar paletas personalizadas..."
         },
@@ -1792,7 +1792,7 @@
             "label": "Ao apagar"
           },
           "started": {
-            "description": "Comando que se executa despois de iniciar paw2-shell",
+            "description": "Comando que se executa despois de iniciar Rougarou",
             "label": "Ao iniciar"
           },
           "theme-mode-changed": {
@@ -1800,7 +1800,7 @@
             "label": "Ao cambiar o modo do tema"
           },
           "wallpaper-changed": {
-            "description": "Comando que se executa cando cambia o fondo de pantalla; fornece PAW2_SHELL_WALLPAPER_PATH e PAW2_SHELL_WALLPAPER_CONNECTOR",
+            "description": "Comando que se executa cando cambia o fondo de pantalla; fornece ROUGAROU_WALLPAPER_PATH e ROUGAROU_WALLPAPER_CONNECTOR",
             "label": "Ao cambiar o fondo de pantalla"
           },
           "wifi-disabled": {
@@ -2365,7 +2365,7 @@
           "label": "Mostrar IP WAN"
         },
         "launch-apps-as-systemd-services": {
-          "description": "Lanza aplicacións en servizos systemd separados para que non compartan o cgroup de paw2-shell",
+          "description": "Lanza aplicacións en servizos systemd separados para que non compartan o cgroup de Rougarou",
           "label": "Lanzar aplicacións como servizos systemd"
         },
         "launch-apps-custom-command": {
@@ -3210,8 +3210,8 @@
     "window": {
       "export-config": "Exportar configuración…",
       "export-config-saved": "Exportación da configuración gardada.",
-      "legacy-config-warning": "A configuración antiga estase migrando na memoria: {issue}. Executa paw2-shell config validate para ver todos os cambios requiridos.",
-      "native-title": "Axustes de paw2-shell",
+      "legacy-config-warning": "A configuración antiga estase migrando na memoria: {issue}. Executa rougarou config validate para ver todos os cambios requiridos.",
+      "native-title": "Axustes de Rougarou",
       "no-results": "Non se atoparon axustes",
       "no-results-hint": "Proba cun nome de axuste ou key de configuración diferente.",
       "reset-page": "Restablecer páxina",
@@ -3233,7 +3233,7 @@
     "no-wallpaper-selected": "Non hai ningún fondo de pantalla seleccionado",
     "select-wallpaper": "Seleccionar fondo de pantalla",
     "subtitle": "Unhas poucas opcións rápidas para empezar.",
-    "title": "Benvid@ a paw2-shell",
+    "title": "Benvid@ a Rougarou",
     "wallpaper": "Fondo de pantalla",
     "wallpaper-scheme": "Esquema do fondo de pantalla"
   },

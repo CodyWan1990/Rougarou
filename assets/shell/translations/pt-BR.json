@@ -884,12 +884,12 @@
       "calendar-reminder-open": "Abrir",
       "calendar-reminder-untitled": "Evento sem título",
       "calendar-reminder-with-location": "{when}\n{location}",
-      "config-migration-body": "Atualize {path} no arquivo fonte. paw2-shell está aplicando está substituição só temporariamente. Execute nocatlia config validade para listar cada mudança necessária.",
+      "config-migration-body": "Atualize {path} no arquivo fonte. Rougarou está aplicando está substituição só temporariamente. Execute nocatlia config validade para listar cada mudança necessária.",
       "config-migration-title": "Atualiação de configuração necessária",
       "dbus-disabled": "Notificações DBus desabilitadas",
       "desktop-widgets-editor": "Editor de Widget",
       "desktop-widgets-editor-enabled": "O editor de widgets da área de trabalho está ligado. Mude para um espaço de trabalho vazio para que as janelas abertas não cubram o editor.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "Este atalho aceita uma única tecla sem modificadores.",
       "keybind-invalid-printable": "Teclas imprimíveis (letras, números, símbolos) requerem uma tecla modificadora como Ctrl ou Alt.",
       "keybind-invalid-super": "A tecla Super/Windows não pode ser usada em atalhos de teclado do shell.",
@@ -1384,7 +1384,7 @@
         "keybinds": "Atalhos do Teclado",
         "launcher": "Launcher",
         "location": "Localização",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Notificações",
         "osd": "OSD",
         "panels": "Painéis",
@@ -1674,7 +1674,7 @@
           "label": "Arredondamento dos Cantos"
         },
         "custom-palette": {
-          "description": "Escolha uma paleta em ~/.config/paw2-shell/palettes/",
+          "description": "Escolha uma paleta em ~/.config/rougarou/shell/palettes/",
           "label": "Paleta Personalizada",
           "search-placeholder": "Busque paletas personalizadas..."
         },
@@ -1718,7 +1718,7 @@
           "label": "Preto Puro"
         },
         "shell-theme-mode": {
-          "description": "Fixar modo Claro ou Escuro do paw2-shell; Seguir mantém em sincronia com o Modo do Tema",
+          "description": "Fixar modo Claro ou Escuro do Rougarou; Seguir mantém em sincronia com o Modo do Tema",
           "label": "Modo do Tema do Shell"
         },
         "show-close-buttons": {
@@ -2168,7 +2168,7 @@
             "label": "Ao Desligar"
           },
           "started": {
-            "description": "Comando para executar após o paw2-shell iniciar",
+            "description": "Comando para executar após o Rougarou iniciar",
             "label": "Ao Iniciar"
           },
           "theme-mode-changed": {
@@ -2176,7 +2176,7 @@
             "label": "Ao Mudar o Modo do Tema"
           },
           "wallpaper-changed": {
-            "description": "Comando para executar quando o papel de parede mudar; fornece PAW2_SHELL_WALLPAPER_PATH e PAW2_SHELL_WALLPAPER_CONNECTOR",
+            "description": "Comando para executar quando o papel de parede mudar; fornece ROUGAROU_WALLPAPER_PATH e ROUGAROU_WALLPAPER_CONNECTOR",
             "label": "Ao Mudar o Papel de Parede"
           },
           "wifi-disabled": {
@@ -2573,7 +2573,7 @@
           "label": "Mostrar Botão de Sessão"
         },
         "launcher-show-settings-button": {
-          "description": "Mostrar um atalho nas Configurações paw2-shell",
+          "description": "Mostrar um atalho nas Configurações Rougarou",
           "label": "Mostrar Botão Configurações"
         },
         "launcher-sort-by-usage": {
@@ -3053,9 +3053,9 @@
           "label": "Rótulos de Layouts de Teclado"
         },
         "launch-apps-as-systemd-services": {
-          "description": "Executa aplicativos em serviços systemd separados para que não compartilhem o cgroup do paw2-shell",
+          "description": "Executa aplicativos em serviços systemd separados para que não compartilhem o cgroup do Rougarou",
           "label": "Iniciar Apps como Serviços do Systemd",
-          "requires-systemd-session": "Requer que o paw2-shell seja executado como um serviço de usuário do systemd (uwsm ou uma unidade de usuário do systemd)"
+          "requires-systemd-session": "Requer que o Rougarou seja executado como um serviço de usuário do systemd (uwsm ou uma unidade de usuário do systemd)"
         },
         "launch-apps-custom-command": {
           "description": "Envolve apps iniciados pelo launcher, dock e taskbar; substitui $CMD pelo comando original",
@@ -3746,7 +3746,7 @@
             "label": "Invocar a ação mais recente de notificação"
           },
           "notification-show": {
-            "description": "Mostrar uma notificação interna de paw2-shell",
+            "description": "Mostrar uma notificação interna de Rougarou",
             "label": "Mostrar uma notificação"
           },
           "osd-disable": {
@@ -4672,8 +4672,8 @@
       "export-config": "Exportar Config...",
       "export-config-saved": "Exportação de configuração salva.",
       "filter-overridden": "Sobrescrito",
-      "legacy-config-warning": "Configurações Legadas: {issue}. Edite esta entrada na fonte; paw2-shell está aplicando está substituição só temporariamente. Execute nocatlia config validade para listar cada mudança necessária.",
-      "native-title": "Configurações do paw2-shell",
+      "legacy-config-warning": "Configurações Legadas: {issue}. Edite esta entrada na fonte; Rougarou está aplicando está substituição só temporariamente. Execute nocatlia config validade para listar cada mudança necessária.",
+      "native-title": "Configurações do Rougarou",
       "no-results": "Nenhuma configuração encontrada",
       "no-results-hint": "Tente um nome diferente de configuração ou uma tecla de config.",
       "offline-mode-notice": {
@@ -4706,7 +4706,7 @@
     "no-wallpaper-selected": "Nenhum papel de parede selecionado",
     "select-wallpaper": "Selecione papel de parede",
     "subtitle": "Algumas escolhas rápidas para os primeiros passos",
-    "title": "Seja Bem-Vindo ao paw2-shell",
+    "title": "Seja Bem-Vindo ao Rougarou",
     "wallpaper": "Papel de parede",
     "wallpaper-scheme": "Esquema do Papel de Parede"
   },

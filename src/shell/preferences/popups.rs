@@ -605,7 +605,7 @@ fn groups() -> Vec<Row> {
 /// The settings a new entry starts with.
 pub fn blank(control: &Control) -> toml::Table {
     let text = match control {
-        Control::Session => "action='command'\nenabled=true\ncommand=\"notify-send 'paw2-shell' 'Custom session entry'\"\nlabel=''\nglyph=''\nshortcut=''\ncountdown_seconds=0.0\nvariant='default'",
+        Control::Session => "action='command'\nenabled=true\ncommand=\"notify-send 'Rougarou' 'Custom session entry'\"\nlabel=''\nglyph=''\nshortcut=''\ncountdown_seconds=0.0\nvariant='default'",
         Control::Idle => "action='command'\nenabled=false\ntimeout=600.0\nlocked_timeout=0.0\ncommand=''\nresume_command=''\nname='idle-behavior'",
         _ => "name='filter'\nenabled=true\nmatch=''\nmatch_content=''\nshow_toast=true\nsave_history=true\nplay_sound=true\nbypass_dnd=false\nallow_permanent=true\nallowed_urgencies=[]",
     };

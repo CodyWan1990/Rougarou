@@ -33,7 +33,7 @@ mod switcher;
 mod notifications;
 mod wallpaper;
 mod capture;
-pub(crate) const SETTINGS_ID: &str = "paw-MAX.settings";
+pub(crate) const SETTINGS_ID: &str = "rougarou.settings";
 mod control;
 mod center;
 pub(crate) mod draw;
@@ -168,7 +168,7 @@ fn run()->Result<()>{
     let revision = settings::revision().ok();
     let mut last_check = Instant::now();
     let mut status = Status::default();
-    status.direct = std::env::var_os("PAW_MAX_DIRECT").as_deref() == Some(std::ffi::OsStr::new("1"));
+    status.direct = std::env::var_os("ROUGAROU_DIRECT").as_deref() == Some(std::ffi::OsStr::new("1"));
     status.sample(settings.monitor, false);
     let mut last_sample = Instant::now();
     let mut last_probe = Instant::now();
@@ -200,7 +200,7 @@ fn run()->Result<()>{
         control,snapshot:Value::Null,settings,apps:App::all(),panel:None,query:String::new(),
         selected:0,clock:String::new(),menu:None,toasts:vec![],status,logout:false,osd_enabled:true,jobs:vec![],radios:vec![],devices:vec![],
     };
-    let default_wallpaper = settings::asset("paw2-default-bg.png");
+    let default_wallpaper = settings::asset("rougarou-default-bg.png");
     let mut event_loop=EventLoop::try_new()?;
     WaylandSource::new(conn,queue).insert(event_loop.handle())?;
     loop{
@@ -352,13 +352,13 @@ impl Shell{
         };
         let surface=self.compositor.create_surface(&self.qh);
         let namespace = match kind {
-            Kind::Background => "paw2-shell-wallpaper".into(),
-            Kind::Bar => format!("paw2-shell-bar-{}", self.settings.bar_id.trim_start_matches("bar.")),
-            Kind::Dock => "paw2-shell-dock".into(),
-            Kind::Panel if self.panel.as_deref() == Some("windows") => "paw2-shell-window-switcher".into(),
-            Kind::Panel => "paw2-shell-panel".into(),
-            Kind::Toast => "paw2-shell-notification".into(),
-            Kind::Osd => "paw2-shell-osd".into(),
+            Kind::Background => "rougarou-wallpaper".into(),
+            Kind::Bar => format!("rougarou-bar-{}", self.settings.bar_id.trim_start_matches("bar.")),
+            Kind::Dock => "rougarou-dock".into(),
+            Kind::Panel if self.panel.as_deref() == Some("windows") => "rougarou-window-switcher".into(),
+            Kind::Panel => "rougarou-panel".into(),
+            Kind::Toast => "rougarou-notification".into(),
+            Kind::Osd => "rougarou-osd".into(),
         };
         let extra = self.extras.attach(&surface, placed.is_some() || kind != Kind::Panel && kind != Kind::Background, &self.qh);
         let layer=self.layers.create_layer_surface(&self.qh,surface,level,Some(namespace),Some(&output));
@@ -865,7 +865,7 @@ impl Shell{
                 self.settings.auto_mode = *mode == "auto";
                 self.settings.light = *mode == "light" || self.settings.auto_mode && light::daylight(&self.settings);
             }
-            ["workspace-switch",dir @ ("prev"|"next")] | ["paw2-layout",dir @ "prev"]=>{
+            ["workspace-switch",dir @ ("prev"|"next")] | ["rougarou-layout",dir @ "prev"]=>{
                 let Some(out)=self.snapshot["outputs"].as_array().and_then(|a|a.iter().find(|o|o["focused"]==true)) else{return "error: no focused monitor".into()};
                 if words[0]=="workspace-switch"{
                     let active=out["active"].as_u64().unwrap_or(0);
@@ -890,7 +890,7 @@ impl Shell{
                 }
             }
             ["wallpaper-get"] => return self.settings.wallpaper.clone()
-                .unwrap_or_else(||settings::asset("paw2-default-bg.png")).display().to_string(),
+                .unwrap_or_else(||settings::asset("rougarou-default-bg.png")).display().to_string(),
             ["notification-invoke-latest"] => if !self.latest_notice().is_some_and(|key| self.invoke_notice(key, None)) { return "error: no default notification action".into(); },
             ["notification-clear-active"]=>self.dismiss(),
             ["notification-clear-history"] => {
@@ -902,9 +902,9 @@ impl Shell{
                 self.redraw();
                 return reply;
             }
-            ["paw2-overview"|"overview-toggle"]=>self.control.action(json!({"cmd":"toggle-overview"})),
-            ["paw2-layout","next"]=>self.control.action(json!({"cmd":"set-layout"})),
-            ["paw2-layout",layout] if self.snapshot["layouts"].as_array().is_some_and(|l|l.iter().any(|v|v==*layout))=>self.control.action(json!({"cmd":"set-layout","layout":layout})),
+            ["rougarou-overview"|"overview-toggle"]=>self.control.action(json!({"cmd":"toggle-overview"})),
+            ["rougarou-layout","next"]=>self.control.action(json!({"cmd":"set-layout"})),
+            ["rougarou-layout",layout] if self.snapshot["layouts"].as_array().is_some_and(|l|l.iter().any(|v|v==*layout))=>self.control.action(json!({"cmd":"set-layout","layout":layout})),
             _=>return services::start(&words, &mut self.jobs),
         }
         if let Some(w) = &mut self.preferences {

@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=paw-MAX
+Name=Rougarou
 Comment=Gaming-focused Wayland compositor
-Exec=paw-MAX
-TryExec=paw-MAX
+Exec=rougarou
+TryExec=rougarou
 Type=Application

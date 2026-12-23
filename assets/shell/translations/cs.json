@@ -672,7 +672,7 @@
       "dbus-disabled": "DBus oznámení jsou vypnuta",
       "desktop-widgets-editor": "Editor widgetů",
       "desktop-widgets-editor-enabled": "Editor desktopových widgetů je zapnutý. Přepněte na prázdnou plochu pro zobrazení překryvu editoru.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "Tato zkratka přijímá pouze jednu klávesu bez modifikátorů.",
       "keybind-invalid-printable": "Tisknutelné klávesy (písmena, čísla, symboly) vyžadují modifikátor jako Ctrl nebo Alt.",
       "keybind-invalid-super": "Klávesu Super/Windows nelze použít v klávesových zkratkách shellu.",
@@ -1076,7 +1076,7 @@
         "hooks": "Háčky",
         "keybinds": "Klávesové zkratky",
         "location": "Poloha",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Oznámení",
         "osd": "OSD",
         "panels": "Panely",
@@ -1291,7 +1291,7 @@
           "label": "Zaoblení rohů"
         },
         "custom-palette": {
-          "description": "Vybrat paletu z ~/.config/paw2-shell/palettes/",
+          "description": "Vybrat paletu z ~/.config/rougarou/shell/palettes/",
           "label": "Vlastní paleta",
           "search-placeholder": "Hledat vlastní palety..."
         },
@@ -1713,7 +1713,7 @@
             "label": "Při změně režimu motivu"
           },
           "wallpaper-changed": {
-            "description": "Příkaz spuštěný při změně tapety; poskytuje PAW2_SHELL_WALLPAPER_PATH a PAW2_SHELL_WALLPAPER_CONNECTOR",
+            "description": "Příkaz spuštěný při změně tapety; poskytuje ROUGAROU_WALLPAPER_PATH a ROUGAROU_WALLPAPER_CONNECTOR",
             "label": "Při změně tapety"
           },
           "wifi-disabled": {
@@ -3085,7 +3085,7 @@
     "window": {
       "export-config": "Exportovat konfiguraci…",
       "export-config-saved": "Export konfigurace uložen.",
-      "native-title": "Nastavení paw2-shell",
+      "native-title": "Nastavení Rougarou",
       "no-results": "Nebyla nalezena žádná nastavení",
       "no-results-hint": "Zkuste jiný název nastavení nebo klíč konfigurace.",
       "reset-page": "Obnovit stránku",

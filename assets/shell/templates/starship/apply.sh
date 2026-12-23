@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-palette_file="${XDG_CACHE_HOME:-$HOME/.cache}/paw2-shell/starship-palette.toml"
-marker_begin="# >>> PAW2-SHELL STARSHIP PALETTE >>>"
-marker_end="# <<< PAW2-SHELL STARSHIP PALETTE <<<"
+palette_file="${XDG_CACHE_HOME:-$HOME/.cache}/rougarou/starship-palette.toml"
+marker_begin="# >>> ROUGAROU STARSHIP PALETTE >>>"
+marker_end="# <<< ROUGAROU STARSHIP PALETTE <<<"
 
 expand_tilde() {
     case "$1" in
@@ -60,7 +60,7 @@ discover_starship_config() {
         return 0
     fi
 
-    # paw2-shell applies templates from its daemon, which does not inherit shell-only
+    # rougarou applies templates from its daemon, which does not inherit shell-only
     # exports from .bashrc/.zshrc. Recover STARSHIP_CONFIG from the user session.
     if command -v systemctl >/dev/null 2>&1; then
         local from_systemd
@@ -101,14 +101,14 @@ trap cleanup EXIT
 # ! -f covers a missing path and a dangling symlink (write-through creates the target).
 if [ ! -f "$config_file" ]; then
     {
-        echo 'palette = "paw2-shell"'
+        echo 'palette = "rougarou"'
         echo ""
         echo "$marker_begin"
         cat "$palette_file"
         echo "$marker_end"
     } >"$tmp_file"
 else
-    # Strip the previous paw2-shell palette block and any palette= line, keep the rest.
+    # Strip the previous rougarou palette block and any palette= line, keep the rest.
     body_file="$(mktemp "${config_file}.body.XXXXXX")"
     cleanup_body() {
         rm -f "$tmp_file" "$body_file"
@@ -136,7 +136,7 @@ else
                 /^"\$schema"/ {
                     print
                     if (!inserted) {
-                        print "palette = \"paw2-shell\""
+                        print "palette = \"rougarou\""
                         inserted = 1
                     }
                     next
@@ -144,7 +144,7 @@ else
                 { print }
             ' "$body_file"
         else
-            echo 'palette = "paw2-shell"'
+            echo 'palette = "rougarou"'
             cat "$body_file"
         fi
         echo ""

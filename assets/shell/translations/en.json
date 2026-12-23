@@ -441,7 +441,7 @@
         "light": "Light Mode"
       },
       "keyboard-layout": "Keyboard Layout",
-      "paw2-layout": "paw2 Layout",
+      "rougarou-layout": "Rougarou Layout",
       "media": "Media",
       "mic-mute": "Microphone",
       "nightlight": "Night Light",
@@ -900,13 +900,13 @@
       "calendar-reminder-untitled": "Untitled event",
       "calendar-reminder-with-location": "{when}\n{location}",
       "config-migration-body":
-          "Update {path} in the source file. paw2-shell is applying this replacement only temporarily. Run paw2-shell config validate to list every required change.",
+          "Update {path} in the source file. Rougarou is applying this replacement only temporarily. Run rougarou config validate to list every required change.",
       "config-migration-title": "Configuration update needed",
       "dbus-disabled": "DBus notifications disabled",
       "desktop-widgets-editor": "Widget editor",
       "desktop-widgets-editor-enabled":
           "Desktop widget editor is on. Switch to an empty workspace so open windows do not cover the editor.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "This shortcut accepts a single key without modifiers.",
       "keybind-invalid-printable": "Printable keys (letters, numbers, symbols) require a modifier such as Ctrl or Alt.",
       "keybind-invalid-super": "The Super/Windows key cannot be used in shell keybinds.",
@@ -1337,17 +1337,17 @@
         "system-services": "System"
       },
       "groups": {
-        "paw2-keys-commands": "Custom Commands",
-        "paw2-keys-file": "Config File",
-        "paw2-keys-focus": "Focus & Move",
-        "paw2-keys-layout": "Layout Modes",
-        "paw2-keys-monitors": "Monitors",
-        "paw2-keys-other": "Other",
-        "paw2-keys-session": "Overview & Compositor",
-        "paw2-keys-sizing": "Columns & Sizing",
-        "paw2-keys-tabs": "Tab Groups",
-        "paw2-keys-windows": "Window Actions",
-        "paw2-keys-workspaces": "Workspaces",
+        "rougarou-keys-commands": "Custom Commands",
+        "rougarou-keys-file": "Config File",
+        "rougarou-keys-focus": "Focus & Move",
+        "rougarou-keys-layout": "Layout Modes",
+        "rougarou-keys-monitors": "Monitors",
+        "rougarou-keys-other": "Other",
+        "rougarou-keys-session": "Overview & Compositor",
+        "rougarou-keys-sizing": "Columns & Sizing",
+        "rougarou-keys-tabs": "Tab Groups",
+        "rougarou-keys-windows": "Window Actions",
+        "rougarou-keys-workspaces": "Workspaces",
         "shell-keys-audio": "Audio & Media",
         "shell-keys-display": "Display & Lighting",
         "shell-keys-panels": "Panels & Overlays",
@@ -1355,17 +1355,17 @@
         "shell-keys-session": "Session & Power",
         "shell-keys-system": "Notifications & System",
         "shell-keys-themes": "Themes & Wallpapers",
-        "paw2-input": "Mouse & Pointer",
+        "rougarou-input": "Mouse & Pointer",
         "panel-surfaces": "Panels",
-        "paw2-overview": "Overview",
-        "paw2-scratchpad": "Scratchpad: {name}",
-        "paw2-scratchpads": "Scratchpads",
-        "paw2-status": "paw2",
-        "paw2-tiling": "Tiling",
-        "paw2-tiling-scrolling": "Scrolling",
-        "paw2-tiling-master-stack": "Master and stack",
-        "paw2-tiling-dwindle": "Dwindle",
-        "paw2-tiling-monocle": "Monocle",
+        "rougarou-overview": "Overview",
+        "rougarou-scratchpad": "Scratchpad: {name}",
+        "rougarou-scratchpads": "Scratchpads",
+        "rougarou-status": "Rougarou",
+        "rougarou-tiling": "Tiling",
+        "rougarou-tiling-scrolling": "Scrolling",
+        "rougarou-tiling-master-stack": "Master and stack",
+        "rougarou-tiling-dwindle": "Dwindle",
+        "rougarou-tiling-monocle": "Monocle",
         "panel-keys": "In-Panel Navigation",
         "accessibility": "Accessibility",
         "audio": "Audio",
@@ -1446,9 +1446,9 @@
         "hooks": "Hooks",
         "launcher": "Launcher",
         "location": "Location & Weather",
-        "paw2": "Windows & Workspaces",
-        "paw2-displays": "Displays",
-        "paw2-shortcuts": "Keyboard & Shortcuts",
+        "rougarou": "Windows & Workspaces",
+        "rougarou-displays": "Displays",
+        "rougarou-shortcuts": "Keyboard & Shortcuts",
         "shell-shortcuts": "Shell Shortcuts",
         "notifications": "Notifications",
         "osd": "On-Screen Indicators",
@@ -1707,7 +1707,7 @@
       "title": "Palette Inspector"
     },
     "schema": {
-      "paw2": {
+      "rougarou": {
         "arrangement": {
           "title": "Display Arrangement",
           "primary-tag": "{name} ★",
@@ -1719,9 +1719,9 @@
           "apply": "Apply Layout"
         },
         "unavailable": {
-          "label": "paw2 isn't sharing its settings",
+          "label": "Rougarou isn't sharing its settings",
           "description":
-              "paw2 only shows its settings to a shell it trusts: one installed as root in a system directory, like /usr/bin/paw2-shell. A build run from its source tree, or a session that isn't paw2, gets nothing here.",
+              "Rougarou only shows its settings to a shell it trusts: one installed as root in a system directory, like /usr/bin/rougarou. A build run from its source tree, or a session that isn't Rougarou, gets nothing here.",
           "open-folder": "Open config folder"
         },
         "bindings": {
@@ -1729,7 +1729,7 @@
             "config": {
               "label": "Shortcuts come from config.toml",
               "description":
-                  "Changing one here moves all of [bindings] into config.d/keybinds.toml, and paw2 reads them from there instead."
+                  "Changing one here moves all of [bindings] into config.d/keybinds.toml, and Rougarou reads them from there instead."
             },
             "owned": {
               "label": "Shortcuts come from config.d/keybinds.toml",
@@ -1868,8 +1868,8 @@
             "quit": "Log out"
           }
         },
-        "rejected": "paw2 rejected the last change, so it was undone: {errors}",
-        "invalid-value": "paw2 can't take that value. A position is two numbers, like \"1920, 0\".",
+        "rejected": "Rougarou rejected the last change, so it was undone: {errors}",
+        "invalid-value": "Rougarou can't take that value. A position is two numbers, like \"1920, 0\".",
         "monitor": {
           "mode": {
             "label": "Resolution and refresh rate",
@@ -1913,7 +1913,7 @@
           "focus-at-startup": {
             "label": "Focus at startup",
             "description":
-                "Start the session with the keyboard focus on this monitor. Only one monitor can. paw2 applies it the next time it starts."
+                "Start the session with the keyboard focus on this monitor. Only one monitor can. Rougarou applies it the next time it starts."
           }
         },
         "theme-colors": {
@@ -1921,7 +1921,7 @@
           "description":
               "Window focus ring, titlebars, shadows and the overview backdrop take their colors from the palette, and follow it when it changes."
         },
-        "config-error": "paw2 couldn't load its config, and is running on the last one that loaded: {errors}",
+        "config-error": "Rougarou couldn't load its config, and is running on the last one that loaded: {errors}",
         "layout": {
           "enabled-layouts": {
             "label": "Layouts",
@@ -2019,7 +2019,7 @@
           "titlebars": {
             "label": "Titlebars",
             "description":
-                "paw2 draws a titlebar with float and close buttons on each window that lets it. Drag it to move the window, double-click it to float or tile. Off, windows get no titlebar at all. Apps with a header bar built in, like GNOME apps, keep theirs either way."
+                "Rougarou draws a titlebar with float and close buttons on each window that lets it. Drag it to move the window, double-click it to float or tile. Off, windows get no titlebar at all. Apps with a header bar built in, like GNOME apps, keep theirs either way."
           },
           "titlebar-height": {
             "label": "Titlebar height",
@@ -2079,7 +2079,7 @@
           },
           "transparency": {
             "label": "Transparent windows",
-            "description": "Let paw2 set window opacity. Bars and wallpapers are never affected."
+            "description": "Let Rougarou set window opacity. Bars and wallpapers are never affected."
           },
           "opacity": {
             "label": "Window opacity",
@@ -2136,8 +2136,8 @@
           "app-id": {
             "label": "App ID",
             "description":
-                "The window paw2 treats as this scratchpad. It must match the app's ID, and no two scratchpads can share one. Terminals usually need one set in the command, such as kitty --class.",
-            "placeholder": "paw2-terminal"
+                "The window Rougarou treats as this scratchpad. It must match the app's ID, and no two scratchpads can share one. Terminals usually need one set in the command, such as kitty --class.",
+            "placeholder": "rougarou-terminal"
           },
           "edge": {
             "label": "Edge",
@@ -2170,7 +2170,7 @@
           "reset": {
             "label": "Placement",
             "description":
-                "Once you move or resize a scratchpad, paw2 keeps it there instead of using the size and position above.",
+                "Once you move or resize a scratchpad, Rougarou keeps it there instead of using the size and position above.",
             "button": "Reset"
           }
         },
@@ -2259,7 +2259,7 @@
           "label": "Corner Roundness"
         },
         "custom-palette": {
-          "description": "Choose a palette from ~/.config/paw2-shell/palettes/",
+          "description": "Choose a palette from ~/.config/rougarou/shell/palettes/",
           "label": "Custom Palette",
           "search-placeholder": "Search custom palettes…"
         },
@@ -2269,7 +2269,7 @@
           "label": "Export Wallpaper Palette"
         },
         "font-family": {
-          "description": "Font family for the shell, and for apps through paw2 (keeping its size)",
+          "description": "Font family for the shell, and for apps through Rougarou (keeping its size)",
           "label": "Font Family"
         },
         "global-shadow-alpha": {
@@ -2277,7 +2277,7 @@
         },
         "global-shadow-size": {
           "description":
-              "How far shadows reach past bars, panels, the dock and popups, and past windows while paw2 shares its settings. Zero turns them off.",
+              "How far shadows reach past bars, panels, the dock and popups, and past windows while Rougarou shares its settings. Zero turns them off.",
           "label": "Shadow Size"
         },
         "global-shadow-direction": {
@@ -2324,7 +2324,7 @@
           "label": "Pure Black"
         },
         "shell-theme-mode": {
-          "description": "Pin paw2-shell's own light or dark mode; Follow keeps it in sync with Theme Mode",
+          "description": "Pin Rougarou's own light or dark mode; Follow keeps it in sync with Theme Mode",
           "label": "Shell Theme Mode"
         },
         "show-close-buttons": {
@@ -2790,7 +2790,7 @@
             "label": "On Shutdown"
           },
           "started": {
-            "description": "Command to run after paw2-shell starts",
+            "description": "Command to run after Rougarou starts",
             "label": "On Started"
           },
           "theme-mode-changed": {
@@ -2799,7 +2799,7 @@
           },
           "wallpaper-changed": {
             "description":
-                "Command to run when the wallpaper changes; provides PAW2_SHELL_WALLPAPER_PATH and PAW2_SHELL_WALLPAPER_CONNECTOR",
+                "Command to run when the wallpaper changes; provides ROUGAROU_WALLPAPER_PATH and ROUGAROU_WALLPAPER_CONNECTOR",
             "label": "On Wallpaper Changed"
           },
           "wifi-disabled": {
@@ -3209,7 +3209,7 @@
           "label": "Show Session Button"
         },
         "launcher-show-settings-button": {
-          "description": "Show a shortcut to paw2-shell Settings",
+          "description": "Show a shortcut to Rougarou Settings",
           "label": "Show Settings Button"
         },
         "launcher-sort-by-usage": {
@@ -3707,10 +3707,10 @@
           "label": "Keyboard Layout Labels"
         },
         "launch-apps-as-systemd-services": {
-          "description": "Launches applications in separate systemd services so they don't share paw2-shell's cgroup",
+          "description": "Launches applications in separate systemd services so they don't share Rougarou's cgroup",
           "label": "Launch Apps as systemd Services",
           "requires-systemd-session":
-              "Requires paw2-shell to run as a systemd user service (uwsm or a systemd user unit)"
+              "Requires Rougarou to run as a systemd user service (uwsm or a systemd user unit)"
         },
         "launch-apps-custom-command": {
           "description":
@@ -4417,7 +4417,7 @@
             "label": "Invoke latest notification action"
           },
           "notification-show": {
-            "description": "Show an internal paw2-shell notification",
+            "description": "Show an internal Rougarou notification",
             "label": "Show a notification"
           },
           "osd-disable": {
@@ -5400,8 +5400,8 @@
       "export-config-saved": "Config export saved.",
       "filter-overridden": "Overridden",
       "legacy-config-warning":
-          "Legacy setting: {issue}. Edit this source entry; paw2-shell is applying the replacement only temporarily. Run paw2-shell config validate to list every required change.",
-      "native-title": "paw2-shell Settings",
+          "Legacy setting: {issue}. Edit this source entry; Rougarou is applying the replacement only temporarily. Run rougarou config validate to list every required change.",
+      "native-title": "Rougarou Settings",
       "no-results": "No settings found",
       "no-results-hint": "Try a different setting name or config key.",
       "offline-mode-notice": {
@@ -5434,7 +5434,7 @@
     "no-wallpaper-selected": "No wallpaper selected",
     "select-wallpaper": "Select Wallpaper",
     "subtitle": "A few quick choices to get you started.",
-    "title": "Welcome to paw2-shell",
+    "title": "Welcome to Rougarou",
     "wallpaper": "Wallpaper",
     "wallpaper-scheme": "Wallpaper Scheme"
   },

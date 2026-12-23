@@ -19,7 +19,7 @@ pub(super) struct MinimizedWindow {
     pub(super) floating: bool,
 }
 
-impl Paw2 {
+impl Rougarou {
     /// Take `window` out of its workspace. Scratchpads have their own hiding,
     /// and a window on no monitor has nowhere to come back to, so both are
     /// left alone.

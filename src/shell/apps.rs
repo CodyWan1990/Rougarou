@@ -39,7 +39,7 @@ unsafe extern "C" {
     fn g_list_free(list: *mut List);
 }
 
-const SHELL: &str = "paw2-shell";
+const SHELL: &str = "rougarou";
 
 pub struct App {
     info: Ptr,
@@ -63,7 +63,7 @@ impl Drop for App {
 impl App {
     pub fn icon(&self) -> Option<&Icon> {
         self.icon.get_or_init(|| {
-            if self.info.is_null() { return Icon::load(&super::settings::asset("paw2.svg")); }
+            if self.info.is_null() { return Icon::load(&super::settings::asset("rougarou.svg")); }
             let mut name = String::new();
             // GAppInfo owns the icon, but the serialized icon name belongs to us.
             unsafe {
@@ -190,7 +190,7 @@ impl App {
             name: id.to_owned(),
             id: id.to_owned(),
             path:format!("/apps/{id}.desktop"), category:None, subtitle:String::new(),
-            icon: OnceCell::from(Icon::load(&super::settings::asset("paw2.svg"))), packaged: OnceCell::new(),
+            icon: OnceCell::from(Icon::load(&super::settings::asset("rougarou.svg"))), packaged: OnceCell::new(),
         }
     }
 }
@@ -210,7 +210,7 @@ fn appimage(program: &std::path::Path) -> bool {
 fn packaged_applications_are_told_from_installed_ones() {
     assert!(sandboxed("/var/lib/flatpak/exports/share/applications/a.desktop") && sandboxed("/var/lib/snapd/desktop/applications/a.desktop"));
     assert!(!sandboxed("/usr/share/applications/flatpak.desktop"));
-    let file = std::env::temp_dir().join(format!("paw-appimage-{}", std::process::id()));
+    let file = std::env::temp_dir().join(format!("rougarou-appimage-{}", std::process::id()));
     std::fs::write(&file, b"\x7fELF\x02\x01\x01\0AI\x02").unwrap();
     assert!(appimage(&file) && !appimage(std::path::Path::new("/bin/sh")));
     std::fs::remove_file(file).unwrap();

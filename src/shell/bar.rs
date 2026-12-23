@@ -343,7 +343,7 @@ impl<'a> Bar<'a> {
                 pieces.push(glyph(if status.dnd { "bell-off" } else { "bell" }, icon_ink));
                 dot = status.unread > 0 && !status.dnd;
             }
-            "paw2_layout" => {
+            "rougarou_layout" => {
                 let name = monitor.and_then(|m| m["layout"].as_str())?;
                 let text = o.on("show_label", true) && !vertical;
                 if o.on("show_glyph", true) || !text {
@@ -626,8 +626,8 @@ pub fn gesture(settings: &Settings, output: &str, id: &str, gesture: &str) -> Op
         ("network", "right") => "wifi-toggle",
         ("caffeine", "left") => "caffeine-toggle",
         ("keyboard_layout", "left") => "keyboard-layout-cycle",
-        ("paw2_layout", "left" | "scroll_down") => "paw2-layout next",
-        ("paw2_layout", "right" | "scroll_up") => "paw2-layout prev",
+        ("rougarou_layout", "left" | "scroll_down") => "rougarou-layout next",
+        ("rougarou_layout", "right" | "scroll_up") => "rougarou-layout prev",
         ("media", "left") => "panel-toggle control-center media",
         ("media", "right") => "media toggle",
         ("media", "back" | "scroll_down") => "media previous",
@@ -686,7 +686,7 @@ pub fn tooltip(settings: &Settings, status: &Status, state: &Value, output: &str
         }
         "active_window" => Tip::Text(ui::window_name(state["windows"].as_array()?.iter().find(|w| w["focused"] == true)?)),
         "media" => Tip::Text(status.media.as_ref()?.label(false, false)),
-        "paw2_layout" => Tip::Text(state["outputs"].as_array()?.iter().find(|m| m["name"] == output)?["layout"].as_str()?.into()),
+        "rougarou_layout" => Tip::Text(state["outputs"].as_array()?.iter().find(|m| m["name"] == output)?["layout"].as_str()?.into()),
         "keyboard_layout" if !o.on("show_label", true) => Tip::Text(state["keyboard"]["layout"].as_str()?.into()),
         _ => return None,
     })
@@ -769,7 +769,7 @@ fn tooltips_say_what_the_widget_leaves_out() {
     let state = json!({"outputs":[{"name":"DP-1","layout":"dwindle"}],"windows":[{"title":"Notes","focused":true}]});
     let tip = |status: &Status, id| tooltip(&settings, status, &state, "DP-1", id);
     assert_eq!((tip(&status, "clock"), tip(&status, "date")), (Some(Tip::Text("at %".into())), None));
-    assert_eq!((tip(&status, "active_window"), tip(&status, "paw2_layout")), (Some(Tip::Text("Notes".into())), Some(Tip::Text("dwindle".into()))));
+    assert_eq!((tip(&status, "active_window"), tip(&status, "rougarou_layout")), (Some(Tip::Text("Notes".into())), Some(Tip::Text("dwindle".into()))));
     assert_eq!(tip(&status, "output_volume"), None);
     status.levels[0] = Some(Level { percent: 30, muted: false });
     (status.cpu, status.swap) = (Some(4), Some(0));

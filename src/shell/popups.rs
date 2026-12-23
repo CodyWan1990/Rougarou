@@ -286,7 +286,7 @@ impl Shell {
 
     /// Shows one of the shell's own messages.
     pub fn notify(&mut self, title: String, body: String) {
-        self.push_toast(Toast { app: "paw-MAX".into(), title, body, timeout: Some(Duration::from_secs(5)), urgency: 1, ..Toast::default() });
+        self.push_toast(Toast { app: "Rougarou".into(), title, body, timeout: Some(Duration::from_secs(5)), urgency: 1, ..Toast::default() });
     }
 
     /// Adds a notification to the history and, unless they are silenced, to the screen.

@@ -1,10 +1,10 @@
-# Paw2 configuration reference
+# Rougarou configuration reference
 #
-# Every option Paw2 accepts is here, set to a working value, with the default
+# Every option Rougarou accepts is here, set to a working value, with the default
 # it takes when you leave it out noted beside it. This file is documentation:
-# Paw2 never reads it. Copy the parts you want into ~/.config/paw2/config.toml.
+# Rougarou never reads it. Copy the parts you want into ~/.config/rougarou/config.toml.
 #
-# What you leave out is off. Paw2 ships almost nothing turned on - no gaps,
+# What you leave out is off. Rougarou ships almost nothing turned on - no gaps,
 # no rounded corners, no blur, no shadows, no animations - so this file read
 # top to bottom is closer to "everything at once" than to a starting point.
 #
@@ -12,7 +12,7 @@
 # paste and direct scanout.
 #
 # The one exception is the built-in fallback, which is what a first run writes
-# to config.toml and what Paw2 falls back to when your config cannot be parsed:
+# to config.toml and what Rougarou falls back to when your config cannot be parsed:
 # focus and swap windows with Super+h/j/k/l, nine workspaces on Super+1..9 and
 # Super+Shift+1..9, close on Super+q, quit on Super+Shift+Escape, and a
 # terminal on Super+Return. Those stay bound unless you rebind them.
@@ -26,7 +26,7 @@
 # Sizes are logical pixels unless noted. Unknown keys are rejected, so a
 # typo names itself rather than being silently ignored.
 #
-# Anything in ~/.config/paw2/config.d/*.toml applies over config.toml, one
+# Anything in ~/.config/rougarou/config.d/*.toml applies over config.toml, one
 # whole section at a time. See the README for how that works.
 
 # A layout has to put windows somewhere, so this section's defaults are the
@@ -81,7 +81,7 @@ split = "alternate"
 gaps = true
 
 # Every switch here defaults to off. With corner_radius at 0 and no
-# transparency, Paw2 skips the window shader entirely - that is the gaming
+# transparency, Rougarou skips the window shader entirely - that is the gaming
 # path, and it is what you get without this section.
 [appearance]
 # Logical pixels between windows and output edges.
@@ -117,11 +117,11 @@ blur_radius = 8
 transparency = true
 # From 0.1 to 1.0. Default: 1.0.
 opacity = 0.95
-# Titlebars Paw2 draws above windows: the title, a button that floats or
+# Titlebars Rougarou draws above windows: the title, a button that floats or
 # tiles the window, and a close button. Drag one to move its window,
 # double-click it to float or tile. The focused window's bar takes
 # focus_ring_color. Off, windows have no titlebar at all: apps are still told
-# Paw2 decorates them, so kitty, Qt and GTK3 apps drop theirs. Apps with a
+# Rougarou decorates them, so kitty, Qt and GTK3 apps drop theirs. Apps with a
 # header bar built in (libadwaita) keep it either way and never get a second
 # bar. Height from 16 to 48. Default: false.
 titlebars = true
@@ -170,7 +170,7 @@ focus_follows_mouse = false
 # Turning it off applies on save for new clients and for XWayland; a clipboard
 # manager that already bound ext-data-control keeps its access until restart.
 middle_click_paste = true
-# Also put highlighted text on the clipboard, so Ctrl+V pastes it too. Paw2
+# Also put highlighted text on the clipboard, so Ctrl+V pastes it too. Rougarou
 # keeps its own copy, which outlives the app it came from. Needs
 # middle_click_paste. Default: false.
 copy_on_select = false
@@ -245,12 +245,12 @@ direct_scanout = true
 # A bare name matches that filename; an entry with a / in it matches only that
 # exact path. Name the real binary rather than a wrapper symlink. For
 # `wl-paste --watch cliphist store` the program that connects is wl-paste, not
-# cliphist. Changing this list needs a Paw2 restart.
+# cliphist. Changing this list needs a Rougarou restart.
 clipboard_clients = []
 #clipboard_clients = ["/usr/bin/wl-paste"]
 
 [autostart]
-# Commands are argv arrays and run once when Paw2 starts.
+# Commands are argv arrays and run once when Rougarou starts.
 # The first element is the executable. Use an explicit shell entry such as
 # ["sh", "-c", "..."] only when you need shell syntax.
 commands = [
@@ -262,11 +262,11 @@ commands = [
 # Wayland app_id or X11 WM_CLASS exactly, and may be configured once. The
 # edge is top, bottom, left or right. The size, and the optional position,
 # are percentages of the monitor and must fit inside 100 together; without a
-# position Paw2 centres the window against its edge. The margin is at most
+# position Rougarou centres the window against its edge. The margin is at most
 # 256 logical pixels.
 #[scratchpads.terminal]
-#command = ["kitty", "--class", "paw2-terminal"]
-#app_id = "paw2-terminal"
+#command = ["kitty", "--class", "rougarou-terminal"]
+#app_id = "rougarou-terminal"
 #edge = "top"
 #size = [75, 60]
 #position = [12.5, 5]

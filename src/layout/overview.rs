@@ -6,7 +6,7 @@
 
 use super::*;
 
-impl Paw2 {
+impl Rougarou {
     pub(crate) fn overview_active(&self) -> bool {
         self.scroller.overview.is_some()
     }

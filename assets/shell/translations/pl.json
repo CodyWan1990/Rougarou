@@ -673,7 +673,7 @@
       "dbus-disabled": "Powiadomienia DBus wyłączone",
       "desktop-widgets-editor": "Edytor widżetów",
       "desktop-widgets-editor-enabled": "Edytor widżetów pulpitu jest włączony. Przejdź na pusty obszar roboczy, aby otwarte okna nie zasłaniały edytora.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "Ten skrót przyjmuje jeden klawisz bez modyfikatorów.",
       "keybind-invalid-printable": "Klawishe drukowalne (litery, cyfry, symbole) wymagają modyfikatora, takiego jak Ctrl lub Alt.",
       "keybind-invalid-super": "Klawisz Super/Windows nie może być używany w skrótach shella.",
@@ -1044,7 +1044,7 @@
         "dock": "Dock",
         "hooks": "Hooks",
         "location": "Lokalizacja",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Powiadomienia",
         "osd": "OSD",
         "panels": "Panele",
@@ -1223,7 +1223,7 @@
           "label": "Zaokrąglenie narożników"
         },
         "custom-palette": {
-          "description": "Wybierz paletę z ~/.config/paw2-shell/palettes/",
+          "description": "Wybierz paletę z ~/.config/rougarou/shell/palettes/",
           "label": "Niestandardowa paleta",
           "search-placeholder": "Szukaj niestandardowych palet…"
         },
@@ -1582,7 +1582,7 @@
             "label": "Przy wyłączaniu"
           },
           "started": {
-            "description": "Polecenie do uruchomienia po uruchomieniu paw2-shell",
+            "description": "Polecenie do uruchomienia po uruchomieniu Rougarou",
             "label": "Przy starcie"
           },
           "theme-mode-changed": {
@@ -1590,7 +1590,7 @@
             "label": "Przy zmianie motywu"
           },
           "wallpaper-changed": {
-            "description": "Polecenie do uruchomienia gdy zmienia się tapeta; dostarcza PAW2_SHELL_WALLPAPER_PATH oraz PAW2_SHELL_WALLPAPER_CONNECTOR",
+            "description": "Polecenie do uruchomienia gdy zmienia się tapeta; dostarcza ROUGAROU_WALLPAPER_PATH oraz ROUGAROU_WALLPAPER_CONNECTOR",
             "label": "Przy zmianie tapety"
           },
           "wifi-disabled": {
@@ -2047,7 +2047,7 @@
           "label": "Format daty"
         },
         "launch-apps-as-systemd-services": {
-          "description": "Uruchamia aplikacje w oddzielnych usługach systemd, aby nie udostępniały cgroup paw2-shell",
+          "description": "Uruchamia aplikacje w oddzielnych usługach systemd, aby nie udostępniały cgroup Rougarou",
           "label": "Uruchamiaj aplikacje jako usługi systemd"
         },
         "niri-overview-type-to-launch": {
@@ -2732,7 +2732,7 @@
     "window": {
       "export-config": "Eksportuj konfigurację…",
       "export-config-saved": "Konfiguracja wyeksportowana.",
-      "native-title": "Ustawienia paw2-shell",
+      "native-title": "Ustawienia Rougarou",
       "no-results": "Nie znaleziono ustawień",
       "no-results-hint": "Spróbuj innej nazwy ustawienia lub klucza konfiguracji.",
       "reset-page": "Resetuj stronę",
@@ -2753,7 +2753,7 @@
     "no-wallpaper-selected": "Nie wybrano tapety",
     "select-wallpaper": "Wybierz tapetę",
     "subtitle": "Kilka szybkich wyborów, aby zacząć.",
-    "title": "Witaj w paw2-shell",
+    "title": "Witaj w Rougarou",
     "wallpaper": "Tapeta",
     "wallpaper-scheme": "Schemat tapety"
   },

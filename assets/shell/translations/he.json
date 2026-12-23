@@ -751,12 +751,12 @@
       "battery-low-body": "{device}: נותרו {percent}%",
       "battery-low-title": "סוללה נמוכה",
       "calendar": "לוח שנה",
-      "config-migration-body": "יש לעדכן את {path} בקובץ המקור. paw2-shell מיישמת החלפה זו באופן זמני בלבד. יש להריץ את paw2-shell config validate כדי להציג רשימה של כל השינויים הנדרשים.",
+      "config-migration-body": "יש לעדכן את {path} בקובץ המקור. Rougarou מיישמת החלפה זו באופן זמני בלבד. יש להריץ את rougarou config validate כדי להציג רשימה של כל השינויים הנדרשים.",
       "config-migration-title": "נדרש עדכון תצורה",
       "dbus-disabled": "התראות DBus מושבתות",
       "desktop-widgets-editor": "עורך וידג'טים",
       "desktop-widgets-editor-enabled": "עורך הווידג'טים של שולחן העבודה מופעל. מומלץ לעבור לסביבת עבודה ריקה כדי שחלונות פתוחים לא יסתירו את העורך.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "קיצור דרך זה מקבל מקש בודד ללא מקשי צירוף.",
       "keybind-invalid-printable": "מקשים הניתנים להדפסה (אותיות, מספרים, סמלים) דורשים מקש שינוי כגון Ctrl או Alt.",
       "keybind-invalid-super": "לא ניתן להשתמש במקש Super/Windows בקיצורי המקשים של המעטפת.",
@@ -1228,7 +1228,7 @@
         "keybinds": "קיצורי מקשים",
         "launcher": "משגר",
         "location": "מיקום",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "התראות",
         "osd": "OSD",
         "panels": "חלוניות",
@@ -1477,7 +1477,7 @@
           "label": "עיגול פינות"
         },
         "custom-palette": {
-          "description": "בחר פלטה מ-~/.config/paw2-shell/palettes/",
+          "description": "בחר פלטה מ-~/.config/rougarou/shell/palettes/",
           "label": "פלטת צבעים מותאמת אישית",
           "search-placeholder": "חיפוש פלטות מותאמות אישית…"
         },
@@ -1951,7 +1951,7 @@
             "label": "בכיבוי"
           },
           "started": {
-            "description": "פקודה להרצה לאחר ש-paw2-shell מתחיל",
+            "description": "פקודה להרצה לאחר ש-Rougarou מתחיל",
             "label": "בהפעלה"
           },
           "theme-mode-changed": {
@@ -1959,7 +1959,7 @@
             "label": "בעת שינוי מצב העיצוב"
           },
           "wallpaper-changed": {
-            "description": "פקודה להרצה בעת שינוי הרקע; מספקת את המשתנים PAW2_SHELL_WALLPAPER_PATH ו־PAW2_SHELL_WALLPAPER_CONNECTOR",
+            "description": "פקודה להרצה בעת שינוי הרקע; מספקת את המשתנים ROUGAROU_WALLPAPER_PATH ו־ROUGAROU_WALLPAPER_CONNECTOR",
             "label": "בעת שינוי טפט"
           },
           "wifi-disabled": {
@@ -2699,9 +2699,9 @@
           "label": "תוויות פריסת מקלדת"
         },
         "launch-apps-as-systemd-services": {
-          "description": "מפעיל יישומים בשירותי systemd נפרדים כדי שלא ישתפו את ה-cgroup של paw2-shell",
+          "description": "מפעיל יישומים בשירותי systemd נפרדים כדי שלא ישתפו את ה-cgroup של Rougarou",
           "label": "הפעל אפליקציות כשירותי systemd",
-          "requires-systemd-session": "דורש מ-paw2-shell לרוץ כשירות משתמש של systemd (uwsm או יחידת משתמש של systemd)"
+          "requires-systemd-session": "דורש מ-Rougarou לרוץ כשירות משתמש של systemd (uwsm או יחידת משתמש של systemd)"
         },
         "launch-apps-custom-command": {
           "description": "עוטף אפליקציות שהופעלו מה-Launcher, מה-Dock ומה-Taskbar; מחליף את $CMD בפקודה המקורית",
@@ -3761,8 +3761,8 @@
       "export-config": "ייצוא הגדרה…",
       "export-config-saved": "ייצוא ה-Config נשמר.",
       "filter-overridden": "עוקף",
-      "legacy-config-warning": "הגדרה מיושנת: {issue}. ערוך את רשומת המקור הזו; paw2-shell מחילה את ההחלפה באופן זמני בלבד. הרץ paw2-shell config validate כדי להציג את כל השינויים הנדרשים.",
-      "native-title": "הגדרות paw2-shell",
+      "legacy-config-warning": "הגדרה מיושנת: {issue}. ערוך את רשומת המקור הזו; Rougarou מחילה את ההחלפה באופן זמני בלבד. הרץ rougarou config validate כדי להציג את כל השינויים הנדרשים.",
+      "native-title": "הגדרות Rougarou",
       "no-results": "לא נמצאו הגדרות",
       "no-results-hint": "נסה שם הגדרה או מפתח תצורה אחר.",
       "offline-mode-notice": {
@@ -3794,7 +3794,7 @@
     "no-wallpaper-selected": "לא נבחר טפט",
     "select-wallpaper": "בחר טפט",
     "subtitle": "כמה אפשרויות מהירות כדי להתחיל.",
-    "title": "ברוך הבא ל-paw2-shell",
+    "title": "ברוך הבא ל-Rougarou",
     "wallpaper": "טפט",
     "wallpaper-scheme": "ערכת טפט"
   },

@@ -91,14 +91,14 @@ pub(super) fn rows(panel:&str,query:&str,apps:&[App],state:&Value,menu:Option<&m
                 ("Effects, shadows, blur and animations".into(), Action::Open("effects")),
                 ("Dock and pinned applications".into(), Action::Open("dock")),
                 ("Launcher".into(), Action::Open("launcher")),
-                ("Compositor, input and layouts".into(), Action::Open("paw2")),
-                ("Displays and monitors".into(), Action::Open("paw2-displays")),
+                ("Compositor, input and layouts".into(), Action::Open("rougarou")),
+                ("Displays and monitors".into(), Action::Open("rougarou-displays")),
                 ("System, indicators and night light".into(), Action::Open("system")),
                 ("Notifications".into(), Action::Open("notifications")),
                 ("Top bar".into(), Action::Open("bar")),
                 ("Control Center".into(),Action::Open("control-center")),
                 ("Media player".into(), Action::Open("media")),
-                ("Keyboard & Shortcuts · Keybinds".into(), Action::Open("paw2-shortcuts")),
+                ("Keyboard & Shortcuts · Keybinds".into(), Action::Open("rougarou-shortcuts")),
                 ("Keyboard backlight".into(), Action::Open("keyboard")),
                 ("Power profiles".into(), Action::Open("power")),
                 ("Show or hide dock".into(), Action::Message("dock-toggle")),
@@ -213,7 +213,7 @@ impl Shell{
             Action::Settings(act) => self.preference_act(act),
             Action::Open(page) if self.panel.as_deref() == Some("launcher")
                 && self.query.split_whitespace().next().is_some_and(|p|p.eq_ignore_ascii_case("/settings")) => self.open_preferences(page),
-            Action::Open(page @ ("paw2-shortcuts"|"paw2-displays")) => self.open_preferences(page),
+            Action::Open(page @ ("rougarou-shortcuts"|"rougarou-displays")) => self.open_preferences(page),
             Action::Open(page) if self.panel.as_deref().and_then(center::tab).is_some()
                 && center::tab(page).is_some() && self.panel.as_deref()!=Some(page) => self.switch_tab(page),
             Action::Open(name)=>if self.panel.as_deref()==Some(name){self.close()}else{self.open(name,"",output)},
@@ -321,14 +321,14 @@ pub(super) fn symbol(action: &Action) -> Option<char> {
         Action::Open("wallpapers") => '\u{eb0a}',
         Action::Open("notifications") => '\u{ea35}',
         Action::Open("effects") => '\u{eaf8}',
-        Action::Open("paw2") => '\u{eb2d}',
-        Action::Open("paw2-displays") => '\u{ea87}',
+        Action::Open("rougarou") => '\u{eb2d}',
+        Action::Open("rougarou-displays") => '\u{ea87}',
         Action::Open("system") => '\u{eb20}',
         Action::Open("dock") | Action::Message("dock-toggle") => '\u{ead8}',
         Action::Message("osd-toggle") => '\u{eb51}',
         Action::Message("bar-toggle") | Action::Open("bar") => '\u{ead7}',
         Action::Open("media") => '\u{ea8b}',
-        Action::Open("paw2-shortcuts") | Action::Open("keyboard") => '\u{ebd6}',
+        Action::Open("rougarou-shortcuts") | Action::Open("keyboard") => '\u{ebd6}',
         Action::Open("session") | Action::Open("power") => '\u{ea38}',
         Action::Message("theme-toggle") => '\u{eaf8}',
         Action::Message("wallpaper-random") => '\u{f000}',
@@ -436,7 +436,7 @@ pub fn draw(c:&Canvas,kind:Kind,settings:&Settings,state:&Value,apps:&[App],pane
         Kind::Background=>{
             c.rect(0,0,c.w,c.h,0,0xff1c243c);
             if !settings.wallpaper.as_ref().is_some_and(|p|c.wallpaper(p)){
-                c.wallpaper(&settings::asset("paw2-default-bg.png"));
+                c.wallpaper(&settings::asset("rougarou-default-bg.png"));
             }
         }
         Kind::Bar | Kind::Dock => (),

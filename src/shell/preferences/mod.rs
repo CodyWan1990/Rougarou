@@ -193,8 +193,8 @@ fn target(context: &str, bar: &str) -> Option<(String, Option<&'static str>)> {
         "bar" => (format!("bar:{bar}"), None),
         "themes" | "settings" => ("appearance".into(), None),
         "wallpapers" => ("wallpaper".into(), None),
-        "shortcuts" | "keybinds" => ("paw2-shortcuts".into(), None),
-        "shell-shortcuts" => ("paw2-shortcuts".into(), Some("shell-shortcuts|shell-keys-panels")),
+        "shortcuts" | "keybinds" => ("rougarou-shortcuts".into(), None),
+        "shell-shortcuts" => ("rougarou-shortcuts".into(), Some("shell-shortcuts|shell-keys-panels")),
         "templates" => ("appearance".into(), Some("templates|built-in")),
         "control-center" => ("panels".into(), Some("control-center|layout")),
         "osd" => ("notifications".into(), Some("osd|osd")),
@@ -202,7 +202,7 @@ fn target(context: &str, bar: &str) -> Option<(String, Option<&'static str>)> {
         "services" => ("system".into(), Some("services|audio")),
         "hooks" => ("system".into(), Some("hooks|lifecycle")),
         "media" => ("system".into(), None),
-        "keyboard" => ("paw2".into(), None),
+        "keyboard" => ("rougarou".into(), None),
         other => (other.into(), None),
     })
 }
@@ -346,14 +346,14 @@ impl Page {
             Act::DropPad(name) => {
                 if let Some(effect) = self.bind(|e| e.toggle_scratchpad(&name, &[])) { return Some(effect); }
                 if self.notice.is_some() { return None; }
-                return self.save(vec![(vec!["paw2".into(), "scratchpads".into(), name], None)]);
+                return self.save(vec![(vec!["rougarou".into(), "scratchpads".into(), name], None)]);
             }
             Act::ResetUsage => return Some(Effect::ClearUsage),
             Act::Run(line) => return Some(Effect::Run(line)),
             Act::Export(full) => self.ask(Ask::files("", true, Rc::new(move |dir| Act::SaveExport(full, dir.into())))),
             Act::SaveExport(full, dir) => {
                 let dir = std::path::Path::new(&dir);
-                let name = |n: usize| dir.join(if n == 0 { "paw2-shell-config.toml".into() } else { format!("paw2-shell-config-{n}.toml") });
+                let name = |n: usize| dir.join(if n == 0 { "rougarou-config.toml".into() } else { format!("rougarou-config-{n}.toml") });
                 let file = (0..).map(name).find(|f| !f.exists()).unwrap_or_default();
                 let done = settings::export(full).and_then(|text| Ok(std::fs::write(&file, text)?));
                 self.asks.clear();
@@ -725,7 +725,7 @@ impl Shell {
             let surface = self.compositor.create_surface(&self.qh);
             let extra = self.extras.attach(&surface, false, &self.qh);
             let window = self.xdg.create_window(surface, WindowDecorations::ClientOnly, &self.qh);
-            window.set_title("paw-MAX Settings");
+            window.set_title("Rougarou Settings");
             window.set_app_id(SETTINGS_ID);
             let bounds = self.focused().or_else(|| self.outputs.outputs().next()).and_then(|o| self.outputs.info(&o)?.logical_size)
                 .and_then(|(w, h)| Some((u32::try_from(w).ok()?, u32::try_from(h).ok()?)));
@@ -773,7 +773,7 @@ impl Shell {
             Act::Apps(old, chord) => {
                 if self.apps.is_empty() { self.apps = App::all(); }
                 let items = self.apps.iter().filter(|a| !a.is_shell()).map(|a| popups::Item::new(&a.id, &a.name)).collect();
-                let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or("paw-MAX".into());
+                let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or("rougarou".into());
                 Act::Ask(Ask::search(tr("settings.controls.app-picker.title"), items, "", Rc::new(move |id| {
                     Act::Command(old.clone(), chord.clone(), store::join(&[exe.clone(), "msg".into(), "launch-app".into(), id.into()]))
                 })))
@@ -1034,7 +1034,7 @@ mod tests {
         }
         assert!(asked > 60, "{asked}");
         page.query = "gap".into();
-        assert!(page.shown().iter().any(|r| r.path.join(".") == "paw2.appearance.gaps"));
+        assert!(page.shown().iter().any(|r| r.path.join(".") == "rougarou.appearance.gaps"));
         draw(&page, &settings, (1538, 950));
     }
 
@@ -1107,7 +1107,7 @@ mod tests {
     #[test]
     fn names_from_outside_open_their_page() {
         let (page, _) = page();
-        for name in ["bar", "dock", "themes", "wallpapers", "shortcuts", "shell-shortcuts", "templates", "control-center", "osd", "location", "services", "hooks", "paw2", "paw2-displays", "media", "keyboard", "power", "launcher"] {
+        for name in ["bar", "dock", "themes", "wallpapers", "shortcuts", "shell-shortcuts", "templates", "control-center", "osd", "location", "services", "hooks", "rougarou", "rougarou-displays", "media", "keyboard", "power", "launcher"] {
             let (to, group) = target(name, "default").unwrap();
             assert!(page.nav.iter().any(|n| n.page == to), "{name}");
             if let Some(group) = group { assert!(page.rows.iter().any(|r| page::key(r) == group), "{name} {group}"); }

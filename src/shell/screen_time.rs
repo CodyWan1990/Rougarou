@@ -40,7 +40,7 @@ fn file() -> Option<PathBuf> { Some(settings::root("STATE", ".local/state").ok()
 /// Portals and password prompts take focus briefly; the app behind them keeps its credit.
 fn counted(app: &str) -> bool {
     let app = app.to_lowercase();
-    !app.is_empty() && !["portal", "polkit", "policykit", "gcr-prompter", "kwallet", "zenity", "dev.paw2.shell", "paw-max"].iter().any(|word| app.contains(word))
+    !app.is_empty() && !["portal", "polkit", "policykit", "gcr-prompter", "kwallet", "zenity", "dev.rougarou.shell", "rougarou"].iter().any(|word| app.contains(word))
 }
 
 impl ScreenTime {

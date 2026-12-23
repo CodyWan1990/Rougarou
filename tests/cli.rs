@@ -1,14 +1,13 @@
-use std::{io::{Read,Write},os::unix::{net::UnixListener, process::CommandExt},process::Command};
+use std::{io::{Read,Write},os::unix::net::UnixListener,process::Command};
 
 #[test]
-fn legacy_and_unified_commands_use_the_same_socket() {
-    let dir = std::env::temp_dir().join(format!("paw2-cli-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+fn commands_reach_the_shell_through_its_socket() {
+    let dir = std::env::temp_dir().join(format!("rougarou-cli-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir(&dir).unwrap();
-    let path = dir.join("paw2-shell-wayland-test.sock");
+    let path = dir.join("rougarou-shell-wayland-test.sock");
     let listener = UnixListener::bind(&path).unwrap();
-    for name in ["paw-MAX","paw2","paw2-shell"] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_paw-MAX"))
-            .arg0(name)
+    {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rougarou"))
             .env("XDG_RUNTIME_DIR",&dir)
             .env("WAYLAND_DISPLAY","wayland-test")
             .args(["msg","panel-toggle","launcher"])
@@ -33,23 +32,23 @@ fn legacy_and_unified_commands_use_the_same_socket() {
 
 #[test]
 fn binary_reports_its_installed_name() {
-    let output = Command::new(env!("CARGO_BIN_EXE_paw-MAX"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rougarou"))
         .arg("--version").output().unwrap();
     assert!(output.status.success());
-    assert_eq!(output.stdout, concat!("paw-MAX ", env!("CARGO_PKG_VERSION"), "\n").as_bytes());
+    assert_eq!(output.stdout, concat!("rougarou ", env!("CARGO_PKG_VERSION"), "\n").as_bytes());
 }
 
 #[test]
 fn shell_help_does_not_start_a_session() {
-    let output = Command::new(env!("CARGO_BIN_EXE_paw-MAX"))
-        .arg0("paw2-shell").arg("--help").output().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rougarou"))
+        .arg("--help").output().unwrap();
     assert!(output.status.success());
-    assert!(String::from_utf8(output.stdout).unwrap().contains("paw-MAX msg"));
+    assert!(String::from_utf8(output.stdout).unwrap().contains("rougarou msg"));
 }
 
 #[test]
 fn template_catalog_works_without_wayland() {
-    let output = Command::new(env!("CARGO_BIN_EXE_paw-MAX"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rougarou"))
         .env_remove("WAYLAND_DISPLAY")
         .args(["theme", "--list-templates"]).output().unwrap();
     assert!(output.status.success());
@@ -58,7 +57,7 @@ fn template_catalog_works_without_wayland() {
 
 #[test]
 fn validate_checks_the_requested_file() {
-    let exe = env!("CARGO_BIN_EXE_paw-MAX");
+    let exe = env!("CARGO_BIN_EXE_rougarou");
     let valid = Command::new(exe)
         .args(["config", "validate", "assets/shell/templates/builtin.toml"])
         .output().unwrap();
@@ -71,17 +70,17 @@ fn validate_checks_the_requested_file() {
 
 #[test]
 fn merged_export_keeps_custom_keys_and_completion_scripts_cover_shell_commands() {
-    let dir = std::env::temp_dir().join(format!("paw-export-{}",std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rougarou-export-{}",std::process::id()));
     std::fs::create_dir(&dir).unwrap();
-    let config = dir.join("config/paw2-shell");
-    let state = dir.join("state/paw2-shell");
+    let config = dir.join("config/rougarou/shell");
+    let state = dir.join("state/rougarou");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::create_dir_all(&state).unwrap();
     std::fs::write(config.join("test.toml"), "dock.enabled=true\nextra.name='fixture'").unwrap();
     std::fs::write(state.join("settings.toml"), "dock.enabled=false").unwrap();
     for mode in ["merged","full"] {
-        let result = Command::new(env!("CARGO_BIN_EXE_paw-MAX"))
-            .env("PAW2_SHELL_CONFIG_HOME",dir.join("config")).env("PAW2_SHELL_STATE_HOME",dir.join("state"))
+        let result = Command::new(env!("CARGO_BIN_EXE_rougarou"))
+            .env("ROUGAROU_CONFIG_HOME",dir.join("config")).env("ROUGAROU_STATE_HOME",dir.join("state"))
             .args(["config","export",mode]).output().unwrap();
         assert!(result.status.success());
         let values:toml::Value = toml::from_str(std::str::from_utf8(&result.stdout).unwrap()).unwrap();
@@ -90,7 +89,7 @@ fn merged_export_keeps_custom_keys_and_completion_scripts_cover_shell_commands()
         assert_eq!(values.get("bar").is_some(),mode=="full");
     }
     for shell in ["bash","fish","zsh"] {
-        let result=Command::new(env!("CARGO_BIN_EXE_paw-MAX")).args(["completions",shell]).output().unwrap();
+        let result=Command::new(env!("CARGO_BIN_EXE_rougarou")).args(["completions",shell]).output().unwrap();
         assert!(result.status.success());
         let text=String::from_utf8(result.stdout).unwrap();
         assert!(text.contains("settings-open-widget") && text.contains("screenshot-region"));

@@ -73,7 +73,7 @@ use crate::{
     workspace::WorkspaceState,
 };
 
-pub struct Paw2 {
+pub struct Rougarou {
     pub start_time: Instant,
     pub clock: Clock<Monotonic>,
     pub socket_name: OsString,
@@ -101,7 +101,7 @@ pub struct Paw2 {
     pub primary_selection_state: PrimarySelectionState,
     /// Read by the primary-selection global's visibility filter on every bind,
     /// so `[input] middle_click_paste` takes effect on save. See
-    /// [`Paw2::set_middle_click_paste`] for what a live change does not reach.
+    /// [`Rougarou::set_middle_click_paste`] for what a live change does not reach.
     primary_selection_enabled: Arc<AtomicBool>,
     pub data_control_state: DataControlState,
     pub dmabuf_state: DmabufState,
@@ -130,12 +130,12 @@ pub struct Paw2 {
 
 /// Whether the compositor is on its way out.
 ///
-/// This is a global rather than a field on [`Paw2`] because the `SIGTERM`
+/// This is a global rather than a field on [`Rougarou`] because the `SIGTERM`
 /// handler has to set it too, and a signal handler cannot reach the state.
 static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 
 /// Mark the compositor as shutting down without stopping the event loop; only
-/// the signal handler needs this, everything else calls [`Paw2::begin_shutdown`].
+/// the signal handler needs this, everything else calls [`Rougarou::begin_shutdown`].
 pub fn start_shutdown() {
     SHUTTING_DOWN.store(true, Ordering::Relaxed);
 }
@@ -147,7 +147,7 @@ pub fn shutting_down() -> bool {
     SHUTTING_DOWN.load(Ordering::Relaxed)
 }
 
-impl Paw2 {
+impl Rougarou {
     pub fn new(
         event_loop: &mut EventLoop<'static, Self>,
         display: Display<Self>,
@@ -156,7 +156,7 @@ impl Paw2 {
     ) -> Self {
         let display_handle = display.handle();
         let clock = Clock::<Monotonic>::new();
-        // Only the protocol states Paw2 actually reads are bound to a name and
+        // Only the protocol states Rougarou actually reads are bound to a name and
         // kept on `Self`. The rest are created and dropped: at the pinned
         // smithay revision each is a bare `GlobalId`, `GlobalId` has no `Drop`,
         // and a global is removed by `DisplayHandle::remove_global` and nothing
@@ -165,7 +165,7 @@ impl Paw2 {
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);
         XdgDialogState::new::<Self>(&display_handle);
-        // Answered in `decoration`: apps never draw their own titlebars; Paw2 draws one when
+        // Answered in `decoration`: apps never draw their own titlebars; Rougarou draws one when
         // `appearance.titlebars` is on.
         XdgDecorationState::new::<Self>(&display_handle);
         let kde_decoration_state = KdeDecorationState::new::<Self>(
@@ -206,12 +206,12 @@ impl Paw2 {
             is_clipboard_client,
         );
         // Lets a sandbox such as Flatpak hand its apps a socket of their own,
-        // so Paw2 knows they are sandboxed whatever their binary is called. A
+        // so Rougarou knows they are sandboxed whatever their binary is called. A
         // sandboxed client must not see this global, or it could open a fresh
         // socket that looks unsandboxed.
         SecurityContextState::new::<Self, _>(&display_handle, is_unsandboxed);
         // Both are handled entirely inside smithay's surface renderer, which
-        // Paw2 already goes through; neither needs anything of its own here.
+        // Rougarou already goes through; neither needs anything of its own here.
         ViewporterState::new::<Self>(&display_handle);
         SinglePixelBufferState::new::<Self>(&display_handle);
         AlphaModifierState::new::<Self>(&display_handle);
@@ -221,7 +221,7 @@ impl Paw2 {
         let gamma = crate::gamma::GammaState::new(&display_handle);
 
         let mut seat_state = SeatState::new();
-        let mut seat = seat_state.new_wl_seat(&display_handle, "paw2");
+        let mut seat = seat_state.new_wl_seat(&display_handle, "rougarou");
         // `XkbConfig::default()` reads the `XKB_DEFAULT_*` environment, so a
         // typo out there must not cost the session its keyboard entirely.
         if let Err(error) = seat.add_keyboard(XkbConfig::default(), 200, 25) {
@@ -371,7 +371,7 @@ impl Paw2 {
     /// keeps it, and `ext-data-control`'s primary-selection arm was decided
     /// when `DataControlState` was built. So turning it off shuts the door on
     /// everything new, but a privileged clipboard manager that bound at startup
-    /// keeps its access until Paw2 restarts.
+    /// keeps its access until Rougarou restarts.
     pub fn set_middle_click_paste(&self, enabled: bool) {
         self.primary_selection_enabled
             .store(enabled, Ordering::Relaxed);
@@ -608,7 +608,7 @@ mod tests {
 
     #[test]
     fn installed_by_root_distinguishes_system_and_user_paths() {
-        // Present on every distribution Paw2 supports.
+        // Present on every distribution Rougarou supports.
         assert!(installed_by_root(Path::new("/usr/bin/env")));
         // The test binary itself lives in the user's build directory.
         let test_binary = std::env::current_exe().unwrap();

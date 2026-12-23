@@ -1,4 +1,4 @@
-# Dependency gate for `cargo deny check`. Paw2 pulls ~260 crates including a
+# Dependency gate for `cargo deny check`. Rougarou pulls ~260 crates including a
 # git-pinned Smithay; this is what notices when one of them picks up an
 # advisory or a licence the project cannot ship.
 
@@ -8,7 +8,7 @@ ignore = [
     # `ttf-parser` is unmaintained with no successor release, and it arrives
     # through `fontdue`. Ignored rather than left failing because there is no
     # action to take: a gate that can only fail is a gate nobody runs, and
-    # blanket-warning `unmaintained` would hide the *next* one. Paw2 only ever
+    # blanket-warning `unmaintained` would hide the *next* one. Rougarou only ever
     # hands it the bundled `assets/NotoSans-Regular.ttf`, never a client-supplied
     # font, so the parser is not on an untrusted path. Revisit if tab titles ever
     # render a font a client can choose.

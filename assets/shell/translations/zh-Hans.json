@@ -854,12 +854,12 @@
       "calendar-reminder-open": "打开",
       "calendar-reminder-untitled": "无标题日程",
       "calendar-reminder-with-location": "{when}\n{location}",
-      "config-migration-body": "请在源配置文件中更新 {path}。paw2-shell 仅在内存中临时兼容。执行 paw2-shell config validate 命令查看所有必需的更改。",
+      "config-migration-body": "请在源配置文件中更新 {path}。Rougarou 仅在内存中临时兼容。执行 rougarou config validate 命令查看所有必需的更改。",
       "config-migration-title": "需要更新配置",
       "dbus-disabled": "DBus 通知已禁用",
       "desktop-widgets-editor": "桌面小组件编辑器",
       "desktop-widgets-editor-enabled": "桌面小组件编辑器已开启。请切换至空工作区，避免打开的窗口遮挡编辑器。",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "该快捷键仅接受不带修饰键的单键。",
       "keybind-invalid-printable": "字母、数字和符号键需要配合 Ctrl 或 Alt 等修饰键使用。",
       "keybind-invalid-super": "Super/Windows 键无法用于 Shell 快捷键。",
@@ -1354,7 +1354,7 @@
         "keybinds": "快捷键",
         "launcher": "启动器",
         "location": "位置",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "通知",
         "osd": "OSD",
         "panels": "面板",
@@ -1621,7 +1621,7 @@
           "label": "圆角缩放"
         },
         "custom-palette": {
-          "description": "从 ~/.config/paw2-shell/palettes/ 中选择配色方案",
+          "description": "从 ~/.config/rougarou/shell/palettes/ 中选择配色方案",
           "label": "自定义配色方案",
           "search-placeholder": "搜索自定义配色方案…"
         },
@@ -1665,7 +1665,7 @@
           "label": "纯黑"
         },
         "shell-theme-mode": {
-          "description": "固定 paw2-shell 的浅色或深色模式；选择“跟随”则与主题模式保持同步",
+          "description": "固定 Rougarou 的浅色或深色模式；选择“跟随”则与主题模式保持同步",
           "label": "Shell 主题模式"
         },
         "theme-mode": {
@@ -2111,7 +2111,7 @@
             "label": "关机时"
           },
           "started": {
-            "description": "paw2-shell 启动后执行的命令",
+            "description": "Rougarou 启动后执行的命令",
             "label": "启动时"
           },
           "theme-mode-changed": {
@@ -2119,7 +2119,7 @@
             "label": "主题模式切换时"
           },
           "wallpaper-changed": {
-            "description": "壁纸改变时执行的命令；可使用 PAW2_SHELL_WALLPAPER_PATH 和 PAW2_SHELL_WALLPAPER_CONNECTOR 环境变量",
+            "description": "壁纸改变时执行的命令；可使用 ROUGAROU_WALLPAPER_PATH 和 ROUGAROU_WALLPAPER_CONNECTOR 环境变量",
             "label": "壁纸改变时"
           },
           "wifi-disabled": {
@@ -2964,9 +2964,9 @@
           "label": "键盘布局标签"
         },
         "launch-apps-as-systemd-services": {
-          "description": "将应用作为独立的 systemd 服务启动，避免与 paw2-shell 共用 cgroup",
+          "description": "将应用作为独立的 systemd 服务启动，避免与 Rougarou 共用 cgroup",
           "label": "作为 systemd 服务启动应用",
-          "requires-systemd-session": "需要将 paw2-shell 作为 systemd 用户服务运行（使用 uwsm 或 systemd 用户单元）"
+          "requires-systemd-session": "需要将 Rougarou 作为 systemd 用户服务运行（使用 uwsm 或 systemd 用户单元）"
         },
         "launch-apps-custom-command": {
           "description": "包装从启动器、Dock 和任务栏启动的应用；$CMD 会替换为原命令",
@@ -3653,7 +3653,7 @@
             "label": "执行最新活动通知的操作"
           },
           "notification-show": {
-            "description": "显示 paw2-shell 内部通知",
+            "description": "显示 Rougarou 内部通知",
             "label": "显示通知"
           },
           "osd-disable": {
@@ -4579,8 +4579,8 @@
       "export-config": "导出配置…",
       "export-config-saved": "配置导出已保存。",
       "filter-overridden": "已覆盖",
-      "legacy-config-warning": "旧版配置：{issue}。请修改源配置项。paw2-shell 仅在内存中临时兼容。执行 paw2-shell config validate 命令查看所有必需的更改。",
-      "native-title": "paw2-shell 设置",
+      "legacy-config-warning": "旧版配置：{issue}。请修改源配置项。Rougarou 仅在内存中临时兼容。执行 rougarou config validate 命令查看所有必需的更改。",
+      "native-title": "Rougarou 设置",
       "no-results": "未找到相关设置",
       "no-results-hint": "请尝试使用其他设置名称或配置键。",
       "offline-mode-notice": {
@@ -4613,7 +4613,7 @@
     "no-wallpaper-selected": "未选择壁纸",
     "select-wallpaper": "选择壁纸",
     "subtitle": "简单几步，快速上手。",
-    "title": "欢迎使用 paw2-shell",
+    "title": "欢迎使用 Rougarou",
     "wallpaper": "壁纸",
     "wallpaper-scheme": "壁纸方案"
   },

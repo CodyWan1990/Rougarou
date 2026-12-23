@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-GTK_IMPORT='@import url("paw2-shell.css");'
+GTK_IMPORT='@import url("rougarou.css");'
 
 theme_exists() {
     local name="$1"
@@ -27,14 +27,14 @@ ensure_gtk_css_import() {
     local gtk_css="$1" colors_file="$2" label="$3"
 
     if [ ! -f "$colors_file" ]; then
-        echo "Error: $label paw2-shell.css not found at $colors_file" >&2
+        echo "Error: $label rougarou.css not found at $colors_file" >&2
         return 1
     fi
 
     if [ -e "$gtk_css" ] || [ -L "$gtk_css" ]; then
         local content
         content=$(cat "$gtk_css")
-        if [[ "$content" == *"paw2-shell.css"* ]] && [[ "$content" == *"@import"* ]]; then
+        if [[ "$content" == *"rougarou.css"* ]] && [[ "$content" == *"@import"* ]]; then
             return 0
         fi
         local target="$gtk_css"
@@ -49,14 +49,14 @@ ensure_gtk_css_import() {
             fi
         fi
         printf '%s\n\n%s\n' "$content" "$GTK_IMPORT" > "$target"
-        echo "Appended $label paw2-shell.css import to gtk.css"
+        echo "Appended $label rougarou.css import to gtk.css"
     else
         printf '%s\n' "$GTK_IMPORT" > "$gtk_css"
-        echo "Created $label gtk.css with paw2-shell.css import"
+        echo "Created $label gtk.css with rougarou.css import"
     fi
 }
 
-SHIM_MARK='/* paw2-shell gtk3 shim: written by gtk/apply.sh, removed by gtk/undo-gtk3.sh */'
+SHIM_MARK='/* rougarou gtk3 shim: written by gtk/apply.sh, removed by gtk/undo-gtk3.sh */'
 
 # The real (non-shim) directory of an installed GTK3 theme, or nothing.
 system_theme_dir() {
@@ -79,7 +79,7 @@ system_theme_dir() {
 
 # GTK3 reads ~/.config/gtk-3.0/gtk.css once, at startup, but re-reads a theme's own files whenever the theme
 # name changes. A same-named theme in XDG_DATA_HOME (searched before /usr/share) that imports the real adw-gtk3
-# and then paw2-shell.css therefore lets running GTK3 apps pick up new colours. Returns 1 if adw-gtk3 is missing.
+# and then rougarou.css therefore lets running GTK3 apps pick up new colours. Returns 1 if adw-gtk3 is missing.
 write_gtk3_theme_shims() {
     local colors_file="$1" data_home="${XDG_DATA_HOME:-$HOME/.local/share}" wrote=false name real file
     for name in adw-gtk3 adw-gtk3-dark; do
@@ -105,17 +105,17 @@ remove_gtk3_css_import() {
     [ -w "$resolved" ] || return 0
     local tmp_file
     tmp_file="$(mktemp "${resolved}.tmp.XXXXXX")"
-    awk '!/^[[:space:]]*@import[[:space:]]+url\("paw2-shell\.css"\);[[:space:]]*$/' "$resolved" > "$tmp_file"
+    awk '!/^[[:space:]]*@import[[:space:]]+url\("rougarou\.css"\);[[:space:]]*$/' "$resolved" > "$tmp_file"
     if cmp -s "$resolved" "$tmp_file"; then
         rm -f "$tmp_file"
     else
         cat "$tmp_file" > "$resolved"
         rm -f "$tmp_file"
-        echo "Moved GTK3 paw2-shell.css import into the adw-gtk3 theme shim"
+        echo "Moved GTK3 rougarou.css import into the adw-gtk3 theme shim"
     fi
 }
 
-# The color-scheme preference is owned by paw2-shell's [theme].sync_color_scheme; this script only
+# The color-scheme preference is owned by rougarou's [theme].sync_color_scheme; this script only
 # selects the matching adw-gtk3 variant.
 sync_gtk_theme() {
     local mode="$1"
@@ -164,9 +164,9 @@ main() {
     mkdir -p "$config_dir/gtk-3.0" "$config_dir/gtk-4.0"
 
     local gtk3_ok=true gtk4_ok=true
-    local gtk3_colors="$config_dir/gtk-3.0/paw2-shell.css"
+    local gtk3_colors="$config_dir/gtk-3.0/rougarou.css"
     if [ ! -f "$gtk3_colors" ]; then
-        echo "Error: GTK3 paw2-shell.css not found at $gtk3_colors" >&2
+        echo "Error: GTK3 rougarou.css not found at $gtk3_colors" >&2
         gtk3_ok=false
     elif write_gtk3_theme_shims "$gtk3_colors"; then
         remove_gtk3_css_import "$config_dir/gtk-3.0/gtk.css"
@@ -175,7 +175,7 @@ main() {
         gtk3_ok=false
     fi
     if ! ensure_gtk_css_import \
-            "$config_dir/gtk-4.0/gtk.css" "$config_dir/gtk-4.0/paw2-shell.css" "GTK4"; then
+            "$config_dir/gtk-4.0/gtk.css" "$config_dir/gtk-4.0/rougarou.css" "GTK4"; then
         gtk4_ok=false
     fi
 

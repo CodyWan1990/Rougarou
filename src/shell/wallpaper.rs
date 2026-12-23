@@ -120,7 +120,7 @@ impl Background {
             let source = path.to_path_buf();
             let first = self.current.is_none();
             self.worker = Some(std::thread::spawn(move || Image::load(&source).or_else(|| {
-                let fallback = settings::asset("paw2-default-bg.png");
+                let fallback = settings::asset("rougarou-default-bg.png");
                 if first && source != fallback { Image::load(&fallback) } else { None }
             })));
         }
@@ -152,7 +152,7 @@ impl Background {
 
 #[test]
 fn image_decoder_covers_source_and_scales_to_fill() {
-    let image = Image::load(&settings::asset("paw2-default-bg.png")).unwrap();
+    let image = Image::load(&settings::asset("rougarou-default-bg.png")).unwrap();
     assert_eq!(image.pixels.len(),(image.w*image.h) as usize);
     let mut pixels = vec![0; 32*24*4];
     Canvas::paint(&mut pixels,32,24,1,|c| c.background(&image,1.));

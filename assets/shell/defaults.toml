@@ -56,7 +56,7 @@ shadow = true
 show_on_workspace_switch = true
 show_tooltip = true
 smart_auto_hide = false
-start = [ "control-center", "workspaces", "paw2_layout", "launcher" ]
+start = [ "control-center", "workspaces", "rougarou_layout", "launcher" ]
 thickness = 28
 widget_spacing = 6
 
@@ -149,7 +149,7 @@ magnification_scale = 1.45
 main_axis_padding = 0
 margin_edge = 15
 margin_ends = 0
-pinned = [ "paw2-shell", "kitty" ]
+pinned = [ "rougarou", "kitty" ]
 position = "bottom"
 radius = 0
 radius_bottom_left = 0
@@ -623,7 +623,7 @@ style = "underline"
 type = "clock"
 
 [widget.control-center]
-custom_image = "paw2.svg"
+custom_image = "rougarou.svg"
 scale = 1.5
 style = "none"
 type = "control-center"
@@ -676,9 +676,9 @@ type = "sysmon"
 device = "output"
 type = "volume"
 
-[widget.paw2_layout]
+[widget.rougarou_layout]
 style = "capsule"
-type = "paw2_layout"
+type = "rougarou_layout"
 
 [widget.ram]
 stat = "ram_used"

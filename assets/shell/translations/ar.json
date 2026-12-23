@@ -764,12 +764,12 @@
       "battery-low-body": "{device}: متبقي {percent}%",
       "battery-low-title": "البطارية منخفضة",
       "calendar": "التقويم",
-      "config-migration-body": "حدّث {path} في الملف المصدر. يطبّق paw2-shell هذا الاستبدال مؤقتاً فقط. شغّل paw2-shell config validate لعرض جميع التغييرات المطلوبة.",
+      "config-migration-body": "حدّث {path} في الملف المصدر. يطبّق Rougarou هذا الاستبدال مؤقتاً فقط. شغّل rougarou config validate لعرض جميع التغييرات المطلوبة.",
       "config-migration-title": "يلزم تحديث الإعدادات",
       "dbus-disabled": "إشعارات D-Bus معطلة",
       "desktop-widgets-editor": "محرر ودجت",
       "desktop-widgets-editor-enabled": "محرر ودجات سطح المكتب مفعّل. انتقل إلى مساحة عمل فارغة حتى لا تغطي النوافذ المفتوحة المحرر.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "يقبل هذا الاختصار مفتاحاً واحداً بدون معدّلات.",
       "keybind-invalid-printable": "المفاتيح القابلة للطباعة (أحرف، أرقام، رموز) تتطلب معدّلاً مثل Ctrl أو Alt.",
       "keybind-invalid-super": "لا يمكن استخدام مفتاح Super/Windows في اختصارات الغلاف (واجهة الأوامر).",
@@ -1147,7 +1147,7 @@
         "name-label": "الاسم",
         "name-placeholder": "سلوك الخمول",
         "resume-command-label": "أمر الاستئناف",
-        "resume-command-placeholder": "paw2-shell:dpms-on",
+        "resume-command-placeholder": "Rougarou:dpms-on",
         "summary": "{name} · {seconds} ثانية",
         "summary-disabled-timeout": "{name} · المهلة معطلة",
         "timeout-label": "ثواني المهلة",
@@ -1244,7 +1244,7 @@
         "keybinds": "الاختصارات",
         "launcher": "المشغل",
         "location": "الموقع",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "الإشعارات",
         "osd": "العرض المباشر (OSD)",
         "panels": "اللوحات",
@@ -1496,7 +1496,7 @@
           "label": "انحناء الزوايا"
         },
         "custom-palette": {
-          "description": "اختر لوحة ألوان من ~/.config/paw2-shell/palettes/",
+          "description": "اختر لوحة ألوان من ~/.config/rougarou/shell/palettes/",
           "label": "لوحة ألوان مخصصة",
           "search-placeholder": "البحث في لوحات الألوان المخصصة..."
         },
@@ -1540,7 +1540,7 @@
           "label": "أسود خالص"
         },
         "shell-theme-mode": {
-          "description": "قم بتثبيت الوضع الفاتح أو الداكن الخاص بـ paw2-shell ؛ وتطبيق المتابعة يحافظ على تزامنه مع وضع السمة",
+          "description": "قم بتثبيت الوضع الفاتح أو الداكن الخاص بـ Rougarou ؛ وتطبيق المتابعة يحافظ على تزامنه مع وضع السمة",
           "label": "Shell Theme Mode"
         },
         "theme-mode": {
@@ -1974,7 +1974,7 @@
             "label": "عند إيقاف التشغيل"
           },
           "started": {
-            "description": "أمر للتشغيل بعد بدء paw2-shell",
+            "description": "أمر للتشغيل بعد بدء Rougarou",
             "label": "عند البدء"
           },
           "theme-mode-changed": {
@@ -2722,9 +2722,9 @@
           "label": "تسميات تخطيطات لوحة المفاتيح"
         },
         "launch-apps-as-systemd-services": {
-          "description": "تشغيل التطبيقات كخدمات systemd منفصلة لتفادي مشاركة مجموعات paw2-shell",
+          "description": "تشغيل التطبيقات كخدمات systemd منفصلة لتفادي مشاركة مجموعات Rougarou",
           "label": "تشغيل التطبيقات كخدمات systemd",
-          "requires-systemd-session": "يتطلب تشغيل paw2-shell كخدمة مستخدم systemd (uwsm أو وحدة مستخدم systemd)"
+          "requires-systemd-session": "يتطلب تشغيل Rougarou كخدمة مستخدم systemd (uwsm أو وحدة مستخدم systemd)"
         },
         "launch-apps-custom-command": {
           "description": "أمر مخصص بواسطة مشغل التطبيقات، يستبدل $CMD بالأمر الأصلي.",
@@ -3878,8 +3878,8 @@
       "export-config": "تصدير الإعدادات…",
       "export-config-saved": "تم حفظ تصدير الإعدادات.",
       "filter-overridden": "تم تجاوزه",
-      "legacy-config-warning": "إعداد قديم: {issue}. عدّل هذا الإدخال في المصدر؛ يطبّق paw2-shell الاستبدال مؤقتاً فقط. شغّل paw2-shell config validate لعرض جميع التغييرات المطلوبة.",
-      "native-title": "إعدادات paw2-shell",
+      "legacy-config-warning": "إعداد قديم: {issue}. عدّل هذا الإدخال في المصدر؛ يطبّق Rougarou الاستبدال مؤقتاً فقط. شغّل rougarou config validate لعرض جميع التغييرات المطلوبة.",
+      "native-title": "إعدادات Rougarou",
       "no-results": "لم يتم العثور على إعدادات",
       "no-results-hint": "جرب البحث باسم إعداد آخر أو مفتاح تهيئة مختلف.",
       "offline-mode-notice": {
@@ -3911,7 +3911,7 @@
     "no-wallpaper-selected": "لم يتم تحديد خلفية",
     "select-wallpaper": "اختر خلفية",
     "subtitle": "بضع خيارات سريعة لمساعدتك على البدء.",
-    "title": "مرحبًا بك في paw2-shell",
+    "title": "مرحبًا بك في Rougarou",
     "wallpaper": "خلفية الشاشة",
     "wallpaper-scheme": "مخطط ألوان الخلفية"
   },

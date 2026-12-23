@@ -3,12 +3,12 @@ set -euo pipefail
 
 config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/alacritty"
 config_file="$config_dir/alacritty.toml"
-theme_file="$config_dir/themes/paw2-shell.toml"
+theme_file="$config_dir/themes/rougarou.toml"
 
 if [ -f "$config_file" ]; then
     tmp_file="$(mktemp "${config_file}.tmp.XXXXXX")"
     trap 'rm -f "$tmp_file"' EXIT
-    awk '!/paw2-shell\.toml/' "$config_file" >"$tmp_file"
+    awk '!/rougarou\.toml/' "$config_file" >"$tmp_file"
     if ! cmp -s "$config_file" "$tmp_file"; then
         cat "$tmp_file" >"$config_file"
     fi

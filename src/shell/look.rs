@@ -91,7 +91,7 @@ impl Default for Bar {
             margin_ends: 0., margin_edge: 0., margin_opposite_edge: 0., panel_overlap: 0., padding: 15., widget_spacing: 6.,
             shadow: true, capsule_thickness: 0.76, scale: 1., font_scale: 1., font_weight: 500,
             font_family: String::new(),
-            start: names(&["control-center", "workspaces", "paw2_layout", "launcher"]),
+            start: names(&["control-center", "workspaces", "rougarou_layout", "launcher"]),
             center: names(&["clock"]),
             end: names(&["media", "volume", "spacer", "wallpaper", "clipboard", "notifications", "spacer", "tray", "spacer", "session"]),
             capsule: false, capsule_fill: "surface_variant".into(), capsule_foreground: String::new(),
@@ -171,7 +171,7 @@ impl Default for Dock {
             show_running: true, auto_hide: false, smart_auto_hide: false, layer: "top".into(), reserve_space: true,
             active_scale: 1., inactive_scale: 0.85, magnification: true, magnification_scale: 1.45,
             active_opacity: 1., inactive_opacity: 0.85, show_dots: true, show_instance_count: true,
-            launcher_position: "none".into(), launcher_icon: "grid-dots".into(), pinned: names(&["paw2-shell", "kitty"]),
+            launcher_position: "none".into(), launcher_icon: "grid-dots".into(), pinned: names(&["rougarou", "kitty"]),
         }
     }
 }
@@ -400,9 +400,9 @@ date = { type = "clock", format = "{:%a %d %b}" }
 active_window = { type = "active_window", max_length = 260, min_length = 80, icon_size = 14 }
 media = { type = "media", max_length = 220, min_length = 80, art_size = 16, hide_when_no_media = true }
 clock = { type = "clock", format = "{:%h %d, %Y. %H:%M %p}", style = "underline" }
-control-center = { type = "control-center", custom_image = "paw2.svg", scale = 1.5, style = "none" }
+control-center = { type = "control-center", custom_image = "rougarou.svg", scale = 1.5, style = "none" }
 launcher = { type = "launcher", style = "capsule" }
-paw2_layout = { type = "paw2_layout", style = "capsule" }
+rougarou_layout = { type = "rougarou_layout", style = "capsule" }
 workspaces = { type = "workspaces", style = "underline", underline_width = 1.5, scale = 1.2, focused_output_only = true }
 keyboard_layout = { type = "keyboard_layout", hide_when_single_layout = false }
 lock_keys = { type = "lock_keys", show_scroll_lock = false, hide_when_off = false }
@@ -420,7 +420,7 @@ fn defaults_and_monitor_overrides_match_the_original() {
     assert_eq!((docks.base.margin_edge, docks.base.background_opacity, docks.base.magnification_scale), (15., 0.5, 1.45));
     let left = docks.get("DP-2");
     assert_eq!((left.position, left.icon_size, left.radii()), (Edge::Left, 40., [9., 4., 4., 4.]));
-    assert_eq!(docks.get("DP-1").pinned, ["paw2-shell", "kitty"]);
+    assert_eq!(docks.get("DP-1").pinned, ["rougarou", "kitty"]);
     assert!(dock(Some(&toml::from_str("enabled=2").unwrap())).is_err());
     assert_eq!(Shadow::default().bleed(), [12., 12., 14., 14.]);
     assert!(widgets().contains_key("clock"));

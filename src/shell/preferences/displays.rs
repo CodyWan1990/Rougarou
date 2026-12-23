@@ -28,7 +28,7 @@ impl Page {
     }
 
     pub fn arrangement(&self, v: &mut View, x: f64, y: f64, w: f64) -> f64 {
-        let text = |key: &str| tr(&format!("settings.schema.paw2.arrangement.{key}")).to_string();
+        let text = |key: &str| tr(&format!("settings.schema.rougarou.arrangement.{key}")).to_string();
         let settings = v.settings;
         const INSET: f64 = 14.;
         let (left, room) = (x + INSET, w - 2. * INSET);
@@ -54,7 +54,7 @@ impl Page {
         let mut right = left + room;
         if several {
             let moved = !self.moved.is_empty();
-            let placed = moved || self.outputs.iter().any(|o| self.store.get(&["paw2".into(), "monitors".into(), o.name.clone(), "position".into()]).is_some());
+            let placed = moved || self.outputs.iter().any(|o| self.store.get(&["rougarou".into(), "monitors".into(), o.name.clone(), "position".into()]).is_some());
             let mut tools = vec![("auto-arrange", "refresh", Variant::Ghost, placed.then_some(Act::Unplace))];
             if moved { tools.push(("discard", "", Variant::Ghost, Some(Act::Place(None)))); }
             tools.push(("apply", "check", Variant::Primary, (moved && !any).then_some(Act::Place(Some(())))));
@@ -92,7 +92,7 @@ impl Page {
             };
             v.c.fill(*at, round, fill);
             v.c.border(*at, round, wide, edge);
-            let own = |key: &str| self.store.get(&["paw2".into(), "monitors".into(), output.name.clone(), key.into()]);
+            let own = |key: &str| self.store.get(&["rougarou".into(), "monitors".into(), output.name.clone(), key.into()]);
             let first = own("focus_at_startup").and_then(|f| f.as_bool()).unwrap_or(false);
             let ([mw, mh], hz) = output.now.unwrap_or(([area[2], area[3]], 0.));
             let mut mode = format!("{mw} × {mh}");
@@ -136,13 +136,13 @@ impl Page {
     pub fn places(&self) -> Vec<super::Change> {
         self.outputs.iter().map(|o| {
             let [x, y, ..] = self.standing(o);
-            (vec!["paw2".into(), "monitors".into(), o.name.clone(), "position".into()], Some(format!("{x}, {y}").into()))
+            (vec!["rougarou".into(), "monitors".into(), o.name.clone(), "position".into()], Some(format!("{x}, {y}").into()))
         }).collect()
     }
 }
 
 /// The key of a display's group of settings.
-pub fn group(name: &str) -> String { format!("paw2-displays|paw2-output:{name}") }
+pub fn group(name: &str) -> String { format!("rougarou-displays|rougarou-output:{name}") }
 
 #[test]
 fn displays_stick_to_each_other_and_may_not_overlap() {

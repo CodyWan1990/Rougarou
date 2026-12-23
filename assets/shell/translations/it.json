@@ -884,12 +884,12 @@
       "calendar-reminder-open": "Apri",
       "calendar-reminder-untitled": "Evento senza titolo",
       "calendar-reminder-with-location": "{when}\n{location}",
-      "config-migration-body": "Aggiorna {path} nel source file. paw2-shell applica questa sostituzione solo temporaneamente. Esegui paw2-shell config validate per elencare tutte le modifiche richieste.",
+      "config-migration-body": "Aggiorna {path} nel source file. Rougarou applica questa sostituzione solo temporaneamente. Esegui rougarou config validate per elencare tutte le modifiche richieste.",
       "config-migration-title": "È necessario l'aggiornamento della configurazione",
       "dbus-disabled": "Notifiche DBus disabilitate",
       "desktop-widgets-editor": "Editor widget",
       "desktop-widgets-editor-enabled": "L'editor dei widget desktop è attivo. Passa a un'area di lavoro vuota in modo che le finestre aperte non coprano l'editor.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "Questa scorciatoia accetta un singolo tasto senza modificatori.",
       "keybind-invalid-printable": "I tasti stampabili (lettere, numeri, simboli) richiedono un modificatore come Ctrl o Alt.",
       "keybind-invalid-super": "Il tasto Super/Windows non può essere usato nelle scorciatoie della shell.",
@@ -1384,7 +1384,7 @@
         "keybinds": "Scorciatoie",
         "launcher": "Launcher",
         "location": "Posizione",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Notifiche",
         "osd": "OSD",
         "panels": "Pannelli",
@@ -1674,7 +1674,7 @@
           "label": "Arrotondamento angoli"
         },
         "custom-palette": {
-          "description": "Scegli una palette da ~/.config/paw2-shell/palettes/",
+          "description": "Scegli una palette da ~/.config/rougarou/shell/palettes/",
           "label": "Palette personalizzata",
           "search-placeholder": "Cerca palette personalizzate..."
         },
@@ -1718,7 +1718,7 @@
           "label": "Nero puro"
         },
         "shell-theme-mode": {
-          "description": "Fissa la modalità chiara o scura di paw2-shell; Segui la mantiene sincronizzata con la Modalità Tema.",
+          "description": "Fissa la modalità chiara o scura di Rougarou; Segui la mantiene sincronizzata con la Modalità Tema.",
           "label": "Modalità tema Shell"
         },
         "show-close-buttons": {
@@ -2168,7 +2168,7 @@
             "label": "Allo spegnimento"
           },
           "started": {
-            "description": "Comando da eseguire dopo l'avvio di paw2-shell",
+            "description": "Comando da eseguire dopo l'avvio di Rougarou",
             "label": "All'avvio"
           },
           "theme-mode-changed": {
@@ -2176,7 +2176,7 @@
             "label": "Al cambio modalità tema"
           },
           "wallpaper-changed": {
-            "description": "Comando da eseguire quando cambia lo sfondo; fornisce PAW2_SHELL_WALLPAPER_PATH e PAW2_SHELL_WALLPAPER_CONNECTOR",
+            "description": "Comando da eseguire quando cambia lo sfondo; fornisce ROUGAROU_WALLPAPER_PATH e ROUGAROU_WALLPAPER_CONNECTOR",
             "label": "Al cambio sfondo"
           },
           "wifi-disabled": {
@@ -2573,7 +2573,7 @@
           "label": "Mostra Pulsante Sessione"
         },
         "launcher-show-settings-button": {
-          "description": "Mostra una scorciatoia per le Impostazioni paw2-shell",
+          "description": "Mostra una scorciatoia per le Impostazioni Rougarou",
           "label": "Mostra Pulsante Impostazioni"
         },
         "launcher-sort-by-usage": {
@@ -3053,9 +3053,9 @@
           "label": "Etichette del layout della tastiera"
         },
         "launch-apps-as-systemd-services": {
-          "description": "Avvia le applicazioni in servizi systemd separati così non condividono il cgroup di paw2-shell",
+          "description": "Avvia le applicazioni in servizi systemd separati così non condividono il cgroup di Rougarou",
           "label": "Avvia app come servizi systemd",
-          "requires-systemd-session": "Richiede che paw2-shell venga eseguito come servizio utente systemd (uwsm o unità utente systemd)"
+          "requires-systemd-session": "Richiede che Rougarou venga eseguito come servizio utente systemd (uwsm o unità utente systemd)"
         },
         "launch-apps-custom-command": {
           "description": "Comprende le app avviate dal launcher, dal dock e dalla barra delle applicazioni; sostituisce $CMD con il comando originale",
@@ -3746,7 +3746,7 @@
             "label": "Richiama l'ultima azione di notifica"
           },
           "notification-show": {
-            "description": "Mostra una notifica interna di paw2-shell",
+            "description": "Mostra una notifica interna di Rougarou",
             "label": "Mostra una notifica"
           },
           "osd-disable": {
@@ -4672,8 +4672,8 @@
       "export-config": "Esporta configurazione...",
       "export-config-saved": "Esportazione configurazione salvata.",
       "filter-overridden": "Sovrascritto",
-      "legacy-config-warning": "Impostazione legacy: {issue}. Modifica questa voce; paw2-shell applica la sostituzione solo temporaneamente. Esegui paw2-shell config validate per elencare tutte le modifiche richieste.",
-      "native-title": "Impostazioni paw2-shell",
+      "legacy-config-warning": "Impostazione legacy: {issue}. Modifica questa voce; Rougarou applica la sostituzione solo temporaneamente. Esegui rougarou config validate per elencare tutte le modifiche richieste.",
+      "native-title": "Impostazioni Rougarou",
       "no-results": "Nessuna impostazione trovata",
       "no-results-hint": "Prova un nome impostazione o una chiave configurazione diversa.",
       "offline-mode-notice": {
@@ -4706,7 +4706,7 @@
     "no-wallpaper-selected": "Nessuno sfondo selezionato",
     "select-wallpaper": "Seleziona sfondo",
     "subtitle": "Alcune scelte rapide per iniziare.",
-    "title": "Benvenuto in paw2-shell",
+    "title": "Benvenuto in Rougarou",
     "wallpaper": "Sfondo",
     "wallpaper-scheme": "Schema sfondo"
   },

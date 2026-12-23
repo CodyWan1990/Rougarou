@@ -3,13 +3,13 @@ set -euo pipefail
 
 config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/wezterm"
 config_file="$config_dir/wezterm.lua"
-theme_file="$config_dir/colors/paw2-shell.toml"
+theme_file="$config_dir/colors/rougarou.toml"
 changed=0
 
 if [ -f "$config_file" ]; then
     tmp_file="$(mktemp "${config_file}.tmp.XXXXXX")"
     trap 'rm -f "$tmp_file"' EXIT
-    awk '!/^[[:space:]]*config\.color_scheme[[:space:]]*=[[:space:]]*["'"'"']paw2-shell["'"'"']/' "$config_file" >"$tmp_file"
+    awk '!/^[[:space:]]*config\.color_scheme[[:space:]]*=[[:space:]]*["'"'"']rougarou["'"'"']/' "$config_file" >"$tmp_file"
     if ! cmp -s "$config_file" "$tmp_file"; then
         cat "$tmp_file" >"$config_file"
         changed=1

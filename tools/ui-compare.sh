@@ -7,7 +7,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-paw=${PAW_MAX:-$here/target/release/paw-MAX}
+port=${ROUGAROU:-$here/target/release/rougarou}
 original=${PAW2_SHELL:-/usr/bin/paw2-shell}
 
 if [[ ${1-} == --drive ]]; then
@@ -19,7 +19,7 @@ if [[ ${1-} == --drive ]]; then
         msg=("$original" msg)
         "$original" >"$out/ref.log" 2>&1 &
     else
-        msg=("$paw" msg)
+        msg=("$port" msg)
     fi
     for _ in $(seq 50); do "${msg[@]}" status >/dev/null 2>&1 && break; sleep 0.2; done
     [[ -z ${UI_COMPARE_SETUP-} ]] || OUT=$out/$label.setup "$UI_COMPARE_SETUP"
@@ -47,7 +47,7 @@ while [[ ${1-} == --* ]]; do
     case $1 in
         --defaults) settings= ;;
         --settings) settings=$2; shift ;;
-        --scale) export PAW_MAX_NESTED_SCALE=$2; shift ;;
+        --scale) export ROUGAROU_NESTED_SCALE=$2; shift ;;
         --only) labels=("$2"); shift ;;
         *) echo "unknown option $1" >&2; exit 2 ;;
     esac
@@ -58,6 +58,7 @@ done
 profile=$(mktemp -d)
 trap 'rm -rf "$profile"' EXIT
 for label in "${labels[@]}"; do
+    # Both get the original's files; the port imports them on its first start.
     home=$profile/$label
     mkdir -p "$home/paw2-shell"
     touch "$home/paw2-shell/.setup-complete"
@@ -75,9 +76,9 @@ enable_builtin_templates = false
 builtin_ids = []
 TOML
     [[ -z ${UI_COMPARE_CONFIG-} ]] || install -Dm644 "$UI_COMPARE_CONFIG" "$home/paw2/config.toml"
-    command=("$paw")
+    command=("$port")
     [[ $label == ref ]] && command+=(compositor)
-    env XDG_CONFIG_HOME="$home" XDG_STATE_HOME="$home" PAW2_SHELL_CONFIG_HOME="$home/config" \
+    env XDG_CONFIG_HOME="$home" XDG_STATE_HOME="$home/state" PAW2_SHELL_CONFIG_HOME="$home/config" \
         PAW2_SHELL_STATE_HOME="$home" GSETTINGS_BACKEND=memory \
         timeout "${UI_COMPARE_TIMEOUT:-180}" dbus-run-session -- \
         "${command[@]}" --nested "$here/tools/ui-compare.sh" --drive "$label" "$out" "$@" \
@@ -86,8 +87,8 @@ done
 wait
 
 for ref in "$out"/*.ref.png; do
-    port=${ref%.ref.png}.port.png
-    [[ -f $ref && -f $port ]] || continue
-    compare -metric AE -fuzz 8% "$ref" "$port" "${ref%.ref.png}.diff.png" 2>&1 | sed "s|^|$(basename "${ref%.ref.png}"): |" || true
+    other=${ref%.ref.png}.port.png
+    [[ -f $ref && -f $other ]] || continue
+    compare -metric AE -fuzz 8% "$ref" "$other" "${ref%.ref.png}.diff.png" 2>&1 | sed "s|^|$(basename "${ref%.ref.png}"): |" || true
     echo
 done

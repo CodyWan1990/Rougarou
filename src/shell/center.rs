@@ -211,7 +211,7 @@ pub fn shortcuts(settings: &Settings, status: &Status, feed: &Feed) -> Vec<Tile>
             }
             "weather" if settings.weather.enabled => (feed.weather.as_ref().map_or("weather-cloud", |w| w.now(settings).0), "Weather", false, Action::Tab("weather")),
             "keyboard_layout" => ("keyboard", "Keyboard Layout", false, Action::Message("keyboard-layout-cycle")),
-            "paw2_layout" => ("layout-grid", "paw2 Layout", false, Action::Message("paw2-layout next")),
+            "rougarou_layout" => ("layout-grid", "Rougarou Layout", false, Action::Message("rougarou-layout next")),
             "media" => {
                 let playing = status.media.as_ref().is_some_and(|t| t.playing);
                 (if playing { "media-pause" } else { "media-play" }, "Media", playing, Action::Message("media toggle"))
@@ -474,7 +474,7 @@ impl Page<'_> {
         let tall = v.height(title);
         let text = left + size + SPACE_MD;
         let mut at = y + (banner - tall - 3. * (small + 2.)) / 2.;
-        let lines = [host.clone(), format!("Uptime – {}", status.uptime.map_or("unknown".into(), duration)), format!("paw-MAX v{}", env!("CARGO_PKG_VERSION"))];
+        let lines = [host.clone(), format!("Uptime – {}", status.uptime.map_or("unknown".into(), duration)), format!("Rougarou v{}", env!("CARGO_PKG_VERSION"))];
         for (line, font, height, ink, shade) in std::iter::once((name, (title, 700), tall, role("on_surface"), 0.42))
             .chain(lines.iter().map(|l| (l, (FONT_CAPTION, 400), small, role("on_surface_variant"), 0.36))) {
             let room = x + w - SPACE_MD - text;

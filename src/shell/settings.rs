@@ -71,18 +71,19 @@ impl AutoHide {
 }
 
 pub(super) fn root(kind: &str, fallback: &str) -> io::Result<PathBuf> {
-    let path = [format!("PAW2_SHELL_{kind}_HOME"), format!("XDG_{kind}_HOME")]
+    let path = [format!("ROUGAROU_{kind}_HOME"), format!("XDG_{kind}_HOME")]
         .iter()
         .filter_map(env::var_os)
         .map(PathBuf::from)
         .find(|p| p.is_absolute())
         .or_else(|| env::home_dir().map(|p| p.join(fallback)))
         .ok_or_else(|| io::Error::other("no home directory"))?;
-    Ok(path.join("paw2-shell"))
+    // The compositor's own files are in the folder above.
+    Ok(path.join(if kind == "CONFIG" { "rougarou/shell" } else { "rougarou" }))
 }
 
 pub fn asset(name: &str) -> PathBuf {
-    let installed = Path::new("/usr/share/paw2-de-preview").join(name);
+    let installed = Path::new("/usr/share/rougarou-preview").join(name);
     if installed.is_file() {
         installed
     } else {
@@ -420,7 +421,7 @@ fn save_overrides(path: &Path, mut base: Value, changes: &[super::preferences::C
 
 #[test]
 fn settings_writes_keep_unrelated_values_and_reject_invalid_changes() {
-    let root = env::temp_dir().join(format!("paw-max-overrides-{}",std::process::id()));
+    let root = env::temp_dir().join(format!("rougarou-overrides-{}",std::process::id()));
     fs::create_dir(&root).unwrap();
     let path = root.join("settings.toml");
     fs::write(&path, "custom.script='test'\n[dock]\npinned=['kitty']\n").unwrap();

@@ -1061,25 +1061,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "paw2"
-version = "1.1.0"
-dependencies = [
- "fontdue",
- "libc",
- "serde",
- "serde_json",
- "smithay",
- "smithay-client-toolkit",
- "smithay-drm-extras",
- "toml",
- "tracing",
- "tracing-subscriber",
- "wayland-client",
- "xcursor",
- "xkbcommon",
-]
-
-[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1278,6 +1259,25 @@ dependencies = [
  "enumflags2",
  "log",
  "rustix 1.1.6",
+]
+
+[[package]]
+name = "rougarou"
+version = "0.1.0"
+dependencies = [
+ "fontdue",
+ "libc",
+ "serde",
+ "serde_json",
+ "smithay",
+ "smithay-client-toolkit",
+ "smithay-drm-extras",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "wayland-client",
+ "xcursor",
+ "xkbcommon",
 ]
 
 [[package]]

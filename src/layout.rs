@@ -47,7 +47,7 @@ use crate::{
         ScratchpadEdge, ScratchpadOverviewPosition,
     },
     handlers::KeyboardFocus,
-    state::Paw2,
+    state::Rougarou,
 };
 
 fn refresh_fractional_scale(surface: &WlSurface, states: &SurfaceData) {
@@ -1694,7 +1694,7 @@ fn scratchpad_state_path() -> Option<PathBuf> {
     env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-        .map(|root| root.join("paw2/scratchpads.json"))
+        .map(|root| root.join("rougarou/scratchpads.json"))
 }
 
 fn configured_scratchpad_rectangle(
@@ -1881,7 +1881,7 @@ impl Scrollers {
     }
 }
 
-impl Paw2 {
+impl Rougarou {
     pub fn apply_startup_monitor(&mut self) {
         let Some(name) = self.config.startup_monitor().map(str::to_owned) else {
             return;
@@ -2382,7 +2382,7 @@ impl Paw2 {
         };
 
         // The client's requested output is only a hint. Keep fullscreen windows
-        // on the monitor where Paw2 originally placed them.
+        // on the monitor where Rougarou originally placed them.
         let target_monitor = source_monitor;
         let target_workspace = self.scroller.monitors[target_monitor].active_workspace;
 
@@ -7212,7 +7212,7 @@ mod tests {
         let mut config = ScratchpadConfig {
             name: "term".into(),
             command: vec!["kitty".into()],
-            app_id: "paw-term".into(),
+            app_id: "rougarou-term".into(),
             edge: ScratchpadEdge::Top,
             size: [50.0, 50.0],
             position: None,

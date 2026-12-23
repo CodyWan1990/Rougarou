@@ -74,10 +74,10 @@ use smithay::{
 
 use crate::{
     clipboard::SelectionOwner,
-    state::{ClientState, Paw2},
+    state::{ClientState, Rougarou},
 };
 
-impl CompositorHandler for Paw2 {
+impl CompositorHandler for Rougarou {
     fn compositor_state(&mut self) -> &mut CompositorState {
         &mut self.compositor_state
     }
@@ -214,7 +214,7 @@ fn root_surface(surface: &WlSurface) -> WlSurface {
     root
 }
 
-impl FractionalScaleHandler for Paw2 {
+impl FractionalScaleHandler for Rougarou {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
         let root = root_surface(&surface);
         let output = with_states(&surface, |states| {
@@ -237,7 +237,7 @@ impl FractionalScaleHandler for Paw2 {
 
 /// Clears the client's commit blocker once `source` fires. Reports whether the
 /// source was accepted, since an unusable source must not leave a blocker behind.
-fn unblock_on<S, E>(state: &mut Paw2, client: Client, source: S) -> bool
+fn unblock_on<S, E>(state: &mut Rougarou, client: Client, source: S) -> bool
 where
     S: smithay::reexports::calloop::EventSource<Ret = Result<(), E>> + 'static,
 {
@@ -253,11 +253,11 @@ where
         .is_ok()
 }
 
-impl BufferHandler for Paw2 {
+impl BufferHandler for Rougarou {
     fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
 }
 
-impl DmabufHandler for Paw2 {
+impl DmabufHandler for Rougarou {
     fn dmabuf_state(&mut self) -> &mut DmabufState {
         &mut self.dmabuf_state
     }
@@ -280,19 +280,19 @@ impl DmabufHandler for Paw2 {
     }
 }
 
-impl ShmHandler for Paw2 {
+impl ShmHandler for Rougarou {
     fn shm_state(&self) -> &ShmState {
         &self.shm_state
     }
 }
 
-impl DrmSyncobjHandler for Paw2 {
+impl DrmSyncobjHandler for Rougarou {
     fn drm_syncobj_state(&mut self) -> Option<&mut DrmSyncobjState> {
         self.drm_syncobj_state.as_mut()
     }
 }
 
-impl Paw2 {
+impl Rougarou {
     fn unconstrain_popup(&self, popup: &PopupSurface) {
         let popup_kind = PopupKind::Xdg(popup.clone());
         let Ok(root) = find_popup_root_surface(&popup_kind) else {
@@ -379,7 +379,7 @@ fn fit_popup_geometry(
     popup
 }
 
-impl XdgShellHandler for Paw2 {
+impl XdgShellHandler for Rougarou {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_shell_state
     }
@@ -513,7 +513,7 @@ impl XdgShellHandler for Paw2 {
     }
 }
 
-impl XdgDialogHandler for Paw2 {
+impl XdgDialogHandler for Rougarou {
     fn dialog_hint_changed(&mut self, surface: ToplevelSurface, _hint: ToplevelDialogHint) {
         self.refresh_wayland_floating(&surface);
     }
@@ -595,11 +595,11 @@ impl WaylandFocus for KeyboardFocus {
 /// `KeyboardTarget` impls, and the `X11Surface` one forwards to its own
 /// `wl_surface` after touching the X server, so `wl_keyboard` clients see
 /// exactly what they saw before.
-impl KeyboardTarget<Paw2> for KeyboardFocus {
+impl KeyboardTarget<Rougarou> for KeyboardFocus {
     fn enter(
         &self,
-        seat: &Seat<Paw2>,
-        data: &mut Paw2,
+        seat: &Seat<Rougarou>,
+        data: &mut Rougarou,
         keys: Vec<KeysymHandle<'_>>,
         serial: Serial,
     ) {
@@ -611,7 +611,7 @@ impl KeyboardTarget<Paw2> for KeyboardFocus {
         }
     }
 
-    fn leave(&self, seat: &Seat<Paw2>, data: &mut Paw2, serial: Serial) {
+    fn leave(&self, seat: &Seat<Rougarou>, data: &mut Rougarou, serial: Serial) {
         match self {
             Self::Surface(surface) => KeyboardTarget::leave(surface, seat, data, serial),
             Self::X11 { surface, .. } => KeyboardTarget::leave(&**surface, seat, data, serial),
@@ -620,8 +620,8 @@ impl KeyboardTarget<Paw2> for KeyboardFocus {
 
     fn key(
         &self,
-        seat: &Seat<Paw2>,
-        data: &mut Paw2,
+        seat: &Seat<Rougarou>,
+        data: &mut Rougarou,
         key: KeysymHandle<'_>,
         state: KeyState,
         serial: Serial,
@@ -639,8 +639,8 @@ impl KeyboardTarget<Paw2> for KeyboardFocus {
 
     fn modifiers(
         &self,
-        seat: &Seat<Paw2>,
-        data: &mut Paw2,
+        seat: &Seat<Rougarou>,
+        data: &mut Rougarou,
         modifiers: ModifiersState,
         serial: Serial,
     ) {
@@ -655,7 +655,7 @@ impl KeyboardTarget<Paw2> for KeyboardFocus {
     }
 }
 
-impl SeatHandler for Paw2 {
+impl SeatHandler for Rougarou {
     type KeyboardFocus = KeyboardFocus;
     type PointerFocus = WlSurface;
     type TouchFocus = WlSurface;
@@ -701,11 +701,11 @@ impl SeatHandler for Paw2 {
     }
 }
 
-impl TabletSeatHandler for Paw2 {
+impl TabletSeatHandler for Rougarou {
     type ToolFocus = WlSurface;
 }
 
-impl PointerConstraintsHandler for Paw2 {
+impl PointerConstraintsHandler for Rougarou {
     fn new_constraint(&mut self, surface: &WlSurface, pointer: &PointerHandle<Self>) {
         if pointer.current_focus().as_ref() == Some(surface) {
             with_pointer_constraint(surface, pointer, |constraint| {
@@ -746,13 +746,13 @@ impl PointerConstraintsHandler for Paw2 {
     }
 }
 
-impl KeyboardShortcutsInhibitHandler for Paw2 {
+impl KeyboardShortcutsInhibitHandler for Rougarou {
     fn keyboard_shortcuts_inhibit_state(&mut self) -> &mut KeyboardShortcutsInhibitState {
         &mut self.keyboard_shortcuts_inhibit_state
     }
 
     /// Granted, but only in force while the surface holds keyboard focus -
-    /// `Paw2::retarget_shortcuts_inhibitors` follows focus, and `process_input`
+    /// `Rougarou::retarget_shortcuts_inhibitors` follows focus, and `process_input`
     /// keeps the `quit` binding live regardless.
     fn new_inhibitor(&mut self, inhibitor: KeyboardShortcutsInhibitor) {
         if self.focused_keyboard_surface().as_ref() == Some(inhibitor.wl_surface()) {
@@ -761,12 +761,12 @@ impl KeyboardShortcutsInhibitHandler for Paw2 {
     }
 }
 
-impl OutputHandler for Paw2 {
+impl OutputHandler for Rougarou {
     fn output_bound(&mut self, output: smithay::output::Output, wl_output: WlOutput) {
         self.workspace_state.output_bound(&output, &wl_output);
     }
 }
-impl WlrLayerShellHandler for Paw2 {
+impl WlrLayerShellHandler for Rougarou {
     fn shell_state(&mut self) -> &mut WlrLayerShellState {
         &mut self.layer_shell_state
     }
@@ -816,7 +816,7 @@ impl WlrLayerShellHandler for Paw2 {
         }
     }
 }
-impl ExtBackgroundEffectHandler for Paw2 {
+impl ExtBackgroundEffectHandler for Rougarou {
     fn set_blur_region(
         &mut self,
         surface: WlSurface,
@@ -827,7 +827,7 @@ impl ExtBackgroundEffectHandler for Paw2 {
         }
     }
 }
-impl SelectionHandler for Paw2 {
+impl SelectionHandler for Rougarou {
     type SelectionUserData = SelectionOwner;
 
     fn new_selection(
@@ -850,22 +850,22 @@ impl SelectionHandler for Paw2 {
         self.send_owned_selection(target, mime_type, fd, owner);
     }
 }
-impl DataDeviceHandler for Paw2 {
+impl DataDeviceHandler for Rougarou {
     fn data_device_state(&mut self) -> &mut DataDeviceState {
         &mut self.data_device_state
     }
 }
-impl PrimarySelectionHandler for Paw2 {
+impl PrimarySelectionHandler for Rougarou {
     fn primary_selection_state(&mut self) -> &mut PrimarySelectionState {
         &mut self.primary_selection_state
     }
 }
-impl DataControlHandler for Paw2 {
+impl DataControlHandler for Rougarou {
     fn data_control_state(&mut self) -> &mut DataControlState {
         &mut self.data_control_state
     }
 }
-impl SecurityContextHandler for Paw2 {
+impl SecurityContextHandler for Rougarou {
     /// A sandbox opened a socket for one of its apps. Everything that connects
     /// through it is sandboxed, whatever program it claims to be.
     fn context_created(&mut self, source: SecurityContextListenerSource, context: SecurityContext) {
@@ -882,8 +882,8 @@ impl SecurityContextHandler for Paw2 {
         }
     }
 }
-impl DndGrabHandler for Paw2 {}
-impl WaylandDndGrabHandler for Paw2 {
+impl DndGrabHandler for Rougarou {}
+impl WaylandDndGrabHandler for Rougarou {
     fn dnd_requested<S: Source>(
         &mut self,
         source: S,
@@ -908,7 +908,7 @@ impl WaylandDndGrabHandler for Paw2 {
     }
 }
 
-smithay::delegate_dispatch2!(Paw2);
+smithay::delegate_dispatch2!(Rougarou);
 
 #[cfg(test)]
 mod tests {

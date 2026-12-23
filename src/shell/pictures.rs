@@ -73,7 +73,7 @@ fn pictures_arrive_later_and_missing_ones_are_remembered() {
         Canvas::paint(&mut data, 40, 20, 1, |c| found = pictures.draw(c, path, [0., 0., 40., 20.], [0.; 4]));
         (found, data[3])
     };
-    let good = settings::asset("paw2-default-bg.png");
+    let good = settings::asset("rougarou-default-bg.png");
     let bad = PathBuf::from("/missing.png");
     assert_eq!((draw(&pictures, &good), draw(&pictures, &bad)), ((None, 0), (None, 0)));
     pictures.poll();

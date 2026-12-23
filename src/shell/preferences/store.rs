@@ -1,4 +1,4 @@
-//! Reads and writes the settings behind the window: the shell's files, and the compositor's under `paw2`.
+//! Reads and writes the settings behind the window: the shell's files, and the compositor's under `rougarou`.
 use super::super::{Result, apps, settings};
 use super::catalog;
 use crate::config::editor::Editor;
@@ -128,10 +128,10 @@ impl Store {
     /// The setting's value, whether set here, inherited or built in.
     pub fn get(&self, path: &[String]) -> Option<Value> {
         if let Some((live, value)) = &self.live && live == path { return Some(value.clone()); }
-        if path.first().is_some_and(|p| p == "paw2") { return self.compositor_value(&path[1..]); }
+        if path.first().is_some_and(|p| p == "rougarou") { return self.compositor_value(&path[1..]); }
         if let [root, key] = path && root == "#" { return self.draft.as_ref()?.table.get(key).cloned(); }
         // This switches the windows' animations too, so it is on only while both are.
-        if path == ["shell", "animation", "enabled"] && !self.on("paw2.animations.enabled") && self.paw.is_some() { return Some(false.into()); }
+        if path == ["shell", "animation", "enabled"] && !self.on("rougarou.animations.enabled") && self.paw.is_some() { return Some(false.into()); }
         self.own(path).or_else(|| self.get(&inherited(path)?)).or_else(|| {
             let [root, id, key @ ..] = path else { return None };
             if root == "widget" && let [key] = key && matches!(key.as_str(), "capsule" | "show_tooltip") && let Some(bar) = self.own(&["bar".into(), catalog::bar(self).into(), key.clone()]) { return Some(bar); }
@@ -141,7 +141,7 @@ impl Store {
 
     /// The value written for exactly this setting.
     pub fn own(&self, path: &[String]) -> Option<Value> {
-        if path.first().is_some_and(|p| p == "paw2") { return at(&self.paw.as_ref()?.document, &path[1..]).cloned(); }
+        if path.first().is_some_and(|p| p == "rougarou") { return at(&self.paw.as_ref()?.document, &path[1..]).cloned(); }
         at(&self.merged, path).cloned()
     }
 
@@ -271,7 +271,7 @@ impl Store {
 
     /// Whether a change made here is what decides this setting.
     pub fn overridden(&self, path: &[String]) -> bool {
-        if path.first().is_some_and(|p| p == "paw2") {
+        if path.first().is_some_and(|p| p == "rougarou") {
             let own = !matches!(path.get(1).map(String::as_str), Some("monitors" | "scratchpads" | "bindings"));
             return own && self.paw.as_ref().is_some_and(|paw| at(&paw.document, &path[1..]) != at(&self.paw_base, &path[1..]));
         }
@@ -304,7 +304,7 @@ impl Store {
         let linked: Vec<Change> = changes.iter().flat_map(|(path, value)| self.linked(path, value.as_ref())).collect();
         // Without the compositor's file there is nothing to keep in step.
         if self.paw.is_some() { changes.extend(linked); }
-        let (paw, shell): (Vec<Change>, Vec<Change>) = changes.into_iter().partition(|(path, _)| path.first().is_some_and(|p| p == "paw2"));
+        let (paw, shell): (Vec<Change>, Vec<Change>) = changes.into_iter().partition(|(path, _)| path.first().is_some_and(|p| p == "rougarou"));
         if !paw.is_empty() {
             let changes = self.compositor_changes(paw)?;
             self.paw.as_mut().ok_or("The compositor's settings are not available")?.change(&changes)?;
@@ -397,13 +397,13 @@ impl Store {
 
     /// Settings the windows share with the shell, kept in step with it.
     fn linked(&self, from: &[String], value: Option<&Value>) -> Vec<Change> {
-        let to = |key: &str, value: Option<Value>| (path(&format!("paw2.{key}")), value);
+        let to = |key: &str, value: Option<Value>| (path(&format!("rougarou.{key}")), value);
         let n = value.and_then(number);
         match from.join(".").as_str() {
             "shell.animation.enabled" => vec![to("animations.enabled", value.cloned())],
             "shell.animation.speed" => vec![to("animations.slowdown", n.filter(|n| *n > 0.).map(|n| (1. / n).clamp(0.1, 100.).into()))],
             "shell.font_family" => {
-                let size = self.key("paw2.theme.font").and_then(|f| f.as_str()?.rsplit_once(' ').map(|(_, size)| size.to_string()))
+                let size = self.key("rougarou.theme.font").and_then(|f| f.as_str()?.rsplit_once(' ').map(|(_, size)| size.to_string()))
                     .filter(|s| s.parse::<f64>().is_ok()).unwrap_or("11".into());
                 vec![to("theme.font", value.and_then(Value::as_str).filter(|f| !f.is_empty()).map(|f| format!("{f} {size}").into()))]
             }
@@ -414,7 +414,7 @@ impl Store {
             }
             "shell.shadow.size" => {
                 let mut out = vec![to("appearance.shadow_radius", n.map(|n| (n.round().clamp(0., 64.) as i64).into()))];
-                let off = self.own(&path("paw2.appearance.shadow")) == Some(false.into());
+                let off = self.own(&path("rougarou.appearance.shadow")) == Some(false.into());
                 if value.is_none() || !off { out.push(to("appearance.shadow", n.map(|n| (n > 0.).into()))); }
                 out
             }
@@ -474,15 +474,15 @@ fn compositor_edits_keep_monitors_and_shared_values_in_step() {
     let of = |text: &str| toml::from_str::<Value>(text).unwrap();
     let paw = Editor::sample(of("[appearance]\nfocus_ring_width=2\ngaps=6\n[[monitors]]\nconnector='DP-1'\nposition=[0,0]\nfocus_at_startup=true"));
     let store = Store::new(table(), table(), Some(paw));
-    let mode = store.compositor_changes(vec![(path("paw2.monitors.DP-2.mode"), Some("2560x1440@143.9".into())), (path("paw2.monitors.DP-2.focus_at_startup"), Some(true.into())),
-        (path("paw2.monitors.DP-1.position"), Some("".into()))]).unwrap();
+    let mode = store.compositor_changes(vec![(path("rougarou.monitors.DP-2.mode"), Some("2560x1440@143.9".into())), (path("rougarou.monitors.DP-2.focus_at_startup"), Some(true.into())),
+        (path("rougarou.monitors.DP-1.position"), Some("".into()))]).unwrap();
     let list = mode[0].1.as_ref().unwrap().as_array().unwrap();
     assert_eq!((mode.len(), list.len(), list[0]["connector"].as_str()), (1, 1, Some("DP-2")));
     assert_eq!((list[0]["resolution"][1].as_integer(), list[0]["refresh"].as_float()), (Some(1440), Some(143.9)));
-    assert!(store.compositor_changes(vec![(path("paw2.monitors.DP-1.position"), Some("left".into()))]).is_err());
-    assert_eq!(store.key("paw2.monitors.DP-1.position"), Some("0, 0".into()));
-    let gaps = store.compositor_changes(vec![(path("paw2.appearance.gaps"), Some(1.into()))]).unwrap();
+    assert!(store.compositor_changes(vec![(path("rougarou.monitors.DP-1.position"), Some("left".into()))]).is_err());
+    assert_eq!(store.key("rougarou.monitors.DP-1.position"), Some("0, 0".into()));
+    let gaps = store.compositor_changes(vec![(path("rougarou.appearance.gaps"), Some(1.into()))]).unwrap();
     assert_eq!(gaps[0], (path("appearance.focus_ring_width"), Some(1.into())));
     assert_eq!(store.linked(&path("shell.shadow.direction"), Some(&"down_left".into())),
-        [(path("paw2.appearance.shadow_offset_x"), Some((-4).into())), (path("paw2.appearance.shadow_offset_y"), Some(4.into()))]);
+        [(path("rougarou.appearance.shadow_offset_x"), Some((-4).into())), (path("rougarou.appearance.shadow_offset_y"), Some(4.into()))]);
 }

@@ -690,7 +690,7 @@ impl Canvas {
     pub fn glyph(&self, ch: char, size: f64, x: f64, y: f64, color: u32) -> bool {
         static FONT: std::sync::OnceLock<Option<fontdue::Font>> = std::sync::OnceLock::new();
         let Some(font) = FONT.get_or_init(|| {
-            let bytes = std::fs::read(super::settings::asset("fonts/paw2-tabler.ttf")).ok()?;
+            let bytes = std::fs::read(super::settings::asset("fonts/rougarou-tabler.ttf")).ok()?;
             fontdue::Font::from_bytes(bytes, Default::default()).ok()
         }) else { return false };
         if font.lookup_glyph_index(ch) == 0 { return false; }
@@ -899,7 +899,7 @@ mod tests {
 
     #[test]
     fn preview_png_preserves_orientation_and_existing_files() {
-        let path = std::env::temp_dir().join(format!("paw2-test-{}.png", std::process::id()));
+        let path = std::env::temp_dir().join(format!("rougarou-test-{}.png", std::process::id()));
         let rgba = [0, 0, 255, 255, 255, 0, 0, 255];
         assert_eq!(preview_pixels(1,2,&rgba).unwrap(),[0xffff0000,0xff0000ff]);
         assert!(save_preview(&path, 2, 2, &rgba).is_err());

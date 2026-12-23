@@ -1,7 +1,7 @@
-pkgname=paw2-de-preview
-pkgver=1.1.0
-pkgrel=7
-pkgdesc='Preview of the integrated Paw2 Wayland desktop'
+pkgname=rougarou-preview
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Preview of the integrated Rougarou Wayland desktop'
 arch=('x86_64' 'aarch64')
 license=('MIT' 'OFL-1.1')
 depends=('cairo' 'librsvg' 'gdk-pixbuf2' 'pango' 'harfbuzz' 'glib2' 'libdisplay-info' 'libglvnd' 'libinput' 'libxkbcommon'

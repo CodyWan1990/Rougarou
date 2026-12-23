@@ -54,7 +54,7 @@ use crate::{
         BAR_BUTTONS, BarKey, BarPart, WindowRenderState, is_exclusive_keyboard_layer,
         overview_screen_rect,
     },
-    state::Paw2,
+    state::Rougarou,
 };
 
 const DOWNSAMPLE_SHADER: &str = r#"#version 100
@@ -361,7 +361,7 @@ where
 /// left black.
 fn lock_elements(
     renderer: &mut GlesRenderer,
-    state: &Paw2,
+    state: &Rougarou,
     output: &Output,
 ) -> Vec<PawRenderElements> {
     let Some(surface) = state.lock_surface_for(output) else {
@@ -759,7 +759,7 @@ fn fitted_tab_title(font: &Font, title: &str, size: f32, available: f32) -> Stri
 /// What the output is wiped to before anything is drawn: black behind a
 /// fullscreen window, the configured backdrop behind the overview's cards, and
 /// otherwise the near-black that shows through gaps.
-pub fn clear_color(state: &Paw2, output: &Output) -> [f32; 4] {
+pub fn clear_color(state: &Rougarou, output: &Output) -> [f32; 4] {
     if state.session_locked() || state.renders_fullscreen(output) {
         [0.0, 0.0, 0.0, 1.0]
     } else if state.overview_visible() {
@@ -859,7 +859,7 @@ impl Effects {
     pub fn output_elements(
         &mut self,
         renderer: &mut GlesRenderer,
-        state: &mut Paw2,
+        state: &mut Rougarou,
         output: &Output,
     ) -> Result<Vec<PawRenderElements>, OutputNoMode> {
         let appearance = state.config.appearance;
@@ -1007,7 +1007,7 @@ impl Effects {
 
         // One pass over the windows on this output, not one per element - and
         // all three consumers below want the same answer anyway.
-        // See `Paw2::window_render_states`: an `Id` hashes by identity.
+        // See `Rougarou::window_render_states`: an `Id` hashes by identity.
         #[allow(clippy::mutable_key_type)]
         let window_states = state.window_render_states(output);
         let scratchpad_overview = state.scratchpad_overview_visible_on(output);
@@ -1057,7 +1057,7 @@ impl Effects {
     fn with_scratchpad_overview(
         &mut self,
         renderer: &mut GlesRenderer,
-        state: &Paw2,
+        state: &Rougarou,
         output: &Output,
         mut desktop: Vec<PawRenderElements>,
     ) -> Result<Vec<PawRenderElements>, OutputNoMode> {
@@ -1073,7 +1073,7 @@ impl Effects {
     fn title_elements(
         &mut self,
         renderer: &mut GlesRenderer,
-        state: &Paw2,
+        state: &Rougarou,
         output: &Output,
         output_name: &str,
         scale: Scale<f64>,
@@ -1157,7 +1157,7 @@ impl Effects {
     fn scratchpad_overview_elements(
         &mut self,
         renderer: &mut GlesRenderer,
-        state: &Paw2,
+        state: &Rougarou,
         output: &Output,
     ) -> Vec<PawRenderElements> {
         let scale = Scale::from(output.current_scale().fractional_scale());
@@ -1209,7 +1209,7 @@ impl Effects {
     fn overview_elements(
         &mut self,
         renderer: &mut GlesRenderer,
-        state: &Paw2,
+        state: &Rougarou,
         output: &Output,
     ) -> Vec<PawRenderElements> {
         let scale = Scale::from(output.current_scale().fractional_scale());
@@ -1470,7 +1470,7 @@ impl Effects {
 
     fn blur_elements(
         &self,
-        state: &Paw2,
+        state: &Rougarou,
         element: &SpaceRenderElements<GlesRenderer, WaylandSurfaceRenderElement<GlesRenderer>>,
         scale: Scale<f64>,
         output_bounds: Rectangle<i32, Physical>,
@@ -1553,7 +1553,7 @@ impl Effects {
 
     fn focus_ring(
         &mut self,
-        state: &Paw2,
+        state: &Rougarou,
         output: &Output,
         focused_window: Option<Rectangle<i32, Logical>>,
     ) -> Option<PixelShaderElement> {
@@ -1853,7 +1853,7 @@ fn compile_blur(renderer: &mut GlesRenderer) -> Option<BlurPrograms> {
         .ok()
 }
 
-fn requested_blur_region(state: &Paw2, id: &Id) -> Option<RegionAttributes> {
+fn requested_blur_region(state: &Rougarou, id: &Id) -> Option<RegionAttributes> {
     state.blur_surfaces.iter().find_map(|surface| {
         (Id::from_wayland_resource(surface) == *id).then(|| {
             with_states(surface, |states| {
@@ -2541,7 +2541,7 @@ mod tests {
             FontSettings::default(),
         )
         .unwrap();
-        assert_eq!(fitted_tab_title(&font, "Paw2", 13.0, 200.0), "Paw2");
+        assert_eq!(fitted_tab_title(&font, "Rougarou", 13.0, 200.0), "Rougarou");
         let fitted = fitted_tab_title(&font, "A very long window title", 13.0, 35.0);
         assert!(fitted.ends_with('…'));
         assert!(fitted.len() < "A very long window title".len());

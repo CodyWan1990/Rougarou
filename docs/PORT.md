@@ -95,7 +95,7 @@ Of 118 commands in `paw2-shell/src/cli/schema_msg.h:805`, 104 have at least part
 | `notification-dnd-toggle` | Preview |
 | `notification-invoke-latest` | Preview |
 | `notification-show` | Preview |
-| `paw2-layout` | Preview |
+| `rougarou-layout` | Preview |
 | `osd-disable` | Preview |
 | `osd-enable` | Preview |
 | `osd-toggle` | Preview |

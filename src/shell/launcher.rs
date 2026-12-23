@@ -624,7 +624,7 @@ impl View<'_> {
 
 #[test]
 fn usage_keeps_other_providers_and_rejects_damaged_history() {
-    let dir=std::env::temp_dir().join(format!("paw-launch-{}",std::process::id()));
+    let dir=std::env::temp_dir().join(format!("rougarou-launch-{}",std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let apps=[App::fixture("Alpha"),App::fixture("Beta")];
     record_in(&dir,"Wallpaper","/test/image.png").unwrap();

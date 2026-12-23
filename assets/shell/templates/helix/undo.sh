@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-rm -f -- "${XDG_CONFIG_HOME:-$HOME/.config}/helix/themes/paw2-shell.toml"
+rm -f -- "${XDG_CONFIG_HOME:-$HOME/.config}/helix/themes/rougarou.toml"

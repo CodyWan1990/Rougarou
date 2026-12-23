@@ -15,12 +15,12 @@ use smithay::{
 
 use crate::{
     render::{Effects, clear_color},
-    state::Paw2,
+    state::Rougarou,
 };
 
 pub fn init(
-    event_loop: &mut EventLoop<Paw2>,
-    state: &mut Paw2,
+    event_loop: &mut EventLoop<Rougarou>,
+    state: &mut Rougarou,
     capture_preview: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (mut backend, source) = winit::init()?;
@@ -29,22 +29,22 @@ pub fn init(
         refresh: 60_000,
     };
     let output = Output::new(
-        "paw2".into(),
+        "rougarou".into(),
         PhysicalProperties {
             size: (0, 0).into(),
             subpixel: Subpixel::Unknown,
-            make: "Paw2".into(),
+            make: "Rougarou".into(),
             model: "Nested".into(),
             serial_number: "Unknown".into(),
         },
     );
 
-    output.create_global::<Paw2>(&state.display_handle);
+    output.create_global::<Rougarou>(&state.display_handle);
     output.change_current_state(
         Some(mode),
         Some(Transform::Flipped180),
         // For checking fractional layouts without the hardware; see tools/ui-compare.sh.
-        std::env::var("PAW_MAX_NESTED_SCALE").ok().and_then(|s| s.parse().ok())
+        std::env::var("ROUGAROU_NESTED_SCALE").ok().and_then(|s| s.parse().ok())
             .filter(|s| (0.5..=4.0).contains(s)).map(smithay::output::Scale::Fractional),
         Some((0, 0).into()),
     );
@@ -170,7 +170,7 @@ pub fn init(
                         }
                         if save_preview {
                             let path = std::env::current_dir()?
-                                .join(format!("paw2-preview-{}.png", std::process::id()));
+                                .join(format!("rougarou-preview-{}.png", std::process::id()));
                             crate::shell::draw::save_preview(&path, size.w, size.h, pixels)?;
                             eprintln!("Saved nested preview to {}", path.display());
                         }

@@ -27,22 +27,22 @@ use smithay::{
 /// its author left it.
 const OVERLAY_DIR: &str = "config.d";
 pub(crate) const NUMBERED_SCRATCHPAD_COUNT: usize = 9;
-pub(crate) const NUMBERED_SCRATCHPAD_PREFIX: &str = "__paw2_numbered_";
+pub(crate) const NUMBERED_SCRATCHPAD_PREFIX: &str = "__rougarou_numbered_";
 
-/// What Paw2 runs with no configuration: the base layer of every merge, the
+/// What Rougarou runs with no configuration: the base layer of every merge, the
 /// config a first run writes, and what it falls back to when the user's config
 /// cannot be parsed. Deliberately no more than enough to not be stuck - move
 /// between windows and workspaces, open a terminal, close a window, log out.
 ///
 /// Everything else stays off until a config turns it on. `EXAMPLE.toml` at the
 /// repo root is the annotated reference for what can be turned on; it is
-/// documentation, not what Paw2 ships as settings.
+/// documentation, not what Rougarou ships as settings.
 ///
 /// The `Default` impls below have to produce exactly this, because a
 /// `config.d/` drop-in that owns a section whole never sees this text.
 /// `the_fallback_and_the_compiled_defaults_agree` holds the two together.
-const FALLBACK_CONFIG: &str = r#"# Paw2's built-in fallback: enough to move around, open a terminal and log
-# out again. Almost everything Paw2 can do beyond this is off until you turn it
+const FALLBACK_CONFIG: &str = r#"# Rougarou's built-in fallback: enough to move around, open a terminal and log
+# out again. Almost everything Rougarou can do beyond this is off until you turn it
 # on here - gaps, rounded corners, blur, shadows, animations, the overview,
 # scratchpads, and the rest of the keybindings.
 #
@@ -50,7 +50,7 @@ const FALLBACK_CONFIG: &str = r#"# Paw2's built-in fallback: enough to move arou
 # fullscreen scanout are not decoration: a session missing them reads as
 # broken rather than as minimal.
 #
-# The annotated reference for all of it is /usr/share/doc/paw2/EXAMPLE.toml.
+# The annotated reference for all of it is /usr/share/doc/rougarou/EXAMPLE.toml.
 
 [bindings]
 focus_left = ["Super+h", "Super+Left"]
@@ -89,7 +89,7 @@ middle_click_paste = true
 direct_scanout = true
 
 # Empty, so every colour comes from its own section. Present so a settings tool
-# reading the effective config over IPC can tell this Paw2 understands it.
+# reading the effective config over IPC can tell this Rougarou understands it.
 [colors]
 "#;
 
@@ -375,7 +375,7 @@ pub struct AppearanceConfig {
     pub shell_blur_radius: Option<i32>,
     pub transparency: bool,
     pub opacity: f32,
-    /// Bars Paw2 draws above windows that let it decorate them.
+    /// Bars Rougarou draws above windows that let it decorate them.
     pub titlebars: bool,
     pub titlebar_height: i32,
     /// An unfocused bar; the focused one takes `focus_ring_color`.
@@ -921,7 +921,7 @@ impl ConfigWatcher {
         let document = Self::merge_sources(&layers, &self.sources)?;
         let config =
             parse_value(document.clone()).map_err(|error| blame(&layers, &self.sources, error))?;
-        // Only now: `document()` is what Paw2 is running, and a rejected save
+        // Only now: `document()` is what Rougarou is running, and a rejected save
         // must leave the last config that parsed on show, not its own values
         // under a banner saying they were refused.
         self.document = document;
@@ -1472,7 +1472,7 @@ fn default_monitor_scale() -> f64 {
 ///
 /// A broken config is not fatal. At runtime an invalid save already leaves the
 /// last working settings active; at startup there are no working settings to
-/// keep, so Paw2 drops layers instead. Exiting here would mean a display
+/// keep, so Rougarou drops layers instead. Exiting here would mean a display
 /// manager returns the user to the greeter with the reason on a stderr nobody
 /// will read - a whole session lost to a typo. Starting means they get a
 /// desktop, the error reaches the log and any settings tool, and the watcher
@@ -1516,7 +1516,7 @@ pub fn load() -> io::Result<(Config, ConfigWatcher, Option<String>)> {
         }
         Err(_) => {
             tracing::error!(%error, "starting with the default configuration");
-            // What Paw2 is running, so a settings tool has something to show beside the
+            // What Rougarou is running, so a settings tool has something to show beside the
             // error rather than an empty document.
             watcher.document = fallback_document().clone();
             Ok((defaults(), watcher, Some(error)))
@@ -1541,12 +1541,12 @@ fn config_path() -> io::Result<PathBuf> {
     if let Some(path) = env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
         && path.is_absolute()
     {
-        return Ok(path.join("paw2/config.toml"));
+        return Ok(path.join("rougarou/config.toml"));
     }
 
     env::var_os("HOME")
         .map(PathBuf::from)
-        .map(|path| path.join(".config/paw2/config.toml"))
+        .map(|path| path.join(".config/rougarou/config.toml"))
         .ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
@@ -3069,7 +3069,7 @@ swap_right = ["Super+Shift+l"]
     /// Through `Drop`, so it goes even when the test panics. The seven
     /// `remove_dir_all` calls this replaces were all the last statement of a
     /// test, which is exactly where a failure never reaches them - so every
-    /// failing run used to leave a `/tmp/paw2-*` behind.
+    /// failing run used to leave a `/tmp/rougarou-*` behind.
     struct Tree(PathBuf);
 
     impl Drop for Tree {
@@ -3096,7 +3096,7 @@ swap_right = ["Super+Shift+l"]
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        Tree(env::temp_dir().join(format!("paw2-{label}-{}-{nonce}", std::process::id())))
+        Tree(env::temp_dir().join(format!("rougarou-{label}-{}-{nonce}", std::process::id())))
     }
 
     /// [`temp_dir`], already holding a `config.toml` and an empty `config.d/`.
@@ -3446,7 +3446,7 @@ swap_right = ["Super+Shift+l"]
     #[test]
     fn creates_default_without_overwriting() {
         let root = temp_dir("config-test");
-        let path = root.join("paw2/config.toml");
+        let path = root.join("rougarou/config.toml");
 
         create_default(&path).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), FALLBACK_CONFIG);
@@ -3512,7 +3512,7 @@ swap_right = ["Super+Shift+l"]
         assert_eq!(active.security, SecurityConfig::default());
 
         // Turning primary selection off reaches the running config without a
-        // restart; `Paw2::set_middle_click_paste` carries it to the global.
+        // restart; `Rougarou::set_middle_click_paste` carries it to the global.
         let updated =
             parse(&with_monitors.edited("middle_click_paste = true", "middle_click_paste = false"))
                 .unwrap();
@@ -3612,7 +3612,7 @@ swap_right = ["Super+Shift+l"]
     #[test]
     fn parses_and_validates_scratchpads() {
         let source = format!(
-            "{}\n[scratchpads.term]\ncommand = [\"kitty\", \"--class\", \"paw-term\"]\napp_id = \"paw-term\"\nedge = \"bottom\"\nsize = [70, 55]\nposition = [15, 20]\nmargin = 12\n",
+            "{}\n[scratchpads.term]\ncommand = [\"kitty\", \"--class\", \"rougarou-term\"]\napp_id = \"rougarou-term\"\nedge = \"bottom\"\nsize = [70, 55]\nposition = [15, 20]\nmargin = 12\n",
             EXAMPLE_CONFIG.edited(
                 "# \"Super+grave\" = \"terminal\"",
                 "\"Super+grave\" = \"term\""

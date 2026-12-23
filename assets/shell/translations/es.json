@@ -854,12 +854,12 @@
       "calendar-reminder-open": "Abrir",
       "calendar-reminder-untitled": "Evento sin título",
       "calendar-reminder-with-location": "{when}\n{location}",
-      "config-migration-body": "Actualiza {path} en el archivo de origen. paw2-shell está aplicando este reemplazo solo temporalmente. Ejecuta paw2-shell config validate para listar todos los cambios necesarios.",
+      "config-migration-body": "Actualiza {path} en el archivo de origen. Rougarou está aplicando este reemplazo solo temporalmente. Ejecuta rougarou config validate para listar todos los cambios necesarios.",
       "config-migration-title": "Se necesita actualizar configuración",
       "dbus-disabled": "Notificaciones DBus deshabilitada",
       "desktop-widgets-editor": "Editor de Widget",
       "desktop-widgets-editor-enabled": "El editor de widgets de escritorio está activado. Cambie a un espacio de trabajo vacío para que las ventanas abiertas no tapen el editor.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "Este atajo acepta una sola tecla sin modificadores.",
       "keybind-invalid-printable": "Las teclas imprimibles (letras, números, símbolos) requieren un modificador como Ctrl o Alt.",
       "keybind-invalid-super": "La tecla Super/Windows no se puede usar en los atajos de teclado del shell.",
@@ -1345,7 +1345,7 @@
         "keybinds": "Atajos de teclado",
         "launcher": "Lanzador",
         "location": "Localización",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Notificaciones",
         "osd": "OSD",
         "panels": "Paneles",
@@ -1612,7 +1612,7 @@
           "label": "Radio de las esquinas"
         },
         "custom-palette": {
-          "description": "Elige una paleta de ~/.config/paw2-shell/palettes/",
+          "description": "Elige una paleta de ~/.config/rougarou/shell/palettes/",
           "label": "Paleta personalizada",
           "search-placeholder": "Buscar paletas personalizadas..."
         },
@@ -1656,7 +1656,7 @@
           "label": "Negro puro"
         },
         "shell-theme-mode": {
-          "description": "Fija el modo claro u oscuro de paw2-shell; la opción «Seguir» lo mantiene sincronizado con el modo del tema",
+          "description": "Fija el modo claro u oscuro de Rougarou; la opción «Seguir» lo mantiene sincronizado con el modo del tema",
           "label": "Modo de tema del shell"
         },
         "theme-mode": {
@@ -2102,7 +2102,7 @@
             "label": "Al apagar"
           },
           "started": {
-            "description": "Comando a ejecutar después de que paw2-shell se inicie",
+            "description": "Comando a ejecutar después de que Rougarou se inicie",
             "label": "Al iniciar"
           },
           "theme-mode-changed": {
@@ -2110,7 +2110,7 @@
             "label": "Al cambiar el modo de tema"
           },
           "wallpaper-changed": {
-            "description": "Comando a ejecutar cuando cambia el fondo de pantalla; proporciona PAW2_SHELL_WALLPAPER_PATH y PAW2_SHELL_WALLPAPER_CONNECTOR",
+            "description": "Comando a ejecutar cuando cambia el fondo de pantalla; proporciona ROUGAROU_WALLPAPER_PATH y ROUGAROU_WALLPAPER_CONNECTOR",
             "label": "Al cambiar el fondo de pantalla"
           },
           "wifi-disabled": {
@@ -2943,9 +2943,9 @@
           "label": "Etiquetas de distribución del teclado"
         },
         "launch-apps-as-systemd-services": {
-          "description": "Inicia las aplicaciones en servicios systemd independientes para que no compartan el cgroup de paw2-shell",
+          "description": "Inicia las aplicaciones en servicios systemd independientes para que no compartan el cgroup de Rougarou",
           "label": "Iniciar aplicaciones como servicios systemd",
-          "requires-systemd-session": "Requiere que paw2-shell se ejecute como un servicio de usuario de systemd (uwsm o una unidad de usuario de systemd)"
+          "requires-systemd-session": "Requiere que Rougarou se ejecute como un servicio de usuario de systemd (uwsm o una unidad de usuario de systemd)"
         },
         "launch-apps-custom-command": {
           "description": "Envuelve las aplicaciones iniciadas desde el lanzador, el dock y la barra de tareas; sustituye $CMD por el comando original",
@@ -3632,7 +3632,7 @@
             "label": "Invocar la última acción de notificación"
           },
           "notification-show": {
-            "description": "Mostrar una notificación interna de paw2-shell",
+            "description": "Mostrar una notificación interna de Rougarou",
             "label": "Mostrar una notificación"
           },
           "osd-disable": {
@@ -4554,8 +4554,8 @@
       "export-config": "Exportar configuración...",
       "export-config-saved": "Exportación de configuración guardada.",
       "filter-overridden": "Sobreescrito",
-      "legacy-config-warning": "Configuración heredada: {issue}. Edite esta entrada de origen; paw2-shell aplicará el reemplazo solo temporalmente. Ejecute paw2-shell config validate para ver todos los cambios necesarios.",
-      "native-title": "Ajustes de paw2-shell",
+      "legacy-config-warning": "Configuración heredada: {issue}. Edite esta entrada de origen; Rougarou aplicará el reemplazo solo temporalmente. Ejecute rougarou config validate para ver todos los cambios necesarios.",
+      "native-title": "Ajustes de Rougarou",
       "no-results": "Ajustes no encontrados",
       "no-results-hint": "Prueba con otro nombre o clave de configuración.",
       "offline-mode-notice": {
@@ -4588,7 +4588,7 @@
     "no-wallpaper-selected": "Ningún fondo de pantalla seleccionado",
     "select-wallpaper": "Seleccionar fondo de pantalla",
     "subtitle": "Algunas opciones rápidas para empezar.",
-    "title": "Bienvenido a paw2-shell",
+    "title": "Bienvenido a Rougarou",
     "wallpaper": "Fondo de pantalla",
     "wallpaper-scheme": "Esquema de fondo de pantalla"
   },

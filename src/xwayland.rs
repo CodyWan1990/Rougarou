@@ -25,9 +25,9 @@ use smithay::{
     },
 };
 
-use crate::{clipboard::SelectionOwner, handlers::KeyboardFocus, state::Paw2};
+use crate::{clipboard::SelectionOwner, handlers::KeyboardFocus, state::Rougarou};
 
-pub fn start(handle: LoopHandle<'static, Paw2>, state: &mut Paw2) -> io::Result<u32> {
+pub fn start(handle: LoopHandle<'static, Rougarou>, state: &mut Rougarou) -> io::Result<u32> {
     let (xwayland, client) = XWayland::spawn(
         &state.display_handle,
         None,
@@ -65,14 +65,14 @@ pub fn start(handle: LoopHandle<'static, Paw2>, state: &mut Paw2) -> io::Result<
     Ok(display_number)
 }
 
-impl Paw2 {
+impl Rougarou {
     fn update_x11_floating(&mut self, window: &X11Surface) {
         self.refresh_x11_floating(window);
         crate::drm::redraw(self);
     }
 }
 
-impl XWaylandShellHandler for Paw2 {
+impl XWaylandShellHandler for Rougarou {
     fn xwayland_shell_state(&mut self) -> &mut XWaylandShellState {
         &mut self.xwayland_shell_state
     }
@@ -83,7 +83,7 @@ impl XWaylandShellHandler for Paw2 {
     }
 }
 
-impl XWaylandKeyboardGrabHandler for Paw2 {
+impl XWaylandKeyboardGrabHandler for Rougarou {
     fn keyboard_focus_for_xsurface(&self, surface: &WlSurface) -> Option<KeyboardFocus> {
         KeyboardFocus::x11(self.window_for_surface(surface)?.x11_surface()?)
     }
@@ -99,7 +99,7 @@ impl XWaylandKeyboardGrabHandler for Paw2 {
     }
 }
 
-impl XwmHandler for Paw2 {
+impl XwmHandler for Rougarou {
     /// `disconnected` clears `xwm`, but cannot be followed by another callback:
     /// smithay drives the XWM from a `calloop` channel, which drains every
     /// queued `Msg` before emitting `Closed`, and nothing arrives after that.
@@ -301,7 +301,7 @@ impl XwmHandler for Paw2 {
     }
 
     /// The X11 owner gave a selection up. Only clear it if X11 still holds it:
-    /// text Paw2 copied on select outlives the app it came from.
+    /// text Rougarou copied on select outlives the app it came from.
     fn cleared_selection(&mut self, _xwm: XwmId, selection: SelectionTarget) {
         match selection {
             SelectionTarget::Clipboard

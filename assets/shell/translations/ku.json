@@ -530,7 +530,7 @@
       "battery-device": "Amûrê betariyê",
       "battery-low-title": "Betarî kêm e",
       "calendar": "Salname",
-      "keybind-app": "paw2-shell"
+      "keybind-app": "Rougarou"
     }
   },
   "osd": {
@@ -773,7 +773,7 @@
         "appearance": "Xuyang",
         "control-center": "Navenda ",
         "location": "Cih",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Agahdarî",
         "osd": "OSD",
         "plugins": "Pêvek",

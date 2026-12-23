@@ -2,9 +2,9 @@
 //! dragging tiles between columns and monitors, dragging tab groups, and
 //! dragging the dividers between tiles.
 //!
-//! Every one of these begins in [`Paw2::begin_mouse_operation`], is carried by
-//! [`Paw2::update_mouse_operation`], and ends in
-//! [`Paw2::finish_mouse_operation`].
+//! Every one of these begins in [`Rougarou::begin_mouse_operation`], is carried by
+//! [`Rougarou::update_mouse_operation`], and ends in
+//! [`Rougarou::finish_mouse_operation`].
 
 use smithay::{
     reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge,
@@ -20,7 +20,7 @@ const TITLE_DRAG_THRESHOLD: f64 = 6.0;
 /// double-click, in milliseconds.
 const DOUBLE_CLICK_MS: u32 = 400;
 
-impl Paw2 {
+impl Rougarou {
     /// A left press on a bar, its window already focused. Returns the grab to
     /// start when the press may turn into a drag.
     pub(crate) fn press_title_bar(

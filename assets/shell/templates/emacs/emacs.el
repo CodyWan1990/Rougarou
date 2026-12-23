@@ -1,4 +1,4 @@
-;;; paw2-shell-theme.el --- Theme using Template SCSS variables -*- lexical-binding: t -*-
+;;; rougarou-theme.el --- Theme using Template SCSS variables -*- lexical-binding: t -*-
 
 ;; Copyright (C) 2025 
 
@@ -18,7 +18,7 @@
 
 ;;; Code:
 
-(deftheme paw2-shell "Theme using Template variables with quality of life improvements.")
+(deftheme rougarou "Theme using Template variables with quality of life improvements.")
 
 ;; Define all the color variables (replaced by template processor)
 (let* ((bg "{{colors.background.default.hex}}")
@@ -92,7 +92,7 @@
       (term15 "{{colors.terminal_bright_white.default.hex}}"))
 
   (custom-theme-set-faces
-   'paw2-shell
+   'rougarou
    ;; Basic faces
    `(default ((t (:background ,bg :foreground ,on-background))))
    `(cursor ((t (:background ,primary))))
@@ -356,5 +356,5 @@
   (add-to-list 'custom-theme-load-path
                (file-name-as-directory (file-name-directory load-file-name))))
 
-(provide-theme 'paw2-shell)
-;;; paw2-shell-theme.el ends here
+(provide-theme 'rougarou)
+;;; rougarou-theme.el ends here

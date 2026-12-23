@@ -31,7 +31,7 @@ fn analyse(samples: &[f32]) -> [f64; BANDS] {
 impl Spectrum {
     pub fn start() -> Option<Self> {
         let mut child = Command::new("pw-record")
-            .args(["-P", "{ stream.capture.sink=true node.name=paw-max-spectrum }", "--raw", "--format", "f32", "--rate", "44100", "--channels", "1", "-"])
+            .args(["-P", "{ stream.capture.sink=true node.name=rougarou-spectrum }", "--raw", "--format", "f32", "--rate", "44100", "--channels", "1", "-"])
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
         let mut pipe = child.stdout.take()?;
         let heard = Arc::new(Mutex::new([0.; BANDS]));

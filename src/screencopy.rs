@@ -22,7 +22,7 @@ use smithay::{
     },
 };
 
-use crate::state::Paw2;
+use crate::state::Rougarou;
 
 #[derive(Debug, Clone)]
 pub(crate) enum CaptureTarget {
@@ -66,16 +66,16 @@ impl ScreencopyState {
         Self {
             // Whole-output capture stays open to every client: gating it would
             // break `grim` and `wf-recorder`, which is not what this buys.
-            output_capture_source: OutputCaptureSourceState::new::<Paw2>(display),
-            image_copy_capture: ImageCopyCaptureState::new::<Paw2>(display),
+            output_capture_source: OutputCaptureSourceState::new::<Rougarou>(display),
+            image_copy_capture: ImageCopyCaptureState::new::<Rougarou>(display),
             // Seeing *which* windows exist, and capturing one of them, is
             // another matter: an ordinary application has no business
             // enumerating every window title on the desktop.
-            toplevel_capture_source: ToplevelCaptureSourceState::new_with_filter::<Paw2, _>(
+            toplevel_capture_source: ToplevelCaptureSourceState::new_with_filter::<Rougarou, _>(
                 display,
                 crate::state::is_privileged,
             ),
-            foreign_toplevel_list: ForeignToplevelListState::new_with_filter::<Paw2>(
+            foreign_toplevel_list: ForeignToplevelListState::new_with_filter::<Rougarou>(
                 display,
                 crate::state::is_privileged,
             ),
@@ -134,7 +134,7 @@ impl ScreencopyState {
     }
 }
 
-impl Paw2 {
+impl Rougarou {
     pub(crate) fn capture_window_added(&mut self, window: &Window) {
         self.ipc.touch();
         let (title, app_id) = window_metadata(window);
@@ -258,9 +258,9 @@ pub(crate) fn window_metadata(window: &Window) -> (String, String) {
     )
 }
 
-impl ImageCaptureSourceHandler for Paw2 {}
+impl ImageCaptureSourceHandler for Rougarou {}
 
-impl OutputCaptureSourceHandler for Paw2 {
+impl OutputCaptureSourceHandler for Rougarou {
     fn output_capture_source_state(&mut self) -> &mut OutputCaptureSourceState {
         &mut self.screencopy_state.output_capture_source
     }
@@ -272,7 +272,7 @@ impl OutputCaptureSourceHandler for Paw2 {
     }
 }
 
-impl ToplevelCaptureSourceHandler for Paw2 {
+impl ToplevelCaptureSourceHandler for Rougarou {
     fn toplevel_capture_source_state(&mut self) -> &mut ToplevelCaptureSourceState {
         &mut self.screencopy_state.toplevel_capture_source
     }
@@ -296,13 +296,13 @@ impl ToplevelCaptureSourceHandler for Paw2 {
     }
 }
 
-impl ForeignToplevelListHandler for Paw2 {
+impl ForeignToplevelListHandler for Rougarou {
     fn foreign_toplevel_list_state(&mut self) -> &mut ForeignToplevelListState {
         &mut self.screencopy_state.foreign_toplevel_list
     }
 }
 
-impl ImageCopyCaptureHandler for Paw2 {
+impl ImageCopyCaptureHandler for Rougarou {
     fn image_copy_capture_state(&mut self) -> &mut ImageCopyCaptureState {
         &mut self.screencopy_state.image_copy_capture
     }

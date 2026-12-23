@@ -90,7 +90,7 @@ fn favorite<'a>(settings: &'a Settings, path: &Path) -> Option<&'a toml::Table> 
 }
 
 /// The wallpaper in use, which is the bundled one until another is chosen.
-fn on_screen(settings: &Settings) -> PathBuf { settings.wallpaper.clone().unwrap_or_else(|| settings::asset("paw2-default-bg.png")) }
+fn on_screen(settings: &Settings) -> PathBuf { settings.wallpaper.clone().unwrap_or_else(|| settings::asset("rougarou-default-bg.png")) }
 
 impl Panel {
     fn configure(&mut self) {

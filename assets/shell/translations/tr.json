@@ -753,12 +753,12 @@
       "battery-low-body": "{device}: {percent}% kaldı",
       "battery-low-title": "Düşük Pil",
       "calendar": "Takvim",
-      "config-migration-body": "Kaynak dosyadaki {path} konumunu güncelleyin. paw2-shell bu değişimi sadece geçici olarak uyguluyor. Gerekli tüm değişiklikleri listelemek için paw2-shell config validate komutunu çalıştırın.",
+      "config-migration-body": "Kaynak dosyadaki {path} konumunu güncelleyin. Rougarou bu değişimi sadece geçici olarak uyguluyor. Gerekli tüm değişiklikleri listelemek için rougarou config validate komutunu çalıştırın.",
       "config-migration-title": "Yapılandırma güncellemesi gerekiyor",
       "dbus-disabled": "DBus bildirimleri devre dışı",
       "desktop-widgets-editor": "Bileşen düzenleyici",
       "desktop-widgets-editor-enabled": "Masaüstü bileşen düzenleyicisi açık. Açık pencerelerin düzenleyiciyi kapatmaması için boş bir çalışma alanına geçin.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "Bu kısayol, değiştirici olmadan yalnızca tek bir tuş kabul eder.",
       "keybind-invalid-printable": "Yazdırılabilir tuşlar (harfler, sayılar, semboller) Ctrl veya Alt gibi bir değiştirici tuş gerektirir.",
       "keybind-invalid-super": "Super/Windows tuşu sistem tuş atamalarında kullanılamaz.",
@@ -1230,7 +1230,7 @@
         "keybinds": "Tuş Atamaları",
         "launcher": "Başlat",
         "location": "Konum",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Bildirimler",
         "osd": "Ekranda Gösterim",
         "panels": "Paneller",
@@ -1480,7 +1480,7 @@
           "label": "Köşe Yuvarlaklığı"
         },
         "custom-palette": {
-          "description": "~/.config/paw2-shell/palettes/ klasöründen özel bir palet seç",
+          "description": "~/.config/rougarou/shell/palettes/ klasöründen özel bir palet seç",
           "label": "Özel Palet",
           "search-placeholder": "Özel paletlerde ara..."
         },
@@ -1950,7 +1950,7 @@
             "label": "Sistem Kapanırken"
           },
           "started": {
-            "description": "paw2-shell başladıktan sonra çalıştırılacak komut",
+            "description": "Rougarou başladıktan sonra çalıştırılacak komut",
             "label": "Başlangıçta"
           },
           "theme-mode-changed": {
@@ -1958,7 +1958,7 @@
             "label": "Tema Modu Değiştiğinde"
           },
           "wallpaper-changed": {
-            "description": "Duvar kağıdı değiştiğinde çalıştırılacak komut; ortam değişkeni olarak PAW2_SHELL_WALLPAPER_PATH ve PAW2_SHELL_WALLPAPER_CONNECTOR sağlar",
+            "description": "Duvar kağıdı değiştiğinde çalıştırılacak komut; ortam değişkeni olarak ROUGAROU_WALLPAPER_PATH ve ROUGAROU_WALLPAPER_CONNECTOR sağlar",
             "label": "Duvar Kağıdı Değiştiğinde"
           },
           "wifi-disabled": {
@@ -2694,9 +2694,9 @@
           "label": "Klavye Düzeni Etiketleri"
         },
         "launch-apps-as-systemd-services": {
-          "description": "Uygulamaları paw2-shell'nın cgroup'unu paylaşmamaları için ayrı systemd servisleri olarak başlatır",
+          "description": "Uygulamaları Rougarou'nın cgroup'unu paylaşmamaları için ayrı systemd servisleri olarak başlatır",
           "label": "Uygulamaları systemd Servisi Olarak Başlat",
-          "requires-systemd-session": "paw2-shell'nın bir systemd kullanıcı servisi olarak çalışmasını gerektirir (uwsm veya systemd kullanıcı birimi)"
+          "requires-systemd-session": "Rougarou'nın bir systemd kullanıcı servisi olarak çalışmasını gerektirir (uwsm veya systemd kullanıcı birimi)"
         },
         "launch-apps-custom-command": {
           "description": "Başlatıcıdan, rıhtımdan ve görev çubuğundan başlatılan uygulamaları sarar; $CMD'yi orijinal komutla değiştirir.",
@@ -3753,8 +3753,8 @@
       "export-config": "Yapılandırmayı Dışa Aktar...",
       "export-config-saved": "Yapılandırma dışa aktarımı kaydedildi.",
       "filter-overridden": "Üzerine yazıldı",
-      "legacy-config-warning": "Eski ayar: {issue}. Bu kaynak girişini düzenleyin; paw2-shell değişimi sadece geçici olarak uyguluyor. Gerekli tüm değişiklikleri listelemek için paw2-shell config validate komutunu çalıştırın.",
-      "native-title": "paw2-shell Ayarları",
+      "legacy-config-warning": "Eski ayar: {issue}. Bu kaynak girişini düzenleyin; Rougarou değişimi sadece geçici olarak uyguluyor. Gerekli tüm değişiklikleri listelemek için rougarou config validate komutunu çalıştırın.",
+      "native-title": "Rougarou Ayarları",
       "no-results": "Ayar bulunamadı",
       "no-results-hint": "Farklı bir ayar veya yapılandırma adı girin.",
       "offline-mode-notice": {
@@ -3786,7 +3786,7 @@
     "no-wallpaper-selected": "Duvar kağıdı seçilmedi",
     "select-wallpaper": "Duvar Kağıdı Seç",
     "subtitle": "Başlamanız için birkaç hızlı seçenek.",
-    "title": "paw2-shell'ya Hoş Geldiniz",
+    "title": "Rougarou'ya Hoş Geldiniz",
     "wallpaper": "Duvar Kağıdı",
     "wallpaper-scheme": "Duvar Kağıdı Şeması"
   },

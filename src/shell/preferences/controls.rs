@@ -15,7 +15,7 @@ pub fn set(path: &[String], value: impl Into<Value>) -> Act { Act::Set(vec![(pat
 
 /// What choosing "unset" does: a monitor or the compositor falls back, the shell keeps an empty text.
 pub fn unset(path: &[String]) -> Change {
-    let falls = path[0] == "paw2" || path[0] == "#" || store::inherited(path).is_some();
+    let falls = path[0] == "rougarou" || path[0] == "#" || store::inherited(path).is_some();
     (path.to_vec(), (!falls).then(|| "".into()))
 }
 
@@ -80,7 +80,7 @@ impl Page {
             Control::Text { .. } => (FIELD, TALL),
             Control::Time(time) => (220., if self.preset(row, *time).is_none() { 2. * TALL + SPACE_XS } else { TALL }),
             Control::Button { label, glyph, .. } => (v.wide(glyph, label), TALL),
-            Control::PadReset => (v.wide("arrow-back-up", tr("settings.schema.paw2.scratchpads.reset.button")), TALL),
+            Control::PadReset => (v.wide("arrow-back-up", tr("settings.schema.rougarou.scratchpads.reset.button")), TALL),
             Control::KeysFile => { let (glyph, label) = self.keys_file(); (v.wide(glyph, label), TALL) }
             Control::Search { width, .. } => {
                 let now = self.store.get(&row.path).map(|t| text(&t)).unwrap_or_default();
@@ -100,8 +100,8 @@ impl Page {
 
     /// The button beside where the shortcuts are kept.
     fn keys_file(&self) -> (&'static str, &'static str) {
-        if self.keys.as_ref().is_some_and(|k| k.owned()) { ("arrow-back-up", tr("settings.schema.paw2.bindings.file.owned.release")) }
-        else { ("folder", tr("settings.schema.paw2.unavailable.open-folder")) }
+        if self.keys.as_ref().is_some_and(|k| k.owned()) { ("arrow-back-up", tr("settings.schema.rougarou.bindings.file.owned.release")) }
+        else { ("folder", tr("settings.schema.rougarou.unavailable.open-folder")) }
     }
 
     /// A stepper is as wide as its longest value needs.
@@ -260,7 +260,7 @@ impl Page {
                 };
                 v.wide_button(rect, glyph, label, Variant::Default, act(run));
             }
-            Control::PadReset => v.wide_button(rect, "arrow-back-up", tr("settings.schema.paw2.scratchpads.reset.button"), Variant::Default, act(Act::ResetPad(path[2].clone()))),
+            Control::PadReset => v.wide_button(rect, "arrow-back-up", tr("settings.schema.rougarou.scratchpads.reset.button"), Variant::Default, act(Act::ResetPad(path[2].clone()))),
             Control::KeysFile => {
                 let (glyph, label) = self.keys_file();
                 let run = if glyph == "folder" { Act::OpenFolder } else { Act::Confirm("keys-file".into(), Rc::new(Act::Release)) };
@@ -268,7 +268,7 @@ impl Page {
             }
             Control::Search { source, .. } => {
                 let now = value.as_ref().map(text).unwrap_or_default();
-                let label = if now.is_empty() && path[0] == "widget" { tr("settings.schema.paw2.theme.system-default").into() } else { now.clone() };
+                let label = if now.is_empty() && path[0] == "widget" { tr("settings.schema.rougarou.theme.system-default").into() } else { now.clone() };
                 let ask = Act::Source { source: source.clone(), title: row.title.clone(), chosen: now, path: path.clone() };
                 self.picker(v, rect, &label, "", ask);
             }
@@ -477,11 +477,11 @@ impl Page {
                 y - SPACE_XS
             }
             Control::Pads => {
-                let table = self.store.table("paw2.scratchpads");
+                let table = self.store.table("rougarou.scratchpads");
                 let rows: Vec<_> = table.keys().map(|name| (name.clone(), self.store.get(&[path[0].clone(), path[1].clone(), name.clone(), "command".into()]).map(|c| text(&c)).unwrap_or_default())).collect();
-                self.map(v, [x, y, w], "scratchpads", &rows, (tr("settings.schema.paw2.scratchpads.list.name-placeholder"), "kitty --class paw2-terminal"),
+                self.map(v, [x, y, w], "scratchpads", &rows, (tr("settings.schema.rougarou.scratchpads.list.name-placeholder"), "kitty --class rougarou-terminal"),
                     Rc::new(|name, command| if name.contains('.') { Act::Fail("A scratchpad's name cannot hold a dot.".into()) } else {
-                        Act::Set(vec![(vec!["paw2".into(), "scratchpads".into(), name.into(), "command".into()], Some(command.into()))])
+                        Act::Set(vec![(vec!["rougarou".into(), "scratchpads".into(), name.into(), "command".into()], Some(command.into()))])
                     }),
                     Rc::new(|name| Act::DropPad(name.into())))
             }

@@ -207,7 +207,7 @@ impl Page {
                 y = self.management(v, x, y, w);
             }
             y += SPACE_LG;
-            if !self.searching() && self.page == "paw2-displays" && !self.outputs.is_empty() { y = self.arrangement(v, x, y, w) + SPACE_SM; }
+            if !self.searching() && self.page == "rougarou-displays" && !self.outputs.is_empty() { y = self.arrangement(v, x, y, w) + SPACE_SM; }
             for (i, (_, _, groups)) in sections.iter().enumerate() {
                 if i > 0 || self.searching() {
                     y += if i > 0 { SPACE_LG + SPACE_XS + SPACE_LG } else { 0. };

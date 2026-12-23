@@ -120,7 +120,7 @@ fn ramp(kelvin: u16, size: u32) -> Vec<u8> {
 
 fn upload(control: &Control, size: u32, kelvin: u16) -> std::io::Result<()> {
     if !(2..=1048576).contains(&size) { return Err(std::io::Error::other("Invalid gamma ramp size")); }
-    let fd = unsafe { libc::memfd_create(c"paw-gamma".as_ptr(), libc::MFD_CLOEXEC) };
+    let fd = unsafe { libc::memfd_create(c"rougarou-gamma".as_ptr(), libc::MFD_CLOEXEC) };
     if fd < 0 { return Err(std::io::Error::last_os_error()); }
     let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
     file.write_all(&ramp(kelvin, size))?;

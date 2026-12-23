@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Rougarou Settings
+Comment=Settings of the Rougarou desktop
+Exec=rougarou msg settings-open
+Icon=rougarou
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=desktop;shell;wayland;

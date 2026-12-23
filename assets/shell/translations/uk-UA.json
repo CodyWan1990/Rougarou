@@ -852,12 +852,12 @@
       "calendar-reminder-open": "Відкрити",
       "calendar-reminder-untitled": "Подія без назви",
       "calendar-reminder-with-location": "",
-      "config-migration-body": "Оновіть {path} у вихідному файлі. paw2-shell застосовує цю заміну лише тимчасово. Виконайте команду \"paw2-shell config validate\", щоб переглянути всі необхідні зміни.",
+      "config-migration-body": "Оновіть {path} у вихідному файлі. Rougarou застосовує цю заміну лише тимчасово. Виконайте команду \"rougarou config validate\", щоб переглянути всі необхідні зміни.",
       "config-migration-title": "Потрібно оновити конфігурацію",
       "dbus-disabled": "Сповіщення DBus вимкнено",
       "desktop-widgets-editor": "Редактор віджетів",
       "desktop-widgets-editor-enabled": "Редактор віджетів робочого столу увімкнено. Перейди на порожній робочий простір, щоб побачити оверлей редактора.",
-      "keybind-app": "paw2-shell",
+      "keybind-app": "Rougarou",
       "keybind-invalid-modifier": "Це поєднання клавіш приймає одну клавішу без модифікаторів.",
       "keybind-invalid-printable": "Клавіші з друкованими символами (літери, цифри тощо) працюватимуть лише з модифікатором, як-от Ctrl або Alt.",
       "keybind-invalid-super": "Клавіша Super/Windows не може бути використана у прив'язках клавіш оболонки.",
@@ -1352,7 +1352,7 @@
         "keybinds": "Гарячі клавіші",
         "launcher": "Запускач",
         "location": "Місцеперебування",
-        "paw2": "paw2",
+        "rougarou": "Rougarou",
         "notifications": "Сповіщення",
         "osd": "OSD",
         "panels": "Панелі",
@@ -1606,7 +1606,7 @@
           "label": "Закруглення кутів"
         },
         "custom-palette": {
-          "description": "Обери палітру з ~/.config/paw2-shell/palettes/",
+          "description": "Обери палітру з ~/.config/rougarou/shell/palettes/",
           "label": "Користувацька палітра",
           "search-placeholder": "Пошук власних палітр..."
         },
@@ -2044,7 +2044,7 @@
             "label": "При вимкненні"
           },
           "started": {
-            "description": "Команда для запуску після старту paw2-shell",
+            "description": "Команда для запуску після старту Rougarou",
             "label": "При запуску"
           },
           "theme-mode-changed": {
@@ -2570,7 +2570,7 @@
           "label": "Формат дати"
         },
         "launch-apps-as-systemd-services": {
-          "description": "Запускає програми в окремих службах systemd, щоб вони не ділили cgroup paw2-shell",
+          "description": "Запускає програми в окремих службах systemd, щоб вони не ділили cgroup Rougarou",
           "label": "Запускати програми як служби systemd"
         },
         "niri-overview-type-to-launch": {
@@ -3377,7 +3377,7 @@
       "export-config": "Експортувати конфігурацію…",
       "export-config-saved": "Конфігурацію експортовано.",
       "filter-overridden": "Змінені",
-      "native-title": "Параметри paw2-shell",
+      "native-title": "Параметри Rougarou",
       "no-results": "Параметр не знайдено",
       "no-results-hint": "Спробуйте іншу назву налаштування або config key.",
       "offline-mode-notice": {
@@ -3402,7 +3402,7 @@
     "no-wallpaper-selected": "Тло екрана не вибрано.",
     "select-wallpaper": "Обери тло екрана.",
     "subtitle": "Кілька швидких варіантів для початку.",
-    "title": "Ласкаво просимо до paw2-shell",
+    "title": "Ласкаво просимо до Rougarou",
     "wallpaper": "Шпалери",
     "wallpaper-scheme": "Схема генерування палітри"
   },
