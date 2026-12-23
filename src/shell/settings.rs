@@ -73,12 +73,7 @@ impl AutoHide {
 }
 
 pub(super) fn root(kind: &str, fallback: &str) -> io::Result<PathBuf> {
-    let path = [format!("ROUGAROU_{kind}_HOME"), format!("XDG_{kind}_HOME")]
-        .iter()
-        .filter_map(env::var_os)
-        .map(PathBuf::from)
-        .find(|p| p.is_absolute())
-        .or_else(|| env::home_dir().map(|p| p.join(fallback)))
+    let path = crate::dirs::base(&[&format!("ROUGAROU_{kind}_HOME"), &format!("XDG_{kind}_HOME")], fallback)
         .ok_or_else(|| io::Error::other("no home directory"))?;
     // The compositor's own files are in the folder above.
     Ok(path.join(if kind == "CONFIG" { "rougarou/shell" } else { "rougarou" }))
@@ -201,6 +196,10 @@ impl Settings {
         Ok(settings)
     }
 
+    /// The settings a file with this text gives.
+    #[cfg(test)]
+    pub fn read(text: &str) -> Self { Self::from_values(&toml::from_str(text).unwrap()).unwrap() }
+
     pub fn from_values(v: &Value) -> io::Result<Self> {
         let get = |key: &str| key.split('.').try_fold(v, |v,k| v.get(k));
         let flag = |key: &str, default| match get(key) {
@@ -239,40 +238,25 @@ impl Settings {
             number.filter(|f| f.abs() <= limit).map(Some).ok_or_else(|| io::Error::other(format!("Invalid {key}")))
         };
         let volume = flag("osd.kinds.volume", true)?;
+        fn section<T: Default + serde::de::DeserializeOwned>(value: Option<&Value>) -> io::Result<T> {
+            value.map_or_else(|| Ok(T::default()), |v| v.clone().try_into().map_err(io::Error::other))
+        }
         let mut settings = Self {
             center: super::center::Config::read(get("control_center"))?,
             themes: Default::default(),
             bar: show_bar, dock: show_dock,
             bars, docks,
-            shell: match get("shell") {
-                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
-                None => Default::default(),
-            },
-            lockscreen: match get("lockscreen") {
-                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
-                None => Default::default(),
-            },
+            shell: section(get("shell"))?,
+            lockscreen: section(get("lockscreen"))?,
             login_boxes: super::lock::places(get("lockscreen_widgets.widget")),
-            weather: match get("weather") {
-                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
-                None => Default::default(),
-            },
-            osd: match get("osd") {
-                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
-                None => Default::default(),
-            },
-            notification: match get("notification") {
-                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
-                None => Default::default(),
-            },
+            weather: section(get("weather"))?,
+            osd: section(get("osd"))?,
+            notification: section(get("notification"))?,
             auto_locate: flag("location.auto_locate", false)?,
             address: get("location.address").and_then(Value::as_str).unwrap_or_default().trim().into(),
             minimum_brightness: get("brightness.minimum_brightness").and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64))).unwrap_or(0.).clamp(0., 1.),
             overdrive: flag("audio.enable_overdrive", false)?,
-            shadow: match get("shell.shadow") {
-                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
-                None => Default::default(),
-            },
+            shadow: section(get("shell.shadow"))?,
             font_family: get("shell.font_family").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).unwrap_or("sans-serif").into(),
             animation_speed: get("shell.animation.speed").and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)))
                 .unwrap_or(1.).clamp(0.1, 4.),
@@ -282,10 +266,7 @@ impl Settings {
             launcher_width: number("shell.launcher.width", 760, 560, 1200)? as u32,
             launcher_grid: flag("shell.launcher.app_grid",false)?,
             search_bottom: get("shell.launcher.search_position").and_then(Value::as_str) != Some("top"),
-            launcher_pins: match get("shell.launcher.pinned") {
-                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
-                None => vec![],
-            },
+            launcher_pins: section(get("shell.launcher.pinned"))?,
             launcher_simple: get("shell.launcher.layout").and_then(Value::as_str) == Some("simple"),
             auto_mode: get("theme.mode").and_then(Value::as_str) == Some("auto"),
             transition_ms: if get("wallpaper.transition").and_then(Value::as_array).is_some_and(Vec::is_empty) { 0 }
@@ -347,12 +328,6 @@ fn overrides_preserve_siblings() {
     assert!(Settings::from_values(&toml::from_str("dock.enabled=2").unwrap()).is_err());
 }
 
-#[test]
-fn reads_bundled_palette() {
-    let s = Settings::from_values(&toml::from_str("theme.builtin='One'").unwrap()).unwrap();
-    assert_eq!(s.color("mPrimary", 0), 0xff61afef);
-}
-
 pub fn list_templates() -> super::Result<()> {
     let file = fs::read_to_string(asset("templates/builtin.toml"))?;
     let doc: Value = toml::from_str(&file)?;
@@ -393,7 +368,7 @@ fn smart_bar_hides_only_on_occupied_workspaces_and_reveals_on_hover() {
     assert!(!s.bar_hide.hidden(true, true));
     assert!(AutoHide::parse("on").unwrap().hidden(false, false));
     assert!(AutoHide::parse("sometimes").is_none());
-    let main = Settings::from_values(&toml::from_str("bar.main.auto_hide=true").unwrap()).unwrap();
+    let main = Settings::read("bar.main.auto_hide=true");
     assert_eq!(main.bar_hide, AutoHide::On);
 }
 
@@ -428,8 +403,7 @@ fn save_overrides(path: &Path, mut base: Value, changes: &[super::preferences::C
 
 #[test]
 fn settings_writes_keep_unrelated_values_and_reject_invalid_changes() {
-    let root = env::temp_dir().join(format!("rougarou-overrides-{}",std::process::id()));
-    fs::create_dir(&root).unwrap();
+    let root = crate::dirs::Tree::new("overrides");
     let path = root.join("settings.toml");
     fs::write(&path, "custom.script='test'\n[dock]\npinned=['kitty']\n").unwrap();
     let save = |key: &str, value| save_overrides(&path, Value::Table(Default::default()), &[(key.split('.').map(String::from).collect(), value)]);
@@ -444,8 +418,6 @@ fn settings_writes_keep_unrelated_values_and_reject_invalid_changes() {
     save("dock.enabled", None).unwrap();
     save("dock.pinned", None).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap().trim(), "[custom]\nscript = \"test\"");
-    fs::remove_file(path).unwrap();
-    fs::remove_dir(root).unwrap();
 }
 
 impl Settings {

@@ -51,6 +51,10 @@ impl Control{
         listener.set_nonblocking(true)?;
         Ok(Self{stream,listener,path,clients:vec![],pending:vec![]})
     }
+    /// What to watch for snapshots and commands.
+    pub fn sources(&self) -> io::Result<[std::os::fd::OwnedFd; 2]> { Ok([self.stream.try_clone()?.into(), self.listener.try_clone()?.into()]) }
+    /// Whether a command has not arrived completely.
+    pub fn waiting(&self) -> bool { !self.clients.is_empty() }
     pub fn action(&mut self,value:Value){
         if let Err(error)=writeln!(self.stream,"{value}"){tracing::warn!(%error,"compositor command failed")}
     }

@@ -48,6 +48,7 @@ pub enum Content {
 
 /// The hit the pointer rests on, until its tooltip shows.
 pub struct Hover { surface: WlSurface, target: usize, since: Instant, shown: bool }
+impl Hover { pub fn waiting(&self) -> bool { !self.shown } }
 
 pub struct Popup {
     // Dropped in order: protocol extras before the surface they belong to.
@@ -244,7 +245,7 @@ impl Shell {
     /// Where popups of a bar or dock go: away from the screen edge.
     fn inward(&self, surface: &WlSurface) -> Edge {
         let Some(s) = self.surfaces.iter().find(|s| s.layer.wl_surface() == surface) else { return Edge::Bottom };
-        let name = self.outputs.info(&s.output).and_then(|i| i.name).unwrap_or_default();
+        let name = output_name(&self.outputs, &s.output);
         match if s.kind == Kind::Dock { self.settings.docks.get(&name).position } else { self.settings.bars.get(&name).position } {
             Edge::Top => Edge::Bottom, Edge::Bottom => Edge::Top, Edge::Left => Edge::Right, Edge::Right => Edge::Left,
         }
@@ -361,11 +362,11 @@ impl Shell {
         h.shown = true;
         let (surface, target) = (h.surface.clone(), h.target);
         let Some(s) = self.surfaces.iter().find(|s| s.layer.wl_surface() == &surface) else { return };
-        let name = self.outputs.info(&s.output).and_then(|i| i.name).unwrap_or_default();
+        let name = output_name(&self.outputs, &s.output);
         let Some(hit) = s.hits.get(target) else { return };
         let target_rect = hit.rect();
         let tip = if s.kind == Kind::Dock {
-            let windows = self.snapshot["windows"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let windows = ui::windows(&self.snapshot);
             Some(Tip::Text(dock::tooltip(dock::items(&self.settings, &self.apps, windows, &name).get(target), &self.apps)))
         } else {
             match &hit.action {
@@ -394,14 +395,7 @@ impl Shell {
             let (w, h) = (device(p.size.0), device(p.size.1));
             let (buffer, data) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)?;
             Canvas::paint(data, w, h, p.scale, |c| p.content.draw(c, &self.settings, p.body));
-            let surface = p.popup.wl_surface();
-            match &p.extra.viewport {
-                Some(viewport) => viewport.set_destination(p.size.0 as i32, p.size.1 as i32),
-                None => surface.set_buffer_scale(p.scale as i32),
-            }
-            surface.damage_buffer(0, 0, w, h);
-            buffer.attach_to(surface)?;
-            surface.commit();
+            p.extra.present(p.popup.wl_surface(), p.size, p.scale, &buffer)?;
             p.dirty = false;
         }
         Ok(())
@@ -430,7 +424,7 @@ delegate_xdg_popup!(Shell);
 
 #[test]
 fn menus_and_tips_size_to_their_rows_and_skip_what_cannot_be_chosen() {
-    let settings = Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
+    let settings = Settings::read("");
     let act = || Some(Action::Close);
     let rows = vec![Row::text("Pin", act()), Row::rule(), Row::text("Unavailable", None), Row::text("Close", act())];
     let menu = Content::Menu(rows.clone(), None, None);

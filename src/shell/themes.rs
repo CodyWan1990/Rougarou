@@ -203,7 +203,7 @@ impl Shell {
 
 #[test]
 fn cards_stay_inside_and_the_chosen_one_is_shown() {
-    let mut settings = Settings::from_values(&toml::from_str("theme.builtin='One'").unwrap()).unwrap();
+    let mut settings = Settings::read("theme.builtin='One'");
     settings.themes = appearance::Themes::read(&json!({"lastAppliedId":"t2","themes":(0..6).map(|i| json!({"id":format!("t{i}"),"title":"","palette":"One","wallpapers":["/a.png","/b.png"]})).collect::<Vec<_>>()}));
     let shown = |panel: &Panel| {
         let (w, h) = (SIZE.0 as i32, SIZE.1 as i32);

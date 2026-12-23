@@ -3,7 +3,7 @@ use smithay_client_toolkit::{
     compositor::{CompositorHandler,SurfaceData},delegate_compositor,delegate_layer,delegate_output,delegate_pointer,delegate_registry,delegate_seat,delegate_shm,
     output::OutputHandler,registry::ProvidesRegistryState,registry_handlers,
     seat::{Capability,SeatHandler,pointer::{AxisScroll,CursorIcon,PointerEvent,PointerEventKind,PointerHandler}},
-    shell::wlr_layer::{LayerShellHandler,LayerSurfaceConfigure},shm::ShmHandler,
+    shell::wlr_layer::{LayerShellHandler,LayerSurfaceConfigure},shm::{ShmHandler,slot::Buffer},
 };
 use wayland_client::{Dispatch,WEnum,protocol::{wl_seat::WlSeat,wl_surface::WlSurface,wl_keyboard,wl_output::Transform,wl_pointer::WlPointer}};
 use std::os::unix::fs::FileExt;
@@ -34,6 +34,20 @@ pub struct Extra {
     scale: Option<Scale>,
     pub viewport: Option<WpViewport>,
     pub blur: Option<Blur>,
+}
+
+impl Extra {
+    /// Shows what was drawn into `buffer` on a surface of this logical size.
+    pub fn present(&self, surface: &WlSurface, (w, h): (u32, u32), scale: f64, buffer: &Buffer) -> Result<()> {
+        match &self.viewport {
+            Some(viewport) => viewport.set_destination(w as i32, h as i32),
+            None => surface.set_buffer_scale(scale.round().max(1.) as i32),
+        }
+        surface.damage_buffer(0, 0, buffer.stride() / 4, buffer.height());
+        buffer.attach_to(surface)?;
+        surface.commit();
+        Ok(())
+    }
 }
 
 impl Extras {
@@ -121,7 +135,7 @@ impl LayerShellHandler for Shell{
     fn configure(&mut self,_:&Connection,_:&QueueHandle<Self>,l:&LayerSurface,c:LayerSurfaceConfigure,_:u32){
         if let Some(s)=self.surfaces.iter_mut().find(|s|&s.layer==l){
             if matches!(s.kind,Kind::Panel|Kind::Toast|Kind::Osd) { s.entered.get_or_insert_with(Instant::now); }
-            s.size=c.new_size;s.dirty=true;
+            s.size=c.new_size;s.dirty=true;s.shown=None;
         }
     }
 }
@@ -205,7 +219,7 @@ impl Shell {
     fn gesture(&mut self, event: &PointerEvent, gesture: &str) {
         let Some(s) = self.surfaces.iter().find(|s| s.layer.wl_surface() == &event.surface) else { return };
         let (x, y) = (event.position.0 as i32, event.position.1 as i32);
-        let name = self.outputs.info(&s.output).and_then(|i| i.name).unwrap_or_default();
+        let name = output_name(&self.outputs, &s.output);
         let widget = s.hits.iter().find_map(|h| match &h.action {
             ui::Action::Widget(id) if h.contains(x, y) => Some(id),
             _ => None,
@@ -390,8 +404,8 @@ impl PointerHandler for Shell {
                     self.clipboard.serial = Some(serial);
                     let Some(index) = s.hits.iter().position(|h| h.contains(x as i32, y as i32)) else { continue };
                     let output=s.output.clone();
-                    let name=self.outputs.info(&output).and_then(|i|i.name).unwrap_or_default();
-                    let windows=self.snapshot["windows"].as_array().map(Vec::as_slice).unwrap_or_default();
+                    let name=output_name(&self.outputs, &output);
+                    let windows=ui::windows(&self.snapshot);
                     let items=dock::items(&self.settings,&self.apps,windows,&name);
                     if let Some(item)=items.get(index) {
                         let cfg=self.settings.docks.get(&name);

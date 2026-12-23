@@ -60,7 +60,7 @@ unsafe extern "C" {
     fn pango_cairo_font_map_get_default() -> Ptr;
     fn pango_font_map_list_families(map: Ptr, families: *mut *mut Ptr, count: *mut i32);
     fn pango_font_family_get_name(family: Ptr) -> *const c_char;
-    fn g_free(data: Ptr);
+    pub fn g_free(data: Ptr);
     fn pango_cairo_show_layout(c:Ptr,l:Ptr);
     fn pango_layout_set_text(l:Ptr,s:*const c_char,len:i32);
     fn pango_layout_set_height(l:Ptr,h:i32);
@@ -71,7 +71,7 @@ unsafe extern "C" {
     fn pango_font_description_from_string(s:*const c_char)->Ptr;
     fn pango_font_description_free(f:Ptr);
     fn pango_layout_set_font_description(l:Ptr,f:Ptr);
-    fn g_object_unref(o:Ptr);
+    pub fn g_object_unref(o:Ptr);
     fn pango_layout_get_context(l: Ptr) -> Ptr;
     fn pango_layout_context_changed(l: Ptr);
     fn pango_layout_get_font_description(l: Ptr) -> Ptr;
@@ -802,23 +802,6 @@ impl Canvas {
             cairo_surface_destroy(surface);
         }
     }
-
-    pub fn wallpaper(&self,path:&Path)->bool{
-        let Ok(name)=CString::new(path.as_os_str().as_encoded_bytes()) else{return false};
-        unsafe{
-            let image=cairo_image_surface_create_from_png(name.as_ptr());
-            let w=cairo_image_surface_get_width(image) as f64;
-            let h=cairo_image_surface_get_height(image) as f64;
-            if w>0. && h>0. {
-                let scale=(self.w as f64/w).max(self.h as f64/h);
-                cairo_scale(self.ctx,scale,scale);
-                cairo_set_source_surface(self.ctx,image,(self.w as f64/scale-w)/2.,(self.h as f64/scale-h)/2.);
-                cairo_paint(self.ctx);
-            }
-            cairo_surface_destroy(image);
-            w>0. && h>0.
-        }
-    }
 }
 impl Drop for Canvas{
     fn drop(&mut self){
@@ -899,17 +882,15 @@ mod tests {
 
     #[test]
     fn preview_png_preserves_orientation_and_existing_files() {
-        let path = std::env::temp_dir().join(format!("rougarou-test-{}.png", std::process::id()));
+        let dir = crate::dirs::Tree::new("preview");
+        let path = dir.join("a.png");
         let rgba = [0, 0, 255, 255, 255, 0, 0, 255];
         assert_eq!(preview_pixels(1,2,&rgba).unwrap(),[0xffff0000,0xff0000ff]);
         assert!(save_preview(&path, 2, 2, &rgba).is_err());
         save_preview(&path, 1, 2, &rgba).unwrap();
         assert_eq!(save_preview(&path, 1, 2, &rgba).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
-        let mut decoded = [0; 8];
-        Canvas::paint(&mut decoded, 1, 2, 1, |c| assert!(c.wallpaper(&path)));
-        std::fs::remove_file(path).unwrap();
-        assert_eq!(decoded[..4], 0xffff0000u32.to_ne_bytes());
-        assert_eq!(decoded[4..], 0xff0000ffu32.to_ne_bytes());
+        let decoded = super::super::wallpaper::Image::load(&path).unwrap();
+        assert_eq!((decoded.w, decoded.h, decoded.pixels), (1, 2, vec![0xffff0000, 0xff0000ff]));
     }
 
     #[test]

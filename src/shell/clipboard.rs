@@ -289,17 +289,17 @@ impl Shell {
     /// Blinks the text cursor.
     pub fn poll_clip(&mut self) {
         if self.panel.as_deref() != Some("clipboard") { return; }
-        let Some(s) = self.surfaces.iter_mut().find(|s| s.kind == Kind::Panel) else { return };
-        let on = s.entered.is_none_or(|t| (t.elapsed().as_millis() / 530).is_multiple_of(2));
-        if self.clip.cursor != on { self.clip.cursor = on; s.dirty = true; }
+        let Some(s) = self.panel_surface() else { return };
+        let on = s.entered.is_none_or(caret);
+        if self.clip.cursor != on { self.clip.cursor = on; self.panel_dirty(); }
     }
 
     pub fn clip_scroll(&mut self, x: f64, pixels: f64) {
-        let Some(s) = self.surfaces.iter_mut().find(|s| s.kind == Kind::Panel) else { return };
+        let Some(s) = self.panel_surface() else { return };
         let Some((place, ..)) = &s.place else { return };
         let side = usize::from(x > place.body[0] + PAD + (place.body[2] - 2. * PAD) * 0.4);
         self.clip.scroll[side] = (self.clip.scroll[side] + pixels).clamp(0., self.clip.limits.get()[side]);
-        s.dirty = true;
+        self.panel_dirty();
     }
 
     pub fn clip_act(&mut self, act: Act) {
@@ -396,7 +396,7 @@ fn labels_colours_and_geometry_match_the_original() {
     assert_eq!((size(24), size(1536), size(5 << 20)), ("24 B".into(), "1.5 KB".into(), "5.0 MB".into()));
     assert_eq!((ago(Instant::now()).as_str(), css("#f80"), css(" #ff8800 ")), ("just now", Some(0xffff8800), Some(0xffff8800)));
     assert_eq!((css("#11223380"), css("rgba(1, 2, 3, 0.5)"), css("#12"), css("#nothex"), css("rgb(1,2)")), (Some(0x80112233), Some(0x80010203), None, None, None));
-    let settings = Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
+    let settings = Settings::read("");
     let p = frame::place(&settings, "", "clipboard", (1698, 1382), SIZE, None);
     assert_eq!((f64::from(p.margin[3]) + p.body[0], f64::from(p.margin[0]) + p.body[1]), (489., 411.));
 }

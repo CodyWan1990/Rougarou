@@ -567,8 +567,7 @@ pub fn on_path(program: &str) -> bool { std::env::var_os("PATH").is_some_and(|di
 /// Installed themes of a kind that hold one of `parts`.
 fn themes(kind: &str, parts: &[&str]) -> Vec<String> {
     let home = std::env::home_dir().unwrap_or_default();
-    let data = std::env::var("XDG_DATA_DIRS").ok().filter(|d| !d.is_empty()).unwrap_or("/usr/local/share:/usr/share".into());
-    let dirs = [home.join(".local/share").join(kind), home.join(format!(".{kind}"))].into_iter().chain(data.split(':').map(|d| std::path::Path::new(d).join(kind)));
+    let dirs = [home.join(format!(".{kind}"))].into_iter().chain(crate::dirs::data().into_iter().map(|d| d.join(kind)));
     let mut names: Vec<String> = dirs.filter_map(|dir| std::fs::read_dir(dir).ok()).flatten().flatten()
         .filter(|entry| parts.iter().any(|part| entry.path().join(part).exists()))
         .filter_map(|entry| entry.file_name().into_string().ok()).filter(|name| name != "default" && name != "hicolor").collect();

@@ -1,4 +1,4 @@
-use super::{draw::Icon, icons};
+use super::{draw::{Icon, g_free, g_object_unref}, icons};
 use std::{cell::OnceCell, ffi::{CStr, c_char, c_void}, ptr};
 
 type Ptr = *mut c_void;
@@ -29,10 +29,8 @@ unsafe extern "C" {
     fn g_icon_to_string(icon: Ptr) -> *mut c_char;
     fn g_shell_parse_argv(line:*const c_char,argc:*mut i32,argv:*mut *mut *mut c_char,error:*mut Ptr)->i32;
     fn g_strfreev(argv:*mut *mut c_char);
-    fn g_free(data: Ptr);
     fn g_app_info_should_show(app: Ptr) -> i32;
     fn g_app_info_launch(app: Ptr, files: Ptr, context: Ptr, error: *mut Ptr) -> i32;
-    fn g_object_unref(o: Ptr);
     fn g_desktop_app_info_list_actions(info: Ptr) -> *const *const c_char;
     fn g_desktop_app_info_get_action_name(info: Ptr, action: *const c_char) -> *mut c_char;
     fn g_desktop_app_info_launch_action(info: Ptr, action: *const c_char, context: Ptr);
@@ -48,6 +46,7 @@ pub struct App {
     pub path: String,
     pub subtitle:String,
     pub category: Option<usize>,
+    icon_name: String,
     icon: OnceCell<Option<Icon>>,
     packaged: OnceCell<bool>,
 }
@@ -64,19 +63,7 @@ impl App {
     pub fn icon(&self) -> Option<&Icon> {
         self.icon.get_or_init(|| {
             if self.info.is_null() { return Icon::load(&super::settings::asset("rougarou.svg")); }
-            let mut name = String::new();
-            // GAppInfo owns the icon, but the serialized icon name belongs to us.
-            unsafe {
-                let icon = g_app_info_get_icon(self.info);
-                if !icon.is_null() {
-                    let raw = g_icon_to_string(icon);
-                    if !raw.is_null() {
-                        name = CStr::from_ptr(raw).to_string_lossy().into_owned();
-                        g_free(raw.cast());
-                    }
-                }
-            }
-            icons::load(&name, &self.id)
+            icons::load(&self.icon_name, &self.id)
         }).as_ref()
     }
 
@@ -129,6 +116,18 @@ impl App {
         }
     }
 
+    /// Reads the installed applications again. Icons that are loaded already are kept, they take most of the time.
+    /// shortcut: a new picture under the same icon name shows after a restart, compare file times if that bothers anyone
+    pub fn reload(old: Vec<Self>) -> Vec<Self> {
+        thread_local! { static THEME: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) }; }
+        let (new, theme) = (Self::all(), icons::theme());
+        if THEME.replace(theme.clone()) != theme { return new; }
+        let mut kept: std::collections::HashMap<_, _> = old.into_iter()
+            .filter_map(|mut app| Some(((app.path.clone(), app.icon_name.clone()), app.icon.take().flatten()?))).collect();
+        for app in &new { if let Some(icon) = kept.remove(&(app.path.clone(), app.icon_name.clone())) { let _ = app.icon.set(Some(icon)); } }
+        new
+    }
+
     pub fn all() -> Vec<Self> {
         let mut apps = Vec::new();
         unsafe {
@@ -156,7 +155,15 @@ impl App {
                     let raw=g_desktop_app_info_get_categories(info);
                     if !raw.is_null() {category=super::launcher::category(&CStr::from_ptr(raw).to_string_lossy());}
                 }
-                let app = Self { info, id, name, path, category, subtitle, icon: OnceCell::new(), packaged: OnceCell::new() };
+                let mut icon_name = String::new();
+                // GAppInfo owns the icon, but the serialized icon name belongs to us.
+                let icon = g_app_info_get_icon(info);
+                let raw = if icon.is_null() { ptr::null_mut() } else { g_icon_to_string(icon) };
+                if !raw.is_null() {
+                    icon_name = CStr::from_ptr(raw).to_string_lossy().into_owned();
+                    g_free(raw.cast());
+                }
+                let app = Self { info, id, name, path, category, subtitle, icon_name, icon: OnceCell::new(), packaged: OnceCell::new() };
                 if !app.is_shell() {
                     apps.push(app);
                 }
@@ -165,7 +172,7 @@ impl App {
         }
         apps.push(Self {
             info: ptr::null_mut(), name: SHELL.into(), id: SHELL.into(), path: SHELL.into(),
-            category: None, subtitle: String::new(), icon: OnceCell::new(), packaged: OnceCell::new(),
+            category: None, subtitle: String::new(), icon_name: String::new(), icon: OnceCell::new(), packaged: OnceCell::new(),
         });
         let mut keyed: Vec<_> = apps.into_iter().map(|a| (std::ffi::CString::new(a.name.to_lowercase()).unwrap_or_default(), a)).collect();
         // SAFETY: both are valid C strings.
@@ -189,7 +196,7 @@ impl App {
             info: ptr::null_mut(),
             name: id.to_owned(),
             id: id.to_owned(),
-            path:format!("/apps/{id}.desktop"), category:None, subtitle:String::new(),
+            path:format!("/apps/{id}.desktop"), category:None, subtitle:String::new(), icon_name:String::new(),
             icon: OnceCell::from(Icon::load(&super::settings::asset("rougarou.svg"))), packaged: OnceCell::new(),
         }
     }
@@ -210,10 +217,10 @@ fn appimage(program: &std::path::Path) -> bool {
 fn packaged_applications_are_told_from_installed_ones() {
     assert!(sandboxed("/var/lib/flatpak/exports/share/applications/a.desktop") && sandboxed("/var/lib/snapd/desktop/applications/a.desktop"));
     assert!(!sandboxed("/usr/share/applications/flatpak.desktop"));
-    let file = std::env::temp_dir().join(format!("rougarou-appimage-{}", std::process::id()));
+    let dir = crate::dirs::Tree::new("appimage");
+    let file = dir.join("app");
     std::fs::write(&file, b"\x7fELF\x02\x01\x01\0AI\x02").unwrap();
     assert!(appimage(&file) && !appimage(std::path::Path::new("/bin/sh")));
-    std::fs::remove_file(file).unwrap();
 }
 
 pub fn parse_command(text:&str) -> super::Result<Vec<String>> {

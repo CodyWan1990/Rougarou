@@ -434,7 +434,7 @@ fn cards_stack_with_gaps_and_wait_for_room() {
 
 #[test]
 fn a_card_is_as_tall_as_its_contents_and_every_button_has_its_own_target() {
-    let settings = Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
+    let settings = Settings::read("");
     let button = |label: &str| (CString::new("x").unwrap(), label.to_string());
     let plain = Toast { key: 1, app: "App".into(), title: "Lunch".into(), body: "In ten minutes".into(), timeout: Some(Duration::from_secs(5)), ..Toast::default() };
     let full = Toast { key: 2, title: "Long title ".repeat(20), body: "Body ".repeat(200), buttons: vec![button("Reply"), button("Mark as read"), button(&"Something long ".repeat(4))], ..Toast::default() };
@@ -457,7 +457,7 @@ fn a_card_is_as_tall_as_its_contents_and_every_button_has_its_own_target() {
 
 #[test]
 fn the_level_bar_fills_the_requested_share() {
-    let settings = Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
+    let settings = Settings::read("");
     let filled = |percent, muted| {
         let mut data = vec![0; 252 * 46 * 4];
         Canvas::paint(&mut data, 252, 46, 1, |c| { osd_draw(c, &settings, Device::Speakers, Level { percent, muted }, (252., 46.), 1.); });

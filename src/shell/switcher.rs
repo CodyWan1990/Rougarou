@@ -106,7 +106,7 @@ fn id(window: &Value) -> u64 { window["id"].as_u64().unwrap_or(u64::MAX) }
 /// The windows to list, the focused one first. `recent` puts the last used in front.
 fn windows(cfg: &Config, state: &Value, output: &str, recent: &[u64]) -> Vec<Value> {
     let outputs = state["outputs"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let mut found: Vec<_> = state["windows"].as_array().into_iter().flatten()
+    let mut found: Vec<_> = ui::windows(state).iter()
         .filter(|w| cfg.show_all_outputs || w["output"] == output)
         .filter(|w| !cfg.current_workspace_only || w["minimized"] != true && outputs.iter().any(|o| o["name"] == w["output"] && o["active"] == w["workspace"]))
         .cloned().collect();
@@ -276,7 +276,7 @@ impl Shell {
     }
 
     pub fn switcher_open(&mut self, output: &WlOutput) {
-        self.switcher.output = self.outputs.info(output).and_then(|i| i.name).unwrap_or_default();
+        self.switcher.output = output_name(&self.outputs, output);
         self.switcher.windows = windows(&self.settings.shell.window_switcher, &self.snapshot, &self.switcher.output, &self.recent);
         let list = &self.switcher.windows;
         self.switcher.chosen = usize::from(list.len() > 1 && list[0]["focused"] == true);
@@ -286,7 +286,7 @@ impl Shell {
 
     /// Follows the compositor's windows: their order of use, and the open switcher.
     pub fn switcher_update(&mut self) {
-        let all = self.snapshot["windows"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let all = ui::windows(&self.snapshot);
         if self.panel.as_deref() != Some("windows") {
             self.recent.retain(|r| all.iter().any(|w| id(w) == *r));
             if let Some(now) = all.iter().find(|w| w["focused"] == true).map(id) {
@@ -356,6 +356,7 @@ impl Drop for Shot {
 }
 
 impl Thumbs {
+    pub fn busy(&self) -> bool { self.shot.is_some() }
     pub fn new(globals: &GlobalList, qh: &QueueHandle<Shell>) -> Self {
         let managers = (|| Some((globals.bind(qh, 1..=1, ()).ok()?, globals.bind(qh, 1..=1, ()).ok()?, globals.bind(qh, 1..=1, ()).ok()?)))();
         Self { managers, ..Self::default() }

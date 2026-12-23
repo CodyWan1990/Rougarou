@@ -651,12 +651,7 @@ impl Preferences {
         }
         if let Some(open) = self.page.asks.last_mut() && open.scroll > limits[2] { open.scroll = limits[2]; again = true; }
         if again { self.hits = draw(&self.page, self.pointer); }
-        let surface = self.window.wl_surface();
-        if let Some(viewport) = &self.extra.viewport { viewport.set_destination(width as i32, height as i32); }
-        else { surface.set_buffer_scale(self.scale.round().max(1.) as i32); }
-        surface.damage_buffer(0, 0, w, h);
-        buffer.attach_to(surface)?;
-        self.window.commit();
+        self.extra.present(self.window.wl_surface(), self.size, self.scale, &buffer)?;
         self.dirty = false;
         Ok(())
     }
@@ -751,6 +746,7 @@ impl Shell {
     }
 
     pub(super) fn poll_preferences(&mut self) {
+        if self.preferences.is_none() { return; }
         let (outputs, layouts) = (self.screens(), self.layouts());
         let Some(w) = &mut self.preferences else { return };
         w.poll();

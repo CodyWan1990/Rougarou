@@ -112,6 +112,8 @@ pub struct Lock {
 
 impl Lock {
     fn dirty(&mut self) { for s in &mut self.screens { s.dirty = true; } }
+    /// Whether a thread or process is at work for it.
+    pub fn busy(&self) -> bool { self.loading.is_some() || self.checking.is_some() }
     /// Whether the compositor has confirmed that nothing else is on screen.
     fn locked(&self) -> bool { self.session.is_locked() }
 }
@@ -310,6 +312,7 @@ fn watch(bus: &Bus, delay: &Mutex<Option<OwnedFd>>, tx: &mpsc::Sender<Event>) ->
                 _ => continue,
             };
             tx.send(event).ok()?;
+            listen::wake();
         }
         if progress == 0 && unsafe { sd_bus_wait(bus.0, u64::MAX) } < 0 { return None; }
     }
@@ -502,7 +505,7 @@ impl Shell {
             loading: Some(std::thread::spawn(move || wallpaper::Image::load(&path).map(|image| soften(image, blur)))), picture: None,
         });
         for output in self.outputs.outputs().collect::<Vec<_>>() { self.lock_output(output); }
-        self.request_device(devices::Panel::Media, "", None);
+        if let Some(players) = &self.players { players.refresh(); }
         Ok(())
     }
 
@@ -528,6 +531,7 @@ impl Shell {
     fn unlock(&mut self) {
         let Some(lock) = self.lock.take_if(|l| l.locked()) else { return };
         lock.session.unlock();
+        self.trim_pool();
         self.redraw();
     }
 
@@ -625,7 +629,7 @@ impl Shell {
             (k.mod_name_is_active(xkb::MOD_NAME_CAPS, xkb::STATE_MODS_EFFECTIVE),
                 (map.num_layouts() > 1).then(|| map.layout_get_name(k.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE)).to_owned()))
         });
-        let names: Vec<String> = lock.screens.iter().map(|s| self.outputs.info(&s.output).and_then(|i| i.name).unwrap_or_default()).collect();
+        let names: Vec<String> = lock.screens.iter().map(|s| output_name(&self.outputs, &s.output)).collect();
         // Never leave every output black because of a monitor that is not connected.
         let chosen = |name: &String| settings.lockscreen.monitors.contains(name);
         let all = !names.iter().any(chosen);
@@ -653,14 +657,7 @@ impl Shell {
                 };
                 page.draw(&mut View { c, settings, pointer: s.pointer, hits: &mut hits }, (w, h));
             });
-            let surface = s.surface.wl_surface();
-            match &s.extra.viewport {
-                Some(viewport) => viewport.set_destination(s.size.0 as i32, s.size.1 as i32),
-                None => surface.set_buffer_scale(s.scale as i32),
-            }
-            surface.damage_buffer(0, 0, w, h);
-            buffer.attach_to(surface)?;
-            surface.commit();
+            s.extra.present(s.surface.wl_surface(), s.size, s.scale, &buffer)?;
             (s.dirty, s.hits) = (false, hits);
         }
         Ok(())
@@ -695,8 +692,7 @@ mod tests {
     #[test]
     fn only_the_right_password_is_accepted() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("rougarou-pam-{}", std::process::id()));
-        std::fs::create_dir(&dir).unwrap();
+        let dir = crate::dirs::Tree::new("pam");
         let script = dir.join("check");
         std::fs::write(&script, "#!/bin/sh\n[ \"$(tr -d '\\0')\" = 'pässword 1' ]\n").unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -713,7 +709,6 @@ mod tests {
         // Nothing configured, or nothing that works, never means yes.
         assert!(ask("", "pässword 1").is_err());
         assert!(ask("auth required pam_missing_module.so\n", "pässword 1").is_err());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -733,7 +728,7 @@ mod tests {
 
     #[test]
     fn login_box_fits_and_offers_only_safe_actions() {
-        let read = |toml: &str| Settings::from_values(&toml::from_str(toml).unwrap()).unwrap();
+        let read = |toml: &str| Settings::read(toml);
         let settings = read("[shell.session]\nactions=[{action='lock'},{action='logout'},{action='lock_and_suspend'},{action='command',command='kitty'},{action='shutdown'}]");
         assert_eq!(actions(&settings).iter().map(|e| e.action.clone()).collect::<Vec<_>>(), ["logout", "suspend", "shutdown"]);
         assert!(settings.lockscreen.enabled && settings.lockscreen.lock_before_suspend && !settings.lockscreen.allow_empty_password);

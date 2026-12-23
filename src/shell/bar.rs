@@ -250,7 +250,7 @@ impl<'a> Bar<'a> {
         };
 
         let monitor = self.state["outputs"].as_array().and_then(|list| list.iter().find(|m| m["name"] == self.output));
-        let windows = self.state["windows"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let windows = ui::windows(&self.state);
         let app = |w: &Value| App::find(self.apps, w["app_id"].as_str()?).and_then(|i| self.apps.get(i));
         let (mut pieces, mut gap, mut limits, mut dot) = (vec![], SPACE_XS, (0., f64::MAX), false);
         match kind {
@@ -708,7 +708,7 @@ pub fn shows(settings: &Settings, kinds: &[&str]) -> bool {
 
 #[cfg(test)]
 pub(super) fn paint(toml: &str, state: &Value, status: &Status, width: i32) -> (Vec<Hit>, Vec<u8>) {
-    let settings = Settings::from_values(&toml::from_str(toml).unwrap()).unwrap();
+    let settings = Settings::read(toml);
     let place = place(settings.bars.get("DP-1"), &settings.shadow, true, false);
     let height = place.size.1 as i32;
     let (mut hits, mut data) = (vec![], vec![0; (width * height * 4) as usize]);
@@ -739,7 +739,7 @@ fn configured_lanes_keep_monitor_actions_and_hide_empty_notifications() {
 
 #[test]
 fn surfaces_reserve_only_the_bar_itself() {
-    let settings = Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
+    let settings = Settings::read("");
     let place = place(&settings.bars.base, &settings.shadow, true, false);
     assert_eq!((place.size, place.zone, place.margin), ((0, 42), 28, [0; 4]));
     assert_eq!(place.body(800., 42.), [0., 0., 800., 28.]);
@@ -750,7 +750,7 @@ fn surfaces_reserve_only_the_bar_itself() {
 
 #[test]
 fn gestures_prefer_the_users_bindings() {
-    let settings = Settings::from_values(&toml::from_str("[widget.clock.actions]\nleft='panel-toggle launcher'\nright=''\n[bar.main.actions]\nmiddle='settings-open'").unwrap()).unwrap();
+    let settings = Settings::read("[widget.clock.actions]\nleft='panel-toggle launcher'\nright=''\n[bar.main.actions]\nmiddle='settings-open'");
     let run = |id, name| gesture(&settings, "DP-1", id, name);
     assert_eq!(run("clock", "left").as_deref(), Some("panel-toggle launcher"));
     assert_eq!(run("clock", "right"), None);
@@ -758,13 +758,13 @@ fn gestures_prefer_the_users_bindings() {
     assert_eq!(run("input_volume", "scroll_up").as_deref(), Some("mic-volume-up"));
     assert_eq!(run("spacer", "middle"), None);
     assert_eq!(dead_zone(&settings, "DP-1", "right").as_deref(), Some("panel-toggle control-center home"));
-    let own = Settings::from_values(&toml::from_str("[bar.default.dead_zone.actions]\nleft='panel-toggle launcher'\nright=''").unwrap()).unwrap();
+    let own = Settings::read("[bar.default.dead_zone.actions]\nleft='panel-toggle launcher'\nright=''");
     assert_eq!((dead_zone(&own, "DP-1", "left").as_deref(), dead_zone(&own, "DP-1", "right")), (Some("panel-toggle launcher"), None));
 }
 
 #[test]
 fn tooltips_say_what_the_widget_leaves_out() {
-    let settings = Settings::from_values(&toml::from_str("[widget.clock]\ntooltip_format='at {:%%}'\n[widget.cpu]\nstat='cpu_usage'").unwrap()).unwrap();
+    let settings = Settings::read("[widget.clock]\ntooltip_format='at {:%%}'\n[widget.cpu]\nstat='cpu_usage'");
     let mut status = Status::default();
     let state = json!({"outputs":[{"name":"DP-1","layout":"dwindle"}],"windows":[{"title":"Notes","focused":true}]});
     let tip = |status: &Status, id| tooltip(&settings, status, &state, "DP-1", id);

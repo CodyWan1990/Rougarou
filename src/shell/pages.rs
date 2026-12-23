@@ -1117,7 +1117,7 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
     let displays = [(name("Laptop - eDP-1"), name("1920x1200 @ 125%")), (name("Screen - DP-1"), name("2560x1440 @ 100%"))];
     status.levels = [Some(Level { percent: 40, muted: false }); 3];
     for (toml, light) in [("shell.screen_time_enabled=true", false), ("control_center={sidebar='full',width=600,calendar={show_week_numbers=true}}\nbar.default.position='left'\nshell.corner_radius_scale=1.0", true)] {
-        let mut settings = Settings::from_values(&toml::from_str(toml).unwrap()).unwrap();
+        let mut settings = Settings::read(toml);
         settings.light = light;
         for tab in ["control-center", "sound", "network", "bluetooth", "monitor", "media", "notifications", "calendar", "weather", "system", "power", "screen-time"] {
             for prompt in [false, tab == "network"] {

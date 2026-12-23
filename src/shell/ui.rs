@@ -39,6 +39,8 @@ pub fn is_settings(panel: &str) -> bool {
     matches!(panel, "settings" | "bar" | "themes" | "wallpapers" | "keyboard" | "media" | "power" | "notifications")
 }
 
+/// The open windows in a snapshot.
+pub fn windows(state:&Value)->&[Value]{array(&state["windows"])}
 fn array(v:&Value)->&[Value]{v.as_array().map(Vec::as_slice).unwrap_or_default()}
 fn initial(label: &str) -> String {
     label.chars().next().unwrap_or('?').to_uppercase().collect()
@@ -81,7 +83,7 @@ pub(super) fn rows(panel:&str,query:&str,apps:&[App],state:&Value,menu:Option<&m
             }
         },
         "launcher" => return launcher::results(&query, apps, state, status),
-        "windows"=>for w in array(&state["windows"]){
+        "windows"=>for w in windows(state){
             rows.push((window_name(w),Action::Command(json!({"cmd":"focus-window","id":w["id"]}))))
         },
         "settings" => {
@@ -383,41 +385,40 @@ pub(super) fn current(action: &Action, label: &str, settings: &Settings, status:
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn draw(c:&Canvas,kind:Kind,settings:&Settings,state:&Value,apps:&[App],panel:Option<&str>,query:&str,selected:usize,menu:Option<&menu::Menu>,status:&Status,hits:&mut Vec<Hit>){
+/// One of the plain panels without a design of their own.
+pub fn draw(c:&Canvas,settings:&Settings,state:&Value,apps:&[App],panel:Option<&str>,query:&str,selected:usize,menu:Option<&menu::Menu>,status:&Status,hits:&mut Vec<Hit>){
     let (bg,fg,muted,tile,accent)=if settings.light{(0xfaf4f6ff,0xff182039,0xff535f77,0xffe2e7f6,0xffb3ccff)}else{(0xf8191c2b,0xfff2f5ff,0xffaab3ce,0xff30354b,0xff99d9d4)};
     let bg = settings.color("mSurface", bg);
     let fg = settings.color("mOnSurface", fg);
     let muted = settings.color("mOnSurfaceVariant", muted);
     let tile = settings.color("mSurfaceVariant", tile);
     let accent = settings.color("mPrimary", accent);
-    let windows = array(&state["windows"]);
+    let windows = windows(state);
     let mut button = |x, y, w, h, label: &str, active, action: Action| {
         c.rect(x, y, w, h, 10, if active { accent } else { tile });
         let text_color = if active { settings.color("mOnPrimary", 0xff14243a) } else { fg };
         let mut inset = 10;
-        if kind == Kind::Panel {
-            if w >= 194 && let Some(glyph) = symbol(&action)
-                && c.symbol(glyph, x + 23, y + h / 2, if active { text_color } else { accent })
-            {
-                inset = 43;
+        if w >= 194 && let Some(glyph) = symbol(&action)
+            && c.symbol(glyph, x + 23, y + h / 2, if active { text_color } else { accent })
+        {
+            inset = 43;
+        }
+        let app = match &action {
+            Action::Launch(i) => apps.get(*i),
+            Action::Command(cmd) if cmd["cmd"] == "focus-window" => windows.iter()
+                .find(|win| win["id"] == cmd["id"])
+                .and_then(|win| App::find(apps, win["app_id"].as_str()?))
+                .and_then(|i| apps.get(i)),
+            _ => None,
+        };
+        if let Some(app) = app {
+            if let Some(icon) = app.icon() {
+                c.icon(icon, x + 10, y + 7, 26, 1.);
+            } else {
+                c.rect(x + 10, y + 7, 26, 26, 7, bg);
+                c.text(x + 17, y + 11, 18, &initial(&app.name), fg);
             }
-            let app = match &action {
-                Action::Launch(i) => apps.get(*i),
-                Action::Command(cmd) if cmd["cmd"] == "focus-window" => windows.iter()
-                    .find(|win| win["id"] == cmd["id"])
-                    .and_then(|win| App::find(apps, win["app_id"].as_str()?))
-                    .and_then(|i| apps.get(i)),
-                _ => None,
-            };
-            if let Some(app) = app {
-                if let Some(icon) = app.icon() {
-                    c.icon(icon, x + 10, y + 7, 26, 1.);
-                } else {
-                    c.rect(x + 10, y + 7, 26, 26, 7, bg);
-                    c.text(x + 17, y + 11, 18, &initial(&app.name), fg);
-                }
-                inset = 48;
-            }
+            inset = 48;
         }
         let mut right = 6;
         if let Action::Run(_, Some(colors)) = &action {
@@ -432,63 +433,50 @@ pub fn draw(c:&Canvas,kind:Kind,settings:&Settings,state:&Value,apps:&[App],pane
         hits.push(Hit { x, y, w, h, action });
     };
 
-
-    match kind{
-        Kind::Background=>{
-            c.rect(0,0,c.w,c.h,0,0xff1c243c);
-            if !settings.wallpaper.as_ref().is_some_and(|p|c.wallpaper(p)){
-                c.wallpaper(&settings::asset("rougarou-default-bg.png"));
-            }
-        }
-        Kind::Bar | Kind::Dock => (),
-        Kind::Panel=>{
-            let panel=panel.unwrap_or("");
-            c.rect(0,0,c.w,c.h,22,bg);
-            let per_page = page_size(panel);
-            let title=match panel{
-                "themes"=>"Search themes and palettes", "wallpapers"=>"Search wallpapers",
-                "bar"=>"Top bar","dmenu"=>menu.map_or("Choose",|m|m.prompt.as_str()),"settings"=>"Search desktop settings","launcher"=>"Search apps    /calc    /emo    /win    /wall    /settings","windows"=>"Windows",_=>""};
-            let left = if is_settings(panel) {
-                button(16, 12, 38, 34, "‹", false, Action::Back);
-                66
-            } else { 24 };
-            if let Some(device) = devices::Panel::for_panel(panel) {
-                let value = &status.devices[device as usize];
-                c.text(left, 10, c.w - left - 68, device.title(), fg);
-                c.text(left, 31, c.w - left - 68, if value.is_empty() { "Checking…" } else { value }, accent);
-            } else {
-                c.text(left,21,c.w-left-68,if query.is_empty(){title}else{query},fg);
-            }
-            button(c.w-54,12,38,34,"×",false,Action::Close);
-            let list=rows(panel,query,apps,state,menu,status);
-            if panel == "wallpapers" && status.browser.is_empty() && query.is_empty() {
-                c.text(26, 125, c.w - 52, "No images in the wallpaper folder", muted);
-            }
-            if list.is_empty(){c.text(24,84,c.w-48,"No results",muted)}
-            let pages = list.len().div_ceil(per_page);
-            if pages > 1 {
-                let counter = format!("{} / {pages}", selected / per_page + 1);
-                button(c.w - 145, c.h - 32, 33, 26, "‹", false, Action::Page(-1));
-                c.text(c.w - 104, c.h - 28, 53, &counter, muted);
-                button(c.w - 49, c.h - 32, 33, 26, "›", false, Action::Page(1));
-            }
-            for (i, (label, action)) in list.into_iter().enumerate().skip(selected/per_page*per_page).take(per_page) {
-                let current = current(&action, &label, settings, status);
-                let label = if current { format!("✓   {label}") } else { label };
-                let stride = ((c.h - 92) / 7).clamp(24, 45);
-                button(16, 60 + (i % per_page) as i32 * stride, c.w - 32, stride - 5, &label, i == selected, action);
-            }
-            let hint = if pages > 1 {
-                if c.w < 440 { "Enter  Select    Esc  Close" } else { "↑ ↓   Move     Enter   Select     Esc   Close" }
-            } else if c.w < 440 {
-                "Arrows   Move    Enter   Select    Esc   Close"
-            } else {
-                "↑ ↓   Navigate       Enter   Select       Esc   Close"
-            };
-            c.text(24, c.h-29, c.w - if pages > 1 { 176 } else { 42 }, hint, muted);
-        }
-        Kind::Toast | Kind::Osd => {}
+    let panel=panel.unwrap_or("");
+    c.rect(0,0,c.w,c.h,22,bg);
+    let per_page = page_size(panel);
+    let title=match panel{
+        "themes"=>"Search themes and palettes", "wallpapers"=>"Search wallpapers",
+        "bar"=>"Top bar","dmenu"=>menu.map_or("Choose",|m|m.prompt.as_str()),"settings"=>"Search desktop settings","launcher"=>"Search apps    /calc    /emo    /win    /wall    /settings","windows"=>"Windows",_=>""};
+    let left = if is_settings(panel) {
+        button(16, 12, 38, 34, "‹", false, Action::Back);
+        66
+    } else { 24 };
+    if let Some(device) = devices::Panel::for_panel(panel) {
+        let value = &status.devices[device as usize];
+        c.text(left, 10, c.w - left - 68, device.title(), fg);
+        c.text(left, 31, c.w - left - 68, if value.is_empty() { "Checking…" } else { value }, accent);
+    } else {
+        c.text(left,21,c.w-left-68,if query.is_empty(){title}else{query},fg);
     }
+    button(c.w-54,12,38,34,"×",false,Action::Close);
+    let list=rows(panel,query,apps,state,menu,status);
+    if panel == "wallpapers" && status.browser.is_empty() && query.is_empty() {
+        c.text(26, 125, c.w - 52, "No images in the wallpaper folder", muted);
+    }
+    if list.is_empty(){c.text(24,84,c.w-48,"No results",muted)}
+    let pages = list.len().div_ceil(per_page);
+    if pages > 1 {
+        let counter = format!("{} / {pages}", selected / per_page + 1);
+        button(c.w - 145, c.h - 32, 33, 26, "‹", false, Action::Page(-1));
+        c.text(c.w - 104, c.h - 28, 53, &counter, muted);
+        button(c.w - 49, c.h - 32, 33, 26, "›", false, Action::Page(1));
+    }
+    for (i, (label, action)) in list.into_iter().enumerate().skip(selected/per_page*per_page).take(per_page) {
+        let current = current(&action, &label, settings, status);
+        let label = if current { format!("✓   {label}") } else { label };
+        let stride = ((c.h - 92) / 7).clamp(24, 45);
+        button(16, 60 + (i % per_page) as i32 * stride, c.w - 32, stride - 5, &label, i == selected, action);
+    }
+    let hint = if pages > 1 {
+        if c.w < 440 { "Enter  Select    Esc  Close" } else { "↑ ↓   Move     Enter   Select     Esc   Close" }
+    } else if c.w < 440 {
+        "Arrows   Move    Enter   Select    Esc   Close"
+    } else {
+        "↑ ↓   Navigate       Enter   Select       Esc   Close"
+    };
+    c.text(24, c.h-29, c.w - if pages > 1 { 176 } else { 42 }, hint, muted);
 }
 
 /// Every target is on the surface and none covers another.
@@ -514,27 +502,9 @@ fn filtered_menu_returns_original_index() {
 }
 
 #[test]
-fn desktop_surfaces_paint_without_a_display() {
-    let settings = Settings::from_values(&toml::from_str("theme.builtin='Tokyo-Night'").unwrap()).unwrap();
-    for (kind,w,h) in [(Kind::Background,640,360), (Kind::Panel,480,408)] {
-        let mut pixels = vec![0; (w*h*4) as usize];
-        let mut hits = Vec::new();
-        Canvas::paint(&mut pixels,w,h,1,|canvas| {
-            draw(canvas, kind,&settings,&Value::Null,&[],Some("bar"),"",0,None,&Status::default(),&mut hits);
-        });
-        assert!(pixels.chunks_exact(4).any(|p|p[3] != 0));
-        if kind == Kind::Background {
-            assert!(pixels.chunks_exact(4).any(|p|p != 0xff1c243cu32.to_ne_bytes()));
-        } else {
-            assert!(!hits.is_empty());
-        }
-    }
-}
-
-#[test]
 fn dock_icons_keep_their_targets() {
     let apps: Vec<_> = (0..9).map(|i| App::fixture(&format!("app{i}"))).collect();
-    let settings = Settings::from_values(&toml::from_str("dock.pinned=['app8']").unwrap()).unwrap();
+    let settings = Settings::read("dock.pinned=['app8']");
     let windows = [json!({"app_id":"app8","id":42,"focused":true,"output":"DP-1"})];
     let place = dock::place(&settings, "DP-1", 1, 0.);
     let (width, height) = (place.size.0 as i32, place.size.1 as i32);
@@ -575,7 +545,7 @@ fn status_controls_fit_across_bar_widths() {
 
 #[test]
 fn settings_panels_have_non_overlapping_controls_and_searchable_rows() {
-    let settings = Settings::from_values(&toml::from_str("theme.builtin='Tokyo-Night'").unwrap()).unwrap();
+    let settings = Settings::read("theme.builtin='Tokyo-Night'");
     let mut status = Status::default();
     status.remember("Build finished", "All checks passed.");
     status.remember("Calendar", "Design review in 15 minutes");
@@ -585,7 +555,7 @@ fn settings_panels_have_non_overlapping_controls_and_searchable_rows() {
             let mut data = vec![0; (width * height * 4) as usize];
             let mut hits = Vec::new();
             Canvas::paint(&mut data, width, height, 1, |c| {
-                draw(c, Kind::Panel, &settings, &Value::Null, &[], Some(panel), "",
+                draw(c, &settings, &Value::Null, &[], Some(panel), "",
                     0, None, &status, &mut hits);
             });
             assert!(hits.iter().any(|h| matches!(h.action, Action::Close)));

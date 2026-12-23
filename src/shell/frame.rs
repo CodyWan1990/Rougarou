@@ -141,7 +141,7 @@ pub fn step(current: Option<usize>, by: isize, count: usize) -> Option<usize> {
 #[test]
 fn panels_attach_float_and_fall_back_to_the_middle() {
     let open = |toml: &str, panel: &str, click| {
-        let settings = Settings::from_values(&toml::from_str(toml).unwrap()).unwrap();
+        let settings = Settings::read(toml);
         let p = place(&settings, "DP-1", panel, (1698, 1382), (920., 410.), click);
         let left = f64::from(if p.anchor.contains(Anchor::RIGHT) { 1698 - p.size.0 as i32 - p.margin[1] } else { p.margin[3] });
         let top = f64::from(if p.anchor.contains(Anchor::BOTTOM) { 1382 - p.size.1 as i32 - p.margin[2] } else { p.margin[0] });

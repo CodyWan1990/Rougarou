@@ -199,7 +199,7 @@ impl Settings {
 
 #[test]
 fn saved_theme_lookup_and_atomic_apply() {
-    let mut s = Settings::from_values(&toml::from_str("theme.builtin='One'").unwrap()).unwrap();
+    let mut s = Settings::read("theme.builtin='One'");
     let path = settings::asset("rougarou-default-bg.png");
     s.themes = Themes::read(&serde_json::json!({"themes":[
         {"id":"ocean","title":"Blue Ocean","palette":"Nord","wallpaperPath":path},
@@ -226,7 +226,7 @@ fn saved_theme_lookup_and_atomic_apply() {
 
 #[test]
 fn wallpaper_directories_follow_mode_and_preserve_paths_with_spaces() {
-    let mut s = Settings::from_values(&toml::from_str("wallpaper.directory_light='/missing/empty'").unwrap()).unwrap();
+    let mut s = Settings::read("wallpaper.directory_light='/missing/empty'");
     let bundled = settings::asset("rougarou-default-bg.png");
     s.wall_dirs[0] = bundled.parent().map(Path::to_owned);
     s.appearance("wallpaper-next").unwrap();
@@ -234,10 +234,9 @@ fn wallpaper_directories_follow_mode_and_preserve_paths_with_spaces() {
     s.light = true;
     assert!(s.appearance("wallpaper-previous").is_err());
     assert_eq!(s.wallpaper.as_ref(), Some(&bundled));
-    let path = std::env::temp_dir().join(format!("rougarou wallpaper {}.png", std::process::id()));
+    let dir = crate::dirs::Tree::new("a wallpaper");
+    let path = dir.join("a b.png");
     std::os::unix::fs::symlink(&bundled, &path).unwrap();
-    let result = s.appearance(&format!("wallpaper-set {}", path.display()));
-    fs::remove_file(&path).unwrap();
-    result.unwrap();
+    s.appearance(&format!("wallpaper-set {}", path.display())).unwrap();
     assert_eq!(s.wallpaper, Some(path));
 }

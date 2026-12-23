@@ -1,10 +1,6 @@
 //! Brings the settings of paw2 and paw2-shell along, once. Their own files are only read.
-use std::{env, fs, io, path::{Path, PathBuf}};
-
-fn base(names: &[&str], fallback: &str) -> Option<PathBuf> {
-    names.iter().filter_map(env::var_os).map(PathBuf::from).find(|p| p.is_absolute())
-        .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(fallback)))
-}
+use crate::dirs::base;
+use std::{fs, io, path::{Path, PathBuf}};
 
 /// Copies each folder that has no Rougarou counterpart yet.
 pub fn run() {
@@ -68,7 +64,7 @@ fn renamed(text: &str) -> String {
 #[test]
 fn settings_are_copied_once_and_the_originals_stay() {
     use std::os::unix::fs::PermissionsExt;
-    let root = env::temp_dir().join(format!("rougarou-import-{}", std::process::id()));
+    let root = crate::dirs::Tree::new("import");
     let (from, to) = (root.join("paw2"), root.join("rougarou"));
     fs::create_dir_all(from.join("config.d")).unwrap();
     let old = "commands = [[\"paw2-shell\", \"--daemon\"]]\nPrint = [ 'paw2-shell', 'msg', 'screenshot-region' ]\nrun = 'paw2-shell msg paw2-layout next'\nstart = [\"paw2_layout\"]\nwallpaper = \"~/.config/paw2-shell/a.png\"";
@@ -89,5 +85,4 @@ fn settings_are_copied_once_and_the_originals_stay() {
     let state = root.join("state");
     assert!(bring(&from, &state, false).unwrap());
     assert!(state.join("state.toml").exists() && !state.join("config.d").exists() && !state.join("notification_history.json").exists());
-    fs::remove_dir_all(root).unwrap();
 }

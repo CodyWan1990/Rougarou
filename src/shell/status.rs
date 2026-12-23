@@ -9,8 +9,6 @@ pub enum Device {
 }
 
 impl Device {
-    pub const ALL: [Self; 3] = [Self::Speakers, Self::Microphone, Self::Brightness];
-
     pub fn label(self) -> &'static str {
         match self {
             Self::Speakers => "Volume",

@@ -36,7 +36,7 @@ impl Panel {
 }
 
 pub struct Job {
-    panel: Panel,
+    pub panel: Panel,
     probe: bool,
     stale: bool,
     worker: thread::JoinHandle<Result<Reading>>,

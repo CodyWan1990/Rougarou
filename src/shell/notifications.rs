@@ -116,7 +116,7 @@ fn receive(msg: Ptr, next: &mut u32, tx: &mpsc::SyncSender<Incoming>) {
     }
 }
 
-fn serve(tx: mpsc::SyncSender<Incoming>, rx: mpsc::Receiver<Reply>) {
+fn serve(tx: mpsc::SyncSender<Incoming>, rx: Inbox<Reply>) {
     let Some(bus) = Bus::user() else { return };
     if unsafe { sd_bus_request_name(bus.0,NAME.as_ptr(),0) } < 0 {
         tracing::warn!("Notification service already owned or unavailable");
@@ -140,27 +140,28 @@ fn serve(tx: mpsc::SyncSender<Incoming>, rx: mpsc::Receiver<Reply>) {
         if !msg.is_null() {
             let msg = Message(msg);
             receive(msg.0,&mut next,&tx);
+            listen::wake();
         }
-        if progress == 0 && unsafe { sd_bus_wait(bus.0,50000) } < 0 { return; }
+        if progress == 0 && !rx.wait(&bus) { return; }
     }
 }
 
 pub struct Service {
     rx: mpsc::Receiver<Incoming>,
-    tx: mpsc::Sender<Reply>,
+    tx: Outbox<Reply>,
 }
 
 impl Service {
     pub fn start(enabled: bool) -> Option<Self> {
         if !enabled || std::env::var_os("ROUGAROU_DIRECT").as_deref() != Some(std::ffi::OsStr::new("1")) { return None; }
         let (send,rx) = mpsc::sync_channel(64);
-        let (tx,recv) = mpsc::channel();
+        let (tx,recv) = channel().ok()?;
         std::thread::spawn(move || serve(send,recv));
         Some(Self { rx,tx })
     }
 
-    pub fn closed(&self, id: u32, reason: u32) { let _ = self.tx.send(Reply::Closed(id, reason)); }
-    pub fn invoke(&self, id: u32, key: CString) { let _ = self.tx.send(Reply::Invoke(id, key)); }
+    pub fn closed(&self, id: u32, reason: u32) { self.tx.send(Reply::Closed(id, reason)); }
+    pub fn invoke(&self, id: u32, key: CString) { self.tx.send(Reply::Invoke(id, key)); }
 }
 
 impl Shell {

@@ -186,7 +186,7 @@ fn names_colours_and_times_resolve_like_the_original() {
     assert_eq!(glyph("U+EB0D"), glyph("power"));
     assert_eq!(glyph("no-such-glyph"), MISSING);
     assert!(ALIASES.iter().all(|(alias, _)| glyph(alias) != MISSING));
-    let s = Settings::from_values(&toml::from_str("theme.builtin='Dracula'").unwrap()).unwrap();
+    let s = Settings::read("theme.builtin='Dracula'");
     assert_eq!(s.role("on_surface_variant"), 0xffd6d8e0);
     assert_eq!(s.spec("surface-variant"), Some(0xff44475a));
     assert_eq!(s.spec("#11223380"), Some(0x80112233));

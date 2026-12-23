@@ -73,11 +73,7 @@ impl Rougarou {
         window: Window,
         location: Point<f64, Logical>,
     ) -> Option<MouseOperation> {
-        let monitor = self
-            .scroller
-            .monitors
-            .iter()
-            .find(|monitor| monitor.active().windows.contains(&window))?;
+        let monitor = self.monitor_showing(&window)?;
         let workspace = monitor.active();
         if workspace.fullscreen.is_some() {
             return None;
@@ -113,11 +109,7 @@ impl Rougarou {
         let window = self
             .find_window(|window| window.toplevel() == Some(surface))?
             .clone();
-        let monitor = self
-            .scroller
-            .monitors
-            .iter()
-            .find(|monitor| monitor.active().windows.contains(&window))?;
+        let monitor = self.monitor_showing(&window)?;
         if !monitor.active().is_floating(&window) || window_is_fixed_size(&window) {
             return None;
         }
@@ -171,11 +163,7 @@ impl Rougarou {
                 initial_location: geometry.loc,
             });
         }
-        let monitor = self
-            .scroller
-            .monitors
-            .iter()
-            .find(|monitor| monitor.active().windows.contains(&window))?;
+        let monitor = self.monitor_showing(&window)?;
         let workspace = monitor.active();
         if workspace.fullscreen.is_some() {
             return None;
@@ -560,12 +548,7 @@ impl Rougarou {
             .and_then(|override_| override_.size)
             .unwrap_or_else(|| floating_size(window));
         let desired = initial_location.to_f64() + delta;
-        let Some(target) = self.scroller.monitors.iter().position(|monitor| {
-            monitor
-                .space
-                .output_geometry(&monitor.output)
-                .is_some_and(|geometry| geometry.to_f64().contains(pointer))
-        }) else {
+        let Some(target) = self.monitor_index_at(pointer) else {
             return;
         };
         if source != target {
@@ -679,12 +662,7 @@ impl Rougarou {
         grab_offset: Point<f64, Logical>,
         pointer: Point<f64, Logical>,
     ) {
-        let Some(target) = self.scroller.monitors.iter().position(|monitor| {
-            monitor
-                .space
-                .output_geometry(&monitor.output)
-                .is_some_and(|geometry| geometry.to_f64().contains(pointer))
-        }) else {
+        let Some(target) = self.monitor_index_at(pointer) else {
             return;
         };
         if self.scroller.monitors[target].active().fullscreen.is_some() {
@@ -730,12 +708,7 @@ impl Rougarou {
             self.finish_tab_group_drag(window, source, *origin_workspace, pointer);
             return;
         }
-        let Some(target) = self.scroller.monitors.iter().position(|monitor| {
-            monitor
-                .space
-                .output_geometry(&monitor.output)
-                .is_some_and(|geometry| geometry.to_f64().contains(pointer))
-        }) else {
+        let Some(target) = self.monitor_index_at(pointer) else {
             self.restore_tiled_drag(window, source);
             return;
         };
@@ -811,12 +784,7 @@ impl Rougarou {
         origin_workspace: usize,
         pointer: Point<f64, Logical>,
     ) {
-        let target_monitor = self.scroller.monitors.iter().position(|monitor| {
-            monitor
-                .space
-                .output_geometry(&monitor.output)
-                .is_some_and(|geometry| geometry.to_f64().contains(pointer))
-        });
+        let target_monitor = self.monitor_index_at(pointer);
         let Some(target_monitor) = target_monitor else {
             self.restore_tiled_drag(window, source);
             return;

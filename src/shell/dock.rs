@@ -234,7 +234,7 @@ impl Dock<'_> {
 
 #[test]
 fn geometry_and_magnification_match_the_original() {
-    let settings = Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
+    let settings = Settings::read("");
     // 44 px cells; peak 1.45, a 16 px badge hanging out by .45 * 1.45.
     let p = place(&settings, "DP-1", 2, 0.);
     assert_eq!(p.body, [30., 43., 88., 44.]);
@@ -312,7 +312,7 @@ pub fn toggle_pin(pins:&[String], id:&str) -> Vec<String> {
 
 #[test]
 fn context_actions_target_individual_windows_and_keep_unknown_pins() {
-    let settings = Settings::from_values(&toml::from_str("dock.pinned=['unknown','Demo.desktop']").unwrap()).unwrap();
+    let settings = Settings::read("dock.pinned=['unknown','Demo.desktop']");
     let apps = [App::fixture("demo")];
     let windows = [json!({"id":9,"app_id":"demo","minimized":true})];
     let entries = items(&settings,&apps,&windows,"DP-1");

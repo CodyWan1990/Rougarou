@@ -30,6 +30,7 @@ mod completions;
 mod selection;
 mod session;
 mod lock;
+mod listen;
 mod switcher;
 mod notifications;
 mod wallpaper;
@@ -55,7 +56,7 @@ use serde_json::{Value,json};
 use std::{ffi::OsString,io::Write,time::{Duration,Instant}};
 use smithay_client_toolkit::{
     compositor::{CompositorState,Region},output::OutputState,registry::RegistryState,
-    reexports::{calloop::EventLoop,calloop_wayland_source::WaylandSource},
+    reexports::{calloop::{EventLoop,Interest,Mode,PostAction,generic::Generic,ping::make_ping},calloop_wayland_source::WaylandSource},
     seat::{SeatState,pointer::ThemedPointer},
     shell::{WaylandSurface,wlr_layer::{Anchor,KeyboardInteractivity,Layer,LayerShell,LayerSurface}},
     shm::{Shm,slot::SlotPool},
@@ -108,6 +109,8 @@ struct Surface{
     place: Option<(bar::Place, settings::AutoHide, Layer)>,
     region: Option<((u32, u32), bool, bar::Place)>,
     motion: motion::Motion,
+    /// What the last committed picture was: its hash, size and scale.
+    shown: Option<(u64, i32, i32, u64)>,
     pointer: Option<(f64, f64)>,
     hits:Vec<ui::Hit>,
 }
@@ -118,6 +121,9 @@ struct Shell{
     capture: capture::Capture,
     revision: Option<Vec<(std::path::PathBuf, std::time::SystemTime)>>,
     background: wallpaper::Background,
+    /// Listen while a bar shows the volume or the player.
+    sound: Option<listen::Listener>,
+    players: Option<listen::Listener>,
     notifications: Option<notifications::Service>,
     clipboard: selection::Clipboard,
     history: history::History,
@@ -146,7 +152,7 @@ struct Shell{
     /// Where on its output the bar was clicked, while the command bound to that click runs.
     click: Option<(f64, f64)>,
     inhibit: Option<preferences::Manager>,
-    layers:LayerShell,shm:Shm,pool:SlotPool,pointer:Option<ThemedPointer>,keyboard:Option<WlKeyboard>,
+    layers:LayerShell,shm:Shm,pool:SlotPool,backdrop:Option<SlotPool>,pointer:Option<ThemedPointer>,keyboard:Option<WlKeyboard>,
     keys:Option<xkb::State>,surfaces:Vec<Surface>,qh:QueueHandle<Self>,
     control:Control,snapshot:Value,settings:Settings,apps:Vec<App>,
     panel:Option<String>,query:String,selected:usize,clock:String,
@@ -187,6 +193,7 @@ fn run()->Result<()>{
         capture: capture::Capture::new(&globals,&qh),
         pictures: Default::default(), gallery: Default::default(), walls: Default::default(),
         background: wallpaper::Background::default(),
+        sound: None, players: None,
         notifications: notifications::Service::start(settings.daemon),
         clipboard: selection::Clipboard::new(&globals,&qh),
         history: history::History::new(&globals,&qh),
@@ -199,7 +206,7 @@ fn run()->Result<()>{
         thumbs: switcher::Thumbs::new(&globals, &qh),
         recent: vec![],
         center: Default::default(),
-        tray: tray::Tray::start(), tray_at: None, popups: vec![], hover: None,
+        tray: tray::Tray::start()?, tray_at: None, popups: vec![], hover: None,
         light: light::Light::new(&globals,&qh),
         extras: wayland::Extras::new(&globals,&qh),
         target: None,
@@ -208,7 +215,7 @@ fn run()->Result<()>{
         registry:RegistryState::new(&globals),seats:SeatState::new(&globals,&qh),
         outputs:OutputState::new(&globals,&qh),compositor:CompositorState::bind(&globals,&qh)?,
         xdg:smithay_client_toolkit::shell::xdg::XdgShell::bind(&globals, &qh)?,preferences:None,
-        layers:LayerShell::bind(&globals,&qh)?,pool:SlotPool::new(4096,&shm)?,shm,
+        layers:LayerShell::bind(&globals,&qh)?,pool:SlotPool::new(4096,&shm)?,shm,backdrop:None,
         pointer:None,keyboard:None,keys:None,surfaces:vec![],qh,
         control,snapshot:Value::Null,settings,apps:App::all(),panel:None,query:String::new(),
         selected:0,clock:String::new(),menu:None,toasts:vec![],status,logout:false,osd_enabled:true,jobs:vec![],radios:vec![],devices:vec![],
@@ -216,17 +223,25 @@ fn run()->Result<()>{
     let default_wallpaper = settings::asset("rougarou-default-bg.png");
     let mut event_loop=EventLoop::try_new()?;
     WaylandSource::new(conn,queue).insert(event_loop.handle())?;
+    let (ping, pinged) = make_ping()?;
+    let _ = listen::WAKE.set(ping);
+    event_loop.handle().insert_source(pinged, |_, _, _| ()).map_err(|e| e.error)?;
+    // Only to wake up for them. What arrived is read below.
+    for fd in state.control.sources()? {
+        event_loop.handle().insert_source(Generic::new(fd, Interest::READ, Mode::Level), |_, _, _| Ok(PostAction::Continue)).map_err(|e| e.error)?;
+    }
     // The last shell died while the session was locked.
     if std::env::var_os(crate::LOCKED).is_some() { state.begin_lock()?; }
     loop{
-        event_loop.dispatch(Duration::from_millis(60),&mut state)?;
+        let wait = state.patience();
+        event_loop.dispatch(wait,&mut state)?;
         if state.logout { return Ok(()); }
         if let Some(snapshot)=state.control.snapshot()?{
             state.status.visit(&state.snapshot, &snapshot);
             state.snapshot=snapshot;
             state.update_bars();
             state.switcher_update();
-            state.redraw();
+            state.redraw_surfaces();
         }
         for (mut client,line) in state.control.requests(){
             if let Some(request) = line.strip_prefix("dmenu ") {
@@ -270,31 +285,31 @@ fn run()->Result<()>{
         state.poll_launcher();
         state.poll_pictures();
         state.poll_thumbs();
-        if last_sample.elapsed() >= Duration::from_secs(1) {
+        if last_sample.elapsed() >= Duration::from_millis(900) {
             // The graphs take a reading every second, the rest is read every two.
             last_sample = Instant::now();
             state.status.sample(state.settings.monitor, state.panel.as_deref() == Some("system"));
-            if state.panel.as_deref() == Some("system") { state.center_dirty(); }
+            if state.panel.as_deref() == Some("system") { state.panel_dirty(); }
         }
-        if last_probe.elapsed() >= Duration::from_secs(2) {
+        let probe = last_probe.elapsed() >= Duration::from_millis(1900);
+        state.poll_listeners(probe);
+        if probe {
             last_probe = Instant::now();
             let focused = state.snapshot["windows"].as_array().and_then(|w| w.iter().find(|w| w["focused"] == true)).and_then(|w| w["app_id"].as_str()).unwrap_or_default();
             state.center.screen.update(state.settings.shell.screen_time_enabled, focused);
-            if bar::shows(&state.settings,&["volume","brightness"]) { services::Job::refresh(&mut state.jobs); }
+            state.status.levels[Device::Brightness as usize] = services::backlight();
             if bar::shows(&state.settings,&["network","bluetooth"]) { state.refresh_radios(); }
             if let Some(panel) = state.panel.clone().filter(|p| center::tab(p).is_some()) { state.probe_center(&panel); }
             if let Some(panel) = state.panel.as_deref().and_then(devices::Panel::for_panel) {
                 state.request_device(panel, "", None);
             }
-            for (kind, device) in [("media", devices::Panel::Media), ("power_profile", devices::Panel::Power)] {
-                if bar::shows(&state.settings, &[kind]) || kind == "media" && state.lock.is_some() { state.request_device(device, "", None); }
-            }
+            if bar::shows(&state.settings, &["power_profile"]) { state.request_device(devices::Panel::Power, "", None); }
             state.refresh_status();
         }
         state.update_radios();
         state.update_devices();
         state.update_levels();
-        if last_check.elapsed() >= Duration::from_secs(1) {
+        if last_check.elapsed() >= Duration::from_millis(900) {
             last_check = Instant::now();
             if let Ok(next) = settings::revision() && state.revision.as_ref() != Some(&next) {
                 let result = state.message("config-reload");
@@ -305,7 +320,8 @@ fn run()->Result<()>{
         }
         crate::reap_children();
         let path = state.settings.wallpaper.as_deref().unwrap_or(&default_wallpaper);
-        if state.background.update(path,state.settings.animations && state.settings.transition_ms > 0) {
+        let room = state.outputs.outputs().filter_map(|o| state.outputs.info(&o)).map(|info| wallpaper::room(&info)).fold((0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)));
+        if state.background.update(path,room,state.settings.animations && state.settings.transition_ms > 0) {
             for s in &mut state.surfaces { if s.kind == Kind::Background { s.dirty = true; } }
         }
         state.paint()?;
@@ -317,7 +333,42 @@ fn run()->Result<()>{
     }
 }
 
+/// An output's connector, such as `DP-1`.
+fn output_name(outputs: &OutputState, output: &WlOutput) -> String { outputs.info(output).and_then(|i| i.name).unwrap_or_default() }
+
+/// Whether a text cursor that appeared at `since` shows right now.
+fn caret(since: Instant) -> bool { (since.elapsed().as_millis() / 530).is_multiple_of(2) }
+
 impl Shell{
+    fn panel_surface(&self) -> Option<&Surface> { self.surfaces.iter().find(|s| s.kind == Kind::Panel) }
+    fn panel_surface_mut(&mut self) -> Option<&mut Surface> { self.surfaces.iter_mut().find(|s| s.kind == Kind::Panel) }
+
+    /// How long the main loop may sleep. Whatever arrives wakes it; this is for things that happen by themselves.
+    fn patience(&self) -> Duration {
+        // The rest of a command follows right behind its connection.
+        if self.control.waiting() { return Duration::from_millis(3); }
+        let busy = self.panel.is_some() || self.preferences.is_some() || !self.toasts.is_empty() || self.status.osd.is_some()
+            || !self.jobs.is_empty() || !self.radios.is_empty() || !self.devices.is_empty()
+            || self.lock.as_ref().is_some_and(lock::Lock::busy) || self.hover.as_ref().is_some_and(popup::Hover::waiting)
+            || self.background.busy() || self.history.busy() || self.center.feed.working() || self.thumbs.busy() || self.capture.busy();
+        if busy { return Duration::from_millis(60); }
+        // On the full second, for clocks.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        Duration::from_millis(1001 - u64::from(now.subsec_millis()))
+    }
+
+    /// Reads levels and the player again when they changed, or on the `clock` when nothing reports changes.
+    fn poll_listeners(&mut self, clock: bool) {
+        if bar::shows(&self.settings, &["volume", "brightness"]) {
+            let sound = self.sound.get_or_insert_with(listen::Listener::sound);
+            if !self.jobs.iter().any(services::Job::reading) && sound.due(clock) { services::Job::refresh(&mut self.jobs); }
+        }
+        if bar::shows(&self.settings, &["media"]) || self.lock.is_some() {
+            let players = self.players.get_or_insert_with(listen::Listener::players);
+            if !self.devices.iter().any(|job| job.panel == devices::Panel::Media) && players.due(clock) { self.request_device(devices::Panel::Media, "", None); }
+        }
+    }
+
     /// Where a bar or dock goes on an output, and how it behaves there.
     fn place(&self, kind: Kind, output: &WlOutput) -> (bar::Place, settings::AutoHide, Layer) {
         let info = self.outputs.info(output);
@@ -325,7 +376,7 @@ impl Shell{
         let level = |overlay| if overlay { Layer::Overlay } else { Layer::Top };
         if kind == Kind::Dock {
             let cfg = self.settings.docks.get(&name);
-            let windows = self.snapshot["windows"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let windows = ui::windows(&self.snapshot);
             let count = dock::items(&self.settings, &self.apps, windows, &name).len();
             let (w, h) = info.and_then(|i| i.logical_size).unwrap_or_default();
             let room = if cfg.position.vertical() { h } else { w };
@@ -387,13 +438,13 @@ impl Shell{
         if kind==Kind::Panel{layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive)}
         layer.commit();
         self.surfaces.push(Surface{extra,layer,output,kind,size:(0,0),scale:1.,dirty:false,entered:None,hovered:false,hidden:false,
-            place:placed.map(|(place, _)| (place, settings::AutoHide::Off, level)),region:None,motion:Default::default(),pointer:None,scroll:0.,hits:vec![]});
+            place:placed.map(|(place, _)| (place, settings::AutoHide::Off, level)),region:None,shown:None,motion:Default::default(),pointer:None,scroll:0.,hits:vec![]});
     }
     fn desktop(&mut self,output:WlOutput){
         if !self.surfaces.iter().any(|s| s.kind == Kind::Background && s.output == output) {
             self.add(output.clone(),Kind::Background);
         }
-        let name = self.outputs.info(&output).and_then(|i| i.name).unwrap_or_default();
+        let name = output_name(&self.outputs, &output);
         if self.settings.bar && self.settings.bars.get(&name).enabled { self.add(output.clone(),Kind::Bar); }
         if self.settings.dock && self.settings.docks.get(&name).enabled { self.add(output,Kind::Dock); }
         self.update_bars();
@@ -405,15 +456,16 @@ impl Shell{
     fn redraw(&mut self){
         self.redraw_lock();
         if let Some(w) = &mut self.preferences { w.dirty = true; }
-        for s in &mut self.surfaces{if s.kind!=Kind::Background{s.dirty=true}}
+        self.redraw_surfaces();
     }
+    fn redraw_surfaces(&mut self) { for s in &mut self.surfaces { if s.kind != Kind::Background { s.dirty = true; } } }
     /// Brings bars and docks in line with the settings, the open windows and the pointer.
     fn update_bars(&mut self) {
         for i in 0..self.surfaces.len() {
             let s = &self.surfaces[i];
             if !matches!(s.kind, Kind::Bar | Kind::Dock) { continue; }
             let next @ (place, hide, level) = self.place(s.kind, &s.output);
-            let name = self.outputs.info(&s.output).and_then(|info| info.name).unwrap_or_default();
+            let name = output_name(&self.outputs, &s.output);
             let occupied = self.snapshot["outputs"].as_array().and_then(|outputs| outputs.iter().find(|o| o["name"] == name))
                 .and_then(|o| o["occupied"].get(o["active"].as_u64()? as usize)).is_some_and(|v| v == true);
             let s = &mut self.surfaces[i];
@@ -437,7 +489,7 @@ impl Shell{
         let Some((place, hide, _)) = s.place else { return };
         let key = (s.size, s.hidden, place);
         if s.region == Some(key) { return; }
-        let name = self.outputs.info(&s.output).and_then(|i| i.name).unwrap_or_default();
+        let name = output_name(&self.outputs, &s.output);
         let (edge, radii, opacity, blur) = if s.kind == Kind::Panel {
             let r = self.settings.radius(12.);
             let bar = self.settings.bars.get(&name);
@@ -500,7 +552,9 @@ impl Shell{
             let opacity = eased(if framed || switcher || s.kind == Kind::Osd { style::ANIM_NORMAL as f64 } else { 160. });
             // Blur waits until the panel has slid out.
             if framed { self.surfaces[i].hidden = opacity < 1. && !self.center.switching(); }
+            let regions = self.surfaces[i].region;
             self.update_regions(i);
+            let settled = self.surfaces[i].region == regions;
             let displays = if tab.as_deref() == Some("monitor") { self.displays() } else { vec![] };
             let mut motion = std::mem::take(&mut self.surfaces[i].motion);
             motion.begin(if self.settings.animations { 1. / self.settings.animation_speed } else { 0. });
@@ -509,8 +563,10 @@ impl Shell{
             let device = |n: u32| (f64::from(n) * scale).round();
             if device(s.size.0) * device(s.size.1) > 64. * 1024. * 1024. { return Err("invalid surface size".into()); }
             let (w,h)=((device(s.size.0) as i32).max(1),(device(s.size.1) as i32).max(1));
-            let (buffer,data)=self.pool.create_buffer(w,h,w*4,wl_shm::Format::Argb8888)?;
-            let name=self.outputs.info(&s.output).and_then(|i|i.name).unwrap_or_default();
+            // Wallpapers are large and rarely drawn, so their memory goes back at once, or after the last frame of a fade.
+            let pool = if s.kind == Kind::Background { self.backdrop.get_or_insert(SlotPool::new(4096, &self.shm)?) } else { &mut self.pool };
+            let (buffer,data)=pool.create_buffer(w,h,w*4,wl_shm::Format::Argb8888)?;
+            let name=output_name(&self.outputs, &s.output);
             let mut hits=vec![];
             let mut popup = None;
             Canvas::paint(data,w,h,scale,|c| {
@@ -541,7 +597,7 @@ impl Shell{
                     return;
                 }
                 if let Some((place, ..)) = &s.place {
-                    let windows = self.snapshot["windows"].as_array().map(Vec::as_slice).unwrap_or_default();
+                    let windows = ui::windows(&self.snapshot);
                     let away = 1. - motion.ease("reveal", f64::from(u8::from(!s.hidden)), style::ANIM_NORMAL);
                     let (x, y) = match place.anchor {
                         a if a.contains(Anchor::TOP) && !a.contains(Anchor::BOTTOM) => (0., -away),
@@ -571,26 +627,40 @@ impl Shell{
                     }
                     return;
                 }
-                c.transition(opacity,|| ui::draw(c,s.kind,&self.settings,&self.snapshot,&self.apps,self.panel.as_deref(),&self.query,self.selected,self.menu.as_ref().map(|(menu,_)|menu),&self.status,&mut hits));
+                if s.kind != Kind::Panel { return; }
+                c.transition(opacity,|| ui::draw(c,&self.settings,&self.snapshot,&self.apps,self.panel.as_deref(),&self.query,self.selected,self.menu.as_ref().map(|(menu,_)|menu),&self.status,&mut hits));
             });
             let surface=s.layer.wl_surface();
             let popping = popup.as_ref().is_some_and(|p| p.1);
-            if popping || (opacity < 1. && s.kind != Kind::Toast) || motion.moving || (framed && self.session.armed.is_some()) || (switcher && self.switcher.moving()) || (s.kind == Kind::Background && fade) { surface.frame(&self.qh,surface.clone()); }
-            match &s.extra.viewport {
-                Some(viewport) => viewport.set_destination(s.size.0 as i32, s.size.1 as i32),
-                None => surface.set_buffer_scale(scale as i32),
+            let mut shown = None;
+            if matches!(s.kind, Kind::Bar | Kind::Dock) && !motion.moving && let Some(data) = buffer.canvas(pool) {
+                use std::hash::Hasher;
+                let mut hash = std::hash::DefaultHasher::new();
+                hash.write(data);
+                shown = Some((hash.finish(), w, h, scale.to_bits()));
+                // Nothing for the compositor to do when it already shows the same.
+                if settled && s.shown == shown {
+                    let s = &mut self.surfaces[i];
+                    (s.dirty, s.hits) = (false, hits);
+                    motion.end();
+                    s.motion = motion;
+                    continue;
+                }
             }
+            if popping || (opacity < 1. && s.kind != Kind::Toast) || motion.moving || (framed && self.session.armed.is_some()) || (switcher && self.switcher.moving()) || (s.kind == Kind::Background && fade) { surface.frame(&self.qh,surface.clone()); }
             if let Some((cards, _)) = &popup { self.popup_regions(i, cards); }
-            surface.damage_buffer(0,0,w,h);
-            buffer.attach_to(surface)?;
-            s.layer.commit();
+            s.extra.present(surface, s.size, scale, &buffer)?;
+            self.surfaces[i].shown=shown;
             self.surfaces[i].dirty=false;
             self.surfaces[i].hits=hits;
             motion.end();
             self.surfaces[i].motion=motion;
         }
+        if !fade { self.backdrop = None; }
         Ok(())
     }
+    /// Gives back what large, short-lived surfaces needed. Buffers still on screen keep theirs.
+    fn trim_pool(&mut self) { if self.pool.len() > 32 << 20 && let Ok(pool) = SlotPool::new(4096, &self.shm) { self.pool = pool; } }
     fn close(&mut self){
         self.capture.preview = None;
         self.status.browser.clear();
@@ -598,6 +668,7 @@ impl Shell{
         self.panel=None;
         self.redraw();
         self.surfaces.retain(|s|s.kind!=Kind::Panel);
+        self.trim_pool();
         self.clip = Default::default();
         self.session = Default::default();
         self.switcher = Default::default();
@@ -621,7 +692,7 @@ impl Shell{
         self.probe_panel(panel);
         if panel == "clipboard" { self.clip_reset(); }
         if panel=="launcher"{
-            self.apps=App::all();
+            self.apps=App::reload(std::mem::take(&mut self.apps));
             self.status.launcher=launcher::Browser::open(&self.settings,&self.apps);
             if query.starts_with("/wall") {self.status.browser=self.settings.browse("wallpapers");}
         }
@@ -650,7 +721,8 @@ impl Shell{
             self.jobs.remove(i);
             match update {
                 services::Update::Reading(device, level, show) => {
-                    self.status.levels[device as usize] = level;
+                    let old = std::mem::replace(&mut self.status.levels[device as usize], level);
+                    if !show && old == level { continue; }
                     if show {
                         if let Some(level) = level {
                             self.show_osd(device, level);
@@ -798,6 +870,7 @@ impl Shell{
             ["window-switcher"] | ["window-switcher","hold"] => self.switch_windows(words.len() == 2),
             ["config-reload"|"dock-reload"]=>{
                 self.revision = settings::revision().ok();
+                for listener in [&self.sound, &self.players].into_iter().flatten() { listener.refresh(); }
                 let old_daemon = self.settings.daemon;
                 self.settings=match Settings::load(None){Ok(s)=>s,Err(e)=>return format!("error: {e}")};
                 if self.panel.as_deref()==Some("launcher") {

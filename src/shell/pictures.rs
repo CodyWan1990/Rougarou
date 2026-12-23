@@ -61,7 +61,7 @@ impl Pictures {
 impl Shell {
     pub fn poll_pictures(&mut self) {
         // Drawing again also asks again for those there was no room for.
-        if self.pictures.poll() && let Some(s) = self.surfaces.iter_mut().find(|s| s.kind == Kind::Panel) { s.dirty = true; }
+        if self.pictures.poll() && let Some(s) = self.panel_surface_mut() { s.dirty = true; }
     }
 }
 

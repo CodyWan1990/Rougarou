@@ -3,6 +3,7 @@
 mod backend;
 mod clipboard;
 mod config;
+mod dirs;
 mod cursor;
 mod decoration;
 mod drm;
@@ -889,8 +890,16 @@ mod tests {
         });
         assert!(reaped, "an exited child was never reaped");
 
+        let sleeper = children()[0].id();
         terminate_children();
         assert!(children().is_empty());
+        // Ended, and only waiting to be reaped.
+        let ended = (0..200).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            std::fs::read_to_string(format!("/proc/{sleeper}/stat"))
+                .map_or(true, |stat| stat.contains(") Z "))
+        });
+        assert!(ended, "a child outlived the session");
     }
 
     #[test]

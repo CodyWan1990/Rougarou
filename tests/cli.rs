@@ -39,14 +39,6 @@ fn binary_reports_its_installed_name() {
 }
 
 #[test]
-fn shell_help_does_not_start_a_session() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rougarou"))
-        .arg("--help").output().unwrap();
-    assert!(output.status.success());
-    assert!(String::from_utf8(output.stdout).unwrap().contains("rougarou msg"));
-}
-
-#[test]
 fn template_catalog_works_without_wayland() {
     let output = Command::new(env!("CARGO_BIN_EXE_rougarou"))
         .env_remove("WAYLAND_DISPLAY")

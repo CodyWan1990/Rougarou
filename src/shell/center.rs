@@ -581,7 +581,7 @@ impl Shell {
         self.center.reset();
         self.query.clear();
         self.panel = Some(TABS[index].0.into());
-        if let Some(s) = self.surfaces.iter_mut().find(|s| s.kind == Kind::Panel) {
+        if let Some(s) = self.panel_surface_mut() {
             s.hits.clear();
             s.entered = Some(Instant::now());
         }
@@ -620,7 +620,7 @@ impl Shell {
         if matches!(panel, "monitor" | "control-center") { services::Job::refresh(&mut self.jobs); }
     }
 
-    pub fn center_dirty(&mut self) { if let Some(s) = self.surfaces.iter_mut().find(|s| s.kind == Kind::Panel) { s.dirty = true; } }
+    pub fn panel_dirty(&mut self) { if let Some(s) = self.panel_surface_mut() { s.dirty = true; } }
 
     /// Name and mode of every display.
     pub fn displays(&self) -> Vec<(String, String)> {
@@ -665,11 +665,11 @@ impl Shell {
         self.center.second = style::now() as u64;
         dirty |= second != self.center.second && matches!(panel, "media" | "control-center") && self.status.media.as_ref().is_some_and(|t| t.playing);
         if self.center.prompt.is_some() {
-            let on = self.surfaces.iter().find(|s| s.kind == Kind::Panel).and_then(|s| s.entered).is_none_or(|t| (t.elapsed().as_millis() / 530).is_multiple_of(2));
+            let on = self.panel_surface().and_then(|s| s.entered).is_none_or(caret);
             dirty |= self.center.cursor != on;
             self.center.cursor = on;
         }
-        if dirty { self.center_dirty(); }
+        if dirty { self.panel_dirty(); }
     }
 
     /// Sets what a slider controls, from 0 to 1.
@@ -700,10 +700,10 @@ impl Shell {
 
     fn drag_to(&mut self, x: f64) {
         let Some(key) = self.center.drag.as_ref().map(|d| d.key) else { return };
-        let track = self.surfaces.iter().find(|s| s.kind == Kind::Panel).and_then(|s| s.hits.iter().find(|h| matches!(h.action, Action::Center(Act::Slide(k)) if k == key)));
+        let track = self.panel_surface().and_then(|s| s.hits.iter().find(|h| matches!(h.action, Action::Center(Act::Slide(k)) if k == key)));
         let Some([left, _, width, _]) = track.map(Hit::rect) else { return };
         if let Some(d) = &mut self.center.drag { d.value = (((x - left) / width.max(1.)).clamp(0., 1.) * 100.).round() / 100.; }
-        self.center_dirty();
+        self.panel_dirty();
     }
 
     /// Pointer events on the panel.
@@ -740,7 +740,7 @@ impl Shell {
                         self.center.scroll = (self.center.scroll + pixels).clamp(0., self.center.limit.get());
                     }
                 }
-                self.center_dirty();
+                self.panel_dirty();
             }
             Event::Press { button: button @ (0x110 | 0x111), serial, .. } => {
                 let action = target.map(|i| s.hits[i].action.clone());
@@ -798,7 +798,7 @@ impl Shell {
             let least = self.settings.minimum_brightness;
             if let Some(l) = &mut self.status.levels[2] { l.percent = ((least + d.value * (1. - least)) * 100.).round() as i32; }
         }
-        self.center_dirty();
+        self.panel_dirty();
     }
 
     fn center_menu(&mut self, menu: Menu, surface: &wayland_client::protocol::wl_surface::WlSurface, at: (f64, f64)) {
@@ -876,9 +876,9 @@ impl Shell {
                 _ if !text.is_empty() && !text.chars().any(char::is_control) && self.query.len() < 256 => self.query.push_str(&text),
                 _ => (),
             }
-            return self.center_dirty();
+            return self.panel_dirty();
         }
-        let count = self.surfaces.iter().find(|s| s.kind == Kind::Panel).map_or(0, |s| s.hits.len());
+        let count = self.panel_surface().map_or(0, |s| s.hits.len());
         let panel = self.panel.clone().unwrap_or_default();
         let held = |name| self.keys.as_ref().is_some_and(|k| k.mod_name_is_active(name, xkb::STATE_MODS_EFFECTIVE));
         let step = |focus: Option<usize>, back: bool| (count > 0).then(|| match focus { None => if back { count - 1 } else { 0 }, Some(i) => (i + if back { count - 1 } else { 1 }) % count });
@@ -892,7 +892,7 @@ impl Shell {
             K::Tab | K::Down | K::Right => self.center.focus = step(self.center.focus, false),
             K::ISO_Left_Tab | K::Up | K::Left => self.center.focus = step(self.center.focus, true),
             K::Return | K::KP_Enter | K::space => {
-                let hit = self.surfaces.iter().find(|s| s.kind == Kind::Panel).and_then(|s| Some((s.layer.wl_surface().clone(), s.hits.get(self.center.focus?)?)));
+                let hit = self.panel_surface().and_then(|s| Some((s.layer.wl_surface().clone(), s.hits.get(self.center.focus?)?)));
                 let Some((surface, hit)) = hit else { return };
                 let ([x, y, w, h], action) = (hit.rect(), hit.action.clone());
                 match action {
@@ -902,6 +902,6 @@ impl Shell {
             }
             _ => return,
         }
-        self.center_dirty();
+        self.panel_dirty();
     }
 }

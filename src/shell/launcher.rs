@@ -85,7 +85,7 @@ pub fn results(query: &str, apps: &[App], state: &Value, status: &Status) -> Vec
     match provider {
         "/session" => return browser.session.iter().enumerate().filter(|(_,e)|e.words().contains(arg)).map(|(i,e)|(e.label().into(),Action::Session(i))).collect(),
         "/win" => {
-            let mut found:Vec<_>=state["windows"].as_array().into_iter().flatten()
+            let mut found:Vec<_>=ui::windows(state).iter()
                 .map(|w|(ui::window_name(w),w["app_id"].as_str().unwrap_or_default(),w["id"].as_u64().unwrap_or_default()))
                 .filter(|(name,app,_)|score(&format!("{name} {app}"),arg).is_some()).collect();
             found.sort_by_key(|w|w.0.to_lowercase());
@@ -349,7 +349,7 @@ impl Shell {
     pub fn poll_launcher(&mut self) {
         if !matches!(self.panel.as_deref(),Some("launcher"|"dmenu"|"wallpapers")) {return;}
         let Some(s)=self.surfaces.iter_mut().find(|s|s.kind==Kind::Panel) else {return};
-        let on=s.entered.is_some_and(|t|t.elapsed().as_millis()/530%2==0);
+        let on=s.entered.is_none_or(caret);
         if self.status.launcher.cursor!=on {self.status.launcher.cursor=on;s.dirty=true;}
     }
 
@@ -563,7 +563,7 @@ impl View<'_> {
         let soft=if chosen || hot {style::alpha(ink,0.7)} else {settings.role("on_surface_variant")};
         let app=match action {
             Action::Launch(i)=>self.apps.get(*i),
-            Action::Window(id)=>self.state["windows"].as_array().into_iter().flatten().find(|w|w["id"].as_u64()==Some(*id))
+            Action::Window(id)=>ui::windows(&self.state).iter().find(|w|w["id"].as_u64()==Some(*id))
                 .and_then(|w|App::find(self.apps,w["app_id"].as_str()?)).and_then(|i|self.apps.get(i)),
             _=>None,
         };
@@ -607,7 +607,7 @@ impl View<'_> {
         let title=c.line(v.font(FONT_BODY,600),label,Some(right-lead));
         let below=if settings.launcher.compact || self.menu.is_some() {String::new()} else {match action {
             Action::Launch(_)=>app.map_or(String::new(),|a|a.subtitle.clone()),
-            Action::Window(id)=>self.state["windows"].as_array().into_iter().flatten().find(|w|w["id"].as_u64()==Some(*id)).and_then(|w|w["app_id"].as_str()).unwrap_or_default().into(),
+            Action::Window(id)=>ui::windows(&self.state).iter().find(|w|w["id"].as_u64()==Some(*id)).and_then(|w|w["app_id"].as_str()).unwrap_or_default().into(),
             Action::PickProvider(prefix)=>prefix.trim().into(),
             Action::Session(i)=>browser.session.get(*i).map_or("",|e|if e.action=="command" {"Run configured command"} else {"Run session action"}).into(),
             Action::Open(id) if center::tab(id).is_some()=>"Control Center".into(),
@@ -624,8 +624,7 @@ impl View<'_> {
 
 #[test]
 fn usage_keeps_other_providers_and_rejects_damaged_history() {
-    let dir=std::env::temp_dir().join(format!("rougarou-launch-{}",std::process::id()));
-    std::fs::create_dir(&dir).unwrap();
+    let dir=crate::dirs::Tree::new("launch");
     let apps=[App::fixture("Alpha"),App::fixture("Beta")];
     record_in(&dir,"Wallpaper","/test/image.png").unwrap();
     for index in [1,1,0] {record_in(&dir,"Applications",&apps[index].path).unwrap();}
@@ -650,9 +649,6 @@ fn usage_keeps_other_providers_and_rejects_damaged_history() {
     assert!(record_in(&dir,"Applications","Alpha").is_err());
     assert_eq!(std::fs::read(&counts).unwrap(),before);
     assert_eq!(std::fs::read_to_string(&recent).unwrap(),"broken");
-    std::fs::remove_file(counts).unwrap();
-    std::fs::remove_file(recent).unwrap();
-    std::fs::remove_dir(dir).unwrap();
 }
 
 #[test]
@@ -663,7 +659,7 @@ fn views_respect_categories_pins_and_disabled_tracking() {
     assert_eq!(apps[0].category,Some(0));
     assert_eq!(apps[1].category,Some(6));
     let mut status=Status::default();
-    let mut settings=Settings::from_values(&toml::from_str("[shell.launcher]\ntrack_usage=false\ndefault_view='recent'\npinned=['Beta.desktop']").unwrap()).unwrap();
+    let mut settings=Settings::read("[shell.launcher]\ntrack_usage=false\ndefault_view='recent'\npinned=['Beta.desktop']");
     status.launcher=Browser::open(&settings,&apps);
     assert_eq!(status.launcher.view,"all");
     assert!(!status.launcher.sort);
@@ -687,7 +683,7 @@ fn toolbar_category_and_provider_targets_fit_full_and_simple_launchers() {
         app.subtitle="Example application".into();
         app
     }).collect();
-    let mut settings=Settings::from_values(&toml::from_str("theme.builtin='Tokyo-Night'").unwrap()).unwrap();
+    let mut settings=Settings::read("theme.builtin='Tokyo-Night'");
     let mut status=Status::default();
     status.launcher.view="categories".into();
     status.launcher.pins=vec![1,2];
@@ -711,7 +707,7 @@ fn toolbar_category_and_provider_targets_fit_full_and_simple_launchers() {
 #[test]
 fn a_new_selection_scrolls_into_view_and_the_wheel_leaves_it_alone() {
     let apps:Vec<_>=(0..60).map(|i|App::fixture(&format!("App {i:02}"))).collect();
-    let settings=Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
+    let settings=Settings::read("");
     let status=Status::default();
     let visible=|selected| {
         let mut hits=vec![];

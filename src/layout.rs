@@ -1,4 +1,4 @@
-use std::{collections::HashMap, env, fs, path::PathBuf, time::Duration};
+use std::{collections::HashMap, fs, path::PathBuf, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
@@ -1691,9 +1691,7 @@ fn start_motion(
 }
 
 fn scratchpad_state_path() -> Option<PathBuf> {
-    env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+    crate::dirs::base(&["XDG_STATE_HOME"], ".local/state")
         .map(|root| root.join("rougarou/scratchpads.json"))
 }
 
@@ -3231,6 +3229,14 @@ impl Rougarou {
         .collect()
     }
 
+    /// Every window an output draws or previews.
+    fn windows_on(&self, output: &Output) -> impl Iterator<Item = Window> {
+        self.space_for_output(output)
+            .into_iter()
+            .flat_map(|space| space.elements().cloned())
+            .chain(self.overview_inactive_windows(output))
+    }
+
     fn overview_inactive_windows(&self, output: &Output) -> Vec<Window> {
         if !self.overview_visible() {
             return Vec::new();
@@ -3680,12 +3686,7 @@ impl Rougarou {
                     clients.push(client);
                 }
             };
-        if let Some(space) = self.space_for_output(output) {
-            for window in space.elements() {
-                window.with_surfaces(&mut collect);
-            }
-        }
-        for window in self.overview_inactive_windows(output) {
+        for window in self.windows_on(output) {
             window.with_surfaces(&mut collect);
         }
         let layers = layer_map_for_output(output);
@@ -3743,13 +3744,7 @@ impl Rougarou {
                     clients.push(client);
                 }
             };
-        if let Some(space) = self.space_for_output(output) {
-            for window in space.elements() {
-                window.send_frame(output, time, throttle, surface_primary_scanout_output);
-                window.with_surfaces(&mut unblock_fifo);
-            }
-        }
-        for window in self.overview_inactive_windows(output) {
+        for window in self.windows_on(output) {
             window.send_frame(output, time, throttle, surface_primary_scanout_output);
             window.with_surfaces(&mut unblock_fifo);
         }
@@ -3774,63 +3769,27 @@ impl Rougarou {
         states: &RenderElementStates,
     ) -> OutputPresentationFeedback {
         let mut feedback = OutputPresentationFeedback::new(output);
-        if let Some(space) = self.space_for_output(output) {
-            for window in space.elements() {
-                window.with_surfaces(|surface, data| {
-                    update_surface_primary_scanout_output(
-                        surface,
-                        output,
-                        data,
-                        None,
-                        states,
-                        default_primary_scanout_output_compare,
-                    );
-                    refresh_fractional_scale(surface, data);
-                });
-                window.take_presentation_feedback(
-                    &mut feedback,
-                    surface_primary_scanout_output,
-                    |surface, _| {
-                        surface_presentation_feedback_flags_from_states(surface, None, states)
-                    },
-                );
-            }
-        }
-        for window in self.overview_inactive_windows(output) {
-            window.with_surfaces(|surface, data| {
-                update_surface_primary_scanout_output(
-                    surface,
-                    output,
-                    data,
-                    None,
-                    states,
-                    default_primary_scanout_output_compare,
-                );
-                refresh_fractional_scale(surface, data);
-            });
-            window.take_presentation_feedback(
-                &mut feedback,
-                surface_primary_scanout_output,
-                |surface, _| surface_presentation_feedback_flags_from_states(surface, None, states),
+        let update = |surface: &WlSurface, data: &smithay::wayland::compositor::SurfaceData| {
+            update_surface_primary_scanout_output(
+                surface,
+                output,
+                data,
+                None,
+                states,
+                default_primary_scanout_output_compare,
             );
+            refresh_fractional_scale(surface, data);
+        };
+        let flags = |surface: &WlSurface, _: &smithay::wayland::compositor::SurfaceData| {
+            surface_presentation_feedback_flags_from_states(surface, None, states)
+        };
+        for window in self.windows_on(output) {
+            window.with_surfaces(update);
+            window.take_presentation_feedback(&mut feedback, surface_primary_scanout_output, flags);
         }
         for layer in layer_map_for_output(output).layers() {
-            layer.with_surfaces(|surface, data| {
-                update_surface_primary_scanout_output(
-                    surface,
-                    output,
-                    data,
-                    None,
-                    states,
-                    default_primary_scanout_output_compare,
-                );
-                refresh_fractional_scale(surface, data);
-            });
-            layer.take_presentation_feedback(
-                &mut feedback,
-                surface_primary_scanout_output,
-                |surface, _| surface_presentation_feedback_flags_from_states(surface, None, states),
-            );
+            layer.with_surfaces(update);
+            layer.take_presentation_feedback(&mut feedback, surface_primary_scanout_output, flags);
         }
         // A window dragged to another monitor leaves this space, so the loops
         // above never see it again and it keeps naming this output as its
@@ -4081,13 +4040,26 @@ impl Rougarou {
             })
     }
 
-    fn monitor_at(&self, position: Point<f64, Logical>) -> Option<&Scroller> {
-        self.scroller.monitors.iter().find(|monitor| {
+    fn monitor_index_at(&self, position: Point<f64, Logical>) -> Option<usize> {
+        self.scroller.monitors.iter().position(|monitor| {
             monitor
                 .space
                 .output_geometry(&monitor.output)
                 .is_some_and(|geometry| geometry.to_f64().contains(position))
         })
+    }
+
+    fn monitor_at(&self, position: Point<f64, Logical>) -> Option<&Scroller> {
+        self.monitor_index_at(position)
+            .map(|index| &self.scroller.monitors[index])
+    }
+
+    /// The monitor whose active workspace holds `window`.
+    fn monitor_showing(&self, window: &Window) -> Option<&Scroller> {
+        self.scroller
+            .monitors
+            .iter()
+            .find(|monitor| monitor.active().windows.contains(window))
     }
 
     pub fn relayout(&mut self, reveal_focus: bool) {

@@ -215,7 +215,7 @@ impl Shell {
 
 #[test]
 fn entries_columns_and_shortcuts_match_the_original() {
-    let read = |toml: &str| Settings::from_values(&toml::from_str(toml).unwrap()).unwrap();
+    let read = |toml: &str| Settings::read(toml);
     let settings = read("");
     assert_eq!(entries(&settings).iter().map(|e| e.label()).collect::<Vec<_>>(), ["Lock", "Log Out", "Lock & Suspend", "Reboot", "Shut Down"]);
     assert_eq!(size(&settings), (836., 140.));

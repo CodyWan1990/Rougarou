@@ -144,6 +144,7 @@ fn complete(mime: &str, data: &[u8]) -> bool {
 }
 
 impl History {
+    pub fn busy(&self) -> bool { self.reading.is_some() || self.orphaned.is_some() }
     pub fn new(globals: &wayland_client::globals::GlobalList, qh: &QueueHandle<Shell>) -> Self {
         Self { manager: globals.bind(qh, 1..=1, ()).ok(), device: None, offers: vec![], current: None, reading: None, live: None,
             orphaned: None, store: Store::new(256 * MIB) }

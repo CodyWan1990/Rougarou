@@ -50,16 +50,10 @@ fn command(words: &[&str]) -> Option<Command> {
     Some(cmd)
 }
 
-fn read_level(device: Device, output: &str) -> Option<Level> {
-    let (value, muted) = match device {
-        Device::Brightness => (output.trim().split(',').nth(3)?.strip_suffix('%')?.parse::<i32>().ok()?, false),
-        _ => {
-            let volume = output.strip_prefix("Volume:")?.split_whitespace().next()?.parse::<f64>().ok()?;
-            if !volume.is_finite() || volume < 0. { return None; }
-            ((volume * 100.).round() as i32, output.contains("[MUTED]"))
-        }
-    };
-    Some(Level { percent: value.clamp(0, 100), muted })
+fn read_level(output: &str) -> Option<Level> {
+    let volume = output.strip_prefix("Volume:")?.split_whitespace().next()?.parse::<f64>().ok()?;
+    if !volume.is_finite() || volume < 0. { return None; }
+    Some(Level { percent: ((volume * 100.).round() as i32).clamp(0, 100), muted: output.contains("[MUTED]") })
 }
 
 pub struct Job {
@@ -75,32 +69,33 @@ pub enum Update {
     Failed(Device),
 }
 
+/// The screen's own backlight, in percent.
+pub fn backlight() -> Option<Level> {
+    let mut found: Vec<_> = std::fs::read_dir("/sys/class/backlight").ok()?.flatten().map(|e| e.path()).collect();
+    found.sort();
+    let read = |name: &str| std::fs::read_to_string(found.first()?.join(name)).ok()?.trim().parse::<f64>().ok();
+    let most = read("max_brightness").filter(|n| *n > 0.)?;
+    Some(Level { percent: (read("brightness")? * 100. / most).round().clamp(0., 100.) as i32, muted: false })
+}
+
 impl Job {
+    /// Whether it only reads a level, rather than changing it.
+    pub fn reading(&self) -> bool { self.reading }
+
     fn new(child: Child, device: Device, reading: bool, show: bool) -> Self {
         Self { child, started: Instant::now(), device, reading, show }
     }
 
     fn probe(device: Device, show: bool) -> std::io::Result<Self> {
-        let mut cmd = match device {
-            Device::Brightness => {
-                let mut cmd = Command::new("brightnessctl");
-                cmd.args(["-m", "info"]);
-                cmd
-            }
-            _ => {
-                let mut cmd = Command::new("wpctl");
-                let target = if device == Device::Microphone { "@DEFAULT_AUDIO_SOURCE@" } else { "@DEFAULT_AUDIO_SINK@" };
-                cmd.args(["get-volume", target]);
-                cmd
-            }
-        };
+        let mut cmd = Command::new("wpctl");
+        cmd.args(["get-volume", if device == Device::Microphone { "@DEFAULT_AUDIO_SOURCE@" } else { "@DEFAULT_AUDIO_SINK@" }]);
         let child = cmd.env("LC_ALL", "C").stdin(Stdio::null())
             .stderr(Stdio::null()).stdout(Stdio::piped()).spawn()?;
         Ok(Self::new(child, device, true, show))
     }
 
     pub fn refresh(jobs: &mut Vec<Self>) {
-        for device in Device::ALL {
+        for device in [Device::Speakers, Device::Microphone] {
             if !jobs.iter().any(|job| job.device == device)
                 && let Ok(job) = Self::probe(device, false)
             {
@@ -121,6 +116,7 @@ impl Job {
         };
         if !self.reading {
             if !success { return Some(Update::Failed(self.device)); }
+            if self.device == Device::Brightness { return Some(Update::Reading(self.device, backlight(), true)); }
             match Self::probe(self.device, true) {
                 Ok(next) => { *self = next; return None; }
                 Err(_) => return Some(Update::Reading(self.device, None, true)),
@@ -129,7 +125,7 @@ impl Job {
         let mut text = String::new();
         let level = if success {
             self.child.stdout.take().and_then(|out| out.take(4096).read_to_string(&mut text).ok())
-                .and_then(|_| read_level(self.device, &text))
+                .and_then(|_| read_level(&text))
         } else { None };
         Some(Update::Reading(self.device, level, self.show))
     }
@@ -177,11 +173,10 @@ pub fn display_level(name: &str, input: &str) -> Option<(Device, Level)> {
 
 #[test]
 fn parses_readings_and_display_only_values() {
-    let muted = read_level(Device::Speakers, "Volume: 0.67 [MUTED]\n").unwrap();
+    let muted = read_level("Volume: 0.67 [MUTED]\n").unwrap();
     assert!(muted.muted);
     assert_eq!(muted.percent, 67);
-    assert_eq!(read_level(Device::Brightness, "intel_backlight,backlight,500,50%,1000").unwrap().percent, 50);
-    assert!(read_level(Device::Microphone, "Volume: NaN").is_none());
+    assert!(read_level("Volume: NaN").is_none());
     assert_eq!(display_level("mic-volume-osd", "0.62").unwrap().1.percent, 62);
     assert!(command(&["volume-osd", "35"]).is_none());
     assert!(display_level("brightness-osd", "bad").is_none());

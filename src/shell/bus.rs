@@ -1,5 +1,5 @@
 //! sd-bus bindings shared by the services the shell offers and talks to.
-use std::{ffi::{CStr, c_char, c_int, c_void}, ptr};
+use std::{ffi::{CStr, c_char, c_int, c_void}, os::fd::{AsRawFd, FromRawFd, OwnedFd}, ptr, sync::{Arc, mpsc}};
 
 pub type Ptr = *mut c_void;
 pub type Str = *const c_char;
@@ -15,6 +15,8 @@ unsafe extern "C" {
     fn sd_bus_message_peek_type(msg: Ptr, kind: *mut c_char, contents: *mut Str) -> c_int;
     pub fn sd_bus_request_name(bus: Ptr, name: Str, flags: u64) -> c_int;
     pub fn sd_bus_process(bus: Ptr, msg: *mut Ptr) -> c_int;
+    fn sd_bus_get_fd(bus: Ptr) -> c_int;
+    fn sd_bus_get_events(bus: Ptr) -> c_int;
     pub fn sd_bus_wait(bus: Ptr, timeout: u64) -> c_int;
     pub fn sd_bus_set_method_call_timeout(bus: Ptr, usec: u64) -> c_int;
     pub fn sd_bus_message_get_path(msg: Ptr) -> Str;
@@ -52,6 +54,43 @@ impl Bus {
 }
 impl Drop for Bus {
     fn drop(&mut self) { unsafe { sd_bus_flush_close_unref(self.0); } }
+}
+
+/// A channel to a thread that serves a bus: a message interrupts its waiting.
+pub struct Outbox<T> { tx: mpsc::Sender<T>, bell: Arc<OwnedFd> }
+pub struct Inbox<T> { rx: mpsc::Receiver<T>, bell: Arc<OwnedFd> }
+
+pub fn channel<T>() -> std::io::Result<(Outbox<T>, Inbox<T>)> {
+    // SAFETY: a new descriptor that nothing else owns.
+    let bell = unsafe { match libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) { -1 => return Err(std::io::Error::last_os_error()), fd => Arc::new(OwnedFd::from_raw_fd(fd)) } };
+    let (tx, rx) = mpsc::channel();
+    Ok((Outbox { tx, bell: bell.clone() }, Inbox { rx, bell }))
+}
+
+impl<T> Outbox<T> {
+    pub fn send(&self, message: T) { if self.tx.send(message).is_ok() { self.ring(); } }
+    fn ring(&self) { let one = 1u64; unsafe { libc::write(self.bell.as_raw_fd(), (&raw const one).cast(), 8); } }
+}
+// The thread notices that nobody is left.
+impl<T> Drop for Outbox<T> { fn drop(&mut self) { self.tx = mpsc::channel().0; self.ring(); } }
+
+impl<T> Inbox<T> {
+    pub fn try_recv(&self) -> Result<T, mpsc::TryRecvError> { self.rx.try_recv() }
+
+    /// Waits for a message or for something on the bus.
+    pub fn wait(&self, bus: &Bus) -> bool {
+        // SAFETY: both descriptors stay open for the length of the call.
+        unsafe {
+            let events = sd_bus_get_events(bus.0);
+            if events < 0 { return false; }
+            let mut fds = [libc::pollfd { fd: sd_bus_get_fd(bus.0), events: events as i16, revents: 0 }, libc::pollfd { fd: self.bell.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
+            // Now and then anyway, for calls nobody answers.
+            if libc::poll(fds.as_mut_ptr(), 2, 1000) < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted { return false; }
+            let mut count = 0u64;
+            libc::read(self.bell.as_raw_fd(), (&raw mut count).cast(), 8);
+        }
+        true
+    }
 }
 
 pub struct Message(pub Ptr);

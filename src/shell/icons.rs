@@ -1,21 +1,11 @@
-use super::draw::Icon;
+use super::draw::{Icon, g_free, g_object_unref};
+use crate::dirs::data as data_dirs;
 use std::{
     cell::RefCell,
     env,
     ffi::{CStr, c_char},
     path::{Path, PathBuf},
 };
-
-fn data_dirs() -> Vec<PathBuf> {
-    let home = env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| env::home_dir().map(|p| p.join(".local/share")));
-    let dirs = env::var_os("XDG_DATA_DIRS")
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    home.into_iter().chain(env::split_paths(&dirs).filter(|p| p.is_absolute())).collect()
-}
 
 type Ptr = *mut std::ffi::c_void;
 
@@ -29,8 +19,6 @@ unsafe extern "C" {
     fn g_settings_schema_unref(schema: Ptr);
     fn g_settings_new(id: *const c_char) -> Ptr;
     fn g_settings_get_string(settings: Ptr, key: *const c_char) -> *mut c_char;
-    fn g_object_unref(o: Ptr);
-    fn g_free(data: Ptr);
 }
 
 /// The icon theme of the desktop's own settings.
@@ -128,12 +116,20 @@ fn find(name: &str, themes: &[Dirs], pixmaps: &[PathBuf]) -> Option<PathBuf> {
     pixmaps.iter().find_map(|dir| file(dir, "svg").or_else(|| file(dir, "png")))
 }
 
+fn bases() -> Vec<PathBuf> {
+    let mut bases: Vec<_> = data_dirs().iter().map(|d| d.join("icons")).collect();
+    if let Some(home) = env::home_dir() { bases.insert(1.min(bases.len()), home.join(".icons")); }
+    bases
+}
+
+/// The icon theme in use.
+pub fn theme() -> String { active(&bases()) }
+
 pub fn load(name: &str, id: &str) -> Option<Icon> {
     thread_local! { static PLAN: RefCell<Option<(String, Vec<Dirs>, Vec<PathBuf>)>> = const { RefCell::new(None) }; }
     PLAN.with_borrow_mut(|kept| {
         // shortcut: icons already loaded keep the old theme until the application list is read again, watch the setting if that bothers anyone
-        let mut bases: Vec<_> = data_dirs().iter().map(|d| d.join("icons")).collect();
-        if let Some(home) = env::home_dir() { bases.insert(1.min(bases.len()), home.join(".icons")); }
+        let bases = bases();
         let theme = active(&bases);
         if kept.as_ref().is_none_or(|(old, ..)| *old != theme) {
             let themes = plan(&theme, &bases);
@@ -153,18 +149,17 @@ mod tests {
 
     #[test]
     fn themes_come_before_their_parents_and_drawings_before_pictures() {
-        let base = env::temp_dir().join(format!("rougarou-icons-{}", std::process::id()));
+        let base = crate::dirs::Tree::new("icons");
         let put = |path: &str, text: &str| { let path = base.join(path); std::fs::create_dir_all(path.parent().unwrap()).unwrap(); std::fs::write(path, text).unwrap(); };
         put("mine/index.theme", "[Icon Theme]\nInherits=other,mine\nDirectories=32/apps,96/apps,../../out\n[32/apps]\nSize=32\n[96/apps]\nSize=96\n");
         put("other/index.theme", "[Icon Theme]\nDirectories=apps\n[apps]\nSize=48\nType=Scalable\n");
         for file in ["mine/32/apps/a.png", "mine/96/apps/a.png", "other/apps/a.svg", "other/apps/b.svg", "hicolor/48x48/apps/b.svg", "hicolor/48x48/apps/c.png"] { put(file, ""); }
-        let themes = plan("mine", std::slice::from_ref(&base));
+        let themes = plan("mine", &[base.to_path_buf()]);
         let found = |name| find(name, &themes, &[]).map(|p| p.strip_prefix(&base).unwrap().to_str().unwrap().to_owned());
         assert_eq!(found("a").as_deref(), Some("mine/96/apps/a.png"));
         assert_eq!(found("b").as_deref(), Some("other/apps/b.svg"));
         assert_eq!(found("c").as_deref(), Some("hicolor/48x48/apps/c.png"));
         assert_eq!(found("d"), None);
-        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

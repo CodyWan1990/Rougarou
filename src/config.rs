@@ -1538,21 +1538,9 @@ pub(crate) fn defaults() -> Config {
 }
 
 fn config_path() -> io::Result<PathBuf> {
-    if let Some(path) = env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
-        && path.is_absolute()
-    {
-        return Ok(path.join("rougarou/config.toml"));
-    }
-
-    env::var_os("HOME")
-        .map(PathBuf::from)
-        .map(|path| path.join(".config/rougarou/config.toml"))
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                "neither XDG_CONFIG_HOME nor HOME is set",
-            )
-        })
+    crate::dirs::base(&["XDG_CONFIG_HOME"], ".config")
+        .map(|path| path.join("rougarou/config.toml"))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home directory"))
 }
 
 fn create_default(path: &Path) -> io::Result<()> {
@@ -2192,6 +2180,7 @@ vrr = "automatic"
 
 #[cfg(test)]
 mod tests {
+    use crate::dirs::Tree;
     use super::*;
 
     /// Drops one TOML section, header and all, up to the next section header.
@@ -3063,45 +3052,9 @@ swap_right = ["Super+Shift+l"]
         );
     }
 
-    /// A scratch config tree with `config.toml` and a `config.d/` beside it.
-    /// A temporary directory that removes itself.
-    ///
-    /// Through `Drop`, so it goes even when the test panics. The seven
-    /// `remove_dir_all` calls this replaces were all the last statement of a
-    /// test, which is exactly where a failure never reaches them - so every
-    /// failing run used to leave a `/tmp/rougarou-*` behind.
-    struct Tree(PathBuf);
-
-    impl Drop for Tree {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    impl std::ops::Deref for Tree {
-        type Target = Path;
-        fn deref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl AsRef<Path> for Tree {
-        fn as_ref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    fn temp_dir(label: &str) -> Tree {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        Tree(env::temp_dir().join(format!("rougarou-{label}-{}-{nonce}", std::process::id())))
-    }
-
-    /// [`temp_dir`], already holding a `config.toml` and an empty `config.d/`.
+    /// A [`Tree`] already holding a `config.toml` and an empty `config.d/`.
     fn config_tree(label: &str) -> Tree {
-        let root = temp_dir(label);
+        let root = Tree::new(label);
         fs::create_dir_all(root.join(OVERLAY_DIR)).unwrap();
         fs::write(root.join("config.toml"), EXAMPLE_CONFIG).unwrap();
         root
@@ -3251,7 +3204,7 @@ swap_right = ["Super+Shift+l"]
     /// that the README calls it out.
     #[test]
     fn a_nested_table_takes_over_its_whole_parent_section() {
-        let root = temp_dir("overlay-nested");
+        let root = Tree::new("overlay-nested");
         fs::create_dir_all(root.join(OVERLAY_DIR)).unwrap();
         fs::write(
             root.join("config.toml"),
@@ -3445,7 +3398,7 @@ swap_right = ["Super+Shift+l"]
 
     #[test]
     fn creates_default_without_overwriting() {
-        let root = temp_dir("config-test");
+        let root = Tree::new("config-test");
         let path = root.join("rougarou/config.toml");
 
         create_default(&path).unwrap();
@@ -3458,7 +3411,7 @@ swap_right = ["Super+Shift+l"]
 
     #[test]
     fn reloads_only_changed_valid_config() {
-        let root = temp_dir("reload-test");
+        let root = Tree::new("reload-test");
         let path = root.join("config.toml");
         fs::create_dir_all(&root).unwrap();
         let with_monitors = format!("{EXAMPLE_CONFIG}{MONITORS}");

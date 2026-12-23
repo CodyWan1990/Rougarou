@@ -44,6 +44,7 @@ pub struct Capture {
 }
 
 impl Capture {
+    pub fn busy(&self) -> bool { self.request.is_some() || self.saving.is_some() }
     pub fn new(globals: &GlobalList,qh:&QueueHandle<Shell>) -> Self {
         Self {
             managers: globals.bind(qh,1..=1,()).ok().zip(globals.bind(qh,1..=1,()).ok()),

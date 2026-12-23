@@ -361,6 +361,7 @@ fn read(kind: Kind) -> Update {
 }
 
 impl Feed {
+    pub fn working(&self) -> bool { self.busy > 0 || !self.reading.is_empty() }
     pub fn loading(&self, kind: Kind) -> bool { self.reading.contains(&kind) }
 
     pub fn request(&mut self, kind: Kind) {
@@ -468,8 +469,8 @@ fn audio_and_bluetooth_documents_parse() {
 
 #[test]
 fn forecasts_use_the_configured_unit_and_clock() {
-    let metric = Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
-    let us = Settings::from_values(&toml::from_str("weather.unit='imperial'\nlocation.address='Oslo'").unwrap()).unwrap();
+    let metric = Settings::read("");
+    let us = Settings::read("weather.unit='imperial'\nlocation.address='Oslo'");
     let w = Weather { place: "Oslo".into(), doc: serde_json::json!({"current":{"temperature_2m":-4.6,"weather_code":71,"is_day":1}}) };
     assert_eq!(w.now(&metric), ("weather-cloud-snow", "-5°C".into()));
     assert_eq!(w.now(&us).1, "24°F");

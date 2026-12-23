@@ -332,7 +332,7 @@ impl Shell {
 
     /// Opens a list under the control that was pressed.
     fn walls_menu(&mut self, act: &Act, rows: Vec<popup::Row>) {
-        let Some(s) = self.surfaces.iter().find(|s| s.kind == Kind::Panel) else { return };
+        let Some(s) = self.panel_surface() else { return };
         // The palettes also belong to the "Presets" button, but the list hangs from the wider control.
         let Some(rect) = s.hits.iter().filter(|h| matches!(&h.action, Action::Wall(a) if a == act)).map(|h| h.rect()).max_by(|a, b| a[2].total_cmp(&b[2])) else { return };
         let surface = s.layer.wl_surface().clone();
@@ -426,14 +426,14 @@ fn names_sort_by_number_and_favourites_and_folders_come_first() {
     names.sort_by(|a, b| natural(a, b));
     assert_eq!(names, ["a.png", "B2.png", "b02.png", "b10.png"]);
 
-    let root = std::env::temp_dir().join(format!("paw-walls-{}", std::process::id()));
+    let root = crate::dirs::Tree::new("walls");
     std::fs::create_dir_all(root.join("more")).unwrap();
     for file in ["b10.png", "B2.png", "more/deep.jpg", "note.txt", ".hidden.png"] { std::fs::write(root.join(file), "").unwrap(); }
-    let mut settings = Settings::from_values(&toml::from_str("theme.builtin='One'").unwrap()).unwrap();
+    let mut settings = Settings::read("theme.builtin='One'");
     settings.wallpaper = Some(root.join("b10.png"));
     settings.favorites = toggled(&settings, &root.join("b10.png"));
     assert_eq!(settings.favorites[0]["builtin_palette"].as_str(), Some("One"));
-    let mut panel = Panel { folders: vec![root.clone()], ..Default::default() };
+    let mut panel = Panel { folders: vec![root.to_path_buf()], ..Default::default() };
     let list = |panel: &Panel| panel.shown.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
     panel.reload(&settings, "");
     assert_eq!(list(&panel), ["b10.png", "more", "B2.png"]);
@@ -452,5 +452,4 @@ fn names_sort_by_number_and_favourites_and_folders_come_first() {
     // A star lies on its picture and is found first.
     let star = hits.iter().position(|h| matches!(h.action, Action::Wall(Act::Star(0)))).unwrap();
     assert!(star < hits.iter().position(|h| matches!(h.action, Action::Wall(Act::Pick(0)))).unwrap());
-    std::fs::remove_dir_all(root).unwrap();
 }

@@ -1,5 +1,5 @@
 //! StatusNotifier tray items and their menus, over the session bus.
-use super::{Shell, Settings, Kind, bus::*, draw::{Canvas, Icon, Rect}, icons, popup, style, ui::Action, wallpaper::Image};
+use super::{Shell, Settings, Kind, bus::*, draw::{Canvas, Icon, Rect}, icons, listen, popup, style, ui::Action, wallpaper::Image};
 use std::{collections::BTreeMap, ffi::{CStr, CString, c_char}, path::Path, ptr, sync::{Arc, mpsc}};
 
 const WATCHER: &CStr = c"org.kde.StatusNotifierWatcher";
@@ -188,7 +188,8 @@ impl Watcher {
         }
     }
 
-    fn changed(&self) { let _ = self.tx.send(Event::Items(self.items.values().cloned().collect())); }
+    fn send(&self, event: Event) { if self.tx.send(event).is_ok() { listen::wake(); } }
+    fn changed(&self) { self.send(Event::Items(self.items.values().cloned().collect())); }
 
     fn forget(&mut self, gone: impl Fn(&Item) -> bool) {
         let ids: Vec<String> = self.items.values().filter(|i| gone(i)).map(|i| i.id.clone()).collect();
@@ -218,7 +219,7 @@ impl Watcher {
                     Value::read(&reply)?;
                     Value::read(&reply)
                 });
-                let _ = self.tx.send(Event::Menu(id.clone(), *parent, layout.as_ref().map(entries).unwrap_or_default()));
+                self.send(Event::Menu(id.clone(), *parent, layout.as_ref().map(entries).unwrap_or_default()));
             }
             Command::Click(_, entry) => self.event(&bus, &menu, *entry, c"clicked"),
             Command::Close(_, parent) => self.event(&bus, &menu, *parent, c"closed"),
@@ -263,7 +264,7 @@ impl Watcher {
             }
             ("com.canonical.dbusmenu", "LayoutUpdated" | "ItemsPropertiesUpdated") => {
                 for item in self.items.values().filter(|i| i.menu == path && (i.bus == sender || !i.bus.starts_with(':'))) {
-                    let _ = self.tx.send(Event::Stale(item.id.clone()));
+                    self.send(Event::Stale(item.id.clone()));
                 }
             }
             _ => (),
@@ -332,7 +333,7 @@ impl Watcher {
     }
 }
 
-fn serve(tx: mpsc::Sender<Event>, rx: mpsc::Receiver<Command>) {
+fn serve(tx: mpsc::Sender<Event>, rx: Inbox<Command>) {
     let Some(bus) = Bus::user() else { return };
     // shortcut: calls block this thread, so one stuck application delays the others by up to this long
     unsafe { sd_bus_set_method_call_timeout(bus.0, 1_500_000); }
@@ -357,13 +358,13 @@ fn serve(tx: mpsc::Sender<Event>, rx: mpsc::Receiver<Command>) {
         let progress = unsafe { sd_bus_process(watcher.bus.0, &mut msg) };
         if progress < 0 { return; }
         if !msg.is_null() { watcher.receive(&Message(msg)); }
-        if progress == 0 && unsafe { sd_bus_wait(watcher.bus.0, 50_000) } < 0 { return; }
+        if progress == 0 && !rx.wait(&watcher.bus) { return; }
     }
 }
 
 pub struct Tray {
     rx: mpsc::Receiver<Event>,
-    tx: mpsc::Sender<Command>,
+    tx: Outbox<Command>,
     /// Each item with its icon and overlay.
     pub items: Vec<(Item, [Option<Icon>; 2])>,
 }
@@ -387,13 +388,13 @@ fn icon(item: &Item, which: usize) -> Option<Icon> {
 
 impl Tray {
     #[cfg(test)]
-    pub fn idle() -> Self { Self { rx: mpsc::channel().1, tx: mpsc::channel().0, items: vec![] } }
+    pub fn idle() -> Self { Self { rx: mpsc::channel().1, tx: channel().unwrap().0, items: vec![] } }
 
-    pub fn start() -> Self {
+    pub fn start() -> std::io::Result<Self> {
         let (send, rx) = mpsc::channel();
-        let (tx, recv) = mpsc::channel();
+        let (tx, recv) = channel()?;
         std::thread::spawn(move || serve(send, recv));
-        Self { rx, tx, items: vec![] }
+        Ok(Self { rx, tx, items: vec![] })
     }
 
     /// The items a tray widget shows, by its `hidden` and `hide_passive` options.
@@ -417,12 +418,12 @@ impl Tray {
         if let Some(overlay) = overlay.as_ref().filter(|_| !item.attention()) { c.picture(overlay, x, y, w, 1.); }
     }
 
-    pub fn open(&self, id: &str, parent: i32) { let _ = self.tx.send(Command::Menu(id.into(), parent, true)); }
-    fn refresh(&self, id: &str, parent: i32) { let _ = self.tx.send(Command::Menu(id.into(), parent, false)); }
-    pub fn click(&self, id: &str, entry: i32) { let _ = self.tx.send(Command::Click(id.into(), entry)); }
-    pub fn closed(&self, id: &str, parent: i32) { let _ = self.tx.send(Command::Close(id.into(), parent)); }
+    pub fn open(&self, id: &str, parent: i32) { self.tx.send(Command::Menu(id.into(), parent, true)); }
+    fn refresh(&self, id: &str, parent: i32) { self.tx.send(Command::Menu(id.into(), parent, false)); }
+    pub fn click(&self, id: &str, entry: i32) { self.tx.send(Command::Click(id.into(), entry)); }
+    pub fn closed(&self, id: &str, parent: i32) { self.tx.send(Command::Close(id.into(), parent)); }
     pub fn press(&self, id: &str, context: bool, (x, y): (i32, i32)) {
-        let _ = self.tx.send(if context { Command::Context(id.into(), x, y) } else { Command::Activate(id.into(), x, y) });
+        self.tx.send(if context { Command::Context(id.into(), x, y) } else { Command::Activate(id.into(), x, y) });
     }
 }
 
@@ -481,7 +482,7 @@ mod tests {
         assert_eq!(item.pixmaps[0].as_ref().map(|p| (p.w, p.argb.len())), Some((2, 16)));
         assert_eq!(item.tooltip(), "Demo - Synced");
         assert!(!item.has_menu() && item.matches("demo-client") && !item.matches("other"));
-        let tray = Tray { rx: mpsc::channel().1, tx: mpsc::channel().0, items: vec![(item, [None, None])] };
+        let tray = Tray { rx: mpsc::channel().1, tx: channel().unwrap().0, items: vec![(item, [None, None])] };
         assert_eq!((tray.shown(&[], false).count(), tray.shown(&[], true).count(), tray.shown(&["demo"], true).count()), (0, 1, 0));
     }
 

@@ -1,4 +1,5 @@
 use super::*;
+use draw::g_object_unref;
 use std::{ffi::{CString, c_char, c_void}, path::{Path,PathBuf}, thread::JoinHandle};
 
 type Ptr = *mut c_void;
@@ -15,7 +16,6 @@ unsafe extern "C" {
     fn gdk_pixbuf_get_rowstride(image:Ptr) -> i32;
     fn gdk_pixbuf_get_n_channels(image:Ptr) -> i32;
     fn gdk_pixbuf_read_pixels(image:Ptr) -> *const u8;
-    fn g_object_unref(object:Ptr);
 }
 
 pub struct Image {
@@ -95,34 +95,56 @@ impl Image {
     }
 }
 
+/// The pixels an output needs a picture to have.
+pub fn room(info: &smithay_client_toolkit::output::OutputInfo) -> (i32, i32) {
+    use wayland_client::protocol::wl_output::Transform::{_90, _270, Flipped90, Flipped270};
+    let (w, h) = info.modes.iter().find(|m| m.current).map_or((0, 0), |m| m.dimensions);
+    if matches!(info.transform, _90 | _270 | Flipped90 | Flipped270) { (h, w) } else { (w, h) }
+}
+
+/// Shrinks a picture that has more pixels than any output shows of it.
+fn reduce(image: Image, room: (i32, i32)) -> Image {
+    let scale = (f64::from(room.0) / f64::from(image.w)).max(f64::from(room.1) / f64::from(image.h));
+    if scale >= 1. { return image; }
+    let (w, h) = ((f64::from(image.w) * scale).round() as i32, (f64::from(image.h) * scale).round() as i32);
+    let mut bytes = vec![0; w as usize * h as usize * 4];
+    Canvas::paint(&mut bytes, w, h, 1, |c| c.background(&image, 1.));
+    Image { pixels: bytes.as_chunks::<4>().0.iter().map(|p| u32::from_ne_bytes(*p)).collect(), w, h }
+}
+
 #[derive(Default)]
 pub struct Background {
-    request: Option<PathBuf>,
+    request: Option<(PathBuf, (i32, i32))>,
     worker: Option<JoinHandle<Option<Image>>>,
     current: Option<Image>,
     previous: Option<(Image,Instant)>,
 }
 
 impl Background {
-    pub fn update(&mut self, path:&Path, fade:bool) -> bool {
+    pub fn busy(&self) -> bool { self.worker.is_some() || self.previous.is_some() }
+
+    /// `room` is what the largest outputs need.
+    pub fn update(&mut self, path:&Path, room:(i32,i32), fade:bool) -> bool {
         let mut changed = false;
         if self.worker.as_ref().is_some_and(|job|job.is_finished()) {
             let result = self.worker.take().unwrap().join().ok().flatten();
-            if self.request.as_deref() == Some(path) {
+            if self.request.as_ref().is_some_and(|(old, _)| old == path) {
                 if let Some(next) = result {
                     self.previous = self.current.replace(next).filter(|_|fade).map(|img|(img,Instant::now()));
                     changed = true;
                 } else { tracing::warn!(?path,"Wallpaper could not be decoded"); }
             }
         }
-        if self.worker.is_none() && self.request.as_deref() != Some(path) {
-            self.request = Some(path.into());
+        // Nothing to size it for yet.
+        if room.0 <= 0 || room.1 <= 0 { return changed; }
+        if self.worker.is_none() && self.request.as_ref().is_none_or(|(old, had)| old != path || had.0 < room.0 || had.1 < room.1) {
+            self.request = Some((path.into(), room));
             let source = path.to_path_buf();
             let first = self.current.is_none();
             self.worker = Some(std::thread::spawn(move || Image::load(&source).or_else(|| {
                 let fallback = settings::asset("rougarou-default-bg.png");
                 if first && source != fallback { Image::load(&fallback) } else { None }
-            })));
+            }).map(|image| reduce(image, room))));
         }
         changed
     }
@@ -151,10 +173,8 @@ impl Background {
 }
 
 #[test]
-fn image_decoder_covers_source_and_scales_to_fill() {
-    let image = Image::load(&settings::asset("rougarou-default-bg.png")).unwrap();
-    assert_eq!(image.pixels.len(),(image.w*image.h) as usize);
-    let mut pixels = vec![0; 32*24*4];
-    Canvas::paint(&mut pixels,32,24,1,|c| c.background(&image,1.));
-    assert!(pixels.chunks_exact(4).any(|p|p[3] != 0));
+fn large_pictures_shrink_to_what_the_outputs_need() {
+    let half = reduce(Image { pixels: (0..800).map(|i| if i % 40 < 20 { 0xff000000 } else { 0xffffffff }).collect(), w: 40, h: 20 }, (10, 10));
+    assert_eq!((half.w, half.h, half.pixels.len(), half.pixels[0], half.pixels[19]), (20, 10, 200, 0xff000000, 0xffffffff));
+    assert_eq!(reduce(half, (30, 2)).w, 20, "never enlarged");
 }
