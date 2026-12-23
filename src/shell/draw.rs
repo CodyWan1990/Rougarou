@@ -8,6 +8,7 @@ unsafe extern "C" {
     fn cairo_image_surface_create(format: i32, width: i32, height: i32) -> Ptr;
     fn cairo_push_group(ctx: Ptr);
     fn cairo_pop_group_to_source(ctx: Ptr);
+    fn cairo_pop_group(ctx: Ptr) -> Ptr;
     fn cairo_save(ctx: Ptr);
     fn cairo_restore(ctx: Ptr);
     fn cairo_translate(ctx: Ptr, x: f64, y: f64);
@@ -56,6 +57,10 @@ unsafe extern "C" {
 #[link(name="gobject-2.0")]
 unsafe extern "C" {
     fn pango_cairo_create_layout(c:Ptr)->Ptr;
+    fn pango_cairo_font_map_get_default() -> Ptr;
+    fn pango_font_map_list_families(map: Ptr, families: *mut *mut Ptr, count: *mut i32);
+    fn pango_font_family_get_name(family: Ptr) -> *const c_char;
+    fn g_free(data: Ptr);
     fn pango_cairo_show_layout(c:Ptr,l:Ptr);
     fn pango_layout_set_text(l:Ptr,s:*const c_char,len:i32);
     fn pango_layout_set_height(l:Ptr,h:i32);
@@ -313,7 +318,35 @@ pub fn ink_crop(image:&mut super::wallpaper::Image, offset:(i32,i32), scale:(f64
     }
 }
 
+/// The font families installed.
+pub fn families() -> Vec<String> {
+    let mut names = vec!["sans-serif".to_string()];
+    unsafe {
+        let (mut list, mut count) = (std::ptr::null_mut(), 0);
+        pango_font_map_list_families(pango_cairo_font_map_get_default(), &mut list, &mut count);
+        for i in 0..count as usize { names.push(std::ffi::CStr::from_ptr(pango_font_family_get_name(*list.add(i))).to_string_lossy().into_owned()); }
+        g_free(list.cast());
+    }
+    names[1..].sort_by_key(|n| n.to_lowercase());
+    names.dedup();
+    names
+}
+
 impl Canvas {
+    /// Draws `front` first, to learn how much room it takes, and then `back` behind it.
+    pub fn behind<T>(&self, front: impl FnOnce() -> T, back: impl FnOnce(&T)) -> T {
+        unsafe {
+            cairo_push_group(self.ctx);
+            let out = front();
+            let drawn = cairo_pop_group(self.ctx);
+            back(&out);
+            cairo_set_source(self.ctx, drawn);
+            cairo_paint(self.ctx);
+            cairo_pattern_destroy(drawn);
+            out
+        }
+    }
+
     pub fn ink(&self, strokes:&[Vec<(i32,i32)>]) { ink(self.ctx,strokes); }
 
     // Keep the Wayland buffer borrowed until Cairo has released its last reference.
@@ -647,24 +680,6 @@ impl Canvas {
             pango_layout_set_width(self.layout,w*1024);
             pango_layout_set_text(self.layout,s.as_ptr().cast(),s.len() as i32);
             pango_cairo_show_layout(self.ctx,self.layout);
-        }
-    }
-    pub fn heading(&self, x:i32, y:i32, w:i32, text:&str, color:u32) {
-        unsafe {
-            cairo_save(self.ctx);
-            cairo_translate(self.ctx, x as f64, y as f64);
-            cairo_scale(self.ctx, 1.5, 1.5);
-            self.text(0, 0, w*2/3, text, color);
-            cairo_restore(self.ctx);
-        }
-    }
-    pub fn paragraph(&self, x:i32, y:i32, w:i32, h:i32, text:&str, color:u32) {
-        unsafe {
-            pango_layout_set_single_paragraph_mode(self.layout, 0);
-            pango_layout_set_height(self.layout, h.max(1) * 1024);
-            self.text(x, y, w, text, color);
-            pango_layout_set_height(self.layout, -1);
-            pango_layout_set_single_paragraph_mode(self.layout, 1);
         }
     }
     pub fn symbol(&self, ch: char, x: i32, y: i32, color: u32) -> bool {

@@ -65,6 +65,7 @@ impl Dispatch<Scale, WlSurface> for Shell {
     fn event(state: &mut Self, _: &Scale, event: wp_fractional_scale_v1::Event, surface: &WlSurface, _: &Connection, _: &QueueHandle<Self>) {
         let wp_fractional_scale_v1::Event::PreferredScale { scale } = event else { return };
         if let Some(p) = state.popups.iter_mut().find(|p| p.is(surface)) { p.rescale(f64::from(scale.max(1)) / 120.); }
+        if let Some(w) = state.preferences.as_mut().filter(|w| w.window.wl_surface() == surface) { (w.scale, w.dirty) = (f64::from(scale.max(1)) / 120., true); }
         if let Some(s) = state.surfaces.iter_mut().find(|s| s.layer.wl_surface() == surface) {
             s.scale = f64::from(scale.max(1)) / 120.;
             s.dirty = true;
@@ -91,7 +92,7 @@ impl OutputHandler for Shell{
 impl CompositorHandler for Shell{
     fn scale_factor_changed(&mut self,_:&Connection,_:&QueueHandle<Self>,surface:&WlSurface,factor:i32){
         if let Some(w) = &mut self.preferences && w.window.wl_surface() == surface {
-            w.scale = factor.max(1);
+            if w.extra.viewport.is_none() { w.scale = f64::from(factor.max(1)); }
             w.dirty = true;
         }
         if let Some(p) = self.popups.iter_mut().find(|p| p.is(surface) && !p.has_viewport()) { p.rescale(f64::from(factor.max(1))); }
@@ -205,7 +206,7 @@ impl Shell {
         });
         let command = match widget {
             Some(id) => bar::gesture(&self.settings, &name, id, gesture),
-            None => (gesture == "right").then(|| "panel-toggle control-center home".into()),
+            None => bar::dead_zone(&self.settings, &name, gesture),
         };
         let output = s.output.clone();
         if let Some(command) = command { self.command(&command, Some(output)); }

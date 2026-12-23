@@ -3127,6 +3127,11 @@ swap_right = ["Super+Shift+l"]
         assert!(editor.save("appearance.gaps", None).is_err());
         editor.save("appearance.focus_ring_width", None).unwrap();
         editor.save("appearance.gaps", None).unwrap();
+        assert!(editor.base().unwrap()["appearance"].get("gaps").is_some());
+        let pair = |ring: i64, gaps: i64| [(vec!["appearance".into(), "focus_ring_width".into()], Some(ring.into())), (vec!["appearance".into(), "gaps".into()], Some(gaps.into()))];
+        assert!(editor.change(&pair(9, 3)).is_err());
+        editor.change(&pair(3, 9)).unwrap();
+        editor.change(&[(vec!["appearance".into(), "gaps".into()], None), (vec!["appearance".into(), "focus_ring_width".into()], None)]).unwrap();
         assert_eq!(editor.document["monitors"][1]["connector"].as_str(), Some("DP-1"));
         assert!(editor.document["appearance"].get("gaps").is_none());
         assert_eq!(fs::read_to_string(path).unwrap(), EXAMPLE_CONFIG);
@@ -3136,12 +3141,12 @@ swap_right = ["Super+Shift+l"]
     fn shortcut_editor_preserves_layers_and_rejects_conflicts_and_stale_saves() {
         let root = config_tree("shortcuts");
         let path = root.join("config.toml");
-        let base = "[bindings.commands]\n'Alt+F2'=['custom','--flag']\n";
+        let base = "[bindings.commands]\n'Alt+F2'=['custom','--flag']\n[scratchpads.notes]\ncommand=['kitty']\napp_id='notes'\n";
         fs::write(&path, base).unwrap();
         let target = root.join("config.d/keybinds.toml");
         let mut editor = shortcuts::Editor::read(path.clone()).unwrap();
-        let index = |label: &str| editor.rows.iter().position(|r| r.label == label).unwrap();
-        let (focus, first, shell) = (index("Focus left"), index("Switch to workspace 1"), index("Shell · Launcher"));
+        let index = |id: &str| editor.rows.iter().position(|r| r.id == id).unwrap();
+        let (focus, first, shell) = (index("focus-left"), index("Switch to workspace 1"), index("launcher"));
         let mut stale = shortcuts::Editor::read(path.clone()).unwrap();
         editor.save(focus, vec!["Ctrl+Alt+f".into()]).unwrap();
         let saved = fs::read(&target).unwrap();
@@ -3150,16 +3155,17 @@ swap_right = ["Super+Shift+l"]
         assert!(stale.save(first, vec![]).is_err());
         assert_eq!(fs::read(&target).unwrap(), saved);
         editor.save(shell, vec!["Super+space".into()]).unwrap();
-        editor.add_apps([("sample.demo", "Sample")].into_iter()).unwrap();
-        let app = editor.rows.len() - 1;
-        editor.save(app, vec!["Super+F4".into()]).unwrap();
+        let sample = ["gtk-launch".to_string(), "sample.demo".into()];
+        editor.bind(None, Some(("Super+F3", &sample))).unwrap();
+        editor.bind(Some("Super+F3"), Some(("Super+F4", &sample))).unwrap();
+        assert!(editor.bind(None, Some(("Alt+F2", &sample))).is_err());
+        editor.toggle_scratchpad("notes", &["Super+n".into()]).unwrap();
         editor.save(first, vec![]).unwrap();
         editor.save(focus, editor.rows[focus].defaults.clone()).unwrap();
-        let mut read = shortcuts::Editor::read(path.clone()).unwrap();
-        read.add_apps([("sample.demo", "Sample")].into_iter()).unwrap();
-        let apps = read.rows.iter().filter(|r| r.label == "Launch · Sample").collect::<Vec<_>>();
-        assert_eq!(apps.len(), 1);
-        assert_eq!(apps[0].keys, ["Super+F4"]);
+        let read = shortcuts::Editor::read(path.clone()).unwrap();
+        assert!(read.owned() && !read.commands.iter().any(|(key, _)| key == "Super+F3" || key == "Super+space"));
+        assert_eq!(read.commands.iter().find(|(key, _)| key == "Super+F4").unwrap().1, sample);
+        assert_eq!(read.scratchpads, [("Super+n".into(), "notes".into())]);
         assert_eq!(read.rows[focus].keys, ["Super+h", "Super+Left"]);
         assert!(read.rows[first].keys.is_empty());
         assert_eq!(read.rows[shell].keys, ["Super+space"]);
@@ -3167,7 +3173,11 @@ swap_right = ["Super+Shift+l"]
         assert_eq!(doc["bindings"]["commands"]["Alt+F2"][1].as_str(), Some("--flag"));
         assert_eq!(fs::read_to_string(&path).unwrap(), base);
         fs::write(root.join("config.d/z.toml"), "[bindings]\n").unwrap();
-        assert!(shortcuts::Editor::read(path).is_err());
+        assert!(shortcuts::Editor::read(path.clone()).is_err());
+        fs::remove_file(root.join("config.d/z.toml")).unwrap();
+        let mut last = shortcuts::Editor::read(path).unwrap();
+        last.release().unwrap();
+        assert!(!target.exists() && last.commands.iter().any(|(key, _)| key == "Alt+F2"));
     }
 
     /// Write `source` and stamp it with a fixed past mtime, so two successive

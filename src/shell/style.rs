@@ -55,21 +55,31 @@ fn code(text: &str) -> Option<char> {
     char::from_u32(u32::from_str_radix(text, 16).ok()?).filter(|c| *c != '\0')
 }
 
-/// A Tabler glyph by name, alias, or `U+XXXX` / `0xXXXX` literal.
-pub fn glyph(name: &str) -> char {
+fn names() -> &'static HashMap<String, char> {
     static NAMES: OnceLock<HashMap<String, char>> = OnceLock::new();
-    if let Some(hex) = ["U+", "u+", "0x", "0X"].iter().find_map(|p| name.strip_prefix(p)) && let Some(c) = code(hex) {
-        return c;
-    }
-    let names = NAMES.get_or_init(|| {
+    NAMES.get_or_init(|| {
         let doc: serde_json::Value = std::fs::read(asset("fonts/tabler.json")).ok()
             .and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
         doc.as_object().into_iter().flatten().filter_map(|(name, entry)| {
             Some((name.clone(), code(entry["codepoint"].as_str()?.strip_prefix("U+")?)?))
         }).collect()
-    });
+    })
+}
+
+/// The names of every Tabler glyph.
+pub fn glyphs() -> Vec<String> {
+    let mut all: Vec<_> = names().keys().cloned().collect();
+    all.sort();
+    all
+}
+
+/// A Tabler glyph by name, alias, or `U+XXXX` / `0xXXXX` literal.
+pub fn glyph(name: &str) -> char {
+    if let Some(hex) = ["U+", "u+", "0x", "0X"].iter().find_map(|p| name.strip_prefix(p)) && let Some(c) = code(hex) {
+        return c;
+    }
     let name = ALIASES.iter().find(|(alias, _)| *alias == name).map_or(name, |(_, target)| target);
-    names.get(name).copied().unwrap_or(MISSING)
+    names().get(name).copied().unwrap_or(MISSING)
 }
 
 /// Multiplies a colour's own alpha.

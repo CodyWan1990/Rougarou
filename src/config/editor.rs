@@ -21,15 +21,19 @@ pub fn get<'a>(doc: &'a Value, key: &str) -> Option<&'a Value> {
 }
 
 pub fn set(doc: &mut Value, key: &str, value: Option<Value>) -> Result<()> {
-    let mut node = doc;
-    let mut parts = key.split('.').peekable();
-    while let Some(part) = parts.next() {
-        let table = node.as_table_mut().ok_or("Expected a configuration table")?;
-        if parts.peek().is_none() {
-            if let Some(v) = value { table.insert(part.into(), v); } else { table.remove(part); }
-            break;
+    put(doc, &key.split('.').collect::<Vec<_>>(), value)
+}
+
+/// Sets or removes one value. Unlike `set`, a name on the way may hold dots, as monitor and key names do.
+pub fn put(doc: &mut Value, path: &[impl AsRef<str>], value: Option<Value>) -> Result<()> {
+    let table = doc.as_table_mut().ok_or("Expected a configuration table")?;
+    match path {
+        [] => return Err("Empty configuration key".into()),
+        [last] => { if let Some(v) = value { table.insert(last.as_ref().into(), v); } else { table.remove(last.as_ref()); } }
+        [first, rest @ ..] => {
+            if value.is_none() && !table.contains_key(first.as_ref()) { return Ok(()); }
+            put(table.entry(first.as_ref()).or_insert_with(|| Value::Table(Default::default())), rest, value)?;
         }
-        node = table.entry(part).or_insert_with(|| Value::Table(Default::default()));
     }
     Ok(())
 }
@@ -42,6 +46,9 @@ pub struct Editor {
 impl Editor {
     pub fn open() -> Result<Self> { Self::read(config_path()?) }
 
+    #[cfg(test)]
+    pub fn sample(document: Value) -> Self { Self { path: "/missing/config.toml".into(), document } }
+
     pub(super) fn read(path: PathBuf) -> Result<Self> {
         let layers = ConfigWatcher { path: path.clone(), sources: vec![], document: Value::Table(Default::default()) }.layers();
         let (document, _) = ConfigWatcher::read(&layers)?;
@@ -49,15 +56,31 @@ impl Editor {
         Ok(Self { path, document })
     }
 
+    /// The configuration as it would be without this editor's own file.
+    pub fn base(&self) -> Result<Value> {
+        let watcher = ConfigWatcher { path: self.path.clone(), sources: vec![], document: Value::Table(Default::default()) };
+        let target = self.path.parent().unwrap().join(OVERLAY_DIR).join("shell.toml");
+        let layers: Vec<_> = watcher.layers().into_iter().filter(|layer| *layer != target).collect();
+        Ok(ConfigWatcher::read(&layers)?.0)
+    }
+
+    #[cfg(test)]
     pub fn save(&mut self, key: &str, value: Option<Value>) -> Result<()> {
-        let group = key.split('.').next().unwrap();
-        if !matches!(group, "layout" | "appearance" | "animations" | "overview" | "input" | "theme" | "backend" | "monitors") {
+        self.change(&[(key.split('.').map(String::from).collect(), value)])
+    }
+
+    /// Saves several values together, or none of them.
+    pub fn change(&mut self, changes: &[(Vec<String>, Option<Value>)]) -> Result<()> {
+        let mut groups: Vec<&str> = changes.iter().filter_map(|(path, _)| path.first()).map(String::as_str).collect();
+        groups.sort_unstable();
+        groups.dedup();
+        if groups.iter().any(|g| !matches!(*g, "layout" | "appearance" | "animations" | "overview" | "input" | "theme" | "backend" | "monitors" | "scratchpads")) {
             return Err("Unsupported compositor section".into());
         }
         let watcher = ConfigWatcher { path: self.path.clone(), sources: vec![], document: Value::Table(Default::default()) };
         let mut layers = watcher.layers();
         let (mut doc, mut sources) = ConfigWatcher::read(&layers)?;
-        if doc.get(group) != self.document.get(group) {
+        if groups.iter().any(|g| doc.get(g) != self.document.get(g)) {
             return Err("Configuration changed. Reopen this page.".into());
         }
         let target = self.path.parent().unwrap().join(OVERLAY_DIR).join("shell.toml");
@@ -69,12 +92,15 @@ impl Editor {
                 overlay = toml::from_str(&sources[i])?;
                 if overlay.get("bindings").is_some() { return Err("Unexpected bindings in shell.toml".into()); }
                 slot = i;
-            } else if path > &target && toml::from_str::<Value>(&sources[i])?.get(group).is_some() {
-                return Err(format!("{} overrides {group}", path.display()).into());
+            } else if path > &target {
+                let later: Value = toml::from_str(&sources[i])?;
+                if let Some(group) = groups.iter().find(|g| later.get(**g).is_some()) {
+                    return Err(format!("{} overrides {group}", path.display()).into());
+                }
             }
         }
-        set(&mut doc, key, value)?;
-        set(&mut overlay, group, doc.get(group).cloned())?;
+        for (path, value) in changes { put(&mut doc, path, value.clone())?; }
+        for group in groups { set(&mut overlay, group, doc.get(group).cloned())?; }
         let text = toml::to_string_pretty(&overlay)?;
         if layers.get(slot) != Some(&target) {
             layers.insert(slot, target.clone());
@@ -104,6 +130,7 @@ pub fn effective(doc: &Value) -> Result<Value> {
     if let Some(theme) = doc.get("theme") { set(&mut values,"theme",Some(theme.clone()))?; }
     let appearance = validated.appearance;
     for (key,value) in [
+        ("appearance.titlebars", appearance.titlebars.into()),
         ("appearance.window_blur", appearance.window_blur.unwrap_or(appearance.blur).into()),
         ("appearance.shell_blur", appearance.shell_blur.unwrap_or(appearance.blur).into()),
         ("appearance.window_blur_radius", appearance.effective_window_blur_radius().into()),

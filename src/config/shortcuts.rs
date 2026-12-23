@@ -4,55 +4,113 @@ use toml::Value;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const SHELL: &[&str] = &[
-    "panel-toggle launcher", "panel-toggle control-center", "settings-toggle",
-    "window-switcher", "panel-toggle wallpapers", "panel-toggle themes",
-    "panel-toggle calendar", "panel-toggle notifications", "panel-toggle sound",
-    "panel-close", "bar-toggle", "dock-toggle", "volume-up", "volume-down",
-    "volume-mute", "mic-mute", "media toggle", "media next", "media previous",
-    "media stop", "brightness-up", "brightness-down", "notification-dnd-toggle",
-    "annotate", "screenshot-annotate", "screenshot-region", "screenshot-fullscreen", "nightlight-toggle", "nightlight-force-toggle", "caffeine-toggle",
-    "mic-volume-up", "mic-volume-down", "theme-toggle", "keyboard-layout-cycle", "taskbar-cycle next", "taskbar-cycle prev",
+/// What a key can ask the shell for: a name for its label, the message, and its group in Settings.
+const SHELL: &[(&str, &str, &str)] = &[
+    ("launcher", "panel-toggle launcher", "panels"),
+    ("control-center", "panel-toggle control-center", "panels"),
+    ("clipboard", "panel-toggle clipboard", "panels"),
+    ("session-panel", "panel-toggle session", "panels"),
+    ("wallpaper-picker", "panel-toggle wallpaper", "panels"),
+    ("themes-open", "panel-toggle themes", "panels"),
+    ("settings-toggle", "settings-toggle", "panels"),
+    ("window-switcher", "window-switcher", "panels"),
+    ("panel-close", "panel-close", "panels"),
+    ("bar-toggle", "bar-toggle", "panels"),
+    ("dock-toggle", "dock-toggle", "panels"),
+    ("screenshot-region", "screenshot-region", "screenshot"),
+    ("screenshot-fullscreen", "screenshot-fullscreen", "screenshot"),
+    ("screenshot-annotate", "screenshot-annotate", "screenshot"),
+    ("annotate", "annotate", "screenshot"),
+    ("volume-up", "volume-up", "audio"),
+    ("volume-down", "volume-down", "audio"),
+    ("volume-mute", "volume-mute", "audio"),
+    ("mic-mute", "mic-mute", "audio"),
+    ("mic-volume-up", "mic-volume-up", "audio"),
+    ("mic-volume-down", "mic-volume-down", "audio"),
+    ("media-toggle", "media toggle", "audio"),
+    ("media-next", "media next", "audio"),
+    ("media-previous", "media previous", "audio"),
+    ("media-stop", "media stop", "audio"),
+    ("media-next-player", "media next-player", "audio"),
+    ("media-previous-player", "media previous-player", "audio"),
+    ("brightness-up", "brightness-up", "display"),
+    ("brightness-down", "brightness-down", "display"),
+    ("keyboard-backlight-up", "keyboard-backlight-up", "display"),
+    ("keyboard-backlight-down", "keyboard-backlight-down", "display"),
+    ("keyboard-backlight-toggle", "keyboard-backlight-toggle", "display"),
+    ("nightlight-toggle", "nightlight-toggle", "display"),
+    ("nightlight-force-toggle", "nightlight-force-toggle", "display"),
+    ("caffeine-toggle", "caffeine-toggle", "display"),
+    ("theme-next", "theme-next", "themes"),
+    ("theme-previous", "theme-previous", "themes"),
+    ("theme-mode-toggle", "theme-mode-toggle", "themes"),
+    ("theme-wallpaper-next", "theme-wallpaper-next", "themes"),
+    ("theme-wallpaper-previous", "theme-wallpaper-previous", "themes"),
+    ("theme-wallpaper-random", "theme-wallpaper-random", "themes"),
+    ("wallpaper-next", "wallpaper-next", "themes"),
+    ("wallpaper-previous", "wallpaper-previous", "themes"),
+    ("wallpaper-random", "wallpaper-random", "themes"),
+    ("notification-dnd-toggle", "notification-dnd-toggle", "system"),
+    ("notification-clear-active", "notification-clear-active", "system"),
+    ("notification-invoke-latest", "notification-invoke-latest", "system"),
+    ("notification-clear-history", "notification-clear-history", "system"),
+    ("clipboard-clear", "clipboard-clear", "system"),
+    ("power-cycle", "power-cycle", "system"),
+    ("wifi-toggle", "wifi-toggle", "system"),
+    ("bluetooth-toggle", "bluetooth-toggle", "system"),
+    ("network-toggle", "network-toggle", "system"),
+    ("keyboard-layout-cycle", "keyboard-layout-cycle", "system"),
+    ("osd-toggle", "osd-toggle", "system"),
+    ("config-reload", "config-reload", "system"),
+    ("session-lock", "session lock", "session"),
+    ("session-suspend", "session suspend", "session"),
+    ("session-lock-and-suspend", "session lock-and-suspend", "session"),
+    ("session-logout", "session logout", "session"),
+    ("session-reboot", "session reboot", "session"),
+    ("session-shutdown", "session shutdown", "session"),
 ];
 
+/// The groups of the compositor's own shortcuts in Settings, in the order they are shown.
+const ACTIONS: &[(&str, &[&str])] = &[
+    ("focus", &["focus_left", "focus_right", "focus_up", "focus_down", "swap_left", "swap_right", "swap_up", "swap_down"]),
+    ("windows", &["close_window", "toggle_floating", "toggle_fullscreen", "minimize_window", "restore_minimized", "consume_or_expel_left", "consume_or_expel_right"]),
+    ("layout", &["cycle_layout", "switch_layout_scrolling", "switch_layout_dwindle", "switch_layout_master_stack", "switch_layout_monocle"]),
+    ("sizing", &["cycle_column_width", "decrease_column_width", "increase_column_width", "decrease_row_height", "increase_row_height", "decrease_master_count", "increase_master_count"]),
+    ("workspaces", &["workspace.previous", "workspace.next", "workspace.move_previous", "workspace.move_next"]),
+    ("monitors", &["focus_monitor_left", "focus_monitor_right", "focus_monitor_up", "focus_monitor_down", "move_to_monitor_left", "move_to_monitor_right", "move_to_monitor_up", "move_to_monitor_down"]),
+    ("tabs", &["tab_group_left", "tab_group_right", "previous_tab", "next_tab", "tab_group_drag"]),
+    ("session", &["toggle_overview", "toggle_scratchpad_overview", "quit"]),
+];
+
+#[derive(Clone)]
 enum Kind {
     Action(&'static str),
     Numbered(&'static str, &'static str, usize),
-    NewCommand,
-    Command(Vec<String>),
     Shell(Vec<String>),
-    Scratchpad(String),
 }
 
+#[derive(Clone)]
 pub struct Entry {
-    pub label: String,
+    /// Its name in the translations, or its own label when it has none there.
+    pub id: String,
+    pub group: String,
+    /// The message a shell shortcut sends.
+    pub message: Option<&'static str>,
     pub keys: Vec<String>,
     pub defaults: Vec<String>,
+    /// Whether a config file sets it.
+    pub own: bool,
     kind: Kind,
-}
-
-impl Entry {
-    pub fn new_command(&self) -> bool { matches!(self.kind, Kind::NewCommand) }
-    pub fn category(&self) -> &'static str {
-        match self.kind {
-            Kind::Shell(_) => "Shell",
-            Kind::Command(_) | Kind::NewCommand => "Apps",
-            Kind::Action(name) if !name.starts_with("workspace.") => "Windows",
-            _ => "Spaces",
-        }
-    }
 }
 
 pub struct Editor {
     path: PathBuf,
     bindings: Value,
     pub rows: Vec<Entry>,
-}
-
-fn title(name: &str) -> String {
-    let mut label = name.replace(['_', '.', '-'], " ");
-    label[..1].make_ascii_uppercase();
-    label
+    /// Keys that run a program: the chord and its arguments.
+    pub commands: Vec<(String, Vec<String>)>,
+    /// Keys that toggle a named scratchpad.
+    pub scratchpads: Vec<(String, String)>,
 }
 
 fn normalized(value: &Value) -> Result<Value> {
@@ -60,97 +118,73 @@ fn normalized(value: &Value) -> Result<Value> {
     Ok(Value::try_from(raw)?)
 }
 
-fn rows(table: &Value) -> Result<Vec<Entry>> {
+fn find<'a>(bindings: &'a Value, name: &str) -> Option<&'a Value> { name.split('.').try_fold(bindings, |t, part| t.get(part)) }
+
+/// `written` is what the config files say, `bindings` the same with the defaults filled in.
+fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
     let mut rows = vec![];
-    for (name, keys) in default_bindings() {
+    let known = default_bindings();
+    for (group, name) in ACTIONS.iter().flat_map(|(group, names)| names.iter().map(move |name| (group, name))) {
+        let (name, keys) = known.iter().find(|(known, _)| known == name).ok_or_else(|| format!("Unknown action {name}"))?;
         let defaults: Vec<_> = keys.iter().map(|s| s.to_string()).collect();
-        let current = name.split('.').try_fold(table, |t, part| t.get(part));
         rows.push(Entry {
-            label: title(name),
-            keys: match current { Some(v) => v.clone().try_into()?, None => defaults.clone() },
+            id: name.replace(['.', '_'], "-"), group: format!("paw2-keys-{}", group), message: None,
+            own: find(written, name).is_some(),
+            keys: match find(&bindings, name) { Some(v) => v.clone().try_into()?, None => defaults.clone() },
             defaults, kind: Kind::Action(name),
         });
     }
     let defaults = Value::try_from(RawBindings::default())?;
     for (group, field, label) in [
-        ("workspace", "switch", "Switch to workspace"), ("workspace", "move", "Move to workspace"),
+        ("workspace", "switch", "Switch to workspace"), ("workspace", "move", "Move window to workspace"),
         ("numbered_scratchpads", "toggle", "Toggle scratchpad"),
         ("numbered_scratchpads", "assign", "Assign to scratchpad"),
     ] {
         for i in 0..9 {
             rows.push(Entry {
-                label: format!("{label} {}", i+1),
-                keys: table[group][field][i].clone().try_into()?,
+                id: format!("{label} {}", i+1), group: "paw2-keys-workspaces".into(), message: None,
+                own: false,
+                keys: bindings[group][field][i].clone().try_into()?,
                 defaults: defaults[group][field][i].clone().try_into()?,
                 kind: Kind::Numbered(group, field, i),
             });
         }
     }
-    let raw: RawBindings = table.clone().try_into()?;
-    let mut pads = BTreeMap::<String, Vec<String>>::new();
-    for (chord, name) in raw.scratchpads { pads.entry(name).or_default().push(chord); }
-    for (name, keys) in pads {
-        rows.push(Entry { label: format!("Scratchpad · {name}"), keys, defaults: vec![], kind: Kind::Scratchpad(name) });
-    }
-    let mut commands = BTreeMap::<Vec<String>, Vec<String>>::new();
-    for (chord, argv) in raw.commands { commands.entry(argv).or_default().push(chord); }
+    let raw: RawBindings = bindings.clone().try_into()?;
+    let mut commands: Vec<(String, Vec<String>)> = raw.commands.into_iter().collect();
     let exe = env::current_exe()?;
-    for message in SHELL {
+    for (name, message, group) in SHELL {
         let mut argv = vec![exe.to_string_lossy().into_owned(), "msg".to_string()];
         argv.extend(message.split_whitespace().map(String::from));
         let mut keys = vec![];
-        commands.retain(|cmd, chords| {
-            if cmd.len() == argv.len() && cmd[1..] == argv[1..] &&
-                (cmd[0] == argv[0] || matches!(Path::new(&cmd[0]).file_name().and_then(|s| s.to_str()), Some("paw2-shell" | "paw-MAX"))) {
-                keys.append(chords);
-                false
-            } else { true }
+        commands.retain(|(chord, cmd)| {
+            let ours = cmd.len() == argv.len() && cmd[1..] == argv[1..] &&
+                (cmd[0] == argv[0] || matches!(Path::new(&cmd[0]).file_name().and_then(|s| s.to_str()), Some("paw2-shell" | "paw-MAX")));
+            if ours { keys.push(chord.clone()); }
+            !ours
         });
-        rows.push(Entry { label: format!("Shell · {}", title(message.trim_start_matches("panel-toggle "))),
-            keys, defaults: vec![], kind: Kind::Shell(argv) });
+        rows.push(Entry { id: name.to_string(), group: format!("shell-keys-{group}"), message: Some(message),
+            own: !keys.is_empty(), keys, defaults: vec![], kind: Kind::Shell(argv) });
     }
-    rows.push(Entry { label: "Add a custom command".into(), keys: vec![], defaults: vec![], kind: Kind::NewCommand });
-    let terminal = vec!["kitty".to_string(), "--single-instance".to_string()];
-    commands.entry(terminal.clone()).or_default();
-    for (argv, keys) in commands {
-        let name = Path::new(&argv[0]).file_name().unwrap_or_default().to_string_lossy();
-        let defaults = if argv == terminal { vec!["Super+Return".into()] } else { vec![] };
-        rows.push(Entry { label: format!("Launch · {name}"), keys, defaults, kind: Kind::Command(argv) });
-    }
-    Ok(rows)
+    Ok(Editor { path, rows, commands, scratchpads: raw.scratchpads.into_iter().collect(), bindings })
+}
+
+fn map<'a>(bindings: &'a mut Value, field: &str) -> Result<&'a mut toml::Table> {
+    bindings.get_mut(field).and_then(Value::as_table_mut).ok_or_else(|| "Missing bindings".into())
+}
+
+fn claim(map: &mut toml::Table, key: &str, value: Value) -> Result<()> {
+    if map.insert(key.into(), value).is_some() { return Err(format!("{key} is already assigned").into()); }
+    Ok(())
 }
 
 impl Editor {
     pub fn open() -> Result<Self> { Self::read(config_path()?) }
 
-    pub fn command(&mut self, argv: Vec<String>) -> Result<usize> {
-        executable("Command",&argv)?;
-        if let Some(index) = self.rows.iter().position(|entry| matches!(&entry.kind,
-            Kind::Command(cmd) | Kind::Shell(cmd) if cmd == &argv)) { return Ok(index); }
-        let label = format!("Launch · {}",argv[0]);
-        self.rows.push(Entry { label, keys: vec![], defaults: vec![], kind: Kind::Command(argv) });
-        Ok(self.rows.len()-1)
-    }
-
-    pub fn add_apps<'a>(&mut self, apps: impl Iterator<Item = (&'a str, &'a str)>) -> Result<()> {
-        let exe = env::current_exe()?.to_string_lossy().into_owned();
-        for (id, name) in apps {
-            if id.is_empty() || id.contains(char::is_whitespace) { continue; }
-            let label = format!("Launch · {name}");
-            let argv = vec![exe.clone(), "msg".into(), "launch-app".into(), id.into()];
-            if let Some(entry) = self.rows.iter_mut().find(|r| matches!(&r.kind, Kind::Command(cmd) if *cmd == argv)) {
-                entry.label = label;
-            } else {
-                self.rows.push(Entry { label, keys: vec![], defaults: vec![], kind: Kind::Command(argv) });
-            }
-        }
-        Ok(())
-    }
-
     #[cfg(test)]
     pub fn preview() -> Self {
         let bindings = normalized(&fallback_document()["bindings"]).unwrap();
-        Self { path: PathBuf::new(), rows: rows(&bindings).unwrap(), bindings }
+        read(PathBuf::new(), &Value::Table(Default::default()), bindings).unwrap()
     }
 
     fn load(path: &Path) -> Result<(Value, PathBuf)> {
@@ -175,49 +209,87 @@ impl Editor {
     pub(super) fn read(path: PathBuf) -> Result<Self> {
         let (doc, _) = Self::load(&path)?;
         let bindings = normalized(&doc["bindings"])?;
+        let editor = read(path, &doc["bindings"], bindings)?;
         parse_value(doc)?;
-        Ok(Self { path, rows: rows(&bindings)?, bindings })
+        Ok(editor)
     }
 
     pub fn save(&mut self, index: usize, keys: Vec<String>) -> Result<()> {
+        let entry = self.rows[index].clone();
+        self.update(|next| {
+            match &entry.kind {
+                Kind::Action(name) => {
+                    let (table, field) = match name.split_once('.') {
+                        Some((group, field)) => (&mut next[group], field),
+                        None => (next, *name),
+                    };
+                    table.as_table_mut().ok_or("Missing bindings")?.insert(field.into(), Value::try_from(&keys)?);
+                }
+                Kind::Numbered(group, field, i) => next[*group][*field][*i] = Value::try_from(&keys)?,
+                Kind::Shell(argv) => {
+                    let map = map(next, "commands")?;
+                    for old in &entry.keys { map.remove(old); }
+                    for key in &keys { claim(map, key, Value::try_from(argv)?)?; }
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Replaces what a key runs: `old` is taken out and `new` put in.
+    pub fn bind(&mut self, old: Option<&str>, new: Option<(&str, &[String])>) -> Result<()> {
+        if let Some((_, argv)) = new { executable("Command", argv)?; }
+        self.update(|next| {
+            let map = map(next, "commands")?;
+            if let Some(old) = old { map.remove(old); }
+            if let Some((key, argv)) = new { claim(map, key, Value::try_from(argv)?)?; }
+            Ok(())
+        })
+    }
+
+    /// Gives a named scratchpad these keys and no others.
+    pub fn toggle_scratchpad(&mut self, name: &str, keys: &[String]) -> Result<()> {
+        self.update(|next| {
+            let map = map(next, "scratchpads")?;
+            map.retain(|_, pad| pad.as_str() != Some(name));
+            for key in keys { claim(map, key, name.into())?; }
+            Ok(())
+        })
+    }
+
+    /// Whether shortcuts come from `config.d/keybinds.toml` rather than `config.toml`.
+    pub fn owned(&self) -> bool { self.path.parent().is_some_and(|dir| dir.join(OVERLAY_DIR).join("keybinds.toml").is_file()) }
+
+    pub fn folder(&self) -> String { self.path.parent().unwrap_or(&self.path).to_string_lossy().into_owned() }
+
+    /// Goes back to the shortcuts in `config.toml`.
+    pub fn release(&mut self) -> Result<()> {
+        let (_, target) = Self::load(&self.path)?;
+        fs::remove_file(target)?;
+        *self = Self::read(self.path.clone())?;
+        Ok(())
+    }
+
+    fn update(&mut self, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
         let (mut doc, target) = Self::load(&self.path)?;
         if normalized(&doc["bindings"])? != self.bindings {
             return Err("Bindings changed on disk. Reopen Keyboard & Shortcuts.".into());
         }
-        let entry = &self.rows[index];
         let mut next = self.bindings.clone();
-        match &entry.kind {
-            Kind::NewCommand => return Err("Enter a command first".into()),
-            Kind::Action(name) => {
-                let (table, field) = match name.split_once('.') {
-                    Some((group, field)) => (&mut next[group], field),
-                    None => (&mut next, *name),
-                };
-                table.as_table_mut().unwrap().insert(field.into(), Value::try_from(&keys)?);
-            }
-            Kind::Numbered(group, field, i) => next[*group][*field][*i] = Value::try_from(&keys)?,
-            Kind::Shell(_) | Kind::Command(_) | Kind::Scratchpad(_) => {
-                let (field, value) = match &entry.kind {
-                    Kind::Shell(argv) | Kind::Command(argv) => ("commands", Value::try_from(argv)?),
-                    Kind::Scratchpad(name) => ("scratchpads", Value::String(name.clone())),
-                    _ => unreachable!(),
-                };
-                let map = next[field].as_table_mut().unwrap();
-                for old in &entry.keys { map.remove(old); }
-                for key in &keys {
-                    if map.insert(key.clone(), value.clone()).is_some() {
-                        return Err(format!("{key} is already assigned").into());
-                    }
-                }
-            }
+        change(&mut next)?;
+        // A key left at its default is not written, so that only real choices show as changed.
+        let mut written = next.clone();
+        for (name, keys) in default_bindings() {
+            if find(&written, name) != Some(&Value::try_from(keys)?) { continue; }
+            let (table, field) = match name.split_once('.') { Some((group, field)) => (&mut written[group], field), None => (&mut written, name) };
+            table.as_table_mut().ok_or("Missing bindings")?.remove(field);
         }
-        let overlay = toml::Table::from_iter([("bindings".into(), next.clone())]);
+        let overlay = toml::Table::from_iter([("bindings".into(), written.clone())]);
         let text = toml::to_string_pretty(&overlay)?;
         replace_sections(&mut doc, toml::from_str(&text)?);
         parse_value(doc)?;
         super::editor::write(&target, &text)?;
-        self.bindings = next;
-        self.rows[index].keys = keys;
+        *self = read(self.path.clone(), &written, normalized(&written)?)?;
         Ok(())
     }
 }

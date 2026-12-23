@@ -209,7 +209,7 @@ fn traffic(text: &str) -> (u64, u64) {
     }).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
 }
 
-fn battery() -> Option<u64> {
+pub fn battery() -> Option<u64> {
     fs::read_dir("/sys/class/power_supply").ok()?.flatten().find_map(|entry| {
         let path = entry.path();
         let read = |name: &str| fs::read_to_string(path.join(name)).ok();

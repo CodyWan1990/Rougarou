@@ -16,8 +16,8 @@ pub enum Action{
     Browse(&'static str,Option<usize>), LauncherToggle(&'static str), LauncherPin(usize),
     PickProvider(&'static str),
     Provider(&'static str), Invoke(u64, Option<usize>), Pin(String), Session(usize), Window(u64),
-    Copy(String), Shortcut(usize), Field(usize),
-    Run(String, Option<[u32; 3]>), Read(String, String), Back, Page(isize),
+    Copy(String), Settings(preferences::Act),
+    Run(String, Option<[u32; 3]>), Read, Back, Page(isize),
     Toggle(Radio),Open(&'static str),Close,Choose(usize),Launch(usize),Command(Value),Message(&'static str),Dismiss(u64),
 }
 pub struct Hit{pub(super) x:i32,pub(super) y:i32,pub(super) w:i32,pub(super) h:i32,pub action:Action}
@@ -118,7 +118,7 @@ pub(super) fn rows(panel:&str,query:&str,apps:&[App],state:&Value,menu:Option<&m
                 rows.push(("Clear history".into(), Action::Message("notification-clear-history")));
             }
             for n in &status.history {
-                rows.push((format!("{}    {}", n.title, n.body), Action::Read(n.title.clone(), n.body.clone())));
+                rows.push((format!("{}    {}", n.title, n.body), Action::Read));
             }
         }
         "bar" => rows.extend([
@@ -162,7 +162,7 @@ impl Shell{
     pub fn activate(&mut self,action:Action,output:Option<WlOutput>){
         match action{
             // Settings shows these itself.
-            Action::Widget(_) | Action::Tray(_) | Action::Read(..) => (),
+            Action::Widget(_) | Action::Tray(_) | Action::Read => (),
             Action::TrayMenu(id,entry) => self.tray.open(&id,entry),
             Action::TrayClick(id,entry) => self.tray.click(&id,entry),
             Action::AppAction(i,name) => if let Some(app)=self.apps.get(i) { app.launch_action(&name); },
@@ -210,8 +210,7 @@ impl Shell{
                 Ok(()) => self.close(),
                 Err(err) => self.notify("Clipboard".into(),err.to_string()),
             },
-            Action::Field(index) => self.edit_field(index),
-            Action::Shortcut(index) => self.edit_shortcut(index),
+            Action::Settings(act) => self.preference_act(act),
             Action::Open(page) if self.panel.as_deref() == Some("launcher")
                 && self.query.split_whitespace().next().is_some_and(|p|p.eq_ignore_ascii_case("/settings")) => self.open_preferences(page),
             Action::Open(page @ ("paw2-shortcuts"|"paw2-displays")) => self.open_preferences(page),

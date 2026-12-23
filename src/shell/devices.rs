@@ -256,8 +256,7 @@ impl Shell {
                     e
                 }
             };
-            if self.panel.as_deref()==Some("control-center") || self.panel.as_deref().and_then(Panel::for_panel) == Some(panel)
-                || self.preferences.as_ref().and_then(|w| w.device()) == Some(panel) { self.redraw(); }
+            if self.panel.as_deref()==Some("control-center") || self.panel.as_deref().and_then(Panel::for_panel) == Some(panel) { self.redraw(); }
         }
     }
 }

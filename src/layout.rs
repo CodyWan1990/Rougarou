@@ -4636,8 +4636,7 @@ fn wayland_should_float(surface: &ToplevelSurface) -> bool {
             .unwrap()
             .lock()
             .unwrap();
-        let dialog = role.dialog_hint != ToplevelDialogHint::Unknown
-            || role.app_id.as_deref() == Some(crate::shell::SETTINGS_ID);
+        let dialog = role.dialog_hint != ToplevelDialogHint::Unknown;
         (cached.min_size, cached.max_size, dialog)
     });
     surface.parent().is_some()

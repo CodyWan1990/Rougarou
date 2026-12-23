@@ -256,6 +256,15 @@ fn record_in(dir:&std::path::Path,provider:&str,id:&str)->std::io::Result<()> {
     crate::config::editor::write(&recent,&serde_json::to_string_pretty(&history)?)
 }
 
+/// Forgets how often everything was opened.
+pub fn clear_usage() -> std::io::Result<()> {
+    let dir = settings::root("STATE", ".local/state")?;
+    for (name, empty) in [("usage_counts.json", "{}"), ("recently_used.json", "{}")] {
+        if dir.join(name).exists() { crate::config::editor::write(&dir.join(name), empty)?; }
+    }
+    Ok(())
+}
+
 pub fn record(provider:&str,id:&str) {
     if let Err(e)=settings::root("STATE",".local/state").and_then(|dir|record_in(&dir,provider,id)) {
         tracing::warn!(%e,"Could not save launcher history");

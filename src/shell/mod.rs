@@ -24,7 +24,6 @@ mod style;
 mod menu;
 mod popups;
 mod preferences;
-mod fields;
 mod light;
 mod launcher;
 mod completions;
@@ -249,6 +248,7 @@ fn run()->Result<()>{
         state.poll_clipboard();
         state.poll_clip();
         state.poll_hover();
+        state.poll_preferences();
         state.poll_center();
         state.poll_session();
         state.poll_launcher();
@@ -273,10 +273,6 @@ fn run()->Result<()>{
             for (kind, device) in [("media", devices::Panel::Media), ("power_profile", devices::Panel::Power)] {
                 if bar::shows(&state.settings, &[kind]) { state.request_device(device, "", None); }
             }
-            if let Some(device) = state.preferences.as_ref().and_then(|w| w.device())
-                && state.panel.as_deref().and_then(devices::Panel::for_panel) != Some(device) {
-                state.request_device(device, "", None);
-            }
             state.refresh_status();
         }
         state.update_radios();
@@ -299,7 +295,7 @@ fn run()->Result<()>{
         state.paint()?;
         state.paint_popups()?;
         if let Some(w) = &mut state.preferences {
-            w.paint(&mut state.pool, &state.settings, &state.status, state.osd_enabled)?;
+            w.paint(&mut state.pool, &state.settings)?;
         }
     }
 }
@@ -700,6 +696,10 @@ impl Shell{
 
     /// Runs a command from a button or gesture, reporting failures as a notification.
     fn command(&mut self, line: &str, output: Option<WlOutput>) {
+        if let Some(command) = line.strip_prefix("exec ") {
+            if let Err(err) = std::process::Command::new("sh").args(["-lc", command]).stdin(std::process::Stdio::null()).spawn() { self.notify("Settings".into(), err.to_string()); }
+            return;
+        }
         if let Some((radio, request)) = radio::parse(line) { return self.request_radio(radio, request, None); }
         if let Some(panel) = line.split_whitespace().next().and_then(devices::Panel::for_command) {
             return self.request_device(panel, line, None);
@@ -750,7 +750,7 @@ impl Shell{
             ["settings-open-widget", rest @ ..] if rest.len() <= 2 => {
                 if rest.len() == 2 && self.settings.bar_id != format!("bar.{}",rest[0]) { return "error: unknown bar".into(); }
                 self.open_preferences("bar");
-                if let Some(id) = rest.last() && let Some(w) = &mut self.preferences { w.search(id); }
+                if let Some(id) = rest.last() && let Some(w) = &mut self.preferences { w.widget(id); }
             }
             ["settings-close"] | ["panel-close","settings"] => self.preferences = None,
             ["panel-close",..]|["window-switcher","close"|"hide"]=>self.close(),
@@ -908,7 +908,7 @@ impl Shell{
             _=>return services::start(&words, &mut self.jobs),
         }
         if let Some(w) = &mut self.preferences {
-            w.changed(&self.settings, words.first().copied().unwrap_or(""));
+            w.changed(words.first().copied().unwrap_or(""));
         }
         if self.status.dnd{self.dismiss()}
         self.redraw();

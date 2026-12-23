@@ -1,0 +1,385 @@
+//! The window's layout: header, sidebar, groups and rows.
+use super::super::{bar, draw::Rect, style::{self, *}, view::{Variant, View}};
+use super::{Act, Page, catalog::{self, Control, Row, tr}, controls::{SMALL, TALL, act}, displays, store::Path};
+use std::rc::Rc;
+
+const SIDE: f64 = 216.;
+/// The most search results shown.
+const MOST: usize = 50;
+
+pub fn key(row: &Row) -> String { format!("{}|{}", row.section, row.group) }
+
+impl Page {
+    pub fn shown(&self) -> Vec<&Row> {
+        let query = self.query.trim().to_lowercase();
+        let advanced = self.store.on("shell.settings_show_advanced");
+        self.rows.iter().filter(|row| if query.is_empty() { row.page == self.page } else { row.matches(&query) })
+            .filter(|row| advanced || !row.advanced)
+            .filter(|row| !self.changed_only || self.changed(row))
+            .filter(|row| row.visible(&self.store)).collect()
+    }
+
+    pub fn searching(&self) -> bool { !self.query.trim().is_empty() }
+
+    /// Whether a group's rows show: the first group of a page does unless it was closed.
+    pub fn opened(&self, group: &str, first: bool) -> bool { (first || self.store.on("shell.settings_expand_all_groups")) != self.flipped.contains(&format!("{}|{group}", self.page)) }
+
+    /// How large the window's contents are drawn.
+    pub fn zoom(&self) -> f64 { self.store.key("accessibility.ui_scale").as_ref().and_then(super::store::number).unwrap_or(1.).clamp(0.5, 2.5) }
+
+    pub fn draw(&self, v: &mut View, w: f64, h: f64) {
+        let settings = v.settings;
+        let fade = if self.store.on("shell.settings_window_translucent") { 0.8 } else { 1. };
+        v.c.fill([0., 0., w, h], [0.; 4], style::alpha(settings.role("surface"), fade));
+        let covered = !self.asks.is_empty();
+        let mut under = vec![];
+        let pointer = v.pointer.filter(|_| !covered);
+        self.main(&mut View { c: v.c, settings, pointer, hits: &mut under }, w, h);
+        match self.asks.last() { Some(open) => self.popup(v, open, w, h), None => v.hits.append(&mut under) }
+        if let Some(rect) = self.ring.and_then(|i| v.hits.get(i)).map(|hit| hit.rect()) {
+            v.c.border([rect[0] - 2., rect[1] - 2., rect[2] + 4., rect[3] + 4.], [settings.radius(6.); 4], 2., settings.role("secondary"));
+        }
+    }
+
+    fn main(&self, v: &mut View, w: f64, h: f64) {
+        let settings = v.settings;
+        let (left, right, mut y) = (SPACE_LG, w - SPACE_LG, SPACE_LG);
+        v.text(tr("settings.window.title"), (FONT_TITLE, 700), left, y + SMALL / 2., w / 2., settings.role("on_surface"));
+        let mut end = right;
+        if settings.shell.show_close_buttons {
+            end -= SMALL;
+            v.button([end, y, SMALL, SMALL], "close", "", Variant::Default, act(Act::Close));
+            end -= SPACE_SM;
+        }
+        v.button([end - SMALL, y, SMALL, SMALL], "more-vertical", "", Variant::Ghost, act(Act::More([end - SMALL, y, SMALL, SMALL])));
+        y += SMALL + SPACE_MD;
+
+        self.input(v, "search", [left, y, 320., TALL], &self.query, tr("settings.window.search-placeholder"), FONT_BODY, Rc::new(|_| Act::Nothing));
+        if !self.query.is_empty() {
+            let clear = [left + 320. - TALL, y, TALL, TALL];
+            v.hits.insert(0, bar::hit(clear, act(Act::Clear)));
+            v.c.glyph(style::glyph("close"), FONT_BODY, clear[0] + TALL / 2., y + TALL / 2., settings.role("on_surface_variant"));
+        }
+        let middle = y + TALL / 2.;
+        // In a narrow window these run off the edge instead of over the search field.
+        let wide = |label: &str| v.c.line(v.font(FONT_BODY, 400), tr(label), None).w + 40. + 2. * SPACE_MD;
+        let resets = !self.searching() && self.rows.iter().any(|r| r.page == self.page && !r.path.is_empty() && self.store.overridden(&r.path));
+        let mut end = right.max(left + 320. + SPACE_MD + wide("settings.badges.advanced") + wide("settings.window.filter-overridden") + if resets { v.button_width("", tr("settings.window.reset-page")) + SPACE_MD } else { 0. });
+        let mine: Vec<_> = self.rows.iter().filter(|r| r.page == self.page && !r.path.is_empty() && self.store.overridden(&r.path)).map(|r| (r.path.clone(), None)).collect();
+        if resets {
+            let sure = self.confirm.as_deref() == Some("page");
+            let label = tr(if sure { "settings.window.reset-page-confirm" } else { "settings.window.reset-page" });
+            let wide = v.button_width("", label);
+            end -= wide;
+            let variant = if sure { Variant::Destructive } else { Variant::Ghost };
+            v.button([end, middle - SMALL / 2., wide, SMALL], "", label, variant, act(Act::Confirm("page".into(), Rc::new(Act::Set(mine)))));
+            end -= SPACE_MD;
+        }
+        let advanced = self.store.on("shell.settings_show_advanced");
+        for (label, on, run) in [("settings.window.filter-overridden", self.changed_only, Act::ChangedOnly), ("settings.badges.advanced", advanced, super::controls::set(&super::store::path("shell.settings_show_advanced"), !advanced))] {
+            end -= v.toggle(end, middle, false, on, Some(act(run))) + SPACE_MD;
+            let line = v.c.line(v.font(FONT_BODY, 400), tr(label), None);
+            end -= line.w;
+            v.c.write(&line, end, middle - line.h / 2., settings.role("on_surface_variant"));
+            end -= SPACE_MD;
+        }
+        y += TALL + SPACE_MD;
+        if let Some((good, text)) = &self.notice {
+            let role = settings.role(if *good { "primary" } else { "error" });
+            let note = v.c.block(v.font(FONT_CAPTION, 700), text, right - left - SMALL - 3. * SPACE_SM, 3);
+            let rect = [left, y, right - left, note.h.max(SMALL) + 2. * SPACE_XS];
+            v.c.fill(rect, [settings.radius(6.); 4], style::alpha(role, 0.14));
+            v.c.border(rect, [settings.radius(6.); 4], 1., style::alpha(role, 0.45));
+            v.c.write(&note, left + SPACE_SM, y + (rect[3] - note.h) / 2., role);
+            v.button([right - SMALL - SPACE_SM, y + (rect[3] - SMALL) / 2., SMALL, SMALL], "close", "", Variant::Ghost, act(Act::Quiet));
+            y += rect[3] + SPACE_MD;
+        }
+        let tall = h - SPACE_LG - y;
+        self.sidebar(v, [left, y, SIDE, tall]);
+        v.rule([left + SIDE + SPACE_MD, y, 1., tall]);
+        let left = left + SIDE + 2. * SPACE_MD + 1.;
+        self.content(v, [left, y, right - left, tall]);
+    }
+
+    fn sidebar(&self, v: &mut View, area: Rect) {
+        let settings = v.settings;
+        let heading = v.height(FONT_MINI) + SPACE_SM + SPACE_XS + 1.;
+        let full: f64 = 2. * 6. + self.nav.iter().map(|n| if n.level == 3 { 0. } else if n.level == 0 { heading + 2. + SPACE_SM } else { SMALL + 2. }).sum::<f64>();
+        let limit = v.scroll(area, self.side, full > area[3], |v, x, y, w| {
+            let (x, mut y, w) = (x + 6., y + 6., w - 12.);
+            let family = |page: &str| page.split('/').next().map(String::from);
+            for (i, item) in self.nav.iter().enumerate().filter(|(_, n)| n.level < 3 || family(&n.page) == family(&self.page)) {
+                if item.level == 0 {
+                    if i > 0 { y += SPACE_SM; v.rule([x, y, w, 1.]); y += 1.; }
+                    let line = v.c.line(v.font(FONT_MINI, 700), &item.label, Some(w - 20.));
+                    let top = SPACE_XS;
+                    v.c.write(&line, x + 10., y + top, settings.role("on_surface_variant"));
+                    y += top + line.h + SPACE_XS + 2.;
+                    continue;
+                }
+                let rect = [x, y, w, SMALL];
+                let on = !self.searching() && item.page == self.page;
+                let hot = v.over(rect);
+                let round = [settings.radius(6.); 4];
+                if on || hot { v.c.fill(rect, round, settings.role(if on { "primary" } else { "hover" })); }
+                let ink = settings.role(if on { "on_primary" } else if hot { "on_hover" } else { "on_surface" });
+                let (pad, size, gap, weight) = if item.level == 1 { (10., 18., 6., 700) } else { (SPACE_LG, FONT_CAPTION, SPACE_XS, 400) };
+                v.c.glyph(style::glyph(item.glyph), size, x + pad + size / 2., y + SMALL / 2., ink);
+                let from = x + pad + size + gap;
+                v.text(&item.label, (FONT_CAPTION, weight), from, y + SMALL / 2., x + w - from - 6., ink);
+                v.hits.push(bar::hit(rect, act(if item.level == 3 { Act::NewMonitor(item.page.trim_end_matches('/').into()) } else { Act::Page(item.page.clone()) })));
+                y += SMALL + 2.;
+            }
+            y + 6.
+        });
+        self.limits.borrow_mut()[1] = limit;
+    }
+
+    fn content(&self, v: &mut View, [x, mut y, w, h]: Rect) {
+        let settings = v.settings;
+        let bottom = y + h;
+        let all = self.shown();
+        let rows = if self.searching() { &all[..all.len().min(MOST)] } else { &all[..] };
+        // What the page is made of: its sections, each with its groups.
+        let mut sections: Vec<(&str, &str, Vec<&[&Row]>)> = vec![];
+        for group in rows.chunk_by(|a, b| (&a.page, &a.section, &a.group) == (&b.page, &b.section, &b.group)) {
+            let (page, section) = (group[0].page.as_str(), group[0].section.as_str());
+            match sections.last_mut().filter(|s| (s.0, s.1) == (page, section)) { Some(s) => s.2.push(group), None => sections.push((page, section, vec![group])) }
+        }
+        let title = |v: &View, row: &Row, x: f64, y: f64| {
+            let (text, glyph) = catalog::heading(row, &self.nav);
+            let (height, ink) = (v.height(FONT_HEADER), settings.role("primary"));
+            v.c.glyph(style::glyph(glyph), FONT_HEADER, x + FONT_HEADER / 2., y + height / 2., ink);
+            v.text(&text, (FONT_HEADER, 700), x + FONT_HEADER + SPACE_SM, y + height / 2., w - FONT_HEADER - SPACE_SM, ink);
+            height
+        };
+        let inset = x + SPACE_LG;
+        let open: Vec<_> = sections.iter().flat_map(|(_, _, groups)| groups.iter().map(|g| key(g[0]))).enumerate().filter(|(i, group)| self.opened(group, *i == 0)).map(|(_, group)| group).collect();
+        if !self.searching() && let Some(first) = self.rows.iter().find(|r| r.page == self.page) {
+            y += SPACE_MD;
+            y += title(v, first, inset, y) + SPACE_SM;
+            let mut left = inset;
+            y += SPACE_SM;
+            for group in sections.iter().flat_map(|s| &s.2) {
+                let id = key(group[0]);
+                let label = catalog::group(&group[0].group);
+                let line = v.c.line(v.font(FONT_CAPTION, 400), &label, None);
+                let wide = line.w + 2. * SPACE_MD;
+                if left > inset && left + wide > x + w - SPACE_LG { (left, y) = (inset, y + TALL + SPACE_XS); }
+                let rect = [left, y, wide, TALL];
+                let (fill, ink) = v.colors(if open.contains(&id) { Variant::Primary } else { Variant::Default }, v.over(rect), false);
+                v.c.fill(rect, [settings.radius(6.); 4], fill);
+                v.c.write(&line, left + SPACE_MD, y + (TALL - line.h) / 2., ink);
+                v.hits.push(bar::hit(rect, act(Act::Group(id, true))));
+                left += wide + SPACE_XS;
+            }
+            y += TALL + SPACE_SM;
+        }
+        if rows.is_empty() {
+            let middle = y + (bottom - y) / 2.;
+            for (key, size, weight, at) in [("settings.window.no-results", FONT_BODY, 700, -10.), ("settings.window.no-results-hint", FONT_CAPTION, 400, 12.)] {
+                let line = v.c.line(v.font(size, weight), tr(key), Some(w));
+                v.c.write(&line, x + (w - line.w) / 2., middle + at - line.h / 2., settings.role(if weight == 700 { "on_surface" } else { "on_surface_variant" }));
+            }
+            self.limits.borrow_mut()[0] = 0.;
+            return;
+        }
+        y += SPACE_SM;
+        let area = [x, y, w, bottom - y];
+        let offset = self.scroll;
+        self.tops.borrow_mut().clear();
+        let limit = v.scroll(area, offset, self.long.get(), |v, x, mut y, w| {
+            let start = y;
+            let (x, w) = (x + SPACE_LG, w - 2. * SPACE_LG);
+            if self.searching() && all.len() > MOST {
+                let line = v.height(FONT_CAPTION);
+                v.text(&catalog::fill("settings.window.search-truncated", "count", &MOST.to_string()), (FONT_CAPTION, 400), x, y + line / 2., w, settings.role("on_surface_variant"));
+                y += line + SPACE_SM;
+            }
+            if !self.searching() {
+                y = self.offline(v, x, y, w);
+                y = self.management(v, x, y, w);
+            }
+            y += SPACE_LG;
+            if !self.searching() && self.page == "paw2-displays" && !self.outputs.is_empty() { y = self.arrangement(v, x, y, w) + SPACE_SM; }
+            for (i, (_, _, groups)) in sections.iter().enumerate() {
+                if i > 0 || self.searching() {
+                    y += if i > 0 { SPACE_LG + SPACE_XS + SPACE_LG } else { 0. };
+                    y += title(v, groups[0][0], x, y) + SPACE_SM;
+                }
+                for group in groups {
+                    let id = key(group[0]);
+                    self.tops.borrow_mut().push((id.clone(), y - start));
+                    let on = self.searching() || open.contains(&id);
+                    y = self.group(v, group, &id, on, x, y, w) + SPACE_SM;
+                }
+            }
+            y + SPACE_SM
+        });
+        self.long.set(limit > 0.);
+        self.limits.borrow_mut()[0] = limit;
+    }
+
+    fn group(&self, v: &mut View, rows: &[&Row], id: &str, open: bool, x: f64, y: f64, w: f64) -> f64 {
+        let settings = v.settings;
+        let c = v.c;
+        c.behind(|| {
+            // The card's own padding and that of its header.
+            let pad = 14.;
+            let (left, room, mut at) = (x + pad, w - 2. * pad, y + pad);
+            let line = v.height(FONT_TITLE) + 2. * SPACE_XS;
+            let head = [x, y, w, line + 2. * pad];
+            let ink = settings.role(if v.over(head) && !self.searching() { "primary" } else { "on_surface" });
+            v.text(&catalog::group(&rows[0].group), (FONT_TITLE, 700), left, at + line / 2., room - 24., ink);
+            if !self.searching() {
+                v.c.glyph(style::glyph(if open { "chevron-up" } else { "chevron-down" }), FONT_BODY, left + room - FONT_BODY / 2., at + line / 2., ink);
+                v.hits.push(bar::hit(head, act(Act::Group(id.into(), false))));
+            }
+            at += line;
+            if open {
+                at += SPACE_SM;
+                if rows[0].group == "screenshot-output" {
+                    let note = v.c.block(v.font(FONT_BODY, 400), tr("settings.schema.shell.screenshot-output.description"), room, 5);
+                    v.c.write(&note, left, at, settings.role("on_surface_variant"));
+                    at += note.h + SPACE_SM;
+                }
+                for row in rows { at = self.row(v, row, left, at, room) + SPACE_SM; }
+                at -= SPACE_SM;
+            }
+            at + pad
+        }, |end| {
+            let round = [settings.radius(12.); 4];
+            c.fill([x, y, w, end - y], round, style::alpha(settings.role("surface_variant"), 0.4));
+            if settings.shell.card_borders { c.border([x, y, w, end - y], round, 1., settings.role("outline")); }
+        })
+    }
+
+    /// A small label with a tint. Returns its width.
+    pub fn badge(&self, v: &View, key: &str, role: &str, strength: f64, x: f64, middle: f64) -> f64 {
+        let ink = v.settings.role(role);
+        let line = v.c.line(v.font(FONT_CAPTION, 700), tr(key), None);
+        let wide = line.w + 2. * SPACE_XS;
+        v.c.fill([x, middle - line.h / 2., wide, line.h], [v.settings.radius(3.); 4], style::alpha(ink, strength));
+        v.c.write(&line, x + SPACE_XS, middle - line.h / 2., ink);
+        wide
+    }
+
+    /// A button that asks to be pressed again.
+    pub fn sure(&self, v: &mut View, rect: Rect, label: &str, path: &Path, run: Act) {
+        let id = path.join(".");
+        let sure = self.confirm.as_ref() == Some(&id);
+        v.button(rect, "", label, if sure { Variant::Destructive } else { Variant::Ghost }, act(Act::Confirm(id, Rc::new(run))));
+    }
+
+    /// Whether a setting was changed, by this window or, for a shortcut, by the config files.
+    pub fn changed(&self, row: &Row) -> bool {
+        match &row.control {
+            Control::Shortcut(i) => self.keys.as_ref().and_then(|k| k.rows.get(*i)).is_some_and(|entry| entry.own),
+            // Each lane says so itself.
+            Control::Lanes => false,
+            _ => !row.path.is_empty() && row.path[0] != "#" && self.store.overridden(&row.path),
+        }
+    }
+
+    /// A setting: its name and note, and the control on the right or below. Returns where it ended.
+    pub fn row(&self, v: &mut View, row: &Row, x: f64, y: f64, w: f64) -> f64 {
+        let settings = v.settings;
+        let size = self.size(v, row);
+        let bound = match &row.control { Control::Shortcut(i) => self.keys.as_ref().and_then(|k| Some((*i, k.rows.get(*i)?))), _ => None };
+        let changed = self.changed(row);
+        let reset = tr("settings.actions.reset");
+        let badge = v.c.line(v.font(FONT_CAPTION, 700), tr("settings.badges.override"), None).w + 2. * SPACE_XS;
+        let undo = v.button_width("", reset);
+        let tools = size.map_or(0., |s| s.0) + if changed { badge + undo + SPACE_SM + if size.is_some() { SPACE_SM } else { 0. } } else { 0. };
+        let room = w - tools - if tools > 0. { SPACE_XS } else { 0. };
+        let title = v.height(FONT_BODY);
+        let note = (!row.note.is_empty()).then(|| v.c.block(v.font(FONT_CAPTION, 400), &row.note, room, 5));
+        let copy = title + note.as_ref().map_or(0., |n| SPACE_XS + n.h);
+        let tall = copy.max(size.map_or(if changed { SMALL } else { 0. }, |s| s.1)).max(if size.is_some() { TALL } else { 0. });
+        let top = y + 2. + (tall - copy) / 2.;
+        let middle = top + title / 2.;
+        let mut left = x + v.text(&row.title, (FONT_BODY, 700), x, middle, w, settings.role("on_surface"));
+        let monitor = row.path.len() > 2 && super::store::inherited(&row.path).is_some();
+        let own = self.store.own(&row.path).is_some();
+        for (on, key, role, strength) in [(row.advanced, "settings.badges.advanced", "on_surface_variant", 0.12), (monitor && own, "settings.badges.monitor", "secondary", 0.15), (monitor && !own, "settings.badges.inherited", "on_surface_variant", 0.12)] {
+            if on { left += SPACE_SM; left += self.badge(v, key, role, strength, left, middle); }
+        }
+        if let Some(note) = note { v.c.write(&note, x, top + title + SPACE_XS, settings.role("on_surface_variant")); }
+        // Above a control that fills the width, the tools sit at the top.
+        let centre = y + 2. + if size.is_some() { tall } else { SMALL } / 2.;
+        let mut at = x + (w - tools).max(SPACE_XS);
+        if changed {
+            at += self.badge(v, "settings.badges.override", "primary", 0.15, at, centre) + SPACE_SM;
+            let also = match &row.control { Control::Range { high, .. } => Some(high.clone()), Control::AutoHide => { let mut p = row.path.clone(); if let Some(l) = p.last_mut() { *l = "smart_auto_hide".into(); } Some(p) } _ => None };
+            let changes = std::iter::once(row.path.clone()).chain(also).map(|p| (p, None)).collect();
+            match bound {
+                Some((i, entry)) => self.sure(v, [at, centre - SMALL / 2., undo, SMALL], reset, &vec!["bindings".into(), entry.id.clone()], Act::Keys(i, entry.defaults.clone())),
+                None => self.sure(v, [at, centre - SMALL / 2., undo, SMALL], reset, &row.path, Act::Set(changes)),
+            }
+        }
+        if let Some((wide, high)) = size {
+            self.control(v, row, [x + (w - wide).max(tools - wide + SPACE_XS), centre - high / 2., wide, high]);
+            return y + tall + 4.;
+        }
+        self.block(v, row, x, y + tall + 2. + SPACE_XS, w) + SPACE_XS
+    }
+
+    /// Says what offline mode takes away from a page.
+    fn offline(&self, v: &mut View, x: f64, y: f64, w: f64) -> f64 {
+        let key = match self.page.as_str() { page @ ("appearance" | "launcher" | "security" | "calendar") => page, _ => return y };
+        if !self.store.on("shell.offline_mode") { return y; }
+        let settings = v.settings;
+        let mut lines = vec![("title".to_string(), FONT_BODY, 700), (key.into(), FONT_CAPTION, 400)];
+        if key != "security" { lines.push(("disable-hint".into(), FONT_CAPTION, 400)); }
+        let tall = lines.iter().map(|(_, size, _)| v.height(*size) + SPACE_XS).sum::<f64>() - SPACE_XS + 2. * SPACE_SM;
+        let (ink, round) = (settings.role("error"), [settings.radius(6.); 4]);
+        v.c.fill([x, y, w, tall], round, style::alpha(ink, 0.1));
+        v.c.border([x, y, w, tall], round, 1., style::alpha(ink, 0.5));
+        let mut top = y + SPACE_SM;
+        for (key, size, weight) in lines {
+            let line = v.height(size);
+            v.text(tr(&format!("settings.window.offline-mode-notice.{key}")), (size, weight), x + SPACE_SM, top + line / 2., w - 2. * SPACE_SM, settings.role("on_surface"));
+            top += line + SPACE_XS;
+        }
+        y + tall + SPACE_SM
+    }
+
+    /// Lets go of the settings of one monitor, if they were made here.
+    fn management(&self, v: &mut View, x: f64, y: f64, w: f64) -> f64 {
+        if !self.page.contains('/') { return y; }
+        let path = catalog::root(&self.page);
+        if !self.store.made_here(&path) { return y; }
+        let settings = v.settings;
+        let (tall, round, ink) = (SMALL + 2. * SPACE_SM, [settings.radius(6.); 4], settings.role("secondary"));
+        v.c.fill([x, y, w, tall], round, style::alpha(ink, 0.1));
+        v.c.border([x, y, w, tall], round, 1., style::alpha(ink, 0.45));
+        let middle = y + tall / 2.;
+        v.c.glyph(style::glyph("settings"), FONT_BODY, x + SPACE_MD + FONT_BODY / 2., middle, ink);
+        let id = path.join(".");
+        let sure = self.confirm.as_ref() == Some(&id);
+        let label = tr("settings.entities.monitor-override.delete");
+        let wide = v.button_width("", label);
+        self.sure(v, [x + w - SPACE_MD - wide, middle - SMALL / 2., wide, SMALL], label, &path, Act::DropMonitor(path.clone()));
+        let text = if sure { catalog::fill("settings.entities.monitor-override.delete-confirm-title", "name", path.last().map_or("", String::as_str)) + "  " + tr("settings.entities.monitor-override.delete-confirm-desc") }
+            else { tr("settings.entities.monitor-override.management").into() };
+        let from = x + SPACE_MD + FONT_BODY + SPACE_SM;
+        v.text(&text, (FONT_BODY, 700), from, middle, w - wide - from + x - 2. * SPACE_MD, settings.role("on_surface"));
+        y + tall + SPACE_SM
+    }
+
+    /// Where a group starts in the page, once it has been drawn.
+    pub fn top(&self, group: &str) -> Option<f64> { self.tops.borrow().iter().find(|(id, _)| id == group).map(|(_, y)| *y) }
+
+    /// Shows a display's own settings.
+    pub fn show_display(&mut self) {
+        let Some(name) = &self.chosen else { return };
+        let id = displays::group(name);
+        let first = self.shown().first().is_some_and(|r| key(r) == id);
+        if !self.opened(&id, first) { self.flip(&id); }
+    }
+
+    pub fn flip(&mut self, group: &str) {
+        let id = format!("{}|{group}", self.page);
+        if !self.flipped.remove(&id) { self.flipped.insert(id); }
+    }
+}

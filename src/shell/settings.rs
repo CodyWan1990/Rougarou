@@ -95,7 +95,7 @@ pub fn expand(text: &str) -> PathBuf {
     text.strip_prefix("~/").and_then(|tail| env::home_dir().map(|home| home.join(tail))).unwrap_or_else(|| text.into())
 }
 
-fn merge(base: &mut Value, other: Value) {
+pub(super) fn merge(base: &mut Value, other: Value) {
     match (base, other) {
         (Value::Table(a), Value::Table(b)) => {
             for (k, v) in b {
@@ -152,27 +152,33 @@ fn read_values(path: Option<&Path>) -> io::Result<Value> {
     Ok(values)
 }
 
+/// Every setting's built-in value, for the bars `user` names.
+pub fn defaults(user: &Value) -> Value {
+    static DEFAULTS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let mut doc = DEFAULTS.get_or_init(|| toml::from_str(include_str!("../../assets/shell/defaults.toml")).expect("built-in settings")).clone();
+    let names: Vec<&String> = user.get("bar").and_then(Value::as_table).into_iter().flatten().filter(|(_, bar)| bar.is_table()).map(|(name, _)| name).collect();
+    if !names.is_empty() && let Some(bars) = doc.get_mut("bar").and_then(Value::as_table_mut) && let Some(bar) = bars.remove("default") {
+        for name in names { bars.insert(name.clone(), bar.clone()); }
+        bars.remove("order");
+    }
+    doc
+}
+
+/// The user's settings files, and what this shell saved over them.
+pub fn layers() -> io::Result<(Value, Value)> {
+    let state = root("STATE", ".local/state")?.join("settings.toml");
+    let (mut base, mut saved) = (Value::Table(Default::default()), Value::Table(Default::default()));
+    for file in files(None)? {
+        let layer = toml::from_str::<Value>(&fs::read_to_string(&file)?).map_err(|e| io::Error::other(format!("{}: {e}", file.display())))?;
+        if file == state { saved = layer; } else { merge(&mut base, layer); }
+    }
+    Ok((base, saved))
+}
+
 pub fn export(full: bool) -> super::Result<String> {
     let user = read_values(None)?;
     Settings::from_values(&user)?;
-    let mut doc = Value::Table(Default::default());
-    if full {
-        let mut defaults = Settings::from_values(&doc)?;
-        if user.get("bar").and_then(|b|b.get("default")).is_some() { defaults.bar_id="bar.default".into(); }
-        for page in ["dock","bar","launcher","control-center","system","notifications"] {
-            for field in super::fields::shell(page,&defaults) {
-                if field.value.is_some() && !field.key.starts_with("widget.") {
-                    crate::config::editor::set(&mut doc,&field.key,field.value)?;
-                }
-            }
-        }
-        for (key,val) in [("enabled",true.into()),("layer","top".into()),("reserve_space",true.into()),
-            ("auto_hide",false.into()),("smart_auto_hide",false.into())] {
-            crate::config::editor::set(&mut doc,&format!("{}.{key}",defaults.bar_id),Some(val))?;
-        }
-        crate::config::editor::set(&mut doc,"theme.builtin",Some("Tokyo-Night".into()))?;
-        crate::config::editor::set(&mut doc,"wallpaper.transition_duration",Some(1500.into()))?;
-    }
+    let mut doc = if full { defaults(&user) } else { Value::Table(Default::default()) };
     merge(&mut doc,user);
     Ok(toml::to_string_pretty(&doc)?)
 }
@@ -198,7 +204,7 @@ impl Settings {
             None => Ok(default),
             Some(v) => v.as_bool().ok_or_else(|| io::Error::other(format!("{key} must be a boolean"))),
         };
-        let bar = if get("bar.default").is_some() { "bar.default" } else { "bar.main" };
+        let bar = if get("bar.default").is_none() && get("bar.main").is_some() { "bar.main" } else { "bar.default" };
         let bar_flag = |key: &str, default| flag(&format!("{bar}.{key}"), default);
         let path = |key: &str| get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(expand);
         let light = match get("theme.mode").map(Value::as_str) {
@@ -384,20 +390,27 @@ fn smart_bar_hides_only_on_occupied_workspaces_and_reveals_on_hover() {
 }
 
 pub fn save(changes: &[(&str, Value)]) -> super::Result<()> {
-    let path = root("STATE", ".local/state")?.join("settings.toml");
-    let mut base = Value::Table(Default::default());
-    for file in files(None)? {
-        if file != path { merge(&mut base, toml::from_str(&fs::read_to_string(file)?)?); }
-    }
-    save_overrides(&path, base, changes)
+    let changes: Vec<_> = changes.iter().map(|(key, value)| (key.split('.').map(String::from).collect(), Some(value.clone()))).collect();
+    edit(&changes)
 }
 
-fn save_overrides(path: &Path, mut base: Value, changes: &[(&str, Value)]) -> super::Result<()> {
+/// Saves or, without a value, takes back settings.
+pub fn edit(changes: &[super::preferences::Change]) -> super::Result<()> {
+    let path = root("STATE", ".local/state")?.join("settings.toml");
+    save_overrides(&path, layers()?.0, changes)
+}
+
+fn save_overrides(path: &Path, mut base: Value, changes: &[super::preferences::Change]) -> super::Result<()> {
     let mut overlay = if path.try_exists()? {
         toml::from_str(&fs::read_to_string(path)?)?
     } else { Value::Table(Default::default()) };
     for (key, value) in changes {
-        crate::config::editor::set(&mut overlay, key, Some(value.clone()))?;
+        crate::config::editor::put(&mut overlay, key, value.clone())?;
+        // Taking back the last value of a table leaves nothing worth keeping.
+        for depth in (1..key.len()).rev() {
+            let empty = key[..depth].iter().try_fold(&overlay, |v, k| v.get(k)).and_then(Value::as_table).is_some_and(toml::Table::is_empty);
+            if value.is_none() && empty { crate::config::editor::put(&mut overlay, &key[..depth], None)?; }
+        }
     }
     merge(&mut base, overlay.clone());
     Settings::from_values(&base)?;
@@ -411,15 +424,18 @@ fn settings_writes_keep_unrelated_values_and_reject_invalid_changes() {
     fs::create_dir(&root).unwrap();
     let path = root.join("settings.toml");
     fs::write(&path, "custom.script='test'\n[dock]\npinned=['kitty']\n").unwrap();
-    let save = |key: &str, value| save_overrides(&path, Value::Table(Default::default()), &[(key, value)]);
-    save("dock.enabled", false.into()).unwrap();
+    let save = |key: &str, value| save_overrides(&path, Value::Table(Default::default()), &[(key.split('.').map(String::from).collect(), value)]);
+    save("dock.enabled", Some(false.into())).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
     let doc: Value = toml::from_str(&saved).unwrap();
     assert_eq!(doc["custom"]["script"].as_str(), Some("test"));
     assert_eq!(doc["dock"]["pinned"][0].as_str(), Some("kitty"));
     assert_eq!(doc["dock"]["enabled"].as_bool(), Some(false));
-    assert!(save("osd.hide_delay_ms", 1.into()).is_err());
+    assert!(save("osd.hide_delay_ms", Some(1.into())).is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+    save("dock.enabled", None).unwrap();
+    save("dock.pinned", None).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap().trim(), "[custom]\nscript = \"test\"");
     fs::remove_file(path).unwrap();
     fs::remove_dir(root).unwrap();
 }

@@ -187,7 +187,7 @@ impl Page<'_> {
             v.tool([right - BUTTON, middle - BUTTON / 2., BUTTON, BUTTON], glyph, FONT_BODY, "", if muted { Variant::Destructive } else { Variant::Default }, node.map(|_| run(&[&mute], Source::Audio)));
             let end = right - BUTTON - SPACE_SM;
             self.right(v, &format!("{:.0}%", value.unwrap_or(0.) * top), (FONT_BODY, 700), end, middle, figure, self.role("on_surface"));
-            v.slider([left, middle, end - figure - SPACE_XS - left], (8., 18.), value, key);
+            v.slider([left, middle, end - figure - SPACE_XS - left], (8., 18.), value, act(Act::Slide(key)));
         }
 
         let y = y + card + SPACE_MD;
@@ -224,7 +224,7 @@ impl Page<'_> {
                 let room = right - figure - SPACE_SM - left;
                 let used = v.text(app.map_or(&n.label, |a| &a.name), (FONT_BODY, 700), left, line, room, self.role("on_surface"));
                 if n.detail != n.label { v.text(&n.detail, (FONT_CAPTION, 400), left + used + SPACE_XS, line, room - used - SPACE_XS, self.role("on_surface_variant")); }
-                v.slider([left, y + SPACE_SM + body + 10., right - left], (8., 18.), Some(value), Key::Stream(n.id));
+                v.slider([left, y + SPACE_SM + body + 10., right - left], (8., 18.), Some(value), act(Act::Slide(Key::Stream(n.id))));
                 y += 56. + SPACE_SM;
             }
             y - SPACE_SM
@@ -456,7 +456,7 @@ impl Page<'_> {
             let end = right - wide - SPACE_SM;
             v.c.glyph(style::glyph("brightness-low"), FONT_TITLE, left + 8., middle, soft);
             v.c.glyph(style::glyph("brightness-high"), FONT_TITLE, end - 8., middle, soft);
-            v.slider([left + 16. + SPACE_SM, middle, end - 16. - SPACE_SM - left - 16. - SPACE_SM], (8., 18.), level, Key::Brightness);
+            v.slider([left + 16. + SPACE_SM, middle, end - 16. - SPACE_SM - left - 16. - SPACE_SM], (8., 18.), level, act(Act::Slide(Key::Brightness)));
             y += card + SPACE_MD;
         }
         y - SPACE_MD
@@ -496,7 +496,7 @@ impl Page<'_> {
         if let Some(path) = track.and_then(|t| t.art.as_ref()) { self.cover(v.c, path, [left + (inner - art) / 2., top + (at - SPACE_MD - top - art) / 2., art, art], self.settings.radius(12.)); }
 
         let value = track.filter(|t| t.can_seek && t.length > 0.).map(|t| self.state.value(Key::Seek, t.elapsed() / t.length));
-        v.slider([left, bar, inner], (7., 16.), value, Key::Seek);
+        v.slider([left, bar, inner], (7., 16.), value, act(Act::Slide(Key::Seek)));
         let middle = left + inner / 2.;
         let playing = track.is_some_and(|t| t.playing);
         let repeat = track.map_or("", |t| &t.repeat);

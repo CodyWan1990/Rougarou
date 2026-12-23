@@ -8,9 +8,6 @@ pub enum Edge { #[default] Top, Bottom, Left, Right }
 
 impl Edge {
     pub fn vertical(self) -> bool { matches!(self, Self::Left | Self::Right) }
-    pub fn name(self) -> &'static str {
-        match self { Self::Top => "top", Self::Bottom => "bottom", Self::Left => "left", Self::Right => "right" }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -79,6 +76,8 @@ pub struct Bar {
     pub hover_highlight: bool,
     pub compositor_blur: bool,
     pub actions: Table,
+    /// What gestures do where no widget is.
+    pub dead_zone: Table,
 }
 
 fn names(list: &[&str]) -> Vec<String> { list.iter().map(|s| (*s).into()).collect() }
@@ -98,7 +97,7 @@ impl Default for Bar {
             capsule: false, capsule_fill: "surface_variant".into(), capsule_foreground: String::new(),
             color: String::new(), icon_color: String::new(), capsule_padding: 6., capsule_radius: None,
             capsule_opacity: 1., capsule_border: String::new(), capsule_border_width: 1., hover_highlight: true,
-            compositor_blur: true, actions: Table::new(),
+            compositor_blur: true, actions: Table::new(), dead_zone: Table::new(),
         }
     }
 }

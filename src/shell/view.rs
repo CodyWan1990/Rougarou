@@ -204,7 +204,8 @@ impl View<'_> {
         self.c.fill(rect, [settings.radius(6.); 4], if hot { settings.role("hover") } else { style::alpha(settings.role("surface_variant"), opacity) });
         let ink = settings.role(if hot { "on_hover" } else { "on_surface" });
         self.c.glyph(style::glyph("chevron-down"), size, x + w - pad - size / 2., y + h / 2., ink);
-        self.text(text, (size, 400), x + pad, y + h / 2., w - 2. * pad - size - SPACE_XS, ink);
+        let empty = text == super::preferences::catalog::tr("ui.controls.select.placeholder");
+        self.text(text, (size, 400), x + pad, y + h / 2., w - 2. * pad - size - SPACE_XS, if empty && !hot { style::alpha(settings.role("on_surface_variant"), 0.68) } else { ink });
         self.hits.push(bar::hit(rect, action));
     }
 
@@ -215,7 +216,7 @@ impl View<'_> {
     }
 
     /// A slider on `middle`. `None` means it cannot be moved. `size` is the track and thumb height.
-    pub fn slider(&mut self, [x, middle, w]: [f64; 3], (track, thumb): (f64, f64), value: Option<f64>, key: super::center::Key) {
+    pub fn slider(&mut self, [x, middle, w]: [f64; 3], (track, thumb): (f64, f64), value: Option<f64>, action: Action) {
         let (settings, left, room) = (self.settings, x + 2., w - 4.);
         let bar = |w: f64| [left, middle - track / 2., w, track];
         let round = [settings.radius(track / 2.).max(track / 2.); 4];
@@ -223,10 +224,10 @@ impl View<'_> {
         let value = value.clamp(0., 1.);
         self.c.fill(bar(room), round, settings.role("outline"));
         self.c.fill(bar(room * value), round, settings.role("primary"));
-        let at = [left + room * value - thumb / 2., middle - thumb / 2., thumb, thumb];
+        let at = [(left + room * value - thumb / 2.).clamp(left, (left + room - thumb).max(left)), middle - thumb / 2., thumb, thumb];
         self.c.fill(at, [thumb / 2.; 4], settings.role("on_primary"));
         self.c.border(at, [thumb / 2.; 4], 1., settings.role("outline"));
-        self.hits.push(bar::hit([left, middle - 16., room, 32.], Action::Center(super::center::Act::Slide(key))));
+        self.hits.push(bar::hit([left, middle - 16., room, 32.], action));
     }
 
     /// An on/off switch ending at `right`. Returns its width.

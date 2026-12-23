@@ -594,6 +594,12 @@ pub fn hit([x, y, w, h]: Rect, action: Action) -> Hit {
     Hit { x: left, y: top, w: (x + w).round() as i32 - left, h: (y + h).round() as i32 - top, action }
 }
 
+/// The command a mouse gesture runs where the bar has no widget.
+pub fn dead_zone(settings: &Settings, output: &str, gesture: &str) -> Option<String> {
+    let own = settings.bars.get(output).dead_zone.get("actions").and_then(|a| a.get(gesture)?.as_str());
+    own.or((gesture == "right").then_some("panel-toggle control-center home")).filter(|c| !c.is_empty()).map(String::from)
+}
+
 /// The command a mouse gesture runs on a widget: its own `actions`, the bar's, then the defaults.
 pub fn gesture(settings: &Settings, output: &str, id: &str, gesture: &str) -> Option<String> {
     let (o, kind) = options(settings, id);
@@ -751,6 +757,9 @@ fn gestures_prefer_the_users_bindings() {
     assert_eq!(run("clock", "middle").as_deref(), Some("settings-open"));
     assert_eq!(run("input_volume", "scroll_up").as_deref(), Some("mic-volume-up"));
     assert_eq!(run("spacer", "middle"), None);
+    assert_eq!(dead_zone(&settings, "DP-1", "right").as_deref(), Some("panel-toggle control-center home"));
+    let own = Settings::from_values(&toml::from_str("[bar.default.dead_zone.actions]\nleft='panel-toggle launcher'\nright=''").unwrap()).unwrap();
+    assert_eq!((dead_zone(&own, "DP-1", "left").as_deref(), dead_zone(&own, "DP-1", "right")), (Some("panel-toggle launcher"), None));
 }
 
 #[test]
