@@ -149,6 +149,8 @@ impl Store {
     pub fn on(&self, key: &str) -> bool { self.key(key).and_then(|v| v.as_bool()).unwrap_or(false) }
     pub fn table(&self, key: &str) -> toml::Table { self.own(&path(key)).and_then(|v| v.as_table().cloned()).unwrap_or_default() }
 
+    pub fn list(&self, path: &[String]) -> Vec<Value> { self.get(path).and_then(|v| v.as_array().cloned()).unwrap_or_default() }
+
     pub fn strings(&self, path: &[String]) -> Vec<String> {
         self.get(path).and_then(|v| v.as_array().map(|list| list.iter().map(text).collect())).unwrap_or_default()
     }

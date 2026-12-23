@@ -1,6 +1,6 @@
 //! The window's layout: header, sidebar, groups and rows.
 use super::super::{bar, draw::Rect, style::{self, *}, view::{Variant, View}};
-use super::{Act, Page, catalog::{self, Control, Row, tr}, controls::{SMALL, TALL, act}, displays, store::Path};
+use super::{Act, Page, catalog::{self, Control, Row, tr}, controls::{SMALL, TALL, act}, displays, keys, store::Path};
 use std::rc::Rc;
 
 const SIDE: f64 = 216.;
@@ -166,7 +166,9 @@ impl Page {
             y += title(v, first, inset, y) + SPACE_SM;
             let mut left = inset;
             y += SPACE_SM;
-            for group in sections.iter().flat_map(|s| &s.2) {
+            // The shortcuts have a keyboard to find them by instead.
+            let mapped = self.page == keys::PAGE;
+            for group in sections.iter().filter(|_| !mapped).flat_map(|s| &s.2) {
                 let id = key(group[0]);
                 let label = catalog::group(&group[0].group);
                 let line = v.c.line(v.font(FONT_CAPTION, 400), &label, None);
@@ -179,7 +181,7 @@ impl Page {
                 v.hits.push(bar::hit(rect, act(Act::Group(id, true))));
                 left += wide + SPACE_XS;
             }
-            y += TALL + SPACE_SM;
+            if !mapped { y += TALL + SPACE_SM; }
         }
         if rows.is_empty() {
             let middle = y + (bottom - y) / 2.;
@@ -208,6 +210,7 @@ impl Page {
             }
             y += SPACE_LG;
             if !self.searching() && self.page == "rougarou-displays" && !self.outputs.is_empty() { y = self.arrangement(v, x, y, w) + SPACE_SM; }
+            if !self.searching() && self.page == keys::PAGE { y = self.keyboard(v, x, y, w) + SPACE_LG; }
             for (i, (_, _, groups)) in sections.iter().enumerate() {
                 if i > 0 || self.searching() {
                     y += if i > 0 { SPACE_LG + SPACE_XS + SPACE_LG } else { 0. };
@@ -236,7 +239,20 @@ impl Page {
             let line = v.height(FONT_TITLE) + 2. * SPACE_XS;
             let head = [x, y, w, line + 2. * pad];
             let ink = settings.role(if v.over(head) && !self.searching() { "primary" } else { "on_surface" });
-            v.text(&catalog::group(&rows[0].group), (FONT_TITLE, 700), left, at + line / 2., room - 24., ink);
+            let mut from = left;
+            let mut end = left + room - 24.;
+            if let Some(glyph) = keys::emblem(&rows[0].group) {
+                let (side, accent) = (line + SPACE_XS, settings.role("primary"));
+                c.fill([left, at + (line - side) / 2., side, side], [settings.radius(6.); 4], style::alpha(accent, 0.16));
+                c.glyph(style::glyph(glyph), FONT_TITLE, left + side / 2., at + line / 2., accent);
+                from += side + SPACE_MD;
+                if let Some((bound, all)) = self.bound_count(rows) {
+                    let count = c.line(v.font(FONT_CAPTION, 400), &format!("{bound} of {all}"), None);
+                    end -= count.w + SPACE_SM;
+                    c.write(&count, end, at + (line - count.h) / 2., settings.role("on_surface_variant"));
+                }
+            }
+            v.text(&catalog::group(&rows[0].group), (FONT_TITLE, 700), from, at + line / 2., end - from - SPACE_SM, ink);
             if !self.searching() {
                 v.c.glyph(style::glyph(if open { "chevron-up" } else { "chevron-down" }), FONT_BODY, left + room - FONT_BODY / 2., at + line / 2., ink);
                 v.hits.push(bar::hit(head, act(Act::Group(id.into(), false))));
@@ -250,7 +266,19 @@ impl Page {
                     at += note.h + SPACE_SM;
                 }
                 // In a narrow window, controls end at the card's edge.
-                c.clip([left - 2., at - 2., room + 4., 1e5], [0.; 4], || for row in rows { at = self.row(v, row, left, at, room) + SPACE_SM; });
+                c.clip([left - 12., at - 2., room + 24., 1e5], [0.; 4], || for run in rows.chunk_by(|a, b| keys::numbered(&a.title).is_some_and(|n| keys::numbered(&b.title).is_some_and(|m| n.0 == m.0)) && a.path.is_empty() && b.path.is_empty()) { for row in run {
+                    if let Control::Shortcut(i) = row.control {
+                        let mut tops = self.tops.borrow_mut();
+                        let group = tops.iter().rev().find(|(name, _)| name == id).map_or(0., |t| t.1);
+                        // With something of what is before it in view.
+                        tops.push((format!("shortcut.{i}"), (group + at - y - 3. * SPACE_LG).max(0.)));
+                    }
+                    if run.len() > 1 { continue; }
+                    if matches!(row.control, Control::Shortcut(_) | Control::Keys | Control::PadKeys) { at = self.key_row(v, row, left, at, room) + 2.; continue; }
+                    at = self.row(v, row, left, at, room) + SPACE_SM;
+                }
+                    if run.len() > 1 { at = self.key_grid(v, keys::numbered(&run[0].title).map_or("", |n| n.0), run, left, at, room) + SPACE_SM; }
+                });
                 at -= SPACE_SM;
             }
             at + pad
@@ -281,7 +309,7 @@ impl Page {
     /// Whether a setting was changed, by this window or, for a shortcut, by the config files.
     pub fn changed(&self, row: &Row) -> bool {
         match &row.control {
-            Control::Shortcut(i) => self.keys.as_ref().and_then(|k| k.rows.get(*i)).is_some_and(|entry| entry.own),
+            Control::Shortcut(i) => self.keys.as_ref().and_then(|k| k.rows.get(*i)).is_some_and(|entry| entry.own && entry.keys != entry.defaults),
             // Each lane says so itself.
             Control::Lanes => false,
             _ => !row.path.is_empty() && row.path[0] != "#" && self.store.overridden(&row.path),
@@ -292,7 +320,6 @@ impl Page {
     pub fn row(&self, v: &mut View, row: &Row, x: f64, y: f64, w: f64) -> f64 {
         let settings = v.settings;
         let size = self.size(v, row);
-        let bound = match &row.control { Control::Shortcut(i) => self.keys.as_ref().and_then(|k| Some((*i, k.rows.get(*i)?))), _ => None };
         let changed = self.changed(row);
         let reset = tr("settings.actions.reset");
         let badge = v.c.line(v.font(FONT_CAPTION, 700), tr("settings.badges.override"), None).w + 2. * SPACE_XS;
@@ -320,10 +347,7 @@ impl Page {
             at += self.badge(v, "settings.badges.override", "primary", 0.15, at, centre) + SPACE_SM;
             let also = match &row.control { Control::Range { high, .. } => Some(high.clone()), Control::AutoHide => { let mut p = row.path.clone(); if let Some(l) = p.last_mut() { *l = "smart_auto_hide".into(); } Some(p) } _ => None };
             let changes = std::iter::once(row.path.clone()).chain(also).map(|p| (p, None)).collect();
-            match bound {
-                Some((i, entry)) => self.sure(v, [at, centre - SMALL / 2., undo, SMALL], reset, &vec!["bindings".into(), entry.id.clone()], Act::Keys(i, entry.defaults.clone())),
-                None => self.sure(v, [at, centre - SMALL / 2., undo, SMALL], reset, &row.path, Act::Set(changes)),
-            }
+            self.sure(v, [at, centre - SMALL / 2., undo, SMALL], reset, &row.path, Act::Set(changes));
         }
         if let Some((wide, high)) = size {
             self.control(v, row, [x + (w - wide).max(tools - wide + SPACE_XS), centre - high / 2., wide, high]);

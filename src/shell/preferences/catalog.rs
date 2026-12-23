@@ -54,6 +54,8 @@ pub enum Control {
     Time(Time),
     Keys,
     List { source: String, max: usize },
+    /// Shares of the screen, each drawn as a column on it.
+    Widths,
     Map { key: String, value: String },
     Button { label: String, glyph: String, act: String },
     Search { source: String, width: f64 },
@@ -143,6 +145,7 @@ fn control(spec: &str, root: &[String]) -> Control {
         "date" => Control::Time(Time::Date),
         "clock" => Control::Time(Time::Clock),
         "keys" => Control::Keys,
+        "widths" => Control::Widths,
         "list" => Control::List { source: words.next().unwrap_or_default().into(), max: float(words.next()) as usize },
         "tabs" => Control::List { source: name.into(), max: 0 },
         "map" => Control::Map { key: named(words.next().unwrap_or_default()), value: named(words.next().unwrap_or_default()) },

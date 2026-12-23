@@ -1,6 +1,7 @@
 //! The settings window.
 pub(super) mod catalog;
 mod controls;
+mod keys;
 mod displays;
 mod lanes;
 mod page;
@@ -97,6 +98,8 @@ pub struct Slide {
     pub path: Path,
     /// The other end of a range.
     pub high: Option<Path>,
+    /// Which value of a list it moves.
+    pub item: Option<usize>,
     pub left: f64, pub wide: f64,
     pub min: f64, pub max: f64, pub step: f64,
     pub int: bool,
@@ -122,7 +125,7 @@ pub struct Drag { pub grab: Grab, pub at: (f64, f64) }
 #[derive(Clone)]
 pub enum Act {
     Nothing,
-    Page(String), Group(String, bool), ChangedOnly, Clear, Close, Quiet, More([f64; 4]),
+    Page(String), Group(String, bool), Layer(String), Reveal(String, Option<usize>), ChangedOnly, Clear, Close, Quiet, More([f64; 4]),
     /// Runs the act when it is asked for a second time.
     Confirm(String, Rc<Act>),
     Set(Vec<Change>), Table(Path, String), Fail(String), Custom(Path), Pending(String, String),
@@ -168,6 +171,9 @@ pub struct Page {
     /// Whether the page is longer than its area and shows a scrollbar.
     long: std::cell::Cell<bool>,
     jump: Option<String>,
+    /// The modifiers the keyboard map shows, and the shortcut it led to.
+    layer: Option<String>,
+    lit: Option<usize>,
     recording: Option<(Record, Option<Recording>)>,
     /// A time format being written by hand, although it matches a usual one.
     custom: Option<Path>,
@@ -226,7 +232,7 @@ impl Page {
 
     fn go(&mut self, page: &str) {
         self.page = page.into();
-        (self.scroll, self.confirm, self.custom, self.ring) = (0., None, None, None);
+        (self.scroll, self.confirm, self.custom, self.ring, self.lit) = (0., None, None, None, None);
         self.query.clear();
         self.focus = None;
         self.picked.clear();
@@ -279,6 +285,8 @@ impl Page {
                 self.flip(&id);
                 if jump { self.jump = Some(id); }
             }
+            Act::Layer(mods) => self.layer = Some(mods),
+            Act::Reveal(group, row) => self.reveal(group, row),
             Act::ChangedOnly => { self.changed_only = !self.changed_only; self.scroll = 0.; }
             Act::Clear => { self.query.clear(); self.focus = None; self.scroll = 0.; }
             Act::Quiet => self.notice = None,
@@ -436,6 +444,10 @@ impl Page {
             None => n,
         };
         let value = if slide.int { Toml::from(n.round() as i64) } else { n.into() };
+        let value = match slide.item {
+            Some(i) => { let mut list = self.store.list(&slide.path); if let Some(old) = list.get_mut(i) { *old = value; } Toml::Array(list) }
+            None => value,
+        };
         self.store.live = Some((slide.path.clone(), value));
     }
 
@@ -1073,11 +1085,17 @@ mod tests {
         for key in [xkb::Keysym::Left, xkb::Keysym::Left, xkb::Keysym::Left, xkb::Keysym::BackSpace] { assert!(page.edit(key, "")); }
         assert!(page.edit(xkb::Keysym::e, "e"));
         assert_eq!(page.focus.as_ref().unwrap().text, "hello");
-        let slide = Slide { path: path.clone(), high: None, left: 100., wide: 184., min: 0., max: 90., step: 1., int: true, floor: f64::MIN };
+        let slide = Slide { path: path.clone(), high: None, item: None, left: 100., wide: 184., min: 0., max: 90., step: 1., int: true, floor: f64::MIN };
         page.grip(slide.clone(), 192.);
         assert_eq!(page.store.get(&path), Some(45.into()));
         page.slide_to(9999.);
         assert_eq!(page.store.get(&path), Some(90.into()));
+        let widths = store::path("rougarou.layout.scrolling.preset_column_widths");
+        page.grip(Slide { path: widths.clone(), item: Some(1), left: 0., wide: 104., max: 1., step: 0.01, int: false, floor: 0.1, ..slide.clone() }, 27.);
+        let list = page.store.list(&widths);
+        assert_eq!((list.len(), store::number(&list[1])), (3, Some(0.25)));
+        page.slide_to(-50.);
+        assert_eq!(store::number(&page.store.list(&widths)[1]), Some(0.1));
         // A range moves its nearer end, which stops at the other.
         let (low, high) = (store::path("system.monitor.cpu_usage_activity_threshold"), store::path("system.monitor.cpu_usage_critical_threshold"));
         let top = store::number(&page.store.get(&high).unwrap()).unwrap();
@@ -1108,5 +1126,24 @@ mod tests {
             assert!(page.nav.iter().any(|n| n.page == to), "{name}");
             if let Some(group) = group { assert!(page.rows.iter().any(|r| page::key(r) == group), "{name} {group}"); }
         }
+    }
+
+    #[test]
+    fn the_keyboard_map_leads_to_the_shortcut() {
+        let (mut page, settings) = page();
+        page.go(keys::PAGE);
+        let find = |page: &Page, wanted: Option<usize>| draw(page, &settings, (1020, 900)).into_iter().find_map(|h| match h.action {
+            Action::Settings(Act::Reveal(group, row)) if wanted.is_none() || row == wanted => Some((group, row)), _ => None
+        });
+        let close = page.keys.as_ref().unwrap().rows.iter().position(|e| e.id == "close-window").unwrap();
+        let (group, row) = find(&page, Some(close)).unwrap();
+        assert!(group.ends_with("rougarou-keys-windows"));
+        page.run(Act::Reveal(group.clone(), row));
+        page.run(Act::Reveal(group.clone(), row));
+        draw(&page, &settings, (1020, 900));
+        assert!(page.top(&format!("shortcut.{close}")) > page.top(&group));
+        page.run(Act::Layer("Super+Shift".into()));
+        let (_, other) = find(&page, None).unwrap();
+        assert!(page.keys.as_ref().unwrap().rows[other.unwrap()].keys.iter().any(|k| k.contains("Shift")));
     }
 }

@@ -1936,6 +1936,10 @@
               "label": "Column width",
               "description": "Share of the screen width a new column takes."
             },
+            "preset-column-widths": {
+              "label": "Preset column widths",
+              "description": "What the Cycle column width shortcut steps through, in order. Drag one, or type a share such as 40% or 1/3."
+            },
             "center-focused-column": {
               "label": "Center focused column",
               "description": "Keep the focused column in the middle, instead of scrolling only far enough to show it."

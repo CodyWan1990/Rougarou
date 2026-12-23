@@ -486,6 +486,7 @@ rougarou.layout.default | rougarou.layout.default | select settings.schema.rouga
 rougarou.layout.tab_grouping | rougarou.layout.tab-grouping | toggle |  |  | 
 # rougarou rougarou-tiling-scrolling
 rougarou.layout.scrolling.column_width | rougarou.layout.scrolling.column-width | slider 0.1 1 0.05 |  |  | 
+rougarou.layout.scrolling.preset_column_widths | rougarou.layout.scrolling.preset-column-widths | widths |  |  | 
 rougarou.layout.scrolling.center_focused_column | rougarou.layout.scrolling.center-focused-column | toggle |  |  | 
 rougarou.layout.scrolling.lone_window_full_width | rougarou.layout.scrolling.lone-window-full-width | toggle |  |  | 
 # rougarou rougarou-tiling-master-stack

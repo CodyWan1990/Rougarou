@@ -5378,11 +5378,13 @@ fn cycle_column_width<T>(column: &mut Column<T>, default: f64, presets: &[f64]) 
 }
 
 fn next_preset(current: f64, presets: &[f64]) -> f64 {
-    let next = presets
-        .iter()
-        .position(|width| (*width - current).abs() < f64::EPSILON)
-        .map_or(0, |index| (index + 1) % presets.len());
-    presets[next]
+    let same = |width: &f64| (*width - current).abs() < f64::EPSILON;
+    let index = presets.iter().position(same).map_or(0, |index| index + 1);
+    // Skip repeats, which would hold the cycle on one width.
+    (0..presets.len())
+        .map(|step| presets[(index + step) % presets.len()])
+        .find(|width| !same(width))
+        .unwrap_or(presets[0])
 }
 
 /// `current` moved `delta` places through `len` items, wrapping at both ends.
@@ -6451,6 +6453,8 @@ mod tests {
             directional_neighbor("left", Direction::Down, &geometries).as_deref(),
             Some("down")
         );
+        assert_eq!(next_preset(0.5, &[0.5, 0.5, 0.7]), 0.7);
+        assert_eq!(next_preset(0.5, &[0.5]), 0.5);
     }
 
     #[test]

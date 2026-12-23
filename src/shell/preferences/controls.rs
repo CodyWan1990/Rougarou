@@ -174,7 +174,7 @@ impl Page {
             Control::Color(none) => self.color(v, rect, path, none.as_deref()),
             Control::Slider { min, max, step, int, suffix } => {
                 let value = value.as_ref().and_then(number).unwrap_or(*min);
-                let slide = Slide { path: path.clone(), high: None, left: x, wide: 180., min: *min, max: *max, step: *step, int: *int, floor: f64::MIN };
+                let slide = Slide { path: path.clone(), high: None, item: None, left: x, wide: 180., min: *min, max: *max, step: *step, int: *int, floor: f64::MIN };
                 v.slider([x, middle, 180.], (8., 18.), Some((value - min) / (max - min)), act(Act::Slide(slide)));
                 let left = x + 180. + SPACE_SM;
                 self.figure(v, [left, middle - SMALL / 2., 50., SMALL], path, value, (*min, *max), *int);
@@ -193,7 +193,7 @@ impl Page {
                     v.c.fill(at, [9.; 4], settings.role("on_primary"));
                     v.c.border(at, [9.; 4], 1., settings.role("outline"));
                 }
-                let slide = Slide { path: path.clone(), high: Some(high.clone()), left: x, wide: 180., min: *min, max: *max, step: *step, int: *step >= 1., floor: f64::MIN };
+                let slide = Slide { path: path.clone(), high: Some(high.clone()), item: None, left: x, wide: 180., min: *min, max: *max, step: *step, int: *step >= 1., floor: f64::MIN };
                 v.hits.push(super::super::bar::hit([x, middle - 16., 180., 32.], act(Act::Slide(slide))));
                 let mut left = x + 180. + SPACE_SM;
                 self.figure(v, [left, middle - SMALL / 2., 50., SMALL], path, low, (*min, top), *step >= 1.);
@@ -320,6 +320,57 @@ impl Page {
     }
 
     /// The number beside a slider, which can be typed.
+    /// Shares of the screen, each a small screen with a column that wide to drag. Returns where they end.
+    fn widths(&self, v: &mut View, [x, mut y, w]: [f64; 3], path: &Path) -> f64 {
+        const TILE: [f64; 2] = [112., 63.];
+        const EACH: f64 = TILE[1] + SPACE_XS + SMALL;
+        let settings = v.settings;
+        y += SPACE_XS;
+        let list = self.store.list(path);
+        let round = [settings.radius(6.); 4];
+        let mut at = x;
+        for (i, share) in list.iter().map(|n| number(n).unwrap_or(0.5)).enumerate() {
+            if at > x && at + TILE[0] > x + w { (at, y) = (x, y + EACH + SPACE_MD); }
+            let screen = [at, y, TILE[0], TILE[1]];
+            let hot = v.over(screen);
+            let accent = settings.role("primary");
+            v.c.fill(screen, round, settings.role("surface"));
+            let room = TILE[0] - 8.;
+            let column = [at + 4., y + 4., room * share.clamp(0.1, 1.), TILE[1] - 8.];
+            let inner = [settings.radius(4.); 4];
+            v.c.fill(column, inner, style::alpha(accent, if hot { 0.5 } else { 0.3 }));
+            v.c.border(column, inner, 1., accent);
+            v.c.border(screen, round, 1., settings.role("outline"));
+            v.text(&(i + 1).to_string(), (FONT_CAPTION, 700), at + 10., y + 15., 14., settings.role("on_surface"));
+            // The slider keeps two pixels free at both ends.
+            let slide = Slide { path: path.clone(), high: None, item: Some(i), left: at + 2., wide: room + 4., min: 0., max: 1., step: 0.01, int: false, floor: 0.1 };
+            v.hits.push(super::super::bar::hit(screen, act(Act::Slide(slide))));
+            let under = y + TILE[1] + SPACE_XS;
+            let (target, others) = (path.clone(), list.clone());
+            let field = if list.len() > 1 { TILE[0] - SMALL - SPACE_XS } else { TILE[0] };
+            self.input(v, &format!("{}.{i}", path.join(".")), [at, under, field, SMALL], &format!("{}%", trimmed((share * 1000.).round() / 10.)), "50%", FONT_CAPTION, Rc::new(move |t: &str| match share_of(t) {
+                Some(n) => { let mut next = others.clone(); next[i] = n.into(); set(&target, next) }
+                None => Act::Fail(format!("\"{t}\" is not a width from 10% to 100%.")),
+            }));
+            if list.len() > 1 {
+                let mut next = list.clone();
+                next.remove(i);
+                v.tool([at + TILE[0] - SMALL, under, SMALL, SMALL], "close", FONT_CAPTION, "", Variant::Ghost, Some(act(set(path, next))));
+            }
+            at += TILE[0] + SPACE_MD;
+        }
+        // Two the same would keep the shortcut from getting past them, so a new one is one that is missing.
+        let has = |n: f64| list.iter().filter_map(number).any(|m| (m - n).abs() < 0.005);
+        if let Some(new) = [0.5, 0.33333, 0.66667, 1., 0.25, 0.75, 0.4, 0.6].into_iter().find(|n| !has(*n)) {
+            if at > x && at + TILE[0] > x + w { (at, y) = (x, y + EACH + SPACE_MD); }
+            let mut next = list.clone();
+            next.push(new.into());
+            v.tool([at, y, TILE[0], TILE[1]], "add", FONT_TITLE, "", Variant::Ghost, Some(act(set(path, next))));
+            v.c.border([at, y, TILE[0], TILE[1]], round, 1., settings.role("outline"));
+        }
+        y + EACH
+    }
+
     fn figure(&self, v: &mut View, rect: Rect, path: &Path, value: f64, range: (f64, f64), int: bool) {
         self.input(v, &path.join("."), rect, &if int { trimmed(value.round()) } else { format!("{value:.2}") }, "", FONT_CAPTION, typed(path, range, int));
     }
@@ -412,6 +463,7 @@ impl Page {
                 let options = catalog::source(source, v.settings, &self.outputs);
                 self.list(v, x, y, path, if source == "shortcuts" { self.store.entries(path).iter().filter_map(|(_, e)| e.get("type").map(text)).collect() } else { self.store.strings(path) }, &options, source.is_empty(), *max)
             }
+            Control::Widths => self.widths(v, [x, y, w], path),
             Control::Hook => {
                 let now = self.store.get(path);
                 let list = match &now { Some(Value::String(one)) if one.is_empty() => vec![], Some(Value::String(one)) => vec![one.clone()], _ => self.store.strings(path) };
@@ -615,32 +667,14 @@ impl Page {
         let round = [settings.radius(6.); 4];
         v.c.fill(rect, round, if recording { style::alpha(settings.role("primary"), 0.12) } else { settings.role("surface_variant") });
         v.c.border(rect, round, 1., settings.role(if recording { "primary" } else { "outline" }));
-        let label = match key {
-            _ if recording => tr("settings.controls.keybind.recording-placeholder").into(),
-            Some(key) => key_label(key),
-            None => empty.into(),
-        };
+        let label = if recording { tr("settings.controls.keybind.recording-placeholder") } else { empty };
         let ink = |plain| settings.role(if recording { "primary" } else { plain });
-        v.text(&label, (FONT_CAPTION, 400), x + SPACE_SM, y + h / 2., w - 2. * SPACE_SM - FONT_CAPTION - SPACE_XS, ink(if key.is_some() { "on_surface" } else { "on_surface_variant" }));
-        v.c.glyph(style::glyph("keyboard"), FONT_CAPTION, x + w - SPACE_SM - FONT_CAPTION / 2., y + h / 2., ink("on_surface_variant"));
-        v.hits.push(super::super::bar::hit(rect, act(if recording { Act::StopRecording } else { Act::Record(record) })));
-    }
-
-    /// Key combinations, two on a line, and a place to add one.
-    #[allow(clippy::too_many_arguments)]
-    fn chords(&self, v: &mut View, [x, y, w]: [f64; 3], keys: &[String], max: Option<usize>, record: &dyn Fn(String) -> Record, take: &dyn Fn(&str) -> Act) -> f64 {
-        // The shell's own keys stand two to a line; the compositor's each fill one.
-        let (across, wide) = if max.is_some() { (2, 220.) } else { (1, w - SMALL - SPACE_XS) };
-        let count = keys.len() + usize::from(max.is_none_or(|max| keys.len() < max));
-        for i in 0..count {
-            let (left, top) = (x + (i % across) as f64 * (wide + SPACE_XS + SMALL + SPACE_SM), y + (i / across) as f64 * (SMALL + SPACE_XS));
-            let key = keys.get(i).cloned().unwrap_or_default();
-            let target = record(key.clone());
-            let recording = self.recording.as_ref().is_some_and(|(r, _)| *r == target);
-            self.recorder(v, [left, top, wide, SMALL], (!key.is_empty()).then_some(key.as_str()), tr("settings.controls.keybind.add"), recording, target);
-            if !key.is_empty() { self.icon(v, [left + wide + SPACE_XS, top, SMALL, SMALL], "close", Some(take(&key))); }
+        match key {
+            Some(key) if !recording => v.c.clip(rect, round, || { super::keys::draw_caps(v, key, x + SPACE_SM, y + h / 2., false); }),
+            _ => { v.text(label, (FONT_CAPTION, 400), x + SPACE_SM, y + h / 2., w - 2. * SPACE_SM - FONT_CAPTION - SPACE_XS, ink(if key.is_some() { "on_surface" } else { "on_surface_variant" })); }
         }
-        y + count.div_ceil(across) as f64 * (SMALL + SPACE_XS) - SPACE_XS
+        if key.is_none() || recording { v.c.glyph(style::glyph("keyboard"), FONT_CAPTION, x + w - SPACE_SM - FONT_CAPTION / 2., y + h / 2., ink("on_surface_variant")); }
+        v.hits.push(super::super::bar::hit(rect, act(if recording { Act::StopRecording } else { Act::Record(record) })));
     }
 
     /// Entries with settings of their own: session buttons, idle steps and notification filters.
@@ -683,7 +717,7 @@ impl Page {
 }
 
 /// A shortcut as it is read: "Super+h" is "Super + H".
-fn key_label(chord: &str) -> String {
+pub fn key_label(chord: &str) -> String {
     let (mods, name) = chord.rsplit_once('+').map_or(("", chord), |(mods, name)| (mods, name));
     let key = xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE);
     let shown = key.key_char().filter(|c| !c.is_control() && !c.is_whitespace()).map(|c| c.to_uppercase().to_string());
@@ -713,6 +747,22 @@ fn listed(path: &Path, list: Vec<String>) -> Act {
 }
 
 /// Typed numbers, kept in range.
+/// "50", "50%", "0.5" and "1/2" are all half of the screen.
+fn share_of(text: &str) -> Option<f64> {
+    let text = text.trim().trim_end_matches('%').trim().replace(',', ".");
+    let n = match text.split_once('/') {
+        Some((a, b)) => a.trim().parse::<f64>().ok()? / b.trim().parse::<f64>().ok()?,
+        None => { let n = text.parse::<f64>().ok()?; if n > 1. { n / 100. } else { n } }
+    };
+    (0.1..=1.).contains(&n).then(|| (n * 1e5).round() / 1e5)
+}
+
+#[test]
+fn a_width_is_a_percentage_or_a_fraction() {
+    assert_eq!(["50", "50%", "0.5", "1/2", "1/3", "100%", "1"].map(share_of), [Some(0.5), Some(0.5), Some(0.5), Some(0.5), Some(0.33333), Some(1.), Some(1.)]);
+    assert_eq!(["5", "120", "1/0", "0/0", "wide", ""].map(share_of), [None; 6]);
+}
+
 fn typed(path: &Path, (min, max): (f64, f64), int: bool) -> popups::Pick {
     let path = path.clone();
     Rc::new(move |t: &str| {

@@ -1,5 +1,6 @@
 """Index the reference tree and detect additions missing from the port checklist."""
 import hashlib
+import json
 import re
 from pathlib import Path
 from collections import defaultdict
@@ -32,12 +33,23 @@ print("\nRegistered widgets\n\n" + ", ".join(f"`{w}`" for w in widgets))
 for case in sorted((source / "tests").glob("*_test.cpp")):
     if case.name not in coverage:
         raise SystemExit(f"Missing regression case: {case.name}")
+def lacks(ours, theirs):
+    """Whether something of `theirs` is missing or different; texts of our own may be added."""
+    if isinstance(theirs, dict):
+        return not isinstance(ours, dict) or any(key not in ours or lacks(ours[key], value) for key, value in theirs.items())
+    return ours != theirs
+
+
 for path in (source / "assets").rglob("*"):
     if path.is_file():
         name = str(path.relative_to(source / "assets"))
         copy = project / "assets/shell" / plain(name)
         # The settings entry, icon and default wallpaper are this desktop's own.
         if name.endswith(".desktop") or name in ("paw2.svg", "paw2-default-bg.png"):
+            continue
+        if name == "translations/en.json":
+            if lacks(json.loads(copy.read_bytes()), json.loads(renamed(name, path.read_bytes()).replace(b"rougarou.svg", b"rougarou.png"))):
+                raise SystemExit(f"Text missing or different: {path.name}")
             continue
         if not copy.is_file() or copy.read_bytes() != renamed(name, path.read_bytes()).replace(b"rougarou.svg", b"rougarou.png"):
             raise SystemExit(f"Asset differs: {path.name}")
