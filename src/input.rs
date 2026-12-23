@@ -32,6 +32,7 @@ const BTN_LEFT: u32 = 0x110;
 
 enum KeyAction {
     Compositor(Action),
+    Console(i32),
     Overview(OverviewKey),
     ScratchpadOverview(ScratchpadOverviewKey),
 }
@@ -67,6 +68,23 @@ enum OverviewKey {
     Monitor(i32),
     Confirm,
     Cancel,
+}
+
+/// Ctrl+Alt+F1 to F12 switch to that console.
+fn console_key(modifiers: &ModifiersState, keysym: Keysym) -> Option<i32> {
+    let held = modifiers.ctrl && modifiers.alt && !modifiers.shift && !modifiers.logo;
+    (held && (keysyms::KEY_F1..=keysyms::KEY_F12).contains(&keysym.raw()))
+        .then(|| (keysym.raw() - keysyms::KEY_F1) as i32 + 1)
+}
+
+#[test]
+fn consoles_need_ctrl_and_alt_alone() {
+    let held = ModifiersState { ctrl: true, alt: true, ..Default::default() };
+    assert_eq!(console_key(&held, Keysym::F3), Some(3));
+    assert_eq!(console_key(&held, Keysym::F12), Some(12));
+    assert_eq!(console_key(&held, Keysym::a), None);
+    assert_eq!(console_key(&ModifiersState { alt: true, ..Default::default() }, Keysym::F3), None);
+    assert_eq!(console_key(&ModifiersState { shift: true, ..held }, Keysym::F3), None);
 }
 
 fn overview_key(modifiers: &ModifiersState, keysym: Keysym) -> Option<OverviewKey> {
@@ -412,6 +430,14 @@ impl Rougarou {
                         };
 
                         if key_state == KeyState::Pressed {
+                            // The way out when the desktop is stuck, so
+                            // neither a lock nor an inhibitor stops it.
+                            if state.direct.is_some()
+                                && let Some(vt) = console_key(modifiers, keysym)
+                            {
+                                state.suppressed_keys.push(keysym);
+                                return FilterResult::Intercept(Some(KeyAction::Console(vt)));
+                            }
                             let locked = state.session_locked();
                             let overview = !locked && state.overview_active();
                             let scratchpad_overview = !locked && state.scratchpad_overview_active();
@@ -457,6 +483,11 @@ impl Rougarou {
                 if let Some(action) = action.flatten() {
                     match action {
                         KeyAction::Compositor(action) => self.run_action(action),
+                        KeyAction::Console(vt) => {
+                            if let Some(direct) = &mut self.direct {
+                                direct.change_vt(vt);
+                            }
+                        }
                         KeyAction::Overview(OverviewKey::Workspace(delta)) => {
                             self.move_overview_workspace(delta)
                         }

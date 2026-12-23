@@ -1,6 +1,6 @@
 # Rougarou
 
-A Wayland desktop in Rust: a staged port of [paw2](https://github.com/CodyWan1990/paw2) and paw2-shell. One executable runs the compositor, the desktop shell and the command-line client. The current release target is a nested development session. Keep the original desktop installed for daily use. **This shell has no lock screen or idle lock.**
+A Wayland desktop in Rust: a staged port of [paw2](https://github.com/CodyWan1990/paw2) and paw2-shell. One executable runs the compositor, the desktop shell and the command-line client. Log in to it from the login screen, or run it in a window inside another desktop. Keep the original desktop installed as a fallback. **It does not lock by itself when idle yet.**
 
 ## Try a nested session
 
@@ -75,7 +75,7 @@ The sidebar lists the original’s pages: Theme & Colors, Wallpaper, Effects, th
 
 Pages open by name: `appearance` (also `themes`), `wallpaper` (also `wallpapers`), `effects`, `bar`, `dock`, `desktop`, `launcher`, `panels`, `rougarou`, `rougarou-displays`, `rougarou-shortcuts` (also `shortcuts`), `notifications`, `power`, `security`, `screenshot`, `calendar` and `system`. Names of sections such as `control-center`, `osd`, `templates`, `location`, `services` and `hooks` open the page they are on. `settings-open-widget [bar] <widget>` opens the settings of one bar widget, for example `settings-open-widget clock`. The commands `settings-toggle` and `settings-close` apply to this window. The `status` response reports its presence in `settings` and the active quick panel in `panel`.
 
-**Some settings are saved but have no effect yet**: the lock screen, idle actions, desktop widgets, hot corners, and palettes taken from the wallpaper or a custom source. **Interface scale** applies to the Settings window only.
+**Some settings are saved but have no effect yet**: idle actions, the transitions, fingerprint, grace period and blurred desktop of the lock screen, desktop widgets, hot corners, and palettes taken from the wallpaper or a custom source. **Interface scale** applies to the Settings window only.
 
 Shell changes go to `$XDG_STATE_HOME/rougarou/settings.toml` (normally under `~/.local/state`). Compositor edits write the affected configuration groups to `$XDG_CONFIG_HOME/rougarou/config.d/shell.toml`. These generated files can override earlier settings in the same groups. They preserve unrelated values but rewrite formatting and comments. Keep a backup before using your daily profile.
 
@@ -96,6 +96,18 @@ Saving validates the configuration and rewrites the bindings section in `$XDG_CO
 - **Screen Time** counts focused applications only while `[shell] screen_time_enabled` is set.
 - **Keyboard backlight** commands affect all detected keyboard LEDs.
 
+## Lock screen
+
+Lock with **Super+Alt+L** if it is bound to `rougarou msg session lock`, from the session menu, with `loginctl lock-session`, or by letting the system sleep (`[lockscreen] lock_before_suspend`). The compositor shows nothing but the lock screen until the password is accepted, also while the shell restarts after a crash. **Escape** clears the field.
+
+Passwords go to the `login` PAM service. Test yours without locking anything:
+
+```sh
+bash -c 'read -rsp "Password: " p; echo; printf %s "$p" | rougarou check-password && echo accepted'
+```
+
+If you are ever stuck, log in on another console (**Ctrl+Alt+F3**) and run `loginctl unlock-session` with the number `loginctl` lists for the desktop.
+
 ## Settings folders and paw2
 
 | What | Where |
@@ -110,22 +122,22 @@ Programs find the control socket in `ROUGAROU_SOCKET`, and also in `PAW2_SOCKET`
 
 ## Compatibility
 
-- The local `./target/release/rougarou` starts a direct session. `rougarou compositor` excludes the built-in shell. Both accept `--nested [COMMAND ...]`. The desktop supervises its foreground shell child and retries three times after rapid failures. See `src/main.rs:51` and `src/main.rs:642`.
+- `rougarou --session` starts a direct session. `rougarou compositor` excludes the built-in shell. Both accept `--nested [COMMAND ...]`. The desktop supervises its foreground shell child and retries three times after rapid failures. See `src/main.rs:51` and `src/main.rs:642`.
 - The compositor retains its existing configuration and drop-ins. The shell reads sorted TOML files under the shell config directory and applies state overrides last. It watches for edits and keeps the last working settings on parse failure. See `src/shell/settings.rs:188` and `src/shell/mod.rs:210`.
 - Use `rougarou config validate [PATH]` for TOML syntax and the supported subset of settings. Unknown legacy keys remain untouched. Use `rougarou config export merged` for combined values or `full` to include supported defaults. Generate completions with `rougarou completions bash`, `fish` or `zsh`. **System** supports manual sunrise and sunset or a local calculation from coordinates for night light and automatic color mode. Gamma control depends on backend support.
 - Clipboard history works without setup: the compositor gives the shell process it starts access to the clipboard. Other programs still need a root-installed build and an entry under `[security] clipboard_clients`; keep that list as short as it is. History stays in memory, ends with the shell, and skips entries marked by password managers.
 - See [port status](docs/PORT.md) for the legacy command and test inventory. Keep the original shell for features marked pending.
 
-## Preview packages
+## Packages
 
 The two recipes use the same local source archive. From this directory run the following to prepare it.
 
 ```sh
-tar --transform='s,^,rougarou-preview-0.1.0/,' -czf packaging/arch/rougarou-preview-0.1.0.tar.gz \
+tar --transform='s,^,rougarou-0.1.0/,' -czf packaging/arch/rougarou-0.1.0.tar.gz \
   Cargo.toml Cargo.lock src tests assets LICENSE LICENSES THIRD_PARTY_LICENSES.html \
-  README.md EXAMPLE.toml docs tools/port-audit.py packaging/install-preview.sh
+  README.md EXAMPLE.toml docs tools/port-audit.py tools/names.py packaging
 ```
 
-For Arch run `(cd packaging/arch && makepkg -s)`. For Fedora run `rpmbuild -bb --define "_sourcedir $PWD/packaging/arch" packaging/fedora/rougarou-preview.spec` with the listed build requirements installed. Both require Cargo dependency access or a populated cache.
+For Arch run `(cd packaging/arch && makepkg -s)`. For Fedora run `rpmbuild -bb --define "_sourcedir $PWD/packaging/arch" packaging/fedora/rougarou.spec` with the listed build requirements installed. Both require Cargo dependency access or a populated cache.
 
-The preview package installs one executable at `/usr/lib/rougarou-preview/rougarou`. Both `/usr/bin/rougarou` and the link `/usr/bin/rougarou-preview` default to nested mode. Session metadata stays unregistered until parity. Closing the nested window returns to the original desktop. The current desktop can stay installed.
+The package adds **Rougarou** to the session list of the login screen, which starts `rougarou --session`. Without that option `rougarou` opens in a window when it is run inside another desktop. The current desktop can stay installed.

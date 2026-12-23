@@ -46,25 +46,24 @@ enum Mode {
     CapturePreview,
 }
 
-const PREVIEW_DIR: &str = "/usr/lib/rougarou-preview";
+/// Tells a restarted shell that the session is still locked.
+pub(crate) const LOCKED: &str = "ROUGAROU_LOCKED";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     init_logging();
     let mut args = std::env::args_os();
-    let invoked = args.next().unwrap_or_default();
-    let name = std::path::Path::new(&invoked);
+    args.next();
     let mut args = args.peekable();
     let first = args.peek().and_then(|s| s.to_str());
-    if matches!(first, Some("shell" | "msg" | "completions" | "config" | "theme" | "dmenu" | "--version" | "-v")) {
+    if matches!(first, Some("shell" | "msg" | "completions" | "config" | "theme" | "dmenu" | "check-password" | "--version" | "-v")) {
         return shell::cli(args.collect());
     }
     let desktop = first != Some("compositor");
     if !desktop {
         args.next();
     }
-    if args.peek().is_none() && (name.ends_with("rougarou-preview")
-        || std::env::current_exe().is_ok_and(|exe| exe.parent() == Some(std::path::Path::new(PREVIEW_DIR))))
-    {
+    // Inside another desktop it opens in a window. The login entry says `--session`.
+    if args.peek().is_none() && ["WAYLAND_DISPLAY", "DISPLAY"].iter().any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty())) {
         return start(Mode::Nested(Vec::new()), desktop);
     }
 
@@ -674,7 +673,10 @@ fn supervise_shell(
         if started.elapsed() >= Duration::from_secs(60) {
             retries = 0;
         }
-        if retries >= 3 {
+        // Without a shell nobody could unlock, so a locked session never gives up.
+        let locked = state.session_locked();
+        if locked { command.env(LOCKED, "1"); } else { command.env_remove(LOCKED); }
+        if retries >= 3 && !locked {
             tracing::error!("shell restart limit reached");
             return TimeoutAction::Drop;
         }
@@ -804,6 +806,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> io::Result<Option<Mod
         Some(value) if value == "--capture-preview" && args.next().is_none() => {
             Ok(Some(Mode::CapturePreview))
         }
+        Some(value) if value == "--session" && args.next().is_none() => Ok(Some(Mode::Direct)),
         Some(value) if value == "--nested" => Ok(Some(Mode::Nested(args.collect()))),
         Some(value) if value == "--help" || value == "-h" => {
             if args.next().is_some() {
@@ -823,7 +826,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> io::Result<Option<Mod
 }
 
 fn print_usage() {
-    println!("Usage:\n  rougarou\n  rougarou compositor [--nested [COMMAND [ARG...]]]\n  rougarou shell\n  rougarou msg COMMAND [ARG...]\n  rougarou config validate [PATH]\n  rougarou config export [merged|full]\n  rougarou completions bash|fish|zsh\n  rougarou dmenu [-p PROMPT]\n  rougarou theme --list-templates\n  rougarou --nested [COMMAND [ARG...]]\n  rougarou --capture-preview\n  rougarou --help");
+    println!("Usage:\n  rougarou\n  rougarou --session\n  rougarou compositor [--nested [COMMAND [ARG...]]]\n  rougarou shell\n  rougarou msg COMMAND [ARG...]\n  rougarou config validate [PATH]\n  rougarou config export [merged|full]\n  rougarou completions bash|fish|zsh\n  rougarou dmenu [-p PROMPT]\n  rougarou theme --list-templates\n  rougarou --nested [COMMAND [ARG...]]\n  rougarou --capture-preview\n  rougarou --help");
 }
 
 /// Startup phase timing, so a slow login is legible in the session log instead
@@ -914,6 +917,8 @@ mod tests {
     #[test]
     fn parses_cli() {
         assert_eq!(parse_args([]).unwrap(), Some(Mode::Direct));
+        assert_eq!(parse_args(["--session".into()]).unwrap(), Some(Mode::Direct));
+        assert!(parse_args(["--session".into(), "extra".into()]).is_err());
         assert_eq!(parse_args(["--capture-preview".into()]).unwrap(), Some(Mode::CapturePreview));
         assert!(parse_args(["--capture-preview".into(), "extra".into()]).is_err());
         assert_eq!(

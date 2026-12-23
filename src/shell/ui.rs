@@ -16,7 +16,7 @@ pub enum Action{
     Browse(&'static str,Option<usize>), LauncherToggle(&'static str), LauncherPin(usize),
     PickProvider(&'static str),
     Provider(&'static str), Invoke(u64, Option<usize>), Pin(String), Session(usize), Window(u64),
-    Copy(String), Settings(preferences::Act),
+    Lock(lock::Act), Copy(String), Settings(preferences::Act),
     Run(String, Option<[u32; 3]>), Read, Back, Page(isize),
     Toggle(Radio),Open(&'static str),Close,Choose(usize),Launch(usize),Command(Value),Message(&'static str),Dismiss(u64),
 }
@@ -167,6 +167,7 @@ impl Shell{
             Action::TrayClick(id,entry) => self.tray.click(&id,entry),
             Action::AppAction(i,name) => if let Some(app)=self.apps.get(i) { app.launch_action(&name); },
             Action::Commands(list) => for cmd in list { self.control.action(cmd); },
+            Action::Lock(act) => self.lock_act(act),
             Action::Clip(act) => self.clip_act(act),
             Action::Theme(act) => self.theme_act(act),
             Action::Wall(act) => self.wall_act(act),

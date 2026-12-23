@@ -263,6 +263,12 @@ pub struct Panel {
     pub control_center_position: String,
     pub wallpaper_position: String,
     pub session_position: String,
+    /// Whether a click on the bar opens the panel there rather than at the middle of the bar.
+    pub open_near_click_launcher: bool,
+    pub open_near_click_clipboard: bool,
+    pub open_near_click_control_center: bool,
+    pub open_near_click_wallpaper: bool,
+    pub open_near_click_session: bool,
 }
 
 impl Default for Panel {
@@ -274,6 +280,8 @@ impl Default for Panel {
             launcher_placement: floating.clone(), clipboard_placement: floating, control_center_placement: attached.clone(),
             wallpaper_placement: attached.clone(), session_placement: attached, launcher_position: center.clone(), clipboard_position: center,
             control_center_position: auto.clone(), wallpaper_position: auto.clone(), session_position: auto,
+            open_near_click_launcher: false, open_near_click_clipboard: false, open_near_click_control_center: true,
+            open_near_click_wallpaper: false, open_near_click_session: false,
         }
     }
 }

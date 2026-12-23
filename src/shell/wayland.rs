@@ -6,7 +6,7 @@ use smithay_client_toolkit::{
     shell::wlr_layer::{LayerShellHandler,LayerSurfaceConfigure},shm::ShmHandler,
 };
 use wayland_client::{Dispatch,WEnum,protocol::{wl_seat::WlSeat,wl_surface::WlSurface,wl_keyboard,wl_output::Transform,wl_pointer::WlPointer}};
-use std::io::Read;
+use std::os::unix::fs::FileExt;
 
 use smithay_client_toolkit::reexports::protocols::{
     ext::background_effect::v1::client::{
@@ -64,6 +64,7 @@ impl Drop for Extra {
 impl Dispatch<Scale, WlSurface> for Shell {
     fn event(state: &mut Self, _: &Scale, event: wp_fractional_scale_v1::Event, surface: &WlSurface, _: &Connection, _: &QueueHandle<Self>) {
         let wp_fractional_scale_v1::Event::PreferredScale { scale } = event else { return };
+        state.lock_rescale(surface, f64::from(scale.max(1)) / 120., true);
         if let Some(p) = state.popups.iter_mut().find(|p| p.is(surface)) { p.rescale(f64::from(scale.max(1)) / 120.); }
         if let Some(w) = state.preferences.as_mut().filter(|w| w.window.wl_surface() == surface) { (w.scale, w.dirty) = (f64::from(scale.max(1)) / 120., true); }
         if let Some(s) = state.surfaces.iter_mut().find(|s| s.layer.wl_surface() == surface) {
@@ -80,9 +81,10 @@ wayland_client::delegate_noop!(Shell: ignore Blur);
 
 impl OutputHandler for Shell{
     fn output_state(&mut self)->&mut OutputState{&mut self.outputs}
-    fn new_output(&mut self,_:&Connection,_:&QueueHandle<Self>,o:WlOutput){self.desktop(o);self.update_light()}
+    fn new_output(&mut self,_:&Connection,_:&QueueHandle<Self>,o:WlOutput){self.lock_output(o.clone());self.desktop(o);self.update_light()}
     fn update_output(&mut self,_:&Connection,_:&QueueHandle<Self>,_:WlOutput){self.redraw()}
     fn output_destroyed(&mut self,_:&Connection,_:&QueueHandle<Self>,o:WlOutput){
+        self.unlock_output(&o);
         self.close_popups(0);
         self.surfaces.retain(|s|s.output!=o);
         self.update_light();
@@ -91,6 +93,7 @@ impl OutputHandler for Shell{
 }
 impl CompositorHandler for Shell{
     fn scale_factor_changed(&mut self,_:&Connection,_:&QueueHandle<Self>,surface:&WlSurface,factor:i32){
+        self.lock_rescale(surface,f64::from(factor.max(1)),false);
         if let Some(w) = &mut self.preferences && w.window.wl_surface() == surface {
             if w.extra.viewport.is_none() { w.scale = f64::from(factor.max(1)); }
             w.dirty = true;
@@ -148,9 +151,10 @@ impl Dispatch<WlKeyboard,()> for Shell{
         use wl_keyboard::Event;
         match event{
             Event::Keymap{fd,size,format:WEnum::Value(wl_keyboard::KeymapFormat::XkbV1)} if size<=16*1024*1024=>{
-                let mut text=String::new();
+                let mut bytes=vec![0;size as usize];
                 state.keys=None;
-                if std::fs::File::from(fd).take(size as u64).read_to_string(&mut text).is_ok(){
+                // The position in this file is shared with every program that got it, so it cannot be relied on.
+                if std::fs::File::from(fd).read_exact_at(&mut bytes,0).is_ok() && let Ok(mut text)=String::from_utf8(bytes){
                     if text.ends_with('\0'){text.pop();}
                     let context=xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
                     state.keys=xkb::Keymap::new_from_string(&context,text,xkb::KEYMAP_FORMAT_TEXT_V1,xkb::KEYMAP_COMPILE_NO_FLAGS).map(|k|xkb::State::new(&k));
@@ -158,6 +162,7 @@ impl Dispatch<WlKeyboard,()> for Shell{
             }
             Event::Modifiers{mods_depressed,mods_latched,mods_locked,group,..}=>{
                 if let Some(keys)=&mut state.keys{keys.update_mask(mods_depressed,mods_latched,mods_locked,0,0,group);}
+                state.redraw_lock();
                 state.switcher_modifiers();
             }
             Event::Enter { ref surface, .. } | Event::Leave { ref surface, .. } => {
@@ -172,6 +177,7 @@ impl Dispatch<WlKeyboard,()> for Shell{
                 let Some(keys)=&state.keys else{return};
                 let code=xkb::Keycode::new(key.saturating_add(8));
                 let (key, text) = (keys.key_get_one_sym(code), keys.key_get_utf8(code));
+                if state.lock.is_some() { return state.lock_key(key, text); }
                 if state.menu_open() { state.popup_key(key); }
                 else if state.preferences.as_ref().is_some_and(|w| w.focused) {
                     state.preference_key(key, text, code);
@@ -209,7 +215,11 @@ impl Shell {
             None => bar::dead_zone(&self.settings, &name, gesture),
         };
         let output = s.output.clone();
-        if let Some(command) = command { self.command(&command, Some(output)); }
+        let Some(command) = command else { return };
+        let [top, _, _, left] = self.place(Kind::Bar, &output).0.margin;
+        self.click = Some((event.position.0 + f64::from(left), event.position.1 + f64::from(top)));
+        self.command(&command, Some(output));
+        self.click = None;
     }
 }
 
@@ -272,6 +282,7 @@ impl Shell {
 impl PointerHandler for Shell {
     fn pointer_frame(&mut self, conn: &Connection, _: &QueueHandle<Self>, pointer: &WlPointer, events: &[PointerEvent]) {
         for event in events {
+            if self.lock.is_some() { self.lock_pointer(conn, event); continue; }
             if self.popup_pointer(event) {
                 if let (PointerEventKind::Enter { .. }, Some(p)) = (&event.kind, &self.pointer) { let _ = p.set_cursor(conn, CursorIcon::Default); }
                 continue;

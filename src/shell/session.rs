@@ -174,15 +174,15 @@ impl Shell {
         self.leave(&Entry { action, ..Entry::default() })
     }
 
-    fn leave(&mut self, entry: &Entry) -> Result<()> {
+    pub fn leave(&mut self, entry: &Entry) -> Result<()> {
         let custom = entry.command.trim();
         if entry.action == "logout" && (custom.is_empty() || !self.status.direct) {
             if self.status.direct { self.control.action(json!({"cmd":"quit"})); } else { self.logout = true; }
             return Ok(());
         }
-        // shortcut: no lock screen yet, so nothing may suspend while claiming to lock; run both once the port can lock
-        if custom.is_empty() && entry.action.starts_with("lock") { return Err("The session lock protocol is not available.".into()); }
-        if !self.status.direct { return Err("Only logging out works in a nested session.".into()); }
+        if custom.is_empty() && entry.action == "lock" { return self.lock_session(false); }
+        if !self.status.direct { return Err("Only locking and logging out work in a nested session.".into()); }
+        if custom.is_empty() && entry.action == "lock_and_suspend" { return self.lock_session(true); }
         let power = &self.settings.shell.session.power;
         let (own, verb) = match entry.action.as_str() { "suspend" => (&power.suspend, "suspend"), "reboot" => (&power.reboot, "reboot"), "shutdown" => (&power.shutdown, "poweroff"), _ => (&entry.command, "") };
         let command = if custom.is_empty() { own.trim() } else { custom };

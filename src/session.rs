@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 
 use smithay::{
     output::Output,
+    reexports::wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1,
     reexports::wayland_server::{
         Resource,
         protocol::{wl_output::WlOutput, wl_surface::WlSurface},
@@ -55,7 +56,8 @@ enum LockStatus {
         queued: HashSet<String>,
         presented: HashSet<String>,
     },
-    Locked,
+    /// Confirmed to the client holding this.
+    Locked(ExtSessionLockV1),
 }
 
 impl SessionState {
@@ -195,8 +197,12 @@ impl Rougarou {
     }
 
     fn confirm_lock(&mut self) {
+        let LockStatus::Pending { locker, .. } = &self.session.lock else {
+            return;
+        };
+        let locked = LockStatus::Locked(locker.ext_session_lock().clone());
         if let LockStatus::Pending { locker, .. } =
-            std::mem::replace(&mut self.session.lock, LockStatus::Locked)
+            std::mem::replace(&mut self.session.lock, locked)
         {
             locker.lock();
             tracing::info!("session locked");
@@ -237,15 +243,24 @@ impl SessionLockHandler for Rougarou {
     }
 
     fn lock(&mut self, locker: SessionLocker) {
-        // A new locker taking over from one that crashed: the screen is
-        // already blank, so there is nothing to wait for.
-        if matches!(self.session.lock, LockStatus::Locked) {
-            locker.lock();
-            tracing::info!("session lock taken over by a new client");
+        let holder = match &self.session.lock {
+            LockStatus::Unlocked => None,
+            LockStatus::Pending { locker, .. } => Some(locker.ext_session_lock()),
+            LockStatus::Locked(holder) => Some(holder),
+        };
+        if holder.is_some_and(|holder| holder.is_alive()) {
+            // Whoever holds the lock can end it, so nobody may take it from a
+            // running locker. Dropping this one tells its client it lost.
+            tracing::warn!("refused a second session lock");
             return;
         }
-        if matches!(self.session.lock, LockStatus::Pending { .. }) {
-            // Dropping the locker tells this client it lost the race.
+        // A new locker taking over from one that crashed: the screen is
+        // already blank, so there is nothing to wait for.
+        if matches!(self.session.lock, LockStatus::Locked(_)) {
+            self.session.lock_surfaces.clear();
+            self.session.lock = LockStatus::Locked(locker.ext_session_lock().clone());
+            locker.lock();
+            tracing::info!("session lock taken over by a new client");
             return;
         }
         tracing::info!("locking the session");

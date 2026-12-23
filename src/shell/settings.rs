@@ -11,6 +11,8 @@ pub struct Settings {
     pub docks: super::look::PerOutput<super::look::Dock>,
     pub shadow: super::look::Shadow,
     pub shell: super::look::Shell,
+    pub lockscreen: super::lock::Config,
+    pub login_boxes: Vec<super::lock::Place>,
     pub weather: super::look::Weather,
     pub osd: super::look::Osd,
     pub notification: super::look::Notification,
@@ -83,7 +85,7 @@ pub(super) fn root(kind: &str, fallback: &str) -> io::Result<PathBuf> {
 }
 
 pub fn asset(name: &str) -> PathBuf {
-    let installed = Path::new("/usr/share/rougarou-preview").join(name);
+    let installed = Path::new("/usr/share/rougarou").join(name);
     if installed.is_file() {
         installed
     } else {
@@ -246,6 +248,11 @@ impl Settings {
                 Some(value) => value.clone().try_into().map_err(io::Error::other)?,
                 None => Default::default(),
             },
+            lockscreen: match get("lockscreen") {
+                Some(value) => value.clone().try_into().map_err(io::Error::other)?,
+                None => Default::default(),
+            },
+            login_boxes: super::lock::places(get("lockscreen_widgets.widget")),
             weather: match get("weather") {
                 Some(value) => value.clone().try_into().map_err(io::Error::other)?,
                 None => Default::default(),

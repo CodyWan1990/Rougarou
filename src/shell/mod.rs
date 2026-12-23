@@ -29,6 +29,7 @@ mod launcher;
 mod completions;
 mod selection;
 mod session;
+mod lock;
 mod switcher;
 mod notifications;
 mod wallpaper;
@@ -83,6 +84,7 @@ pub fn cli(args:Vec<OsString>)->Result<()>{
         }
         Some("--version"|"-v")=>{println!("{} {}",env!("CARGO_BIN_NAME"),env!("CARGO_PKG_VERSION"));Ok(())}
         Some("--help"|"-h")=>{crate::print_usage();Ok(())}
+        Some("check-password") if args.len()==1=>lock::helper(),
         Some("--daemon"|"-d") if args.len()==1=>{
             std::process::Command::new(std::env::current_exe()?).arg("shell").spawn()?;
             Ok(())
@@ -121,6 +123,9 @@ struct Shell{
     history: history::History,
     clip: clipboard::Panel,
     session: session::Panel,
+    locks: smithay_client_toolkit::session_lock::SessionLockState,
+    lock: Option<lock::Lock>,
+    guard: lock::Guard,
     switcher: switcher::Panel,
     pictures: pictures::Pictures,
     gallery: themes::Panel,
@@ -138,6 +143,8 @@ struct Shell{
     extras: wayland::Extras,
     /// The output a bar gesture came from, for the panels it opens.
     target: Option<WlOutput>,
+    /// Where on its output the bar was clicked, while the command bound to that click runs.
+    click: Option<(f64, f64)>,
     inhibit: Option<preferences::Manager>,
     layers:LayerShell,shm:Shm,pool:SlotPool,pointer:Option<ThemedPointer>,keyboard:Option<WlKeyboard>,
     keys:Option<xkb::State>,surfaces:Vec<Surface>,qh:QueueHandle<Self>,
@@ -154,6 +161,8 @@ struct Shell{
 }
 
 fn run()->Result<()>{
+    // It sees passwords and the clipboard.
+    crate::restrict_process_memory();
     // Dates and sorting follow the locale. Numbers must keep their dots, so only these categories are set.
     unsafe { libc::setlocale(libc::LC_TIME, c"".as_ptr()); libc::setlocale(libc::LC_COLLATE, c"".as_ptr()); }
     let conn=Connection::connect_to_env()?;
@@ -183,6 +192,9 @@ fn run()->Result<()>{
         history: history::History::new(&globals,&qh),
         clip: clipboard::Panel::default(),
         session: Default::default(),
+        locks: smithay_client_toolkit::session_lock::SessionLockState::new(&globals,&qh),
+        lock: None,
+        guard: if status.direct { lock::Guard::start() } else { Default::default() },
         switcher: Default::default(),
         thumbs: switcher::Thumbs::new(&globals, &qh),
         recent: vec![],
@@ -191,6 +203,7 @@ fn run()->Result<()>{
         light: light::Light::new(&globals,&qh),
         extras: wayland::Extras::new(&globals,&qh),
         target: None,
+        click: None,
         inhibit: globals.bind(&qh, 1..=1, ()).ok(),
         registry:RegistryState::new(&globals),seats:SeatState::new(&globals,&qh),
         outputs:OutputState::new(&globals,&qh),compositor:CompositorState::bind(&globals,&qh)?,
@@ -203,6 +216,8 @@ fn run()->Result<()>{
     let default_wallpaper = settings::asset("rougarou-default-bg.png");
     let mut event_loop=EventLoop::try_new()?;
     WaylandSource::new(conn,queue).insert(event_loop.handle())?;
+    // The last shell died while the session was locked.
+    if std::env::var_os(crate::LOCKED).is_some() { state.begin_lock()?; }
     loop{
         event_loop.dispatch(Duration::from_millis(60),&mut state)?;
         if state.logout { return Ok(()); }
@@ -251,6 +266,7 @@ fn run()->Result<()>{
         state.poll_preferences();
         state.poll_center();
         state.poll_session();
+        state.poll_lock();
         state.poll_launcher();
         state.poll_pictures();
         state.poll_thumbs();
@@ -271,7 +287,7 @@ fn run()->Result<()>{
                 state.request_device(panel, "", None);
             }
             for (kind, device) in [("media", devices::Panel::Media), ("power_profile", devices::Panel::Power)] {
-                if bar::shows(&state.settings, &[kind]) { state.request_device(device, "", None); }
+                if bar::shows(&state.settings, &[kind]) || kind == "media" && state.lock.is_some() { state.request_device(device, "", None); }
             }
             state.refresh_status();
         }
@@ -294,6 +310,7 @@ fn run()->Result<()>{
         }
         state.paint()?;
         state.paint_popups()?;
+        state.paint_lock()?;
         if let Some(w) = &mut state.preferences {
             w.paint(&mut state.pool, &state.settings)?;
         }
@@ -336,7 +353,7 @@ impl Shell{
                 }
                 _ => return None,
             };
-            Some((frame::place(&self.settings, &name, panel, room, size), frame::edge(&self.settings, &name, panel)))
+            Some((frame::place(&self.settings, &name, panel, room, size, self.click), frame::edge(&self.settings, &name, panel)))
         });
         let floating = if self.settings.shell.panel.floating_layer == "top" { Layer::Top } else { Layer::Overlay };
         let (level,anchor,w,h,zone)=match kind{
@@ -386,6 +403,7 @@ impl Shell{
         self.outputs.outputs().find(|o|self.outputs.info(o).and_then(|i|i.name).as_deref()==Some(name))
     }
     fn redraw(&mut self){
+        self.redraw_lock();
         if let Some(w) = &mut self.preferences { w.dirty = true; }
         for s in &mut self.surfaces{if s.kind!=Kind::Background{s.dirty=true}}
     }
@@ -612,6 +630,7 @@ impl Shell{
         self.add(out,Kind::Panel);
     }
     fn refresh_status(&mut self) {
+        self.redraw_lock();
         for surface in &mut self.surfaces {
             if surface.kind == Kind::Bar || (surface.kind == Kind::Panel
                 && matches!(self.panel.as_deref(), Some("sound" | "control-center" | "network" | "bluetooth" | "monitor" | "media"))) {

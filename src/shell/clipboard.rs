@@ -397,6 +397,6 @@ fn labels_colours_and_geometry_match_the_original() {
     assert_eq!((ago(Instant::now()).as_str(), css("#f80"), css(" #ff8800 ")), ("just now", Some(0xffff8800), Some(0xffff8800)));
     assert_eq!((css("#11223380"), css("rgba(1, 2, 3, 0.5)"), css("#12"), css("#nothex"), css("rgb(1,2)")), (Some(0x80112233), Some(0x80010203), None, None, None));
     let settings = Settings::from_values(&toml::Value::Table(Default::default())).unwrap();
-    let p = frame::place(&settings, "", "clipboard", (1698, 1382), SIZE);
+    let p = frame::place(&settings, "", "clipboard", (1698, 1382), SIZE, None);
     assert_eq!((f64::from(p.margin[3]) + p.body[0], f64::from(p.margin[0]) + p.body[1]), (489., 411.));
 }

@@ -1122,7 +1122,7 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
         for tab in ["control-center", "sound", "network", "bluetooth", "monitor", "media", "notifications", "calendar", "weather", "system", "power", "screen-time"] {
             for prompt in [false, tab == "network"] {
                 state.prompt = prompt.then(|| center::Prompt { ssid: name("Network 4"), reveal: false });
-                let place = frame::place(&settings, "DP-1", tab, (1280, 800), state.size(&settings));
+                let place = frame::place(&settings, "DP-1", tab, (1280, 800), state.size(&settings), None);
                 let edge = frame::edge(&settings, "DP-1", tab);
                 let (w, h) = (place.size.0 as i32, place.size.1 as i32);
                 let (mut hits, mut data) = (vec![], vec![0; (w * h * 4) as usize]);

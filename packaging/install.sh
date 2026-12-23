@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+root=${1:?expected package staging directory}
+share="$root/usr/share"
+install -Dm755 target/release/rougarou "$root/usr/bin/rougarou"
+install -d "$share/rougarou" "$share/licenses/rougarou"
+cp -R assets/shell/. "$share/rougarou/"
+install -Dm644 packaging/rougarou.desktop "$share/wayland-sessions/rougarou.desktop"
+install -Dm644 packaging/rougarou-portals.conf "$share/xdg-desktop-portal/rougarou-portals.conf"
+install -Dm644 packaging/rougarou-session.target "$root/usr/lib/systemd/user/rougarou-session.target"
+install -Dm644 assets/shell/rougarou.svg "$share/icons/hicolor/scalable/apps/rougarou.svg"
+install -Dm644 README.md "$share/doc/rougarou/README.md"
+install -Dm644 EXAMPLE.toml "$share/doc/rougarou/EXAMPLE.toml"
+cp -R LICENSE LICENSES THIRD_PARTY_LICENSES.html docs/SHELL-CREDITS.md "$share/licenses/rougarou/"

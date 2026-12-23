@@ -1,6 +1,7 @@
 [Desktop Entry]
 Name=Rougarou
-Comment=Gaming-focused Wayland compositor
-Exec=rougarou
+Comment=Wayland desktop
+Exec=rougarou --session
 TryExec=rougarou
 Type=Application
+DesktopNames=Rougarou

@@ -1,10 +1,11 @@
-pkgname=rougarou-preview
+pkgname=rougarou
 pkgver=0.1.0
 pkgrel=1
-pkgdesc='Preview of the integrated Rougarou Wayland desktop'
+pkgdesc='Rougarou Wayland desktop'
 arch=('x86_64' 'aarch64')
 license=('MIT' 'OFL-1.1')
 depends=('cairo' 'librsvg' 'gdk-pixbuf2' 'pango' 'harfbuzz' 'glib2' 'libdisplay-info' 'libglvnd' 'libinput' 'libxkbcommon'
+         'pam' 'util-linux' 'gnome-keyring' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr'
          'mesa' 'seatd' 'systemd-libs' 'wayland' 'xorg-xwayland')
 makedepends=('cargo' 'pkgconf')
 optdepends=('wireplumber: volume' 'libpulse: audio devices and application volumes' 'pipewire: audio visualizer'
@@ -26,5 +27,5 @@ check() {
 
 package() {
   cd "$pkgname-$pkgver"
-  sh packaging/install-preview.sh "$pkgdir"
+  sh packaging/install.sh "$pkgdir"
 }

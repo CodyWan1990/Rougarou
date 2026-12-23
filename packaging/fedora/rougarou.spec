@@ -1,9 +1,9 @@
 %global debug_package %{nil}
 
-Name:           rougarou-preview
+Name:           rougarou
 Version:        0.1.0
 Release:        1%{?dist}
-Summary:        Preview of the integrated Rougarou Wayland desktop
+Summary:        Rougarou Wayland desktop
 License:        MIT AND OFL-1.1
 URL:            https://github.com/CodyWan1990/paw2
 Source0:        %{name}-%{version}.tar.gz
@@ -25,9 +25,17 @@ BuildRequires:  wayland-devel
 BuildRequires:  cairo-devel
 BuildRequires:  librsvg2-devel
 BuildRequires:  gdk-pixbuf2-devel
+BuildRequires:  pam-devel
 BuildRequires:  pango-devel
 BuildRequires:  harfbuzz-devel
 BuildRequires:  glib2-devel
+# The lock screen asks the "login" PAM service, which util-linux owns.
+Requires:       util-linux
+Requires:       gnome-keyring
+Requires:       gnome-keyring-pam
+Requires:       xdg-desktop-portal
+Requires:       xdg-desktop-portal-gtk
+Requires:       xdg-desktop-portal-wlr
 Requires:       xorg-x11-server-Xwayland
 Recommends:     wireplumber
 Recommends:     brightnessctl
@@ -40,7 +48,7 @@ Suggests:       upower
 Suggests:       kitty
 
 %description
-An isolated preview of the Rust Rougarou compositor and desktop shell.
+A Wayland compositor and desktop shell in one program, with a login session.
 
 %prep
 %autosetup
@@ -52,13 +60,14 @@ cargo build --release --locked
 cargo test --release --locked
 
 %install
-sh packaging/install-preview.sh "%{buildroot}"
+sh packaging/install.sh "%{buildroot}"
 
 %files
 %{_bindir}/rougarou
-%{_bindir}/rougarou-preview
-/usr/lib/rougarou-preview/
-%{_datadir}/rougarou-preview/
-%{_datadir}/icons/hicolor/scalable/apps/rougarou-preview.svg
-%{_datadir}/doc/rougarou-preview/
-%{_datadir}/licenses/rougarou-preview/
+%{_datadir}/rougarou/
+%{_datadir}/wayland-sessions/rougarou.desktop
+%{_datadir}/xdg-desktop-portal/rougarou-portals.conf
+%{_userunitdir}/rougarou-session.target
+%{_datadir}/icons/hicolor/scalable/apps/rougarou.svg
+%{_datadir}/doc/rougarou/
+%{_datadir}/licenses/rougarou/

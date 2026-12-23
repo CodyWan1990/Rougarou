@@ -6,6 +6,7 @@ pub type Str = *const c_char;
 
 #[link(name="systemd")]
 unsafe extern "C" {
+    fn sd_bus_open_system(bus: *mut Ptr) -> c_int;
     fn sd_bus_open_user(bus: *mut Ptr) -> c_int;
     fn sd_bus_flush_close_unref(bus: Ptr) -> Ptr;
     fn sd_bus_message_unref(msg: Ptr) -> Ptr;
@@ -41,6 +42,12 @@ impl Bus {
     pub fn user() -> Option<Self> {
         let mut raw = ptr::null_mut();
         (unsafe { sd_bus_open_user(&mut raw) } >= 0).then_some(Self(raw))
+    }
+}
+impl Bus {
+    pub fn system() -> Option<Self> {
+        let mut raw = ptr::null_mut();
+        (unsafe { sd_bus_open_system(&mut raw) } >= 0).then_some(Self(raw))
     }
 }
 impl Drop for Bus {

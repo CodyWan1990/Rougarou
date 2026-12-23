@@ -199,7 +199,7 @@ struct ActiveOutput {
 
 pub struct DirectBackend {
     handle: LoopHandle<'static, Rougarou>,
-    _session: LibSeatSession,
+    session: LibSeatSession,
     node: DrmNode,
     // Declaration order is drop order: every field below borrows GPU resources
     // from `renderer`, so the renderer must be declared after all of them.
@@ -303,7 +303,7 @@ pub fn init(
     }
     let mut backend = DirectBackend {
         handle: event_loop.handle(),
-        _session: session.clone(),
+        session: session.clone(),
         node,
         manager,
         scanner: DrmScanner::new(),
@@ -813,6 +813,13 @@ fn update_vrr(output: &mut ActiveOutput, fullscreen: bool) {
 }
 
 impl DirectBackend {
+    /// Hands the screen to another console.
+    pub fn change_vt(&mut self, vt: i32) {
+        if let Err(error) = self.session.change_vt(vt) {
+            tracing::warn!(?error, vt, "could not switch consoles");
+        }
+    }
+
     pub(crate) fn render_node(&self) -> DrmNode {
         self.node
     }
