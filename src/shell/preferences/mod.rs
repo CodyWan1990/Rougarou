@@ -132,7 +132,7 @@ pub enum Act {
     Set(Vec<Change>), Table(Path, String), Fail(String), Custom(Path), Pending(String, String),
     Focus(Field), Commit,
     Slide(Slide), Step { path: Path, from: i64, by: i64, min: i64, max: i64 },
-    Ask(Ask), Open(Rc<dyn Fn() -> Ask>), Source { source: String, title: String, chosen: String, path: Path }, Apps(Option<String>, String), Pick(String), Dismiss,
+    Ask(Ask), Open(Rc<dyn Fn() -> Ask>), Source { source: String, title: String, chosen: String, path: Path }, Apps(Option<String>, String), DefaultApp(usize, Option<String>), Pick(String), Dismiss,
     Tint([f64; 4], bool), Hex(String), Category(String), Choose(String), Inspect, Copy(String),
     Record(Record), StopRecording, Keys(usize, Vec<String>), PadKeys(String, Vec<String>), Command(Option<String>, String, String), Unbind(String), Release, OpenFolder,
     ResetPad(String), DropPad(String), ResetUsage, Run(String), Export(bool), SaveExport(bool, String),
@@ -153,6 +153,8 @@ pub struct Page {
     rows: Vec<Row>,
     nav: Vec<catalog::Nav>,
     outputs: Vec<Output>,
+    /// What opens each kind of file, in the order of `defaults::KINDS`.
+    apps: Vec<Option<App>>,
     /// A small copy of the wallpaper, for the pictures.
     pub wallpaper: Option<Rc<super::wallpaper::Image>>,
     /// The keyboard layouts in use.
@@ -328,8 +330,12 @@ impl Page {
             }
             Act::Ask(ask) => self.ask(ask),
             Act::Open(ask) => self.ask(ask()),
+            Act::DefaultApp(i, Some(id)) => {
+                self.notice = defaults::KINDS[i].choose(&id).err().map(|error| (false, error.to_string()));
+                self.apps = defaults::KINDS.iter().map(defaults::Kind::current).collect();
+            }
             // These need the shell.
-            Act::Source { .. } | Act::Apps(..) | Act::Inspect => (),
+            Act::Source { .. } | Act::Apps(..) | Act::DefaultApp(_, None) | Act::Inspect => (),
             Act::Pick(value) => {
                 let open = self.asks.pop()?;
                 return self.run(open.pick(&value));
@@ -749,7 +755,7 @@ impl Shell {
             // On a small display the window must still fit.
             window.set_min_size(Some(bounds.map_or(MIN_SIZE, |(w, h)| (MIN_SIZE.0.min(w), MIN_SIZE.1.min(h)))));
             window.commit();
-            let mut page = Page { outputs, wallpaper: self.background.small(), layouts: self.layouts(), page: "appearance".into(), ..Page::default() };
+            let mut page = Page { outputs, wallpaper: self.background.small(), layouts: self.layouts(), page: "appearance".into(), apps: defaults::KINDS.iter().map(defaults::Kind::current).collect(), ..Page::default() };
             page.reload();
             self.preferences = Some(Preferences { window, extra, dirty: false, configured: false, focused: false, scale: 1., cursor: None, size: initial_size(bounds), pointer: None, hits: vec![], page });
         } else {
@@ -794,6 +800,12 @@ impl Shell {
                 Act::Ask(Ask::search(tr("settings.controls.app-picker.title"), items, "", Rc::new(move |id| {
                     Act::Command(old.clone(), chord.clone(), store::join(&[exe.clone(), "msg".into(), "launch-app".into(), id.into()]))
                 })))
+            }
+            Act::DefaultApp(i, None) => {
+                let kind = &defaults::KINDS[i];
+                let items = kind.choices().into_iter().map(|a| { let (id, name) = (a.id.clone(), a.name.clone()); popups::Item { icon: a.take_icon().map(Rc::new), ..popups::Item::new(&id, &name) } }).collect();
+                let now = w.page.apps[i].as_ref().map(|a| a.id.clone()).unwrap_or_default();
+                Act::Ask(Ask::search(kind.title, items, &now, Rc::new(move |id| Act::DefaultApp(i, Some(id.into())))))
             }
             Act::Inspect => Act::Ask(w.page.inspect(&self.settings)),
             act => act,

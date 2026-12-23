@@ -115,7 +115,7 @@ impl Lock {
     /// Whether a thread or process is at work for it.
     pub fn busy(&self) -> bool { self.loading.is_some() || self.checking.is_some() }
     /// Whether the compositor has confirmed that nothing else is on screen.
-    fn locked(&self) -> bool { self.session.is_locked() }
+    pub fn locked(&self) -> bool { self.session.is_locked() }
 }
 
 /// Shrinks a picture and blurs it, so that scaling it up again leaves no edges.
@@ -596,7 +596,7 @@ impl Shell {
     pub fn poll_lock(&mut self) {
         while let Some(Ok(event)) = self.guard.rx.as_ref().map(mpsc::Receiver::try_recv) {
             let result = match event {
-                Event::Sleep(false) => Ok(()),
+                Event::Sleep(false) => { self.idle.restart(); self.control.action(serde_json::json!({"cmd":"set-screens","on":true})); Ok(()) }
                 Event::Sleep(true) => { self.guard.sleeping = true; if self.settings.lockscreen.enabled && self.settings.lockscreen.lock_before_suspend { self.begin_lock() } else { Ok(()) } }
                 Event::Lock => self.lock_session(false),
                 // Only root and this user may send it, for instance from another console.

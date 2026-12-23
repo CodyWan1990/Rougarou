@@ -40,6 +40,16 @@ fn shrink([x, y, w, h]: Rect, by: f64) -> Rect { [x + by, y + by, w - 2. * by, h
 
 fn label(key: &str, id: &str) -> String { tr(&format!("settings.options.{key}.{}", id.replace('_', "-"))).into() }
 
+/// A length of time in words.
+fn span(seconds: f64) -> String {
+    let all = seconds.round() as u64;
+    let parts = [(all / 3600, "h"), (all / 60 % 60, "min"), (all % 60, "s")];
+    parts.iter().filter(|p| p.0 > 0).map(|(n, unit)| format!("{n} {unit}")).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn times_read_naturally() { assert_eq!([600., 5400., 45., 90.].map(span), ["10 min", "1 h 30 min", "45 s", "1 min 30 s"]); }
+
 fn clock_now() -> String { let now = style::local(style::now()); format!("{:02}:{:02}", now.tm_hour, now.tm_min) }
 
 impl Page {
@@ -241,7 +251,8 @@ impl Page {
             // The tiles stand beside the picture if there is room, or else below it.
             let beside = !full && room > 760.;
             let wide = if beside { room * 0.56 } else { room };
-            let area = [left, top, wide, TALL];
+            let tall = if page == "power" { 2. * TALL } else { TALL };
+            let area = [left, top, wide, tall];
             let said = match page.as_str() {
                 "appearance" => self.show_theme(v, area),
                 "wallpaper" => self.show_walls(v, area),
@@ -254,9 +265,12 @@ impl Page {
                 "calendar" => self.show_sun(v, area),
                 "rougarou" => self.show_layouts(v, area),
                 "screenshot" => self.show_shot(v, area),
-                _ => self.show_session(v, area),
+                _ => {
+                    self.show_session(v, [left, top, wide, TALL]);
+                    self.show_away(v, [left, top + TALL, wide, TALL])
+                }
             };
-            let mut at = top + TALL + SPACE_MD;
+            let mut at = top + tall + SPACE_MD;
             let words = c.block(v.font(FONT_CAPTION, 400), &said, wide, 2);
             c.write(&words, left, at, settings.role("on_surface_variant"));
             let line = words.h;
@@ -516,12 +530,12 @@ impl Page {
 
     /// The layouts, each with its windows. Click one to start in it.
     fn show_layouts(&self, v: &mut View, [x, y, w, h]: Rect) -> String {
-        const ALL: [&str; 4] = ["scrolling", "dwindle", "master_stack", "monocle"];
+        const ALL: [&str; 5] = ["scrolling", "dwindle", "master_stack", "monocle", "floating"];
         let (settings, c) = (v.settings, v.c);
         let paths = ["rougarou.layout.enabled_layouts", "rougarou.layout.default"].map(store::path);
         let cycle = self.store.strings(&paths[0]);
         let first = Some(self.word("rougarou.layout.default")).filter(|d| !d.is_empty()).or(cycle.first().cloned()).unwrap_or_default();
-        let each = (w - 3. * SPACE_MD) / 4.;
+        let each = (w - 4. * SPACE_MD) / 5.;
         for (i, name) in ALL.into_iter().enumerate() {
             let card = [x + i as f64 * (each + SPACE_MD), y, each, h];
             let (hot, on) = (v.over(card), name == first);
@@ -568,10 +582,12 @@ impl Page {
                     let one = (stack[cross + 2] - 2. * gap) / 3.;
                     for i in 0..3 { let mut rect = stack; rect[cross + 2] = one; rect[cross] += f64::from(i) * (one + gap); windows.push(rect); }
                 }
+                // One snapped to a half, one loose in front of it.
+                "floating" => windows.extend([[sx + sw * 0.34, sy + sh * 0.24, sw * 0.5, sh * 0.56], [sx, sy, (sw - gap) / 2., sh]]),
                 _ => windows.push([sx, sy, sw, sh]),
             }
             // Columns run on past the screen's edge.
-            c.clip(screen, [5.; 4], || for (n, rect) in windows.iter().enumerate() { self.window(v, *rect, n == 0, 0.92); });
+            c.clip(screen, [5.; 4], || for (n, rect) in windows.iter().enumerate().rev() { self.window(v, *rect, n == 0, 0.92); });
             let middle = y + h - 23.;
             let badge = match cycle.iter().position(|l| l == name) { _ if on => "Start".to_string(), Some(n) => format!("{}", n + 1), None => tr("common.states.off").into() };
             let line = c.line(v.font(FONT_MINI, 700), &badge, None);
@@ -619,6 +635,78 @@ impl Page {
             if !key.is_empty() { v.hits.push(bar::hit(card, act(set(&store::path(&format!("shell.screenshot.{key}")), !lit)))); }
         }
         if asks { "What happens when you take a screenshot. Click a step to switch it. Copy and Save only count when it doesn't ask.".into() } else { "What happens when you take a screenshot. Click a step to switch it on or off.".into() }
+    }
+
+    /// The applications that open each kind of file, to be changed.
+    pub fn app_cards(&self, v: &mut View, rows: &[&Row], x: f64, y: f64, w: f64) -> f64 {
+        const HIGH: f64 = 76.;
+        let settings = v.settings;
+        let across = ((w / 270.) as usize).clamp(1, 3);
+        let each = (w - (across - 1) as f64 * SPACE_MD) / across as f64;
+        for (n, row) in rows.iter().enumerate() {
+            let Control::App(i) = row.control else { continue };
+            let card = [x + (n % across) as f64 * (each + SPACE_MD), y + (n / across) as f64 * (HIGH + SPACE_MD), each, HIGH];
+            let (hot, accent, round) = (v.over(card), settings.role("primary"), [settings.radius(12.); 4]);
+            v.c.fill(card, round, style::alpha(if hot { accent } else { settings.role("surface") }, if hot { 0.16 } else { 0.7 }));
+            v.c.border(card, round, 1., style::alpha(if hot { accent } else { settings.role("outline") }, 0.6));
+            let app = self.apps.get(i).and_then(Option::as_ref);
+            let middle = card[1] + HIGH / 2.;
+            let spot = [card[0] + SPACE_MD, middle - 22., 44., 44.];
+            match app.and_then(|a| a.icon()) {
+                Some(icon) => v.c.picture(icon, spot[0], spot[1], 44., 1.),
+                None => {
+                    v.c.fill(spot, [settings.radius(10.); 4], style::alpha(accent, 0.16));
+                    v.c.glyph(style::glyph(super::super::defaults::KINDS[i].glyph), 24., spot[0] + 22., middle, accent);
+                }
+            }
+            let (from, room) = (spot[0] + 44. + SPACE_MD, each - 44. - 3. * SPACE_MD - 20.);
+            v.text(&row.title, (FONT_CAPTION, 400), from, middle - 11., room, settings.role("on_surface_variant"));
+            v.text(app.map_or("Choose an app", |a| &a.name), (FONT_BODY, 700), from, middle + 10., room, settings.role(if app.is_some() { "on_surface" } else { "on_surface_variant" }));
+            v.c.glyph(style::glyph("chevron-right"), FONT_BODY, card[0] + each - SPACE_MD - 4., middle, settings.role("on_surface_variant"));
+            v.hits.push(bar::hit(card, act(Act::DefaultApp(i, None))));
+        }
+        y + rows.len().div_ceil(across) as f64 * (HIGH + SPACE_MD) - SPACE_MD
+    }
+
+    /// What happens while nobody is there, soonest first. Click to switch, or on the time to change it.
+    fn show_away(&self, v: &mut View, [x, y, w, h]: Rect) -> String {
+        let settings = v.settings;
+        let path = store::path("idle.behavior");
+        let read = |entry: &(String, toml::Table), key: &str| entry.1.get(key).and_then(number).unwrap_or(0.);
+        let mut entries: Vec<_> = self.store.entries(&path).into_iter().enumerate().collect();
+        entries.sort_by(|a, b| read(&a.1, "timeout").total_cmp(&read(&b.1, "timeout")));
+        let head = v.height(FONT_BODY);
+        v.text("When you're away", (FONT_BODY, 700), x, y + SPACE_SM + head / 2., w, settings.role("on_surface"));
+        let count = entries.len().max(1) as f64;
+        let each = ((w - (count - 1.) * SPACE_MD) / count).min(260.);
+        let from = x + (w - each * count - SPACE_MD * (count - 1.)) / 2.;
+        let (top, high) = (y + head + 2. * SPACE_SM, h - head - 2. * SPACE_SM - 6.);
+        let mut any = false;
+        for (n, (i, entry)) in entries.iter().enumerate() {
+            let on = entry.1.get("enabled").and_then(|v| v.as_bool()) == Some(true) && read(entry, "timeout") > 0.;
+            any |= on;
+            let card = [from + n as f64 * (each + SPACE_MD), top, each, high];
+            let (hot, ink) = (v.over(card), settings.role("primary"));
+            let round = [settings.radius(14.); 4];
+            v.c.fill(card, round, style::alpha(if on { ink } else { settings.role("surface") }, if on { if hot { 0.28 } else { 0.16 } } else { 0.6 }));
+            v.c.border(card, round, if hot { 2. } else { 1. }, if on || hot { style::alpha(ink, 0.8) } else { style::alpha(settings.role("outline"), 0.6) });
+            let middle = card[0] + each / 2.;
+            let glyph = match entry.1.get("action").map(text).as_deref() { Some("lock") => "lock", Some("screen_off") => "device-desktop-off", Some("command") => "terminal-2", _ => "moon" };
+            let shade = settings.role(if on { "on_surface" } else { "on_surface_variant" });
+            v.c.glyph(style::glyph(glyph), 36., middle, top + high * 0.27, if on { ink } else { settings.role("on_surface_variant") });
+            let title = v.c.line(v.font(FONT_BODY, 700), summary(&Control::Idle, entry).split(" · ").next().unwrap_or_default(), Some(each - 12.));
+            v.c.write(&title, middle - title.w / 2., top + high * 0.54 - title.h / 2., shade);
+            let time = v.c.line(v.font(FONT_CAPTION, 700), &if on { format!("after {}", span(read(entry, "timeout"))) } else { tr("common.states.off").into() }, Some(each - 40.));
+            let pill = [middle - time.w / 2. - 22., top + high * 0.8 - 14., time.w + 44., 28.];
+            let over = v.over(pill);
+            v.c.fill(pill, [14.; 4], style::alpha(if over { ink } else { settings.role("outline") }, if over { 0.4 } else { 0.25 }));
+            v.c.write(&time, middle - time.w / 2. - 8., pill[1] + (28. - time.h) / 2., shade);
+            v.c.glyph(style::glyph("pencil"), 13., pill[0] + pill[2] - 16., pill[1] + 14., shade);
+            // The first hit under the pointer counts.
+            v.hits.push(bar::hit(pill, act(Act::Edit(path.clone(), Some(*i)))));
+            v.hits.push(bar::hit(card, act(Act::Entry(path.clone(), *i, "enabled".into(), (!on).into()))));
+        }
+        if any { "Click a card to switch it, or its time to change it. Video and Caffeine keep the session awake." } else { "Nothing happens while you're away. Click a card to switch it on." }.into()
     }
 
     /// The buttons of the session panel, to be switched on and off.

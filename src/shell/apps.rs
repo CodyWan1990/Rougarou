@@ -1,5 +1,5 @@
 use super::{draw::{Icon, g_free, g_object_unref}, icons};
-use std::{cell::OnceCell, ffi::{CStr, c_char, c_void}, ptr};
+use std::{cell::OnceCell, ffi::{CStr, CString, c_char, c_void}, ptr};
 
 type Ptr = *mut c_void;
 
@@ -21,6 +21,11 @@ unsafe extern "C" {
     fn g_desktop_app_info_get_filename(info:Ptr) -> *const c_char;
     fn g_desktop_app_info_get_categories(info:Ptr) -> *const c_char;
     fn g_app_info_get_all() -> *mut List;
+    fn g_app_info_get_recommended_for_type(kind: *const c_char) -> *mut List;
+    fn g_app_info_get_default_for_type(kind: *const c_char, uris: i32) -> Ptr;
+    fn g_app_info_set_as_default_for_type(app: Ptr, kind: *const c_char, error: *mut Ptr) -> i32;
+    fn g_desktop_app_info_new(id: *const c_char) -> Ptr;
+    fn g_desktop_app_info_get_string(info: Ptr, key: *const c_char) -> *mut c_char;
     fn g_app_info_get_display_name(app: Ptr) -> *const c_char;
     fn g_app_info_get_id(app: Ptr) -> *const c_char;
     fn g_desktop_app_info_has_key(info: Ptr, key: *const c_char) -> i32;
@@ -67,11 +72,16 @@ impl App {
         }).as_ref()
     }
 
+    pub fn take_icon(mut self) -> Option<Icon> { self.icon(); self.icon.take().flatten() }
+
     /// The shell's own entry, which opens the settings window.
     pub fn is_shell(&self) -> bool { self.id == SHELL }
 
     pub fn launch(&self) -> bool {
         if self.info.is_null() { return false; }
+        if self.key(c"Terminal").as_deref() == Some("true") {
+            return self.launch_in_terminal().inspect_err(|error| tracing::warn!(app=self.id, %error, "could not launch application")).is_ok();
+        }
         if unsafe { g_app_info_launch(self.info, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) } == 0 {
             tracing::warn!(app=self.id, "could not launch application");
             return false;
@@ -128,45 +138,115 @@ impl App {
         new
     }
 
+    /// Takes over the reference to `info`.
+    fn read(info: Ptr) -> Option<Self> {
+        // SAFETY: the strings and the icon belong to the app info, the serialized icon name to us.
+        unsafe {
+            if info.is_null() { return None; }
+            let id = g_app_info_get_id(info);
+            if id.is_null() { g_object_unref(info); return None; }
+            let id = CStr::from_ptr(id).to_string_lossy().trim_end_matches(".desktop").to_owned();
+            let name = CStr::from_ptr(g_app_info_get_display_name(info)).to_string_lossy().into_owned();
+            let mut subtitle=String::new();
+            let mut path=id.clone();
+            let mut category=None;
+            if g_type_check_instance_is_a(info,g_desktop_app_info_get_type())!=0 {
+                let mut desc=g_desktop_app_info_get_generic_name(info);
+                if desc.is_null() {desc=g_app_info_get_description(info);}
+                if !desc.is_null() {subtitle=CStr::from_ptr(desc).to_string_lossy().into_owned();}
+                let file=g_desktop_app_info_get_filename(info);
+                if !file.is_null() {path=CStr::from_ptr(file).to_string_lossy().into_owned();}
+                let raw=g_desktop_app_info_get_categories(info);
+                if !raw.is_null() {category=super::launcher::category(&CStr::from_ptr(raw).to_string_lossy());}
+            }
+            let mut icon_name = String::new();
+            let icon = g_app_info_get_icon(info);
+            let raw = if icon.is_null() { ptr::null_mut() } else { g_icon_to_string(icon) };
+            if !raw.is_null() {
+                icon_name = CStr::from_ptr(raw).to_string_lossy().into_owned();
+                g_free(raw.cast());
+            }
+            Some(Self { info, id, name, path, category, subtitle, icon_name, icon: OnceCell::new(), packaged: OnceCell::new() })
+        }
+    }
+
+    pub fn open(id: &str) -> Option<Self> {
+        let id = CString::new(format!("{id}.desktop")).ok()?;
+        Self::read(unsafe { g_desktop_app_info_new(id.as_ptr()) })
+    }
+
+    /// What opens this type of file or link.
+    pub fn default_for(kind: &str) -> Option<Self> {
+        let kind = CString::new(kind).ok()?;
+        Self::read(unsafe { g_app_info_get_default_for_type(kind.as_ptr(), 0) })
+    }
+
+    /// The applications that list this type as one they can open.
+    pub fn ids_for(kind: &str) -> Vec<String> {
+        let Ok(kind) = CString::new(kind) else { return vec![] };
+        let mut ids = vec![];
+        // SAFETY: the list and its entries are ours to free.
+        unsafe {
+            let list = g_app_info_get_recommended_for_type(kind.as_ptr());
+            let mut node = list;
+            while !node.is_null() {
+                let id = g_app_info_get_id((*node).data);
+                if !id.is_null() { ids.push(CStr::from_ptr(id).to_string_lossy().trim_end_matches(".desktop").to_owned()); }
+                g_object_unref((*node).data);
+                node = (*node).next;
+            }
+            g_list_free(list);
+        }
+        ids
+    }
+
+    pub fn make_default(&self, kind: &str) -> super::Result<()> {
+        let kind = CString::new(kind)?;
+        if unsafe { g_app_info_set_as_default_for_type(self.info, kind.as_ptr(), ptr::null_mut()) } == 0 { return Err("The list of default applications could not be written.".into()); }
+        Ok(())
+    }
+
+    /// A value of the desktop file.
+    fn key(&self, name: &CStr) -> Option<String> {
+        // SAFETY: the returned string is ours to free.
+        unsafe {
+            if self.info.is_null() || g_type_check_instance_is_a(self.info, g_desktop_app_info_get_type()) == 0 { return None; }
+            let raw = g_desktop_app_info_get_string(self.info, name.as_ptr());
+            if raw.is_null() { return None; }
+            let text = CStr::from_ptr(raw).to_string_lossy().into_owned();
+            g_free(raw.cast());
+            Some(text)
+        }
+    }
+
+    pub fn is_terminal(&self) -> bool { self.key(c"Categories").is_some_and(|c| c.split(';').any(|c| c == "TerminalEmulator")) }
+
+    /// Starts a program that needs a terminal in the chosen one. GIO only knows a few of them.
+    fn launch_in_terminal(&self) -> super::Result<()> {
+        let terminal = super::defaults::terminal().ok_or("No terminal is installed.")?;
+        let words = |app: &Self| command(&app.key(c"Exec").unwrap_or_default());
+        let mut line = words(&terminal)?;
+        line.push(terminal.key(c"X-TerminalArgExec").unwrap_or("-e".into()));
+        line.retain(|word| !word.is_empty());
+        line.extend(words(self)?);
+        let mut run = std::process::Command::new(&line[0]);
+        run.args(&line[1..]).stdin(std::process::Stdio::null());
+        if let Some(dir) = self.key(c"Path").filter(|d| !d.is_empty()) { run.current_dir(dir); }
+        run.spawn()?;
+        Ok(())
+    }
+
     pub fn all() -> Vec<Self> {
         let mut apps = Vec::new();
+        // SAFETY: the list is ours to free, and `read` takes over its entries.
         unsafe {
             let list = g_app_info_get_all();
             let mut node = list;
             while !node.is_null() {
                 let info = (*node).data;
                 node = (*node).next;
-                let id = g_app_info_get_id(info);
-                if id.is_null() || g_app_info_should_show(info) == 0 {
-                    g_object_unref(info);
-                    continue;
-                }
-                let id = CStr::from_ptr(id).to_string_lossy().trim_end_matches(".desktop").to_owned();
-                let name = CStr::from_ptr(g_app_info_get_display_name(info)).to_string_lossy().into_owned();
-                let mut subtitle=String::new();
-                let mut path=id.clone();
-                let mut category=None;
-                if g_type_check_instance_is_a(info,g_desktop_app_info_get_type())!=0 {
-                    let mut desc=g_desktop_app_info_get_generic_name(info);
-                    if desc.is_null() {desc=g_app_info_get_description(info);}
-                    if !desc.is_null() {subtitle=CStr::from_ptr(desc).to_string_lossy().into_owned();}
-                    let file=g_desktop_app_info_get_filename(info);
-                    if !file.is_null() {path=CStr::from_ptr(file).to_string_lossy().into_owned();}
-                    let raw=g_desktop_app_info_get_categories(info);
-                    if !raw.is_null() {category=super::launcher::category(&CStr::from_ptr(raw).to_string_lossy());}
-                }
-                let mut icon_name = String::new();
-                // GAppInfo owns the icon, but the serialized icon name belongs to us.
-                let icon = g_app_info_get_icon(info);
-                let raw = if icon.is_null() { ptr::null_mut() } else { g_icon_to_string(icon) };
-                if !raw.is_null() {
-                    icon_name = CStr::from_ptr(raw).to_string_lossy().into_owned();
-                    g_free(raw.cast());
-                }
-                let app = Self { info, id, name, path, category, subtitle, icon_name, icon: OnceCell::new(), packaged: OnceCell::new() };
-                if !app.is_shell() {
-                    apps.push(app);
-                }
+                if g_app_info_should_show(info) == 0 { g_object_unref(info); continue; }
+                apps.extend(Self::read(info).filter(|app| !app.is_shell()));
             }
             g_list_free(list);
         }
@@ -221,6 +301,16 @@ fn packaged_applications_are_told_from_installed_ones() {
     let file = dir.join("app");
     std::fs::write(&file, b"\x7fELF\x02\x01\x01\0AI\x02").unwrap();
     assert!(appimage(&file) && !appimage(std::path::Path::new("/bin/sh")));
+}
+
+/// The words of a desktop file's `Exec`, without its places for files, links and the like.
+fn command(exec: &str) -> super::Result<Vec<String>> {
+    Ok(parse_command(exec)?.into_iter().filter(|word| !(word.len() == 2 && word.starts_with('%') && word != "%%")).map(|word| word.replace("%%", "%")).collect())
+}
+
+#[test]
+fn a_command_loses_its_places_for_files() {
+    assert_eq!(command("nvim %F --title 'a 100%%' %u").unwrap(), ["nvim", "--title", "a 100%"]);
 }
 
 pub fn parse_command(text:&str) -> super::Result<Vec<String>> {

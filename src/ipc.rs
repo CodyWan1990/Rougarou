@@ -395,6 +395,10 @@ enum Command {
         output: Option<String>,
     },
     FocusSettings,
+    /// Any input switches the screens on again.
+    SetScreens {
+        on: bool,
+    },
     FocusWindow {
         id: usize,
     },
@@ -465,6 +469,7 @@ fn run(state: &mut Rougarou, line: &str, privileged: bool) {
     match command {
         Command::FocusWorkspace { index, .. } => state.run_action(Action::SwitchWorkspace(index)),
         Command::FocusSettings => state.focus_settings(),
+        Command::SetScreens { on } => crate::drm::power_screens(state, on),
         Command::FocusWindow { id } => state.focus_window_by_id(id),
         Command::CloseWindow { id } => state.close_window_by_id(id),
         Command::MinimizeWindow { id } => {

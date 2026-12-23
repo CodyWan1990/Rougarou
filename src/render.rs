@@ -800,6 +800,9 @@ pub struct Effects {
     /// The scratchpad panel's border needs its own slot: sharing one with
     /// `overview_ring` would make the two evict each other every frame.
     panel_ring: Option<((i32, i32), PixelShaderElement)>,
+    /// Marks where a dragged window would snap.
+    snap_id: Id,
+    snap_commit: CommitCounter,
     tab_font: Font,
     /// The family `tab_font` was looked up for; `None` is the bundled font.
     tab_font_family: Option<String>,
@@ -846,6 +849,8 @@ impl Effects {
             overview_shadows: std::array::from_fn(|_| None),
             overview_ring: None,
             panel_ring: None,
+            snap_id: Id::new(),
+            snap_commit: CommitCounter::default(),
             tab_font: bundled_font(),
             tab_font_family: None,
             tab_buffers: HashMap::new(),
@@ -999,6 +1004,17 @@ impl Effects {
                 .transform_size(output.current_mode().ok_or(OutputNoMode)?.size),
         );
         let mut elements = Vec::with_capacity(space_elements.len() * 2 + 8);
+        if let Some(target) = state.snap_preview(output) {
+            // Colours are premultiplied.
+            let color = appearance.focus_ring_color.map(|channel| channel * 0.3);
+            elements.push(PawRenderElements::Solid(SolidColorRenderElement::new(
+                self.snap_id.clone(),
+                target.to_physical_precise_round(scale),
+                self.snap_commit,
+                color,
+                Kind::Unspecified,
+            )));
+        }
         let focused_state = state.focused_window_render_state(output);
         let focused_root = focused_state.as_ref().map(|(_, root)| root.clone());
         let mut focus_ring = self.focus_ring(state, output, focused_state.map(|(rect, _)| rect));

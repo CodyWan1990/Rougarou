@@ -62,6 +62,8 @@ pub enum Control {
     Templates, Session, Idle, Filters, Gesture, Lanes, Hook,
     /// A row of the shortcuts editor.
     Shortcut(usize),
+    /// Which application opens a kind of file or link.
+    App(usize),
     Commands, KeysFile, Pads, PadKeys, PadReset,
 }
 
@@ -214,7 +216,7 @@ pub fn navigation(store: &Store) -> Vec<Nav> {
         ("look-and-feel", &[("appearance", "adjustments-horizontal"), ("wallpaper", "paint"), ("effects", "sparkles")][..]),
         ("desktop-shell", &[("bar", "crop-3-2"), ("dock", "layout-bottombar-inactive"), ("desktop", "layout-board"), ("launcher", "rocket"), ("panels", "layout-bottombar")]),
         ("compositor-input", &[("rougarou", "paw"), ("rougarou-displays", "device-desktop"), ("rougarou-shortcuts", "keyboard")]),
-        ("system-services", &[("notifications", "bell"), ("power", "bolt"), ("security", "shield-lock"), ("screenshot", "screenshot"), ("calendar", "calendar"), ("system", "activity-heartbeat")]),
+        ("system-services", &[("apps", "apps"), ("notifications", "bell"), ("power", "bolt"), ("security", "shield-lock"), ("screenshot", "screenshot"), ("calendar", "calendar"), ("system", "activity-heartbeat")]),
     ] {
         add(category, tr(&format!("settings.navigation.categories.{category}")).into(), "", 0);
         for &(id, glyph) in pages {
@@ -290,6 +292,9 @@ pub fn rows(store: &Store, outputs: &[Output], keys: Option<&shortcuts::Editor>)
                 if (*section, *group) == ("rougarou", "window-switcher") { pad_rows(store, &mut rows); }
             }
         }
+    }
+    for (i, kind) in super::super::defaults::KINDS.iter().enumerate() {
+        rows.push(Row { tags: format!("default open with {}", kind.words), ..made("apps", "apps", "default-apps", vec![], (kind.title.into(), String::new()), Control::App(i)) });
     }
     for row in &mut rows {
         match row.path.join(".").as_str() {
@@ -556,7 +561,7 @@ pub fn source(name: &str, settings: &settings::Settings, outputs: &[Output]) -> 
         "icons" => plain(themes("icons", &["index.theme"])),
         "gtk" => plain(themes("themes", &["gtk-3.0", "gtk-4.0"])),
         "outputs" => outputs.iter().map(|o| (o.name.clone(), if o.model.is_empty() { o.name.clone() } else { format!("{} ({})", o.model, o.name) }, vec![])).collect(),
-        "layouts" => known("settings.schema.rougarou.layout.names", &["scrolling", "dwindle", "master_stack", "monocle"]),
+        "layouts" => known("settings.schema.rougarou.layout.names", &["scrolling", "dwindle", "master_stack", "monocle", "floating"]),
         "shortcuts" => {
             let mut all = known("control-center.shortcuts", &["wifi", "bluetooth", "nightlight", "notification", "dark_mode", "caffeine", "audio", "mic_mute", "power_profile", "media",
                 "weather", "system", "screen_time", "keyboard_layout", "wallpaper", "themes", "session", "clipboard", "rougarou_layout"]);

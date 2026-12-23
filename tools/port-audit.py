@@ -62,6 +62,6 @@ if commands != listed or len(rows) != len(listed):
     raise SystemExit(f"Check command inventory for duplicates or changes: {commands ^ listed}")
 completion = (project / "src/shell/completions.rs").read_text()
 messages = set(completion.split('MESSAGES: &str = "', 1)[1].split('"', 1)[0].split())
-preview = {name for name, status in rows if status == "Preview"} | {"launch-app"}
+preview = {name for name, status in rows if status == "Preview"} | {"launch-app", "launch-default"}
 if messages != preview:
     raise SystemExit(f"Completions differ from preview list: {messages ^ preview}")

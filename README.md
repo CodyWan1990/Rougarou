@@ -75,7 +75,13 @@ The sidebar lists the original’s pages: Theme & Colors, Wallpaper, Effects, th
 
 Pages open by name: `appearance` (also `themes`), `wallpaper` (also `wallpapers`), `effects`, `bar`, `dock`, `desktop`, `launcher`, `panels`, `rougarou`, `rougarou-displays`, `rougarou-shortcuts` (also `shortcuts`), `notifications`, `power`, `security`, `screenshot`, `calendar` and `system`. Names of sections such as `control-center`, `osd`, `templates`, `location`, `services` and `hooks` open the page they are on. `settings-open-widget [bar] <widget>` opens the settings of one bar widget, for example `settings-open-widget clock`. The commands `settings-toggle` and `settings-close` apply to this window. The `status` response reports its presence in `settings` and the active quick panel in `panel`.
 
-**Some settings are saved but have no effect yet**: idle actions, the transitions, fingerprint, grace period and blurred desktop of the lock screen, desktop widgets, hot corners, and palettes taken from the wallpaper or a custom source. **Interface scale** applies to the Settings window only.
+**Floating layout**: drag a window to a side, a corner or the top of the screen to snap it, or use the `swap_*` bindings. `rougarou msg rougarou-layout floating` switches to it.
+
+**When you're away** (Settings › Power & Session): lock, switch the screens off, sleep or run a command. Locking after 10 minutes is on from the start.
+
+**Default apps** (Settings › Default Apps) are kept in `mimeapps.list` and `xdg-terminals.list`, which other programs read too. `rougarou msg launch-default terminal` starts one, for a shortcut; `browser`, `files`, `mail` and the others work the same way.
+
+**Some settings are saved but have no effect yet**: the transitions, fingerprint, grace period and blurred desktop of the lock screen, desktop widgets, hot corners, and palettes taken from the wallpaper or a custom source. **Interface scale** applies to the Settings window only.
 
 Shell changes go to `$XDG_STATE_HOME/rougarou/settings.toml` (normally under `~/.local/state`). Compositor edits write the affected configuration groups to `$XDG_CONFIG_HOME/rougarou/config.d/shell.toml`. These generated files can override earlier settings in the same groups. They preserve unrelated values but rewrite formatting and comments. Keep a backup before using your daily profile.
 

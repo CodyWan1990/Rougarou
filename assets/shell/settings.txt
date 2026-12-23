@@ -482,7 +482,7 @@ notification.filter | notifications.filters | filters |  |  | filter blacklist s
 ~.dead_zone.actions.scroll_right | =settings.widgets.gestures.scroll-right+bar.dead-zone-action | gesture | adv |  | bar empty margin dead zone action command gesture scroll_right
 # rougarou rougarou-tiling
 rougarou.layout.enabled_layouts | rougarou.layout.enabled-layouts | list layouts |  |  | 
-rougarou.layout.default | rougarou.layout.default | select settings.schema.rougarou.layout.names scrolling dwindle master_stack monocle |  |  | 
+rougarou.layout.default | rougarou.layout.default | select settings.schema.rougarou.layout.names scrolling dwindle master_stack monocle floating |  |  | 
 rougarou.layout.tab_grouping | rougarou.layout.tab-grouping | toggle |  |  | 
 # rougarou rougarou-tiling-scrolling
 rougarou.layout.scrolling.column_width | rougarou.layout.scrolling.column-width | slider 0.1 1 0.05 |  |  | 

@@ -86,7 +86,7 @@ fn key_shape(v: &View, [x, y, w, h]: Rect, look: &Look) -> Rect {
 /// The icon of a group of shortcuts.
 pub fn emblem(group: &str) -> Option<&'static str> {
     if let Some(glyph) = match group.split(':').next().unwrap_or(group) {
-        "panel-keys" => Some("keyboard"),
+        "panel-keys" => Some("keyboard"), "default-apps" => Some("apps"), "rougarou-tiling-floating" => Some("app-window"),
         "theme" => Some("palette"), "interface" => Some("typography"), "borders" => Some("border-outer"), "motion" => Some("player-play"),
         "desktop-theme" => Some("brush"), "accessibility" => Some("accessible"), "built-in" | "providers" => Some("apps"),
         "windows" => Some("app-window"), "shadows" | "shape" => Some("shadow"), "blur" => Some("blur"), "transparency" => Some("droplet"),

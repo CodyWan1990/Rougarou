@@ -386,7 +386,10 @@ impl Rougarou {
                 };
                 (x.is_some() || y.is_some()).then(|| MouseOperation::ResizeTiled { window, x, y })
             }
-            LayoutMode::MasterStack | LayoutMode::Monocle | LayoutMode::Scrolling => None,
+            LayoutMode::MasterStack
+            | LayoutMode::Monocle
+            | LayoutMode::Scrolling
+            | LayoutMode::Floating => None,
         }
     }
 
@@ -433,7 +436,7 @@ impl Rougarou {
             MouseOperation::MoveFloating {
                 window,
                 initial_location,
-            } => self.drag_floating(window, *initial_location, location - start, location),
+            } => self.drag_floating(window, initial_location, start, location),
             MouseOperation::ResizeFloating {
                 window,
                 initial_geometry,
@@ -534,13 +537,38 @@ impl Rougarou {
     fn drag_floating(
         &mut self,
         window: &Window,
-        initial_location: Point<i32, Logical>,
-        delta: Point<f64, Logical>,
+        initial_location: &mut Point<i32, Logical>,
+        start: Point<f64, Logical>,
         pointer: Point<f64, Logical>,
     ) {
         let Some(source) = self.scroller.monitor_index_holding(window) else {
             return;
         };
+        let delta = pointer - start;
+        if let Some(own) = self.scroller.manual_floating.get(&window.id()).copied()
+            && own.snap.is_some()
+        {
+            if delta.x.hypot(delta.y) < TITLE_DRAG_THRESHOLD {
+                return;
+            }
+            // Pulled off its place, it takes its old size back under the
+            // pointer, held at the same part of its width.
+            let size = own.size.unwrap_or_else(|| floating_size(window));
+            let snapped = self.scroller.monitors[source]
+                .space
+                .element_geometry(window)
+                .unwrap_or_else(|| Rectangle::new(*initial_location, size));
+            let grab = start - initial_location.to_f64();
+            let part = (grab.x / f64::from(snapped.size.w.max(1))).clamp(0.0, 1.0);
+            initial_location.x = (start.x - part * f64::from(size.w)).round() as i32;
+            if grab.y > f64::from(size.h) {
+                initial_location.y = (start.y - f64::from(size.h) / 2.0).round() as i32;
+            }
+            if let Some(own) = self.scroller.manual_floating.get_mut(&window.id()) {
+                own.snap = None;
+            }
+            configure_window(window, Rectangle::new(*initial_location, size), false);
+        }
         let size = self
             .scroller
             .manual_floating
@@ -555,6 +583,8 @@ impl Rougarou {
             if self.scroller.monitors[target].active().fullscreen.is_some() {
                 return;
             }
+            // One the floating layout holds still tiles on a monitor that does.
+            let tiles = self.scroller.monitors[source].active().tiles(window);
             let Some(window) =
                 self.scroller.monitors[source].remove_where(|candidate| candidate == window)
             else {
@@ -562,12 +592,41 @@ impl Rougarou {
             };
             self.scroller.monitors[target]
                 .active_mut()
-                .add(window, true);
+                .add(window, !tiles);
             self.scroller.focused_output = Some(self.scroller.monitors[target].name.clone());
         }
         // Held, the window follows the pointer exactly, even across a monitor
         // edge; it is pulled back inside its monitor when it is let go.
-        let location = desired.to_i32_round();
+        let mut location = desired.to_i32_round();
+        self.scroller.snap_preview = None;
+        let monitor = &self.scroller.monitors[target];
+        if monitor.active().layout == LayoutMode::Floating
+            && let Some(area) = monitor.work_area()
+            && let Some(output) = monitor.space.output_geometry(&monitor.output)
+        {
+            let snap = Snap::at(output, area, pointer).filter(|_| !window_is_fixed_size(window));
+            if let Some(snap) = snap {
+                self.scroller.snap_preview = Some((monitor.name.clone(), snap));
+            } else {
+                let frame = |window: &Window, client| {
+                    if has_bar(monitor.active(), window, &self.config) {
+                        bar_outer_rectangle(client, bar_height(&self.config))
+                    } else {
+                        client
+                    }
+                };
+                let others = monitor
+                    .active()
+                    .windows
+                    .iter()
+                    .filter(|other| *other != window)
+                    .filter_map(|other| Some(frame(other, monitor.space.element_geometry(other)?)))
+                    .collect::<Vec<_>>();
+                let held = frame(window, Rectangle::new(location, size));
+                location +=
+                    magnetic_location(held, area, &others, self.config.appearance.gaps) - held.loc;
+            }
+        }
         self.scroller.drag_preview = Some(window.id());
         self.map_dragged_window(window, target, Rectangle::new(location, size));
         self.scroller.animations.remove(&window.id());
@@ -634,6 +693,7 @@ impl Rougarou {
         let Some(area) = monitor.work_area() else {
             return;
         };
+        let floats = !monitor.active().tiles(window);
         let rectangle = resized_floating_rectangle(initial, x, y, delta, area, MIN_ROW_HEIGHT);
         configure_window(window, rectangle, false);
         monitor
@@ -646,11 +706,10 @@ impl Rougarou {
                 .manual_floating
                 .entry(window.id())
                 .or_insert(ManualFloating {
-                    floating: true,
-                    width: None,
-                    size: None,
-                    location: None,
+                    floating: floats.then_some(true),
+                    ..ManualFloating::default()
                 });
+        override_.snap = None;
         override_.size = Some(rectangle.size);
         override_.location = Some(rectangle.loc);
     }
@@ -741,6 +800,7 @@ impl Rougarou {
             // `tiled_drop_target` falls back to the nearest window by centre, so
             // it is set for any drop onto a workspace that is not empty, and
             // treating it as a swap partner is what made every drag exchange.
+            let dragged = window;
             let moved = self.scroller.monitors[source].workspaces[*origin_workspace]
                 .remove_where(|candidate| candidate == window);
             if let Some(window) = moved {
@@ -770,6 +830,17 @@ impl Rougarou {
                     None => target_workspace.add(window, false),
                 }
                 self.scroller.focused_output = Some(self.scroller.monitors[target].name.clone());
+                if self.scroller.monitors[target].active().layout == LayoutMode::Floating {
+                    // It stays where it was dropped, at the size it had.
+                    let dropped = self.scroller.monitors[target].space.element_location(dragged);
+                    let own = self
+                        .scroller
+                        .manual_floating
+                        .entry(dragged.id())
+                        .or_default();
+                    (own.size, own.location) = (Some(origin_geometry.size), dropped);
+                    own.snap = None;
+                }
             }
         }
         self.unmap_dragged_window(window, target);
@@ -840,11 +911,22 @@ impl Rougarou {
     /// A floating window let go: it settles inside the monitor it was
     /// dropped on, gliding there if it hangs over an edge.
     fn finish_floating_move(&mut self, window: &Window) {
+        let snap = self.scroller.snap_preview.take().map(|(_, snap)| snap);
         let Some(owner) = self.scroller.monitor_index_holding(window) else {
             self.scroller.drag_preview = None;
             return;
         };
         self.unmap_dragged_window(window, owner);
+        if snap.is_some() {
+            let size = floating_size(window);
+            let own = self
+                .scroller
+                .manual_floating
+                .entry(window.id())
+                .or_default();
+            own.snap = snap;
+            own.size.get_or_insert(size);
+        }
         // The layout keeps floating windows inside their monitor's work area.
         self.relayout(true);
     }

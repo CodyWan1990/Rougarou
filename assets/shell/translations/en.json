@@ -1367,6 +1367,7 @@
         "rougarou-tiling-dwindle": "Dwindle",
         "rougarou-tiling-monocle": "Monocle",
         "panel-keys": "In-Panel Navigation",
+        "default-apps": "Opens with",
         "accessibility": "Accessibility",
         "audio": "Audio",
         "authentication": "Authentication",
@@ -1437,6 +1438,7 @@
       },
       "sections": {
         "appearance": "Theme & Colors",
+        "apps": "Default Apps",
         "bar": "Bar",
         "calendar": "Calendar & Location",
         "control-center": "Control Center",
@@ -1839,6 +1841,7 @@
             "switch-layout-dwindle": "Dwindle layout",
             "switch-layout-master-stack": "Master and stack layout",
             "switch-layout-monocle": "Monocle layout",
+            "switch-layout-floating": "Floating layout",
             "cycle-column-width": "Cycle column width",
             "decrease-column-width": "Narrower column",
             "increase-column-width": "Wider column",
@@ -1999,7 +2002,8 @@
             "scrolling": "Scrolling",
             "dwindle": "Dwindle",
             "master-stack": "Master and stack",
-            "monocle": "Monocle"
+            "monocle": "Monocle",
+            "floating": "Floating"
           }
         },
         "appearance": {

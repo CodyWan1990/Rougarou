@@ -7,7 +7,7 @@ use toml::Value;
 pub type Pick = Rc<dyn Fn(&str) -> Act>;
 
 #[derive(Clone, Default)]
-pub struct Item { pub value: String, pub label: String, pub note: String, pub glyph: String, pub swatches: Vec<u32> }
+pub struct Item { pub value: String, pub label: String, pub note: String, pub glyph: String, pub swatches: Vec<u32>, pub icon: Option<Rc<super::super::draw::Icon>> }
 
 impl Item {
     pub fn new(value: &str, label: &str) -> Self { Self { value: value.into(), label: label.into(), ..Self::default() } }
@@ -422,6 +422,10 @@ impl Page {
         if !item.glyph.is_empty() {
             v.c.glyph(style::glyph(&item.glyph), 16., left + 8., y + h / 2., ink);
             left += 16. + SPACE_SM;
+        }
+        if let Some(icon) = &item.icon {
+            v.c.picture(icon, left, y + (h - 24.) / 2., 24., 1.);
+            left += 24. + SPACE_SM;
         }
         if let [color] = item.swatches[..] {
             v.c.fill([left, y + h / 2. - 7., 14., 14.], [7.; 4], color);

@@ -155,6 +155,8 @@ pub enum LayoutMode {
     Dwindle,
     MasterStack,
     Monocle,
+    /// Windows float freely, and snap to parts of the screen.
+    Floating,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -206,6 +208,7 @@ impl LayoutMode {
             Self::Dwindle => "dwindle",
             Self::MasterStack => "master_stack",
             Self::Monocle => "monocle",
+            Self::Floating => "floating",
         }
     }
 }
@@ -1375,6 +1378,7 @@ const DEFAULT_BINDINGS: &[(&str, Action, &[&str])] = &[
     ("switch_layout_dwindle",      Action::SwitchLayout(LayoutMode::Dwindle), &[]),
     ("switch_layout_master_stack", Action::SwitchLayout(LayoutMode::MasterStack), &[]),
     ("switch_layout_monocle",      Action::SwitchLayout(LayoutMode::Monocle), &[]),
+    ("switch_layout_floating",     Action::SwitchLayout(LayoutMode::Floating), &[]),
     ("decrease_column_width",      Action::DecreaseColumnWidth,               &[]),
     ("increase_column_width",      Action::IncreaseColumnWidth,               &[]),
     ("decrease_row_height",        Action::DecreaseRowHeight,                 &[]),
@@ -1460,6 +1464,7 @@ fn default_enabled_layouts() -> Vec<LayoutMode> {
         LayoutMode::Dwindle,
         LayoutMode::MasterStack,
         LayoutMode::Monocle,
+        LayoutMode::Floating,
     ]
 }
 
@@ -2264,7 +2269,7 @@ mod tests {
             ("master_count = 1", "master_count = 0", "master_count"),
             ("split_ratio = 0.5", "split_ratio = 0.0", "split_ratio"),
             (
-                r#"enabled_layouts = ["scrolling", "dwindle", "master_stack", "monocle"]"#,
+                r#"enabled_layouts = ["scrolling", "dwindle", "master_stack", "monocle", "floating"]"#,
                 r#"enabled_layouts = ["dwindle"]"#,
                 "layout.default",
             ),
@@ -2278,7 +2283,7 @@ mod tests {
             &EXAMPLE_CONFIG
                 .edited(r#"default = "scrolling""#, "")
                 .edited(
-                    r#"enabled_layouts = ["scrolling", "dwindle", "master_stack", "monocle"]"#,
+                    r#"enabled_layouts = ["scrolling", "dwindle", "master_stack", "monocle", "floating"]"#,
                     r#"enabled_layouts = ["monocle", "dwindle"]"#,
                 ),
         )
@@ -2510,7 +2515,7 @@ mod tests {
         );
 
         let no_layouts = EXAMPLE_CONFIG.edited(
-            "enabled_layouts = [\"scrolling\", \"dwindle\", \"master_stack\", \"monocle\"]",
+            "enabled_layouts = [\"scrolling\", \"dwindle\", \"master_stack\", \"monocle\", \"floating\"]",
             "enabled_layouts = []",
         );
         assert!(
@@ -2519,7 +2524,7 @@ mod tests {
                 .contains("must not be empty")
         );
         let duplicate_layout = EXAMPLE_CONFIG.edited(
-            "enabled_layouts = [\"scrolling\", \"dwindle\", \"master_stack\", \"monocle\"]",
+            "enabled_layouts = [\"scrolling\", \"dwindle\", \"master_stack\", \"monocle\", \"floating\"]",
             "enabled_layouts = [\"scrolling\", \"scrolling\"]",
         );
         assert!(parse(&duplicate_layout).unwrap_err().contains("duplicates"));
@@ -3163,6 +3168,7 @@ swap_right = ["Super+Shift+l"]
             LayoutMode::Dwindle,
             LayoutMode::MasterStack,
             LayoutMode::Monocle,
+            LayoutMode::Floating,
         ] {
             let quoted = format!("\"{}\"", layout.name());
             assert_eq!(

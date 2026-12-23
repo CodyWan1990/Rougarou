@@ -36,7 +36,7 @@ impl Rougarou {
         }) else {
             return;
         };
-        let floating = monitor.workspaces[workspace].is_floating(window);
+        let floating = !monitor.workspaces[workspace].tiles(window);
         let output = monitor.name.clone();
         monitor.remove_where(|item| item == window);
         set_suspended(window, true);

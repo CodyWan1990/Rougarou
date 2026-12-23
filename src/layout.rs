@@ -1,4 +1,6 @@
-use std::{collections::HashMap, fs, path::PathBuf, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    fs, path::PathBuf, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
@@ -246,12 +248,158 @@ struct TabGroup<T = Window> {
     active: usize,
 }
 
-#[derive(Clone, Copy)]
+/// What was decided by hand, or by the floating layout, for one window.
+#[derive(Clone, Copy, Default)]
 struct ManualFloating {
-    floating: bool,
+    /// Whether it floats in the tiled layouts; `None` leaves it to the window.
+    floating: Option<bool>,
     width: Option<f64>,
     size: Option<Size<i32, Logical>>,
     location: Option<Point<i32, Logical>>,
+    /// Overrides `size` and `location`, which are what it goes back to.
+    snap: Option<Snap>,
+}
+
+/// The part of the work area a window in the floating layout is snapped to: on
+/// each axis the first half, the second, or - `None` - all of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Snap {
+    x: Option<FloatingEdge>,
+    y: Option<FloatingEdge>,
+}
+
+/// How near a screen edge a dragged window has to be to snap, and how near
+/// another window's edge to line up with it.
+const SNAP_ZONE: f64 = 24.0;
+const SNAP_PULL: i32 = 12;
+
+impl Snap {
+    const FULL: Self = Self { x: None, y: None };
+
+    fn rectangle(
+        self,
+        area: Rectangle<i32, Logical>,
+        config: &Config,
+    ) -> Rectangle<i32, Logical> {
+        let gap = tiled_gap(
+            usize::from(self == Self::FULL),
+            config.appearance.gaps,
+            config.appearance.smart_gaps,
+        );
+        let gap = effective_gap(gap, area.size.w, area.size);
+        let inner = inset_rectangle(area, gap);
+        let axis = |start: i32, length: i32, side| {
+            let half = ((length - gap) / 2).max(1);
+            match side {
+                None => (start, length),
+                Some(FloatingEdge::Start) => (start, half),
+                Some(FloatingEdge::End) => (start + length - half, half),
+            }
+        };
+        let (x, w) = axis(inner.loc.x, inner.size.w, self.x);
+        let (y, h) = axis(inner.loc.y, inner.size.h, self.y);
+        Rectangle::new((x, y).into(), (w, h).into())
+    }
+
+    /// Where a window dropped with the pointer here snaps: a side takes half
+    /// the screen, near a corner a quarter, and the top all of it. A bar on an
+    /// edge counts as part of that edge.
+    fn at(
+        output: Rectangle<i32, Logical>,
+        area: Rectangle<i32, Logical>,
+        pointer: Point<f64, Logical>,
+    ) -> Option<Self> {
+        let near = |position: f64, outer: (i32, i32), inner: (i32, i32)| {
+            let (start, end) = (f64::from(outer.0), f64::from(outer.0 + outer.1));
+            if position < (start + SNAP_ZONE).max(f64::from(inner.0)) {
+                Some(FloatingEdge::Start)
+            } else if position >= (end - SNAP_ZONE).min(f64::from(inner.0 + inner.1)) {
+                Some(FloatingEdge::End)
+            } else {
+                None
+            }
+        };
+        let x = near(
+            pointer.x,
+            (output.loc.x, output.size.w),
+            (area.loc.x, area.size.w),
+        );
+        if x.is_some() {
+            let down = (pointer.y - f64::from(area.loc.y)) / f64::from(area.size.h.max(1));
+            let y = match down {
+                _ if down < 0.25 => Some(FloatingEdge::Start),
+                _ if down > 0.75 => Some(FloatingEdge::End),
+                _ => None,
+            };
+            return Some(Self { x, y });
+        }
+        let y = near(
+            pointer.y,
+            (output.loc.y, output.size.h),
+            (area.loc.y, area.size.h),
+        );
+        (y == Some(FloatingEdge::Start)).then_some(Self::FULL)
+    }
+
+    /// Where a snapped window, or a free one, goes from the keyboard.
+    fn step(now: Option<Self>, horizontal: bool, delta: i32) -> Option<Self> {
+        use FloatingEdge::{End, Start};
+        if horizontal {
+            return Some(Self {
+                x: Some(if delta < 0 { Start } else { End }),
+                y: now.and_then(|snap| snap.y),
+            });
+        }
+        match (now, delta < 0) {
+            (None | Some(Self::FULL), true) => Some(Self::FULL),
+            (None | Some(Self::FULL), false) => None,
+            (Some(Self { x, y: None }), up) => Some(Self {
+                x,
+                y: Some(if up { Start } else { End }),
+            }),
+            (Some(Self { y: Some(Start), .. }), true) => Some(Self::FULL),
+            (Some(Self { y: Some(End), .. }), false) => None,
+            (Some(Self { x, .. }), _) => Some(Self { x, y: None }),
+        }
+    }
+}
+
+/// Pulls a dragged frame onto the nearest line within reach: `gap` away from
+/// the edges of `area` and from other windows, or flush with their edges.
+fn magnetic_location(
+    frame: Rectangle<i32, Logical>,
+    area: Rectangle<i32, Logical>,
+    others: &[Rectangle<i32, Logical>],
+    gap: i32,
+) -> Point<i32, Logical> {
+    let axis = |start: i32, length: i32, area: (i32, i32), others: &[(i32, i32)]| {
+        others
+            .iter()
+            .flat_map(|&(other, size)| {
+                [
+                    other + size + gap,
+                    other - gap - length,
+                    other,
+                    other + size - length,
+                ]
+            })
+            .chain([area.0 + gap, area.0 + area.1 - gap - length])
+            .min_by_key(|line| (line - start).abs())
+            .filter(|line| (line - start).abs() <= SNAP_PULL)
+            .unwrap_or(start)
+    };
+    let reach = gap + SNAP_PULL;
+    // Only windows it would sit next to, not ones across the screen.
+    let meets = |a: (i32, i32), b: (i32, i32)| a.0 < b.0 + b.1 + reach && b.0 < a.0 + a.1 + reach;
+    let across = |r: &Rectangle<i32, Logical>| (r.loc.x, r.size.w);
+    let down = |r: &Rectangle<i32, Logical>| (r.loc.y, r.size.h);
+    let beside: Vec<_> = others.iter().filter(|o| meets(down(&frame), down(o))).map(across).collect();
+    let above: Vec<_> = others.iter().filter(|o| meets(across(&frame), across(o))).map(down).collect();
+    (
+        axis(frame.loc.x, frame.size.w, across(&area), &beside),
+        axis(frame.loc.y, frame.size.h, down(&area), &above),
+    )
+        .into()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -369,6 +517,8 @@ struct Workspace {
     offset: i32,
     fullscreen: Option<Window>,
     layout: LayoutMode,
+    /// The layout of the last layout pass that showed this workspace.
+    laid_out: LayoutMode,
     /// Picked by a binding or the socket. Until then the workspace follows
     /// `layout.default`, so changing that applies to it straight away.
     layout_chosen: bool,
@@ -587,6 +737,9 @@ impl Workspace {
     }
 
     fn group_or_expel_tab(&mut self, target: Option<Window>, delta: i32) -> bool {
+        if self.layout == LayoutMode::Floating {
+            return false;
+        }
         let Some(focused) = self
             .focused
             .and_then(|index| self.windows.get(index))
@@ -991,14 +1144,28 @@ impl Workspace {
         swap_column_window(column, delta)
     }
 
+    /// Whether the window has a place in the tiled layouts. It keeps that place
+    /// while the floating layout shows it, so switching back restores it.
+    fn tiles(&self, window: &Window) -> bool {
+        self.columns
+            .iter()
+            .any(|column| column.windows.contains(window))
+            || self.tab_group_index(window).is_some()
+    }
+
     /// A window the layout does not tile belongs to no column. That membership
     /// is the only record of floating state; nothing tracks it separately.
     fn is_floating(&self, window: &Window) -> bool {
-        !self
-            .columns
-            .iter()
-            .any(|column| column.windows.contains(window))
-            && self.tab_group_index(window).is_none()
+        self.layout == LayoutMode::Floating || !self.tiles(window)
+    }
+
+    /// The columns as they are on screen.
+    fn shown_columns(&self) -> &[Column] {
+        if self.layout == LayoutMode::Floating {
+            &[]
+        } else {
+            &self.columns
+        }
     }
 
     fn overview_window(&self) -> Option<usize> {
@@ -1020,7 +1187,7 @@ impl Workspace {
             .filter(|window| self.is_floating(window))
             .cloned()
             .collect::<Vec<_>>();
-        column_neighbor(&self.columns, &floating, current, delta).map(|window| window.id())
+        column_neighbor(self.shown_columns(), &floating, current, delta).map(|window| window.id())
     }
 
     fn overview_row_neighbor(&self, current: usize, delta: i32) -> Option<usize> {
@@ -1028,7 +1195,7 @@ impl Workspace {
             return None;
         }
         let current = self.windows.iter().find(|window| window.id() == current)?;
-        row_neighbor(&self.columns, current, delta).map(|window| window.id())
+        row_neighbor(self.shown_columns(), current, delta).map(|window| window.id())
     }
 
     fn tile_at(&mut self, window: Window, index: usize, width: Option<f64>) {
@@ -1126,7 +1293,7 @@ impl Workspace {
             LayoutMode::Dwindle => {
                 return self.adjust_dwindle_split(tiled, true, delta, &config.dwindle);
             }
-            LayoutMode::Monocle => return false,
+            LayoutMode::Monocle | LayoutMode::Floating => return false,
             LayoutMode::Scrolling => {}
             LayoutMode::MasterStack => return false,
         }
@@ -1166,7 +1333,7 @@ impl Workspace {
             LayoutMode::Dwindle => {
                 return self.adjust_dwindle_split(tiled, false, delta, &config.dwindle);
             }
-            LayoutMode::Monocle => return false,
+            LayoutMode::Monocle | LayoutMode::Floating => return false,
             LayoutMode::Scrolling => {}
         }
         let Some(column) = self.focused_column_mut() else {
@@ -1536,6 +1703,11 @@ pub struct Scrollers {
     parked: [Workspace; WORKSPACE_COUNT],
     animations: HashMap<usize, WindowAnimation>,
     manual_floating: HashMap<usize, ManualFloating>,
+    /// Floating windows placed before they had a size. They are placed again
+    /// once they do.
+    unsized_windows: HashSet<usize>,
+    /// Where the window being dragged would snap, by monitor.
+    snap_preview: Option<(String, Snap)>,
     /// The window under a mouse move, tiled preview or floating. While held
     /// it is drawn on every monitor it reaches, not just the one that owns it.
     drag_preview: Option<usize>,
@@ -1846,7 +2018,8 @@ impl Scrollers {
     fn should_float(&self, window: &Window, automatic: bool) -> bool {
         self.manual_floating
             .get(&window.id())
-            .map_or(automatic, |override_| override_.floating)
+            .and_then(|override_| override_.floating)
+            .unwrap_or(automatic)
     }
 
     fn is_floating(&self, window: &Window) -> bool {
@@ -1867,7 +2040,7 @@ impl Scrollers {
         else {
             return false;
         };
-        if workspace.is_floating(window) == floating {
+        if workspace.tiles(window) != floating {
             return false;
         }
         if floating {
@@ -2120,6 +2293,11 @@ impl Rougarou {
     pub fn refresh_wayland_floating(&mut self, surface: &ToplevelSurface) {
         if let Some(window) = self.window_for_surface(surface.wl_surface()).cloned() {
             self.refresh_floating(&window, wayland_should_float(surface));
+            if self.scroller.unsized_windows.contains(&window.id())
+                && !floating_size(&window).is_empty()
+            {
+                self.relayout(true);
+            }
         }
     }
 
@@ -2202,6 +2380,7 @@ impl Rougarou {
         self.capture_window_removed(window);
         self.scroller.animations.remove(&window.id());
         self.scroller.manual_floating.remove(&window.id());
+        self.scroller.unsized_windows.remove(&window.id());
         self.relayout(true);
         self.sync_focus();
     }
@@ -2261,6 +2440,14 @@ impl Rougarou {
             .iter()
             .any(|monitor| monitor.active().fullscreen.as_ref() == Some(&window));
         if fullscreen {
+            self.relayout(false);
+            return;
+        }
+        // It has a place of its own already, so only its size is up to it.
+        if let Some(own) = self.scroller.manual_floating.get_mut(&window.id())
+            && own.size.is_some()
+        {
+            own.size = Some(rectangle.size);
             self.relayout(false);
             return;
         }
@@ -2336,7 +2523,9 @@ impl Rougarou {
             .focus_window(window);
         self.scroller.focused_output = Some(self.scroller.monitors[monitor_index].name.clone());
         self.relayout(reveal_and_raise);
-        if reveal_and_raise && self.scroller.is_floating(window) {
+        let floats = self.scroller.monitors[monitor_index].active().layout == LayoutMode::Floating;
+        // The floating layout raises what has focus by itself.
+        if reveal_and_raise && !floats && self.scroller.is_floating(window) {
             self.scroller.monitors[monitor_index]
                 .space
                 .raise_element(window, false);
@@ -2386,8 +2575,8 @@ impl Rougarou {
 
         if (source_monitor, source_workspace) != (target_monitor, target_workspace) {
             // Read before the move: leaving the column is what floating means.
-            let floating = self.scroller.monitors[source_monitor].workspaces[source_workspace]
-                .is_floating(&window);
+            let floating = !self.scroller.monitors[source_monitor].workspaces[source_workspace]
+                .tiles(&window);
             let source = &mut self.scroller.monitors[source_monitor];
             let workspace = &mut source.workspaces[source_workspace];
             let window = workspace.windows.remove(source_window);
@@ -2522,6 +2711,13 @@ impl Rougarou {
             return false;
         }
 
+        // Everything floats here already; this fills the screen instead.
+        if self.scroller.monitors[monitor_index].active().layout == LayoutMode::Floating {
+            return self.change_snap(monitor_index, &window, |now| {
+                (now != Some(Snap::FULL)).then_some(Snap::FULL)
+            });
+        }
+
         let floating = self.scroller.monitors[monitor_index]
             .active()
             .is_floating(&window);
@@ -2550,13 +2746,101 @@ impl Rougarou {
         self.scroller.manual_floating.insert(
             window.id(),
             ManualFloating {
-                floating: !floating,
+                floating: Some(!floating),
                 width,
                 size,
                 location,
+                snap: None,
             },
         );
         true
+    }
+
+    /// Snaps a floating window, or frees it when `next` says `None`. Reports
+    /// whether that changed anything.
+    fn change_snap(
+        &mut self,
+        monitor_index: usize,
+        window: &Window,
+        next: impl FnOnce(Option<Snap>) -> Option<Snap>,
+    ) -> bool {
+        if window_is_fixed_size(window) {
+            return false;
+        }
+        let geometry = self.scroller.monitors[monitor_index]
+            .space
+            .element_geometry(window);
+        let own = self
+            .scroller
+            .manual_floating
+            .entry(window.id())
+            .or_default();
+        let snap = next(own.snap);
+        if snap == own.snap {
+            return false;
+        }
+        // What it goes back to.
+        if own.snap.is_none()
+            && let Some(geometry) = geometry
+        {
+            (own.size, own.location) = (Some(geometry.size), Some(geometry.loc));
+        }
+        own.snap = snap;
+        true
+    }
+
+    /// Directional focus and movement in the floating layout: focus goes to the
+    /// nearest window that way, and moving a window snaps it to that side.
+    fn floating_direction(
+        &mut self,
+        monitor_index: usize,
+        direction: Direction,
+        swap: bool,
+    ) -> bool {
+        let monitor = &self.scroller.monitors[monitor_index];
+        let workspace = monitor.active();
+        let Some(focused) = workspace.focused_window().cloned() else {
+            return false;
+        };
+        if workspace.fullscreen.is_some() {
+            return false;
+        }
+        if swap {
+            let horizontal = matches!(direction, Direction::Left | Direction::Right);
+            let delta = if matches!(direction, Direction::Left | Direction::Up) { -1 } else { 1 };
+            return self.change_snap(monitor_index, &focused, |now| {
+                Snap::step(now, horizontal, delta)
+            });
+        }
+        let (windows, geometries): (Vec<_>, Vec<_>) = workspace
+            .windows
+            .iter()
+            .filter_map(|window| Some((window.clone(), monitor.space.element_geometry(window)?)))
+            .unzip();
+        let Some(target) = windows
+            .iter()
+            .position(|window| *window == focused)
+            .and_then(|current| directional_index(current, direction, &geometries, true))
+        else {
+            return false;
+        };
+        self.scroller.monitors[monitor_index]
+            .active_mut()
+            .focus_window(&windows[target]);
+        true
+    }
+
+    /// Where the window being dragged over `output` would snap to, relative to
+    /// that output.
+    pub(crate) fn snap_preview(&self, output: &Output) -> Option<Rectangle<i32, Logical>> {
+        let (name, snap) = self.scroller.snap_preview.as_ref()?;
+        if *name != output.name() {
+            return None;
+        }
+        let area = self.scroller.monitor_for(output)?.work_area()?;
+        let mut rectangle = snap.rectangle(area, &self.config);
+        rectangle.loc -= self.output_geometry(output)?.loc;
+        Some(rectangle)
     }
 
     pub fn run_action(&mut self, action: Action) {
@@ -2820,6 +3104,15 @@ impl Rougarou {
             return false;
         };
         let layout = self.scroller.monitors[monitor_index].active().layout;
+        let direction = match (horizontal, delta < 0) {
+            (true, true) => Direction::Left,
+            (true, false) => Direction::Right,
+            (false, true) => Direction::Up,
+            (false, false) => Direction::Down,
+        };
+        if layout == LayoutMode::Floating {
+            return self.floating_direction(monitor_index, direction, swap);
+        }
         if !matches!(layout, LayoutMode::MasterStack | LayoutMode::Dwindle) {
             return self.layout_action(|workspace| {
                 if swap {
@@ -2846,13 +3139,6 @@ impl Rougarou {
             .iter()
             .map(|window| monitor.space.element_geometry(window))
             .collect::<Option<Vec<_>>>();
-        let direction = match (horizontal, delta.signum()) {
-            (true, -1) => Direction::Left,
-            (true, 1) => Direction::Right,
-            (false, -1) => Direction::Up,
-            (false, 1) => Direction::Down,
-            _ => return false,
-        };
         let master_stack = &self.config.layout.master_stack;
         let Some(target) = geometries.and_then(|geometries| match layout {
             LayoutMode::MasterStack => {
@@ -3298,6 +3584,13 @@ impl Rougarou {
             return false;
         };
         let workspace = monitor.active();
+        if workspace.layout == LayoutMode::Floating {
+            return workspace
+                .focused_window()
+                .and_then(|window| self.scroller.manual_floating.get(&window.id()))
+                .is_some_and(|own| own.snap == Some(Snap::FULL))
+                && self.scroller.focused_scratchpad.is_none();
+        }
         // A visible scratchpad holds the focus over the workspace beneath it.
         let scratchpad_focused = self
             .scroller
@@ -4103,7 +4396,8 @@ impl Rougarou {
         // the loop.
         let duration = animate.then(|| self.animation_duration()).flatten();
         let now = self.start_time.elapsed();
-        let manual_floating = &self.scroller.manual_floating;
+        let manual_floating = &mut self.scroller.manual_floating;
+        let unsized_windows = &mut self.scroller.unsized_windows;
         let animations = &mut self.scroller.animations;
         let focused_output = self.scroller.focused_output.clone();
         let monitors = &mut self.scroller.monitors;
@@ -4120,6 +4414,31 @@ impl Rougarou {
                 ..
             } = monitor;
             let workspace = &mut workspaces[*active_workspace];
+            let floats = workspace.layout == LayoutMode::Floating;
+            if floats {
+                // A group's windows would lie exactly on top of each other.
+                workspace.dissolve_tab_groups();
+            }
+            if floats && workspace.laid_out != LayoutMode::Floating {
+                // Windows stay where the tiled layout had them, unless they
+                // have floated here before.
+                for window in &workspace.windows {
+                    let own = manual_floating.entry(window.id()).or_default();
+                    if own.size.is_none()
+                        && own.location.is_none()
+                        && let Some(mut geometry) = space.element_geometry(window)
+                        && !geometry.is_empty()
+                        && workspace.fullscreen.as_ref() != Some(window)
+                    {
+                        if let Some(motion) = animations.get(&window.id()) {
+                            geometry.loc = motion.to;
+                        }
+                        own.size = (!window_is_fixed_size(window)).then_some(geometry.size);
+                        own.location = Some(geometry.loc);
+                    }
+                }
+            }
+            workspace.laid_out = workspace.layout;
             // Windows with a bar above them, which comes out of their tile.
             let barred = workspace
                 .windows
@@ -4203,18 +4522,29 @@ impl Rougarou {
                 .map(|(rectangle, window)| (window, rectangle))
                 .collect()
             };
-            let floating = workspace
+            let mut floating = workspace
                 .windows
                 .iter()
                 .filter(|window| workspace.is_floating(window))
                 .cloned()
                 .collect::<Vec<_>>();
+            // Placing a window raises it, so they are placed from the bottom of
+            // the stack up; new ones go on top.
+            floating.sort_by_key(|window| {
+                space
+                    .elements()
+                    .position(|placed| placed == window)
+                    .unwrap_or(usize::MAX)
+            });
             {
                 // Sizes the window, then glides it from wherever it currently sits.
                 let mut place =
-                    |window: &Window, rectangle: Rectangle<i32, Logical>, client_sized: bool| {
+                    |window: &Window,
+                     rectangle: Rectangle<i32, Logical>,
+                     client_sized: bool,
+                     fresh: bool| {
                         configure_window(window, rectangle, client_sized);
-                        let current = space.element_location(window);
+                        let current = space.element_location(window).filter(|_| !fresh);
                         let position = start_motion(
                             animations,
                             window.id(),
@@ -4234,32 +4564,67 @@ impl Rougarou {
                     } else {
                         *rectangle
                     };
-                    place(window, rectangle, false);
+                    place(window, rectangle, false, false);
                 }
                 for window in &floating {
                     let fullscreen = workspace.fullscreen.as_ref() == Some(window);
-                    let override_ = manual_floating.get(&window.id());
-                    let rectangle = if fullscreen {
+                    let override_ = manual_floating.get(&window.id()).copied();
+                    // Whatever place it got before it had a size was a guess.
+                    let fresh = unsized_windows.remove(&window.id());
+                    let size = floating_size(window);
+                    if size.is_empty() {
+                        unsized_windows.insert(window.id());
+                    }
+                    let current = floating_locations
+                        .get(&window.id())
+                        .copied()
+                        .filter(|_| !fresh);
+                    let mut rectangle = if fullscreen {
                         output_geometry
                     } else {
-                        // A floating window keeps its own size; its bar comes out
-                        // of the room above it instead.
                         floating_rectangle(
                             window,
-                            if barred.contains(&window.id()) {
-                                bar_client_rectangle(geometry, bar)
-                            } else {
-                                geometry
-                            },
-                            override_,
-                            floating_locations.get(&window.id()).copied(),
+                            geometry,
+                            if barred.contains(&window.id()) { bar } else { 0 },
+                            override_.as_ref(),
+                            current,
+                            &self.config,
                         )
                     };
-                    place(
-                        window,
-                        rectangle,
-                        !fullscreen && override_.is_none_or(|override_| override_.size.is_none()),
-                    );
+                    let own_place = override_.is_some_and(|own| own.location.is_some());
+                    if floats && !fullscreen && !own_place {
+                        // A new window steps aside from those already there.
+                        if current.is_none() {
+                            let taken = |at: Point<i32, Logical>| {
+                                floating_locations.iter().any(|(id, other)| {
+                                    *id != window.id()
+                                        && (other.x - at.x).abs() < 8
+                                        && (other.y - at.y).abs() < 8
+                                })
+                            };
+                            for _ in 0..floating_locations.len() {
+                                if !taken(rectangle.loc) {
+                                    break;
+                                }
+                                rectangle.loc = constrain_window(
+                                    geometry,
+                                    rectangle.size,
+                                    rectangle.loc + Point::from((32, 32)),
+                                );
+                            }
+                        }
+                        // From here on it stays there.
+                        if !size.is_empty() {
+                            let own = manual_floating.entry(window.id()).or_default();
+                            own.location = Some(rectangle.loc);
+                            own.size =
+                                (!window_is_fixed_size(window)).then_some(rectangle.size);
+                        }
+                    }
+                    let sized = override_.is_some_and(|own| {
+                        own.size.is_some() || own.snap.is_some()
+                    });
+                    place(window, rectangle, !fullscreen && !sized, fresh);
                 }
             }
             if workspace.layout == LayoutMode::Monocle
@@ -4272,6 +4637,19 @@ impl Rougarou {
             }
             for window in floating {
                 space.raise_element(&window, false);
+            }
+            if floats
+                && reveal_output
+                && let Some(focused) = workspace.focused_window()
+            {
+                space.raise_element(focused, false);
+                // Its dialogs stay in front of it.
+                for window in &workspace.windows {
+                    let parent = window.toplevel().and_then(|surface| surface.parent());
+                    if parent.is_some() && parent == window_surface(focused) {
+                        space.raise_element(window, false);
+                    }
+                }
             }
         }
         let scratchpad_placements = self
@@ -5213,14 +5591,11 @@ fn overview_window_placements(
             .iter()
             .filter(|window| workspace.is_floating(window))
             .map(|window| {
-                let area = if has_bar(workspace, window, config) {
-                    bar_client_rectangle(area, bar)
-                } else {
-                    area
-                };
+                let bar = if has_bar(workspace, window, config) { bar } else { 0 };
+                let own = manual_floating.get(&window.id());
                 (
                     window.clone(),
-                    floating_rectangle(window, area, manual_floating.get(&window.id()), None),
+                    floating_rectangle(window, area, bar, own, None, config),
                 )
             }),
     );
@@ -5553,14 +5928,21 @@ fn place_columns<T: Clone>(
     placements
 }
 
-/// Where a floating window sits inside `area`: at its manual override if it has
-/// one, else where it already was, else centred.
+/// Where a floating window sits inside `area`: where it is snapped, at its
+/// manual override if it has one, else where it already was, else centred. It
+/// keeps its own size; its `bar` comes out of the room above it.
 fn floating_rectangle(
     window: &Window,
     area: Rectangle<i32, Logical>,
+    bar: i32,
     override_: Option<&ManualFloating>,
     current: Option<Point<i32, Logical>>,
+    config: &Config,
 ) -> Rectangle<i32, Logical> {
+    if let Some(snap) = override_.and_then(|override_| override_.snap) {
+        return bar_client_rectangle(snap.rectangle(area, config), bar);
+    }
+    let area = bar_client_rectangle(area, bar);
     let size = override_
         .and_then(|override_| override_.size)
         .unwrap_or_else(|| floating_size(window));
@@ -5622,7 +6004,7 @@ fn layout_rectangles(
     let gap = effective_gap(requested_gap, area.size.w, area.size);
     let inner = inset_rectangle(area, gap);
     match workspace.layout {
-        LayoutMode::Scrolling => Vec::new(),
+        LayoutMode::Scrolling | LayoutMode::Floating => Vec::new(),
         LayoutMode::Monocle if config.monocle.gaps => vec![inner; count],
         LayoutMode::Monocle => vec![area; count],
         LayoutMode::MasterStack => {
@@ -6455,6 +6837,57 @@ mod tests {
         );
         assert_eq!(next_preset(0.5, &[0.5, 0.5, 0.7]), 0.7);
         assert_eq!(next_preset(0.5, &[0.5]), 0.5);
+    }
+
+    #[test]
+    fn snapping_covers_halves_quarters_and_the_whole_screen() {
+        let output = Rectangle::new((1000, 0).into(), (1000, 800).into());
+        // A bar on top.
+        let area = Rectangle::new((1000, 40).into(), (1000, 760).into());
+        let at = |x: f64, y: f64| Snap::at(output, area, (x, y).into());
+        use FloatingEdge::{End, Start};
+        assert_eq!(at(1001.0, 400.0), Some(Snap { x: Some(Start), y: None }));
+        assert_eq!(at(1999.0, 60.0), Some(Snap { x: Some(End), y: Some(Start) }));
+        assert_eq!(at(1999.0, 790.0), Some(Snap { x: Some(End), y: Some(End) }));
+        assert_eq!(at(1500.0, 35.0), Some(Snap::FULL));
+        assert_eq!((at(1500.0, 400.0), at(1500.0, 799.0)), (None, None));
+
+        let mut config = crate::config::defaults();
+        config.appearance.gaps = 10;
+        config.appearance.smart_gaps = false;
+        let place = |snap: Snap, config: &Config| {
+            let r = snap.rectangle(area, config);
+            [r.loc.x, r.loc.y, r.size.w, r.size.h]
+        };
+        assert_eq!(place(Snap { x: Some(Start), y: None }, &config), [1010, 50, 485, 740]);
+        assert_eq!(place(Snap { x: Some(End), y: Some(End) }, &config), [1505, 425, 485, 365]);
+        assert_eq!(place(Snap::FULL, &config), [1010, 50, 980, 740]);
+        config.appearance.smart_gaps = true;
+        assert_eq!(place(Snap::FULL, &config), [1000, 40, 1000, 760]);
+
+        // Left, up, down, down, down: half, top quarter, half, bottom quarter, free.
+        let mut now = None;
+        let steps = [(true, -1), (false, -1), (false, 1), (false, 1), (false, 1)].map(|(horizontal, delta)| {
+            now = Snap::step(now, horizontal, delta);
+            now
+        });
+        let left = |y| Some(Snap { x: Some(Start), y });
+        assert_eq!(steps, [left(None), left(Some(Start)), left(None), left(Some(End)), None]);
+        assert_eq!(Snap::step(None, false, -1), Some(Snap::FULL));
+        assert_eq!(Snap::step(Some(Snap::FULL), false, 1), None);
+    }
+
+    #[test]
+    fn dragged_windows_line_up_a_gap_apart() {
+        let area = Rectangle::new((0, 0).into(), (1000, 800).into());
+        let other = Rectangle::new((100, 100).into(), (300, 300).into());
+        let pull = |x: i32, y: i32| {
+            let at = magnetic_location(Rectangle::new((x, y).into(), (200, 200).into()), area, &[other], 10);
+            (at.x, at.y)
+        };
+        assert_eq!(pull(405, 108), (410, 100), "beside it, tops level");
+        assert_eq!(pull(5, 605), (10, 605), "off the screen's edge");
+        assert_eq!(pull(600, 500), (600, 500), "nothing near");
     }
 
     #[test]

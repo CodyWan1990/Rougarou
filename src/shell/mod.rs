@@ -10,6 +10,7 @@ mod themes;
 mod wallpapers;
 mod icons;
 mod devices;
+mod defaults;
 mod dock;
 mod bar;
 mod bus;
@@ -25,6 +26,7 @@ mod menu;
 mod popups;
 mod preferences;
 mod light;
+mod idle;
 mod launcher;
 mod completions;
 mod selection;
@@ -96,7 +98,7 @@ pub fn cli(args:Vec<OsString>)->Result<()>{
 }
 
 #[derive(Clone,Copy,PartialEq,Debug)]
-enum Kind{Background,Bar,Dock,Panel,Toast,Osd}
+enum Kind{Background,Bar,Dock,Panel,Toast,Osd,Fade}
 struct Surface{
     // First, so its protocol objects go before the surface they belong to.
     extra: wayland::Extra,
@@ -146,6 +148,7 @@ struct Shell{
     popups: Vec<popup::Popup>,
     hover: Option<popup::Hover>,
     light: light::Light,
+    idle: idle::Idle,
     extras: wayland::Extras,
     /// The output a bar gesture came from, for the panels it opens.
     target: Option<WlOutput>,
@@ -208,6 +211,7 @@ fn run()->Result<()>{
         center: Default::default(),
         tray: tray::Tray::start()?, tray_at: None, popups: vec![], hover: None,
         light: light::Light::new(&globals,&qh),
+        idle: idle::Idle::new(&globals,&qh,status.direct),
         extras: wayland::Extras::new(&globals,&qh),
         target: None,
         click: None,
@@ -282,6 +286,7 @@ fn run()->Result<()>{
         state.poll_center();
         state.poll_session();
         state.poll_lock();
+        state.poll_idle();
         state.poll_launcher();
         state.poll_pictures();
         state.poll_thumbs();
@@ -351,7 +356,7 @@ impl Shell{
         let busy = self.panel.is_some() || self.preferences.is_some() || !self.toasts.is_empty() || self.status.osd.is_some()
             || !self.jobs.is_empty() || !self.radios.is_empty() || !self.devices.is_empty()
             || self.lock.as_ref().is_some_and(lock::Lock::busy) || self.hover.as_ref().is_some_and(popup::Hover::waiting)
-            || self.background.busy() || self.history.busy() || self.center.feed.working() || self.thumbs.busy() || self.capture.busy();
+            || self.background.busy() || self.history.busy() || self.center.feed.working() || self.thumbs.busy() || self.capture.busy() || self.idle.fading();
         if busy { return Duration::from_millis(60); }
         // On the full second, for clocks.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
@@ -418,6 +423,7 @@ impl Shell{
             Kind::Panel if let Some((place, edge)) = &placed => (if edge.is_some() { Layer::Overlay } else { floating },place.anchor,place.size.0,place.size.1,place.zone),
             Kind::Panel if matches!(self.panel.as_deref(), Some("capture" | "windows")) => (Layer::Overlay,Anchor::all(),0,0,-1),
             Kind::Panel=>(Layer::Overlay,Anchor::empty(),480,408,0),
+            Kind::Fade => (Layer::Overlay,Anchor::all(),0,0,-1),
             Kind::Osd | Kind::Toast => { let (level, anchor, size, _) = self.popup_place(kind); (level, anchor, size.0, size.1, 0) }
         };
         let surface=self.compositor.create_surface(&self.qh);
@@ -429,8 +435,9 @@ impl Shell{
             Kind::Panel => "rougarou-panel".into(),
             Kind::Toast => "rougarou-notification".into(),
             Kind::Osd => "rougarou-osd".into(),
+            Kind::Fade => "rougarou-idle".into(),
         };
-        let extra = self.extras.attach(&surface, placed.is_some() || kind != Kind::Panel && kind != Kind::Background, &self.qh);
+        let extra = self.extras.attach(&surface, placed.is_some() || !matches!(kind, Kind::Panel | Kind::Background | Kind::Fade), &self.qh);
         let layer=self.layers.create_layer_surface(&self.qh,surface,level,Some(namespace),Some(&output));
         layer.set_anchor(anchor);
         layer.set_size(w,h);
@@ -545,6 +552,20 @@ impl Shell{
         for i in 0..self.surfaces.len(){
             let s=&self.surfaces[i];
             if !s.dirty || s.size.0==0 || s.size.1==0{continue}
+            if s.kind == Kind::Fade {
+                // One pixel, enlarged by the compositor.
+                let dark = self.darkness();
+                let (w, h) = if s.extra.viewport.is_some() { (1, 1) } else { (s.size.0 as i32, s.size.1 as i32) };
+                let (buffer, data) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)?;
+                for pixel in data.chunks_exact_mut(4) { pixel.copy_from_slice(&((dark * 255.) as u32 * 0x100_0000).to_ne_bytes()); }
+                let surface = s.layer.wl_surface();
+                // It must not take the pointer from what is below.
+                surface.set_input_region(Region::new(&self.compositor).ok().as_ref().map(Region::wl_region));
+                if dark < 1. { surface.frame(&self.qh, surface.clone()); }
+                s.extra.present(surface, s.size, 1., &buffer)?;
+                self.surfaces[i].dirty = false;
+                continue;
+            }
             let tab = self.panel.clone().filter(|p| s.kind == Kind::Panel && center::tab(p).is_some());
             let eased = |ms: f64| if self.settings.animations {
                 s.entered.map_or(1.,|t| 1. - (1.-t.elapsed().as_secs_f64()*self.settings.animation_speed*1000./ms).max(0.).powi(3))
@@ -818,6 +839,10 @@ impl Shell{
             ["launch-app", id] => {
                 let Some(index) = App::find(&self.apps, id) else { return "error: application not found".into() };
                 self.launch(index);
+            }
+            ["launch-default", kind] => {
+                let Some(app) = defaults::Kind::find(kind).and_then(defaults::Kind::current) else { return "error: no application is chosen for this".into() };
+                if !app.launch() { return "error: the application could not be started".into(); }
             }
             [name @ ("caffeine-enable" | "caffeine-disable" | "caffeine-toggle")] => return self.caffeine(name),
             [name @ ("nightlight-enable" | "nightlight-disable" | "nightlight-toggle" | "nightlight-force-toggle")] => {

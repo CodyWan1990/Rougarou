@@ -166,8 +166,8 @@ impl Page {
             y += title(v, first, inset, y) + SPACE_SM;
             let mut left = inset;
             y += SPACE_SM;
-            // The shortcuts have a keyboard to find them by instead.
-            let mapped = self.page == keys::PAGE;
+            // The shortcuts have a keyboard to find them by instead, and a single group is easy to find.
+            let mapped = self.page == keys::PAGE || sections.iter().map(|s| s.2.len()).sum::<usize>() < 2;
             for group in sections.iter().filter(|_| !mapped).flat_map(|s| &s.2) {
                 let id = key(group[0]);
                 let label = self.named(&group[0].group);
@@ -270,6 +270,10 @@ impl Page {
                     v.c.write(&note, left, at, settings.role("on_surface_variant"));
                     at += note.h + SPACE_SM;
                 }
+                // Applications stand side by side instead of in rows.
+                let cards = matches!(rows[0].control, Control::App(_));
+                if cards { at = self.app_cards(v, rows, left, at, room) + SPACE_SM; }
+                let rows = if cards { &[] } else { rows };
                 // In a narrow window, controls end at the card's edge.
                 c.clip([left - 12., at - 2., room + 24., 1e5], [0.; 4], || for run in rows.chunk_by(|a, b| keys::numbered(&a.title).is_some_and(|n| keys::numbered(&b.title).is_some_and(|m| n.0 == m.0)) && a.path.is_empty() && b.path.is_empty()) { for row in run {
                     if let Control::Shortcut(i) = row.control {

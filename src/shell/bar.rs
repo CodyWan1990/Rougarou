@@ -348,7 +348,7 @@ impl<'a> Bar<'a> {
                 let text = o.on("show_label", true) && !vertical;
                 if o.on("show_glyph", true) || !text {
                     pieces.push(glyph(match name { "scrolling" => "layout-columns", "dwindle" => "layout-dashboard",
-                        "master" => "layout-sidebar", "monocle" => "square", _ => "layout" }, icon_ink));
+                        "master_stack" => "layout-sidebar", "monocle" => "square", "floating" => "app-window", _ => "layout" }, icon_ink));
                 }
                 if text { pieces.push(label(name, ink, None)); }
             }

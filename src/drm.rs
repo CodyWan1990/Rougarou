@@ -206,6 +206,8 @@ pub struct DirectBackend {
     manager: OutputManager,
     scanner: DrmScanner,
     outputs: Vec<ActiveOutput>,
+    /// The monitors are switched off until there is input again.
+    screens_off: bool,
     cursor: Option<crate::cursor::Cursor>,
     /// Every shape loaded for `cursor_settings`. Smithay asks for a cursor on
     /// every focus change and `wp_cursor_shape` lets a client ask as often as
@@ -308,6 +310,7 @@ pub fn init(
         manager,
         scanner: DrmScanner::new(),
         outputs: Vec::new(),
+        screens_off: false,
         cursor_cache: cursor
             .clone()
             .map(|cursor| HashMap::from([(CursorIcon::Default, cursor)]))
@@ -403,7 +406,11 @@ pub fn init(
     event_loop.handle().insert_source(udev, |event, _, state| {
         with_backend(state, |backend, state| match event {
             UdevEvent::Changed { device_id } if device_id == backend.node.dev_id() => {
-                if let Err(error) = backend.rescan(state) {
+                // A sleeping monitor may look unplugged, and one plugged in now
+                // should not light up: this waits until the screens are on.
+                if !backend.screens_off
+                    && let Err(error) = backend.rescan(state)
+                {
                     error!(?error, "failed to rescan DRM connectors");
                 }
             }
@@ -455,6 +462,7 @@ pub fn init(
                 }
                 SessionEvent::ActivateSession => {
                     info!("session resumed");
+                    backend.screens_off = false;
                     if let Err(error) = libinput.resume() {
                         error!(?error, "failed to resume libinput");
                     }
@@ -661,6 +669,34 @@ pub fn set_gamma(state: &mut Rougarou, output: &Output, ramp: Option<&[u16]>) ->
         };
     });
     result
+}
+
+/// Switches every monitor off, or on again. Windows stay where they are, and
+/// any input switches them on.
+pub fn power_screens(state: &mut Rougarou, on: bool) {
+    with_backend(state, |backend, state| {
+        if backend.screens_off != on {
+            return;
+        }
+        info!(on, "switching the screens");
+        backend.screens_off = !on;
+        if on {
+            if let Err(error) = backend.rescan(state) {
+                error!(?error, "failed to rescan DRM connectors");
+            }
+            backend.render(state);
+            return;
+        }
+        for active in &mut backend.outputs {
+            if let Err(error) = active.kms.with_compositor(|compositor| compositor.clear()) {
+                warn!(?error, output = %active.output.name(), "failed to switch a screen off");
+            }
+            // The frame it was showing went with it, and may never report back.
+            active.frame_pending = false;
+        }
+        // For a lock that waits for its first frame.
+        backend.render(state);
+    });
 }
 
 pub fn redraw(state: &mut Rougarou) {
@@ -1220,6 +1256,17 @@ impl DirectBackend {
         let crtc = self.outputs[index].crtc;
         let output = self.outputs[index].output.clone();
         self.capture_output(state, &output);
+        if self.screens_off {
+            // A dark screen shows nothing the lock has to cover.
+            state.session_lock_frame_queued(&output);
+            state.session_lock_frame_presented(&output);
+            let active = &mut self.outputs[index];
+            if !active.frame_callbacks_deferred {
+                active.frame_callbacks_deferred =
+                    defer_frame_callbacks(&self.handle, crtc, Duration::from_secs(1));
+            }
+            return;
+        }
         let fullscreen = state.renders_fullscreen(&output);
         update_vrr(&mut self.outputs[index], fullscreen);
         let frame_target = state.clock.now() + frame_duration(&output);

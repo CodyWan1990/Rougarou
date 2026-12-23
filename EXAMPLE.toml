@@ -33,9 +33,9 @@
 # values below rather than nothing.
 [layout]
 # Layouts available to cycling, in cycle order.
-# Choose from scrolling, dwindle, master_stack and monocle. At least one,
+# Choose from scrolling, dwindle, master_stack, monocle and floating. At least one,
 # no duplicates. A binding for a layout left out here does nothing.
-enabled_layouts = ["scrolling", "dwindle", "master_stack", "monocle"]
+enabled_layouts = ["scrolling", "dwindle", "master_stack", "monocle", "floating"]
 # The layout a workspace starts in, until you switch it. One of
 # enabled_layouts. Default: the first of them.
 default = "scrolling"
@@ -314,6 +314,10 @@ switch_layout_scrolling = []
 switch_layout_dwindle = []
 switch_layout_master_stack = []
 switch_layout_monocle = []
+# Windows float. Drag one to a side for half the screen, a corner for a quarter
+# or the top for all of it; the swap_* bindings snap it from the keyboard, and
+# toggle_floating fills the screen with it.
+switch_layout_floating = []
 decrease_column_width = ["Super+Ctrl+h", "Super+Ctrl+Left"]
 increase_column_width = ["Super+Ctrl+l", "Super+Ctrl+Right"]
 decrease_row_height = ["Super+Ctrl+k", "Super+Ctrl+Up"]

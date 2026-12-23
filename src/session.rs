@@ -228,6 +228,7 @@ impl Rougarou {
         self.session.activity_noted = true;
         let seat = self.seat.clone();
         self.session.idle_notifier.notify_activity(&seat);
+        crate::drm::power_screens(self, true);
     }
 
     /// Called once per event-loop iteration, so the next input resets the
