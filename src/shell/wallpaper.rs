@@ -105,11 +105,18 @@ pub fn room(info: &smithay_client_toolkit::output::OutputInfo) -> (i32, i32) {
 /// Shrinks a picture that has more pixels than any output shows of it.
 fn reduce(image: Image, room: (i32, i32)) -> Image {
     let scale = (f64::from(room.0) / f64::from(image.w)).max(f64::from(room.1) / f64::from(image.h));
-    if scale >= 1. { return image; }
-    let (w, h) = ((f64::from(image.w) * scale).round() as i32, (f64::from(image.h) * scale).round() as i32);
+    resize(&image, scale).unwrap_or(image)
+}
+
+/// The whole picture made small enough for a box, unless it is already.
+pub fn shrink(image: &Image, w: f64, h: f64) -> Option<Image> { resize(image, (w / f64::from(image.w)).min(h / f64::from(image.h))) }
+
+fn resize(image: &Image, scale: f64) -> Option<Image> {
+    if scale >= 1. { return None; }
+    let (w, h) = ((f64::from(image.w) * scale).round().max(1.) as i32, (f64::from(image.h) * scale).round().max(1.) as i32);
     let mut bytes = vec![0; w as usize * h as usize * 4];
-    Canvas::paint(&mut bytes, w, h, 1, |c| c.background(&image, 1.));
-    Image { pixels: bytes.as_chunks::<4>().0.iter().map(|p| u32::from_ne_bytes(*p)).collect(), w, h }
+    Canvas::paint(&mut bytes, w, h, 1, |c| c.background(image, 1.));
+    Some(Image { pixels: bytes.as_chunks::<4>().0.iter().map(|p| u32::from_ne_bytes(*p)).collect(), w, h })
 }
 
 #[derive(Default)]

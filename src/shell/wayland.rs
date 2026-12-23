@@ -102,7 +102,7 @@ impl OutputHandler for Shell{
         self.close_popups(0);
         self.surfaces.retain(|s|s.output!=o);
         self.update_light();
-        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.preview=None}
+        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.clear()}
     }
 }
 impl CompositorHandler for Shell{
@@ -130,7 +130,7 @@ impl LayerShellHandler for Shell{
     fn closed(&mut self,_:&Connection,_:&QueueHandle<Self>,l:&LayerSurface){
         self.close_popups(0);
         self.surfaces.retain(|s|&s.layer!=l);
-        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.preview=None}
+        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.clear()}
     }
     fn configure(&mut self,_:&Connection,_:&QueueHandle<Self>,l:&LayerSurface,c:LayerSurfaceConfigure,_:u32){
         if let Some(s)=self.surfaces.iter_mut().find(|s|&s.layer==l){
@@ -240,7 +240,7 @@ impl Shell {
 impl Shell {
     /// Pointer events on panels that draw their own controls.
     fn sheet_pointer(&mut self, event: &PointerEvent) -> bool {
-        let Some(panel @ ("clipboard" | "session" | "windows" | "launcher" | "dmenu" | "themes" | "wallpapers")) = self.panel.as_deref() else { return false };
+        let Some(panel @ ("clipboard" | "session" | "windows" | "launcher" | "dmenu" | "themes" | "wallpapers" | "screenshot")) = self.panel.as_deref() else { return false };
         let (clip, windows, launcher) = (panel == "clipboard", panel == "windows", matches!(panel, "launcher" | "dmenu"));
         let (themes, walls) = (panel == "themes", panel == "wallpapers");
         let Some(s) = self.surfaces.iter_mut().find(|s| s.kind == Kind::Panel && s.layer.wl_surface() == &event.surface) else { return false };
@@ -316,6 +316,8 @@ impl PointerHandler for Shell {
             if s.kind == Kind::Panel && let Some(preview) = &mut self.capture.preview {
                 preview.pointer((x as i32,y as i32),&event.kind);
                 s.dirty=true;
+                let picked = matches!(event.kind, PointerEventKind::Release { button:0x110,.. }) && preview.picks();
+                if picked && !self.settings.shell.screenshot.confirm_region { self.capture_done(); }
                 continue;
             }
             if s.kind == Kind::Toast {

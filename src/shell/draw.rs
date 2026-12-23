@@ -841,6 +841,22 @@ pub(super) fn save_rgb(path:&Path,w:i32,h:i32,pixels:&mut [u32]) -> std::io::Res
     write_png(&file,w,h,pixels)
 }
 
+/// The pixels as the contents of a PNG file.
+pub(super) fn png(w:i32,h:i32,pixels:&mut [u32]) -> std::io::Result<Vec<u8>> {
+    use std::{io::{Error,Read,Seek},os::fd::FromRawFd};
+    // SAFETY: the new descriptor is owned by nothing else.
+    let mut mem = unsafe {
+        let fd = libc::memfd_create(c"rougarou-png".as_ptr(),libc::MFD_CLOEXEC);
+        if fd < 0 { return Err(Error::last_os_error()); }
+        std::fs::File::from_raw_fd(fd)
+    };
+    write_png(&mem,w,h,pixels)?;
+    mem.rewind()?;
+    let mut bytes = vec![];
+    mem.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 pub(super) fn write_png(file:&std::fs::File,w:i32,h:i32,pixels:&mut [u32]) -> std::io::Result<()> {
     use std::{io,os::fd::AsRawFd};
     let stride = w.checked_mul(4).filter(|&n|n>0).ok_or_else(||io::Error::other("invalid width"))?;
@@ -920,4 +936,11 @@ mod tests {
         assert!(pixels.chunks_exact(4).any(|p|p==0xff123456u32.to_ne_bytes()));
         assert!(pixels.chunks_exact(4).any(|p|p==[255;4]));
     }
+}
+
+#[test]
+fn captures_encode_as_png() {
+    let bytes = png(3, 2, &mut [0xff112233; 6]).unwrap();
+    assert_eq!((&bytes[..8], &bytes[16..24]), (&b"\x89PNG\r\n\x1a\n"[..], &[0, 0, 0, 3, 0, 0, 0, 2][..]));
+    assert!(png(3, 3, &mut [0; 6]).is_err());
 }

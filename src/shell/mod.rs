@@ -396,6 +396,7 @@ impl Shell{
                 "clipboard" => clipboard::SIZE,
                 "session" => session::size(&self.settings),
                 "themes" => themes::SIZE,
+                "screenshot" => capture::SIZE,
                 "wallpapers" => wallpapers::SIZE,
                 "launcher" | "dmenu" => launcher::size(&self.settings, panel),
                 _ if center::tab(panel).is_some() => {
@@ -589,6 +590,7 @@ impl Shell{
                                 apps: &self.apps, state: &self.snapshot, status: &self.status, query: &self.query, selected: self.selected,
                                 menu: self.menu.as_ref().map(|(menu, _)| menu).filter(|_| panel == "dmenu"), opacity: card, pictures: &self.pictures,
                             }.draw(v, place.body),
+                            "screenshot" => if let Some(prompt) = &self.capture.prompt { prompt.draw(v, place.body, &self.query, card) },
                             "themes" => self.gallery.draw(v, place.body, &self.pictures, card),
                             "wallpapers" => self.walls.draw(v, place.body, &self.query, &self.pictures, card, self.status.launcher.cursor),
                             _ => self.clip.draw(c, place.body, &self.settings, &self.history.store, &self.query, card, s.pointer, v.hits),
@@ -662,7 +664,7 @@ impl Shell{
     /// Gives back what large, short-lived surfaces needed. Buffers still on screen keep theirs.
     fn trim_pool(&mut self) { if self.pool.len() > 32 << 20 && let Ok(pool) = SlotPool::new(4096, &self.shm) { self.pool = pool; } }
     fn close(&mut self){
-        self.capture.preview = None;
+        self.capture.clear();
         self.status.browser.clear();
         self.menu=None;
         self.panel=None;

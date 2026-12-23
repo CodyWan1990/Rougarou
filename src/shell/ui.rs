@@ -10,7 +10,7 @@ pub enum Action{
     Tray(String), TrayMenu(String,i32), TrayClick(String,i32),
     /// An extra action from an application's desktop file.
     AppAction(usize,String),
-    Theme(themes::Act), Wall(wallpapers::Act),
+    Shot(capture::Deliver), Theme(themes::Act), Wall(wallpapers::Act),
     Commands(Vec<Value>), Clip(clipboard::Act),
     Tab(&'static str), Center(center::Act),
     Browse(&'static str,Option<usize>), LauncherToggle(&'static str), LauncherPin(usize),
@@ -208,8 +208,9 @@ impl Shell{
                 }
             }
             Action::Session(i) => self.session_act(i),
+            Action::Shot(how) => self.prompt_answer(how),
             Action::Window(id) => self.switcher_pick(Some(id)),
-            Action::Copy(text) => match self.copy_selection(selection::Offer::Text(text).into()) {
+            Action::Copy(text) => match self.copy_selection(text) {
                 Ok(()) => self.close(),
                 Err(err) => self.notify("Clipboard".into(),err.to_string()),
             },
@@ -273,6 +274,7 @@ impl Shell{
         if center::tab(panel).is_some() { return self.center_key(key, text); }
         if panel == "clipboard" { return self.clip_key(key, text); }
         if panel == "session" { return self.session_key(key); }
+        if panel == "screenshot" { return self.prompt_key(key, text); }
         if panel == "themes" { return self.themes_key(key); }
         if panel == "wallpapers" { return self.walls_key(key, text); }
         if panel == "windows" { return self.switcher_key(key); }

@@ -223,6 +223,7 @@ pub struct Shell {
     pub show_location: bool,
     pub screen_time_enabled: bool,
     pub panel: Panel,
+    pub screenshot: super::capture::Config,
     pub session: super::session::Config,
     pub window_switcher: super::switcher::Config,
 }
@@ -235,7 +236,7 @@ impl Default for Shell {
             clipboard_confirm_clear_history: true, clipboard_image_action_command: String::new(),
             card_borders: false, time_format: "{:%H:%M}".into(), date_format: "%A, %x".into(), avatar_path: String::new(),
             show_location: true, screen_time_enabled: false, panel: Panel::default(),
-            session: Default::default(), window_switcher: Default::default(),
+            screenshot: Default::default(), session: Default::default(), window_switcher: Default::default(),
         }
     }
 }

@@ -10,6 +10,7 @@ pub fn spot<'a>(panel: &str, settings: &'a Settings) -> (bool, &'a str) {
         "session" => (&look.session_placement, &look.session_position),
         "wallpapers" => (&look.wallpaper_placement, &look.wallpaper_position),
         _ if center::tab(panel).is_some() => (&look.control_center_placement, &look.control_center_position),
+        "screenshot" => return (false, "center"),
         _ => return (false, "auto"),
     };
     (placement == "attached", position)
