@@ -18,7 +18,7 @@ const SORTS: [(&str, &str, &str); 5] = [
 const MOST: usize = 5000;
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Act { Pick(usize), Star(usize), StarCurrent, Up, Flatten, Sort, Refresh, Monitors, Palettes, Palette(String), FromPicture, Mode(&'static str), Clear }
+pub enum Act { Pick(usize), Star(usize), StarCurrent, Up, Flatten, Sort, Refresh, Monitors, Monitor(Option<String>), Palettes, Palette(String), FromPicture, Mode(&'static str) }
 
 #[derive(Clone, Debug, PartialEq)]
 struct Entry { path: PathBuf, name: String, folder: bool, modified: Option<SystemTime> }
@@ -32,6 +32,8 @@ impl Entry {
 
 #[derive(Default)]
 pub struct Panel {
+    /// The monitor pictures are chosen for, or all of them.
+    monitor: Option<String>,
     /// The root folder and those opened from it.
     folders: Vec<PathBuf>,
     found: Vec<Entry>,
@@ -65,6 +67,9 @@ fn scan(folder: &Path, flatten: bool) -> Vec<Entry> {
     found
 }
 
+/// The images in a folder, and with `deep` those below it.
+pub fn pictures(folder: &Path, deep: bool) -> Vec<PathBuf> { scan(folder, deep).into_iter().filter(|e| !e.folder).map(|e| e.path).collect() }
+
 /// Compares names without case, and the numbers in them by value.
 fn natural(a: &str, b: &str) -> Ordering {
     let (a, b) = (a.to_lowercase(), b.to_lowercase());
@@ -90,7 +95,7 @@ fn favorite<'a>(settings: &'a Settings, path: &Path) -> Option<&'a toml::Table> 
 }
 
 /// The wallpaper in use, which is the bundled one until another is chosen.
-fn on_screen(settings: &Settings) -> PathBuf { settings.wallpaper.clone().unwrap_or_else(|| settings::asset("rougarou-default-bg.png")) }
+fn on_screen(settings: &Settings, monitor: Option<&String>) -> PathBuf { monitor.and_then(|m| settings.walls.get(m)).or(settings.wallpaper.as_ref()).cloned().unwrap_or_else(|| settings::asset("rougarou-default-bg.png")) }
 
 impl Panel {
     fn configure(&mut self) {
@@ -155,7 +160,7 @@ impl Panel {
         v.button(square(next(BUTTON), top), SORTS[self.sort].1, "", Variant::Default, act(Act::Sort));
         // shortcut: plain colours cannot be the background, enable this with the Settings window's colour picker
         v.tool(square(next(BUTTON), top), "color-picker", FONT_BODY, "", Variant::Default, None);
-        v.select([next(136.), top, 136., BUTTON], "ALL", (FONT_BODY, SPACE_MD), opacity, act(Act::Monitors));
+        v.select([next(136.), top, 136., BUTTON], self.monitor.as_deref().unwrap_or("ALL"), (FONT_BODY, SPACE_MD), opacity, act(Act::Monitors));
         let right = at;
         let wide = v.toggle(right, middle, false, self.flatten, Some(act(Act::Flatten)));
         let line = v.c.line(v.font(FONT_BODY, 400), "Flatten", None);
@@ -167,7 +172,7 @@ impl Panel {
         v.strip([left, top, wide, BUTTON], &sources, Some(0), tint, SPACE_SM);
         at = left + wide + SPACE_SM;
         v.select([at, top, 168., BUTTON], &settings.palette_name, (FONT_CAPTION, SPACE_SM), opacity, act(Act::Palettes));
-        let starred = favorite(settings, &on_screen(settings)).is_some();
+        let starred = favorite(settings, &on_screen(settings, self.monitor.as_ref())).is_some();
         v.button(square(at + 168. + SPACE_SM, top), if starred { "star-filled" } else { "star" }, "", Variant::Default, act(Act::StarCurrent));
         let modes = [("", "Dark", act(Act::Mode("dark"))), ("", "Light", act(Act::Mode("light"))), ("", "Auto", act(Act::Mode("auto")))];
         let wide = v.strip_width(&modes, SPACE_SM);
@@ -206,7 +211,7 @@ impl Panel {
         let frame = [x + SPACE_XS, y + SPACE_XS, w - 2. * SPACE_XS, h - 2. * SPACE_XS - if names { CAPTION } else { 0. }];
         let [fx, fy, fw, fh] = frame;
         let star = [fx + fw - BUTTON, fy, BUTTON, BUTTON];
-        let current = !entry.folder && on_screen(settings) == entry.path;
+        let current = !entry.folder && on_screen(settings, self.monitor.as_ref()) == entry.path;
         let (chosen, hot) = (self.chosen == Some(i), v.over(rect));
         let (width, role) = if chosen { (3., "primary") } else if current { (3., "secondary") } else if hot { (3., "hover") } else { (1., "outline") };
         let round = [settings.radius(9.); 4];
@@ -253,7 +258,7 @@ pub fn hint(action: &Action, settings: &Settings, panel: &Panel) -> Option<&'sta
             Act::Up => "Go to parent folder",
             Act::Sort => SORTS[panel.sort].2,
             Act::Refresh => "Refresh wallpapers",
-            Act::StarCurrent if favorite(settings, &on_screen(settings)).is_some() => "Remove current wallpaper from favorites",
+            Act::StarCurrent if favorite(settings, &on_screen(settings, panel.monitor.as_ref())).is_some() => "Remove current wallpaper from favorites",
             Act::StarCurrent => "Add current wallpaper to favorites",
             Act::Star(i) if panel.shown.get(*i).is_some_and(|e| favorite(settings, &e.path).is_some()) => "Remove from favorites",
             Act::Star(_) => "Add to favorites",
@@ -272,7 +277,7 @@ fn toggled(settings: &Settings, path: &Path) -> Vec<toml::Table> {
         let mut entry = toml::Table::new();
         entry.insert("path".into(), path.to_string_lossy().into_owned().into());
         // The one on screen brings its look along.
-        if on_screen(settings) == path {
+        if on_screen(settings, None) == path {
             let mode = if settings.auto_mode { "auto" } else if settings.light { "light" } else { "dark" };
             for (key, value) in [("theme_mode", mode), ("palette_source", "builtin"), ("builtin_palette", &settings.palette_name)] { entry.insert(key.into(), value.into()); }
         }
@@ -282,21 +287,29 @@ fn toggled(settings: &Settings, path: &Path) -> Vec<toml::Table> {
 }
 
 /// What to save to use a picture, with the look a favourite brings.
-fn choice(settings: &Settings, path: &Path) -> Vec<(&'static str, toml::Value)> {
-    let mut changes = vec![("wallpaper.default.path", path.to_string_lossy().into_owned().into())];
+fn choice(settings: &Settings, path: &Path, monitor: Option<&str>) -> Vec<(Vec<String>, Option<toml::Value>)> {
+    let key = |key: &str| key.split('.').map(String::from).collect::<Vec<_>>();
+    let text = Some(path.to_string_lossy().into_owned().into());
+    let mut changes = match monitor {
+        Some(name) => vec![(vec!["wallpaper".into(), "outputs".into(), name.into(), "path".into()], text)],
+        // Every monitor: none keeps a picture of its own.
+        None => vec![(key("wallpaper.default.path"), text), (key("wallpaper.outputs"), None)],
+    };
     if let Some(kept) = favorite(settings, path) {
         let text = |key: &str| kept.get(key).and_then(toml::Value::as_str);
-        if let Some(mode @ ("dark" | "light" | "auto")) = text("theme_mode") { changes.push(("theme.mode", mode.into())); }
+        if let Some(mode @ ("dark" | "light" | "auto")) = text("theme_mode") { changes.push((key("theme.mode"), Some(mode.into()))); }
         if text("palette_source") == Some("builtin") && let Some(name) = text("builtin_palette").filter(|n| settings::palette(n).is_ok()) {
-            changes.extend([("theme.source", "builtin".into()), ("theme.builtin", name.into())]);
+            changes.extend([(key("theme.source"), Some("builtin".into())), (key("theme.builtin"), Some(name.into()))]);
         }
     }
     changes
 }
 
 impl Shell {
-    pub fn walls_open(&mut self) {
-        self.walls = Panel { folders: self.settings.wallpaper_dir().into_iter().collect(), ..Default::default() };
+    pub fn walls_open(&mut self) { self.walls_for(None); }
+
+    fn walls_for(&mut self, monitor: Option<String>) {
+        self.walls = Panel { folders: self.settings.wallpaper_dir_of(monitor.as_deref()).into_iter().collect(), monitor, ..Default::default() };
         self.walls.configure();
         self.reseed_walls();
         self.walls.reload(&self.settings, "");
@@ -308,7 +321,13 @@ impl Shell {
     }
 
     fn save_look(&mut self, changes: &[(&str, toml::Value)]) {
-        let error = match settings::save(changes) {
+        let changes: Vec<_> = changes.iter().map(|(key, value)| (key.split('.').map(String::from).collect(), Some(value.clone()))).collect();
+        self.save_changes(&changes);
+    }
+
+    fn save_changes(&mut self, changes: &[preferences::Change]) {
+        if changes.iter().any(|(key, _)| key[0] == "wallpaper") { self.rotated = None; }
+        let error = match settings::edit(changes) {
             Ok(()) => Some(self.message("config-reload")).filter(|r| r.starts_with("error:")),
             Err(err) => Some(err.to_string()),
         };
@@ -349,11 +368,11 @@ impl Shell {
                     self.query.clear();
                     self.walls.reload(&self.settings, "");
                 } else {
-                    self.save_look(&choice(&self.settings, &entry.path));
+                    self.save_changes(&choice(&self.settings, &entry.path, self.walls.monitor.as_deref()));
                 }
             }
             Act::Star(_) | Act::StarCurrent => {
-                let path = if let Act::Star(i) = act { self.walls.shown.get(i).map(|e| e.path.clone()) } else { Some(on_screen(&self.settings)) };
+                let path = if let Act::Star(i) = act { self.walls.shown.get(i).map(|e| e.path.clone()) } else { Some(on_screen(&self.settings, self.walls.monitor.as_ref())) };
                 let Some(path) = path else { return };
                 let list: Vec<toml::Value> = toggled(&self.settings, &path).into_iter().map(Into::into).collect();
                 let offset = self.walls.offset.get();
@@ -374,13 +393,12 @@ impl Shell {
                 self.walls.filter(&self.settings, &self.query);
             }
             Act::Refresh => { self.pictures.clear(); self.walls.reload(&self.settings, &self.query); }
-            Act::Clear => { self.query.clear(); self.walls.filter(&self.settings, ""); }
-            // shortcut: every monitor shows the same picture, list them as choices once each has a background of its own
             Act::Monitors => {
                 let names: Vec<_> = self.outputs.outputs().filter_map(|o| self.outputs.info(&o)?.name).collect();
-                let rows = std::iter::once(popup::Row::text("ALL", Some(Action::Wall(Act::Clear)))).chain(names.iter().map(|n| popup::Row::text(n, None))).collect();
+                let rows = std::iter::once(popup::Row::text("ALL", Some(Action::Wall(Act::Monitor(None))))).chain(names.iter().map(|n| popup::Row::text(n, Some(Action::Wall(Act::Monitor(Some(n.clone()))))))).collect();
                 self.walls_menu(&Act::Monitors, rows);
             }
+            Act::Monitor(name) => { self.query.clear(); self.walls_for(name); }
             Act::Palettes => {
                 let rows = self.settings.browse("themes").iter().filter_map(|c| c.command.strip_prefix("color-scheme-set builtin "))
                     .map(|name| popup::Row::text(name, Some(Action::Wall(Act::Palette(name.into()))))).collect();
@@ -437,8 +455,11 @@ fn names_sort_by_number_and_favourites_and_folders_come_first() {
     let list = |panel: &Panel| panel.shown.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
     panel.reload(&settings, "");
     assert_eq!(list(&panel), ["b10.png", "more", "B2.png"]);
-    assert_eq!(choice(&settings, &root.join("b10.png")).len(), 4);
-    assert_eq!(choice(&settings, &root.join("B2.png")).len(), 1);
+    assert_eq!(choice(&settings, &root.join("b10.png"), None).len(), 5);
+    assert_eq!(choice(&settings, &root.join("B2.png"), None).len(), 2);
+    // One monitor leaves the others alone.
+    let one = choice(&settings, &root.join("B2.png"), Some("DP-1"));
+    assert_eq!((one.len(), one[0].0.join(".").as_str()), (1, "wallpaper.outputs.DP-1.path"));
     panel.filter(&settings, "b2");
     assert_eq!(list(&panel), ["B2.png"]);
     panel.flatten = true;

@@ -83,7 +83,9 @@ Pages open by name: `appearance` (also `themes`), `wallpaper` (also `wallpapers`
 
 **Settings are cards, a tab for each group.** Point at one, or move to it with Tab, to read what it does. `rougarou msg settings-open "dock shape"` opens a page at a group.
 
-**Many settings are saved but have no effect yet.** Settings marks them "Not working yet". The largest groups are hooks, sounds, online calendars and reminders, wallpaper rotation and fill, app templates, launcher prefixes, notification filters and history, system monitor thresholds and poll intervals, screen and hot corners, desktop widgets, and palettes taken from the wallpaper or a custom source. The **In-Panel Navigation** keys in Keyboard & Shortcuts have no effect yet either, but carry no mark. **Interface scale** applies to the Settings window only.
+**Hooks** (Settings › System) run your commands when something happens, each for at most 10 seconds. What happened is in variables: `ROUGAROU_WALLPAPER_PATH` and `ROUGAROU_WALLPAPER_CONNECTOR`, `ROUGAROU_THEME_MODE`, `ROUGAROU_POWER_PROFILE` (both also with `_PREVIOUS`), `ROUGAROU_BATTERY_STATE` and `ROUGAROU_BATTERY_PERCENT`.
+
+**Many settings are saved but have no effect yet.** Settings marks them "Not working yet". The largest groups are online calendars and reminders, app templates, launcher prefixes, system monitor thresholds and poll intervals, desktop widgets, and palettes taken from the wallpaper or a custom source. The **In-Panel Navigation** keys in Keyboard & Shortcuts have no effect yet either, but carry no mark. **Interface scale** applies to the Settings window only.
 
 Shell changes go to `$XDG_STATE_HOME/rougarou/settings.toml` (normally under `~/.local/state`). Compositor edits write the affected configuration groups to `$XDG_CONFIG_HOME/rougarou/config.d/shell.toml`. These generated files can override earlier settings in the same groups. They preserve unrelated values but rewrite formatting and comments. Keep a backup before using your daily profile.
 

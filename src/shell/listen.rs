@@ -1,7 +1,7 @@
 //! Waiting for changes instead of asking for them every few seconds.
 use super::bus::{Bus, Message, sd_bus_call_method, sd_bus_process, sd_bus_wait};
 use smithay_client_toolkit::reexports::calloop::ping::Ping;
-use std::{io::{BufRead, BufReader}, os::unix::process::CommandExt, process::{Command, Stdio}, ptr, sync::{Arc, OnceLock, atomic::{AtomicBool, Ordering::Relaxed}}, time::Duration};
+use std::{ffi::CStr, io::{BufRead, BufReader}, os::unix::process::CommandExt, process::{Command, Stdio}, ptr, sync::{Arc, OnceLock, atomic::{AtomicBool, Ordering::Relaxed}}, time::Duration};
 
 pub static WAKE: OnceLock<Ping> = OnceLock::new();
 
@@ -48,11 +48,11 @@ impl Listener {
         })
     }
 
-    /// Players coming, going and changing tracks.
-    pub fn players() -> Self {
-        Self::start(|changed| {
-            let Some(bus) = Bus::user() else { return true };
-            for rule in [c"type='signal',path='/org/mpris/MediaPlayer2'", c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'"] {
+    /// Signals that match one of the rules.
+    fn signals(open: fn() -> Option<Bus>, rules: &'static [&'static CStr]) -> Self {
+        Self::start(move |changed| {
+            let Some(bus) = open() else { return true };
+            for rule in rules {
                 // SAFETY: the argument matches its type code and outlives the call.
                 if unsafe { sd_bus_call_method(bus.0, c"org.freedesktop.DBus".as_ptr(), c"/org/freedesktop/DBus".as_ptr(), c"org.freedesktop.DBus".as_ptr(), c"AddMatch".as_ptr(),
                     ptr::null_mut(), ptr::null_mut(), c"s".as_ptr(), rule.as_ptr()) } < 0 { return true; }
@@ -66,6 +66,23 @@ impl Listener {
                 if progress == 0 && unsafe { sd_bus_wait(bus.0, u64::MAX) } < 0 { return true; }
             }
         })
+    }
+
+    /// Players coming, going and changing tracks.
+    pub fn players() -> Self {
+        Self::signals(Bus::user, &[c"type='signal',path='/org/mpris/MediaPlayer2'", c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'"])
+    }
+
+    /// Wi-Fi, Bluetooth and the power profile, and the services behind them coming and going.
+    pub fn devices() -> Self {
+        Self::signals(Bus::system, &[
+            c"type='signal',sender='org.freedesktop.NetworkManager',path='/org/freedesktop/NetworkManager',member='PropertiesChanged'",
+            c"type='signal',sender='org.bluez',member='PropertiesChanged',arg0='org.bluez.Adapter1'",
+            c"type='signal',path='/org/freedesktop/UPower/PowerProfiles',member='PropertiesChanged'",
+            c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.NetworkManager'",
+            c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'",
+            c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.UPower.PowerProfiles'",
+        ])
     }
 }
 

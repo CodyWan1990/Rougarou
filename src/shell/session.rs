@@ -176,6 +176,8 @@ impl Shell {
 
     pub fn leave(&mut self, entry: &Entry) -> Result<()> {
         let custom = entry.command.trim();
+        let end = match entry.action.as_str() { "logout" => Some("logging_out"), "reboot" => Some("rebooting"), "shutdown" => Some("shutting_down"), _ => None };
+        if let Some(end) = end.filter(|e| self.status.direct || *e == "logging_out") { self.last_hook(end); }
         if entry.action == "logout" && (custom.is_empty() || !self.status.direct) {
             if self.status.direct { self.control.action(json!({"cmd":"quit"})); } else { self.logout = true; }
             return Ok(());

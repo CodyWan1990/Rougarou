@@ -665,6 +665,7 @@ pub fn gesture(settings: &Settings, output: &str, id: &str, gesture: &str) -> Op
 /// What resting the pointer on a widget shows.
 pub fn tooltip(settings: &Settings, status: &Status, state: &Value, output: &str, id: &str) -> Option<Tip> {
     let (o, kind) = options(settings, id);
+    if !o.on("show_tooltip", settings.bars.get(output).show_tooltip) { return None; }
     let custom = o.str("tooltip");
     if !custom.is_empty() { return Some(Tip::Text(custom.into())); }
     Some(match kind {

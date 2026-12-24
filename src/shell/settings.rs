@@ -45,6 +45,13 @@ pub struct Settings {
     pub dock: bool,
     pub light: bool,
     pub wallpaper: Option<PathBuf>,
+    /// Pictures of single monitors, which take the place of the one above.
+    pub walls: std::collections::BTreeMap<String, PathBuf>,
+    pub wall: super::look::Wall,
+    pub sounds: super::look::Sounds,
+    pub hot_corners: super::look::HotCorners,
+    /// Commands to run when something happens.
+    pub hooks: std::collections::BTreeMap<String, Vec<String>>,
     /// Favourite wallpapers as they are stored: a path, and perhaps the look to use with it.
     pub favorites: Vec<toml::Table>,
     pub bar: bool,
@@ -52,6 +59,8 @@ pub struct Settings {
     pub monitor: bool,
     pub osd_delay_ms: u64,
     pub osd_kinds: [bool; 4],
+    /// The popups in `events::KINDS`.
+    pub osd_texts: [bool; super::events::KINDS.len()],
     pub palette: Option<serde_json::Value>,
 }
 
@@ -244,6 +253,8 @@ impl Settings {
             number.filter(|f| f.abs() <= limit).map(Some).ok_or_else(|| io::Error::other(format!("Invalid {key}")))
         };
         let volume = flag("osd.kinds.volume", true)?;
+        let mut osd_texts = [true; super::events::KINDS.len()];
+        for (on, name) in osd_texts.iter_mut().zip(super::events::KINDS) { *on = flag(&format!("osd.kinds.{name}"), true)?; }
         fn section<T: Default + serde::de::DeserializeOwned>(value: Option<&Value>) -> io::Result<T> {
             value.map_or_else(|| Ok(T::default()), |v| v.clone().try_into().map_err(io::Error::other))
         }
@@ -302,11 +313,18 @@ impl Settings {
                 flag("osd.kinds.brightness", true)?,
                 flag("osd.kinds.keyboard_backlight", true)?,
             ],
+            osd_texts,
+            walls: Default::default(),
+            wall: section(get("wallpaper"))?,
+            sounds: section(get("audio"))?,
+            hot_corners: section(get("hot_corners"))?,
+            hooks: section(get("hooks"))?,
             light, palette,
             wallpaper: path("wallpaper.default.path"),
             favorites: get("wallpaper.favorite").and_then(Value::as_array).into_iter().flatten()
                 .filter_map(|f| f.as_table().filter(|t| t.get("path").is_some_and(Value::is_str)).cloned()).collect(),
         };
+        settings.walls = settings.wall.outputs.iter().filter(|(_, m)| !m.path.is_empty()).map(|(name, m)| (name.clone(), expand(&m.path))).collect();
         if settings.auto_mode { settings.light = super::light::daylight(&settings); }
         Ok(settings)
     }
@@ -451,7 +469,10 @@ impl Settings {
                 if cmd.starts_with("wallpaper-") || next.wallpaper != self.wallpaper {
                     changes.push(("wallpaper.default.path", next.wallpaper.clone().unwrap_or_default().to_string_lossy().into_owned().into()));
                 }
+                let every = changes.iter().any(|c| c.0 == "wallpaper.default.path");
                 save(&changes)?;
+                // It is for every monitor.
+                if every { edit(&[(vec!["wallpaper".into(), "outputs".into()], None)])?; }
                 if cmd.starts_with("theme-") { next.themes.save()?; }
             }
             _ => return Ok(false),

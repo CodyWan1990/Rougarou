@@ -2,7 +2,6 @@
 use super::*;
 use draw::{Icon, Rect};
 use std::ffi::CString;
-use status::Level;
 use style::{ANIM_NORMAL, FONT_BODY, FONT_CAPTION, FONT_MINI, FONT_TITLE, SPACE_MD, SPACE_SM, SPACE_XS};
 use ui::Action;
 use view::{Variant, View};
@@ -12,6 +11,68 @@ const CLOSE: f64 = 20.;
 const TALLEST: f64 = 320.;
 const ACTION: f64 = 38.;
 const LINE: f64 = 3.;
+
+/// `[notification.filter.*]`: what to do with notifications of some app or about something.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct Filter {
+    enabled: bool,
+    /// Part of the app's name, or its whole desktop entry or category.
+    #[serde(rename = "match")]
+    who: String,
+    /// A regular expression for the title or the text.
+    match_content: String,
+    show_toast: bool,
+    save_history: bool,
+    play_sound: bool,
+    bypass_dnd: bool,
+    allow_permanent: bool,
+    /// In milliseconds; 0 is for good.
+    override_duration: Option<i64>,
+    /// None lets every urgency through.
+    allowed_urgencies: Vec<String>,
+}
+
+impl Default for Filter {
+    fn default() -> Self {
+        Self { enabled: true, who: String::new(), match_content: String::new(), show_toast: true, save_history: true, play_sound: true,
+            bypass_dnd: false, allow_permanent: true, override_duration: None, allowed_urgencies: vec![] }
+    }
+}
+
+#[link(name = "glib-2.0")]
+unsafe extern "C" { fn g_regex_match_simple(pattern: *const std::ffi::c_char, text: *const std::ffi::c_char, compile: i32, how: i32) -> i32; }
+
+/// Whether a regular expression is found in a text, ignoring case. One with a mistake never is.
+pub fn found(pattern: &str, text: &str) -> bool {
+    const CASELESS: i32 = 1;
+    let (Ok(pattern), Ok(text)) = (CString::new(pattern), CString::new(text)) else { return false };
+    // SAFETY: both strings outlive the call.
+    unsafe { g_regex_match_simple(pattern.as_ptr(), text.as_ptr(), CASELESS, 0) != 0 }
+}
+
+impl Filter {
+    fn matches(&self, t: &Toast) -> bool {
+        let clean = |s: &str| s.trim().to_lowercase();
+        let (who, content) = (clean(&self.who), self.match_content.trim());
+        self.enabled && !(who.is_empty() && content.is_empty())
+            && (who.is_empty() || clean(&t.app).contains(&who) || clean(&t.entry) == who || clean(&t.category) == who)
+            && (content.is_empty() || found(content, &t.title) || found(content, &t.body))
+    }
+
+    fn lets(&self, urgency: u8) -> bool {
+        let name = ["low", "normal", "critical"][usize::from(urgency.min(2))];
+        self.allowed_urgencies.is_empty() || self.allowed_urgencies.iter().any(|u| u.trim().eq_ignore_ascii_case(name))
+    }
+}
+
+/// The first filter that is about a notification.
+fn filter_for<'a>(cfg: &'a look::Notification, t: &Toast) -> Option<&'a Filter> {
+    let place = |name: &String| cfg.filter_order.iter().position(|n| n == name).unwrap_or(usize::MAX);
+    let mut all: Vec<_> = cfg.filter.iter().collect();
+    all.sort_by_key(|(name, _)| place(name));
+    all.into_iter().map(|(_, f)| f).find(|f| f.matches(t))
+}
 
 /// A notification on screen, or waiting for room there.
 #[derive(Default)]
@@ -30,6 +91,11 @@ pub struct Toast {
     pub timeout: Option<Duration>,
     /// 0 low, 1 normal, 2 critical.
     pub urgency: u8,
+    pub category: String,
+    /// The app's desktop entry.
+    pub entry: String,
+    /// Shown in spite of Do Not Disturb.
+    pub through: bool,
     pub(super) height: f64,
     /// Distance from the end the stack starts at, while it has room.
     pub(super) at: Option<f64>,
@@ -119,10 +185,14 @@ impl Toast {
 }
 
 /// Puts cards of these heights one after another, leaving out those without room and the oldest beyond `most`.
-fn stack(heights: &[f64], room: f64, most: usize) -> Vec<Option<f64>> {
-    let skip = if most > 0 { heights.len().saturating_sub(most) } else { 0 };
+/// A card that already has a place keeps it.
+fn stack(cards: &[(f64, Option<f64>)], room: f64, most: usize) -> Vec<Option<f64>> {
+    let skip = if most > 0 { cards.len().saturating_sub(most) } else { 0 };
     let mut from = 0.;
-    heights.iter().enumerate().map(|(i, h)| (i >= skip && from + h <= room).then(|| { let at = from; from += h + SPACE_SM; at })).collect()
+    cards.iter().enumerate().map(|(i, (h, kept))| {
+        let at = kept.unwrap_or(from);
+        (i >= skip && at + h <= room).then(|| { from = at + h + SPACE_SM; at })
+    }).collect()
 }
 
 /// Which end a popup grows from, as a direction.
@@ -148,13 +218,14 @@ fn pad(offset: f64) -> f64 { offset.clamp(0., SPACE_MD) }
 
 const OSD: (f64, f64) = (252., 46.);
 
-fn osd_shape(cfg: &look::Osd) -> (bool, (f64, f64), &str) {
-    if cfg.orientation == "vertical" { (true, (66., OSD.0), &cfg.position_vertical) } else { (false, OSD, &cfg.position) }
+/// Words need the wide shape whatever the levels use.
+fn osd_shape<'a>(cfg: &'a look::Osd, shown: Option<&Shown>) -> (bool, (f64, f64), &'a str) {
+    if cfg.orientation == "vertical" && !matches!(shown, Some(Shown::Text { .. })) { (true, (66., OSD.0), &cfg.position_vertical) } else { (false, OSD, &cfg.position) }
 }
 
-fn osd_draw(c: &Canvas, settings: &Settings, device: Device, level: Level, size: (f64, f64), part: f64) -> Rect {
+fn osd_draw(c: &Canvas, settings: &Settings, shown: &Shown, size: (f64, f64), part: f64) -> Rect {
     let cfg = &settings.osd;
-    let (vertical, (w, h), position) = osd_shape(cfg);
+    let (vertical, (w, h), position) = osd_shape(cfg, Some(shown));
     let y = if position.starts_with("bottom_") { size.1 - h } else if position.starts_with("center_") { (size.1 - h) / 2. } else { 0. };
     let full = [(size.0 - w) / 2., y, w, h];
     let (seen, opacity) = reveal(full, from(position), part);
@@ -162,6 +233,20 @@ fn osd_draw(c: &Canvas, settings: &Settings, device: Device, level: Level, size:
     let round = [settings.radius(12.).min(w.min(h) / 2.); 4];
     c.fill(seen, round, style::alpha(settings.role("surface"), cfg.background_opacity.clamp(0., 1.)));
     if cfg.border { c.border(seen, round, cfg.border_width.max(0.), settings.spec(&cfg.border_color).unwrap_or(settings.role("outline"))); }
+    const GLYPH: f64 = 20.;
+    const GAP: f64 = 10.;
+    let (device, level) = match shown {
+        Shown::Level(device, level) => (*device, level),
+        Shown::Text { glyph, text, lit, .. } => {
+            c.clip(seen, round, || c.transition(opacity, || {
+                let line = c.line(draw::Font { family: &settings.font_family, size: FONT_BODY, weight: 700 }, text, Some(w - 2. * SPACE_MD - GLYPH - GAP));
+                let (from, middle) = (full[0] + (w - GLYPH - GAP - line.w) / 2., full[1] + h / 2.);
+                c.glyph(style::glyph(glyph), GLYPH, from + GLYPH / 2., middle, settings.role(if *lit { "primary" } else { "on_surface_variant" }));
+                c.write(&line, from + GLYPH + GAP, middle - line.h / 2., settings.role(if *lit { "on_surface" } else { "on_surface_variant" }));
+            }));
+            return seen;
+        }
+    };
     let share = f64::from(level.percent) / 100.;
     let color = settings.role(if level.percent > 100 { "error" } else if level.muted { "on_surface_variant" } else { "primary" });
     let ink = if level.percent > 100 || level.muted { color } else { settings.role("on_surface") };
@@ -172,8 +257,6 @@ fn osd_draw(c: &Canvas, settings: &Settings, device: Device, level: Level, size:
         Device::Brightness => if share < 0.4 { "brightness-low" } else { "brightness-high" },
         Device::Keyboard => if level.percent <= 0 { "keyboard-off" } else { "keyboard" },
     };
-    const GLYPH: f64 = 20.;
-    const GAP: f64 = 10.;
     c.clip(seen, round, || c.transition(opacity, || {
         let font = draw::Font { family: &settings.font_family, size: FONT_BODY, weight: 700 };
         let value = c.line(font, &format!("{}%", level.percent), None);
@@ -200,7 +283,7 @@ fn osd_draw(c: &Canvas, settings: &Settings, device: Device, level: Level, size:
     seen
 }
 
-type Osd = Option<(Device, Level, Instant)>;
+type Osd = Option<(Shown, Instant)>;
 
 /// Draws the cards and returns where they are, and whether something still moves.
 pub fn draw_toasts(settings: &Settings, toasts: &[Toast], apps: &[App], c: &Canvas, s: &Surface, motion: &mut motion::Motion, hits: &mut Vec<ui::Hit>) -> (Vec<Rect>, bool) {
@@ -238,17 +321,17 @@ pub fn draw_toasts(settings: &Settings, toasts: &[Toast], apps: &[App], c: &Canv
 }
 
 /// How far through hiding the level indicator is: nothing yet at 0, gone at 1.
-fn osd_leaving(settings: &Settings, osd: Osd) -> f64 {
-    let Some((_, _, start)) = osd else { return 1. };
+fn osd_leaving(settings: &Settings, osd: &Osd) -> f64 {
+    let Some((_, start)) = osd else { return 1. };
     let past = start.elapsed().as_secs_f64() * 1000. - settings.osd_delay_ms as f64;
     if past <= 0. { 0. } else if settings.animations { (past * settings.animation_speed / ANIM_NORMAL as f64).min(1.) } else { 1. }
 }
 
-pub fn draw_osd(settings: &Settings, osd: Osd, c: &Canvas, s: &Surface, opened: f64) -> (Vec<Rect>, bool) {
-    let Some((device, level, _)) = osd else { return (vec![], false) };
+pub fn draw_osd(settings: &Settings, osd: &Osd, c: &Canvas, s: &Surface, opened: f64) -> (Vec<Rect>, bool) {
+    let Some((shown, _)) = osd else { return (vec![], false) };
     let (scale, leaving) = (settings.osd.scale, osd_leaving(settings, osd));
     let mut seen = [0.; 4];
-    c.scaled(0., 0., scale, || seen = osd_draw(c, settings, device, level, (f64::from(s.size.0) / scale, f64::from(s.size.1) / scale), opened * (1. - leaving)));
+    c.scaled(0., 0., scale, || seen = osd_draw(c, settings, shown, (f64::from(s.size.0) / scale, f64::from(s.size.1) / scale), opened * (1. - leaving)));
     (vec![seen.map(|n| n * scale)], opened < 1. || leaving > 0.)
 }
 
@@ -265,7 +348,7 @@ impl Shell {
     pub fn popup_place(&self, kind: Kind) -> (Layer, Anchor, (u32, u32), [i32; 4]) {
         if kind == Kind::Osd {
             let cfg = &self.settings.osd;
-            let (_, (w, h), position) = osd_shape(cfg);
+            let (_, (w, h), position) = osd_shape(cfg, self.status.osd.as_ref().map(|o| &o.0));
             let (anchor, margin) = anchored(position, (cfg.offset_x, cfg.offset_y), pad(cfg.offset_x) * cfg.scale);
             return (Layer::Overlay, anchor, (((w + 2. * pad(cfg.offset_x)) * cfg.scale).ceil() as u32, ((h + 16.) * cfg.scale).ceil() as u32), margin);
         }
@@ -291,18 +374,25 @@ impl Shell {
 
     /// Adds a notification to the history and, unless they are silenced, to the screen.
     pub fn push_toast(&mut self, mut toast: Toast) {
-        self.status.remember(&toast.title, &toast.body);
+        let rule = filter_for(&self.settings.notification, &toast).cloned().unwrap_or_default();
+        let (show, save) = if rule.lets(toast.urgency) { (rule.show_toast, rule.save_history) } else { (false, false) };
+        toast.through = rule.bypass_dnd;
+        if let Some(ms) = rule.override_duration { toast.timeout = u64::try_from(ms).ok().filter(|ms| *ms > 0).map(Duration::from_millis); }
+        if !rule.allow_permanent { toast.timeout.get_or_insert(Duration::from_secs(6)); }
+        let show = show && (!self.status.dnd || toast.through);
+        if save { self.status.remember(&toast.title, &toast.body); } else { self.status.noted += 1; }
         toast.key = self.status.noted;
-        if let Some(note) = self.status.history.front_mut() {
+        if save && let Some(note) = self.status.history.front_mut() {
             if !toast.app.is_empty() { note.app.clone_from(&toast.app); }
             note.icon.clone_from(&toast.icon);
-            if !self.status.dnd {
+            if show {
                 note.id = toast.id;
                 note.buttons = toast.buttons.iter().map(|b| b.1.clone()).collect();
             }
         }
         self.redraw();
-        if self.status.dnd { return self.toast_closed(toast.id, 1); }
+        if !show { return self.toast_closed(toast.id, 1); }
+        if rule.play_sound { self.play("message-new-instant"); }
         let settings = &self.settings;
         Canvas::paint(&mut [0; 4], 1, 1, 1, |c| {
             toast.height = toast.draw(&mut View { c, settings, pointer: None, hits: &mut vec![] }, [0., 0., settings.notification.width, 0.], &self.apps, false);
@@ -323,7 +413,7 @@ impl Shell {
         let room = self.focused().or_else(|| self.outputs.outputs().next()).and_then(|o| self.outputs.info(&o)).and_then(|i| i.logical_size).map_or(800., |s| f64::from(s.1));
         let bar = &self.settings.bars.base;
         let room = (room - 2. * cfg.offset_y - if self.settings.bar { bar.thickness + bar.margin_edge } else { 0. }) / cfg.scale - SPACE_MD;
-        let staying: Vec<_> = self.toasts.iter().filter(|t| t.leaving.is_none()).map(|t| t.height).collect();
+        let staying: Vec<_> = self.toasts.iter().filter(|t| t.leaving.is_none()).map(|t| (t.height, t.at.filter(|_| !cfg.collapse_on_dismiss))).collect();
         let mut places = stack(&staying, room, cfg.max_visible).into_iter();
         for t in self.toasts.iter_mut().filter(|t| t.leaving.is_none()) {
             t.at = places.next().flatten();
@@ -346,8 +436,12 @@ impl Shell {
         t.leaving = Some(Instant::now());
         let id = t.id.take();
         self.toast_closed(id, reason);
+        if reason == 2 && !self.settings.notification.keep_dismissed_in_history { self.status.history.retain(|n| n.key != key); }
         self.arrange_toasts();
     }
+
+    /// Takes away what Do Not Disturb silences.
+    pub fn silence(&mut self) { for key in self.toasts.iter().filter(|t| !t.through).map(|t| t.key).collect::<Vec<_>>() { self.dismiss_toast(key, 1); } }
 
     pub fn dismiss(&mut self) { for key in self.toasts.iter().map(|t| t.key).collect::<Vec<_>>() { self.dismiss_toast(key, 2); } }
 
@@ -392,16 +486,19 @@ impl Shell {
         self.surfaces.retain(|s| s.kind != Kind::Osd);
     }
 
-    pub fn show_osd(&mut self, device: Device, level: Level) {
-        if !self.osd_enabled || !self.settings.osd.enabled || !self.settings.osd_kinds[device as usize] { return; }
-        self.status.osd = Some((device, level, Instant::now()));
+    pub fn show_osd(&mut self, shown: Shown) {
+        let kind = match shown { Shown::Level(device, _) => self.settings.osd_kinds[device as usize], Shown::Text { kind, .. } => self.settings.osd_texts[kind] };
+        if !self.osd_enabled || !self.settings.osd.enabled || !kind { return; }
+        let shape = |shown: Option<&Shown>| osd_shape(&self.settings.osd, shown).0;
+        if self.status.osd.as_ref().is_some_and(|old| shape(Some(&old.0)) != shape(Some(&shown))) { self.hide_osd(); }
+        self.status.osd = Some((shown, Instant::now()));
         self.popup_show(Kind::Osd);
         for s in self.surfaces.iter_mut().filter(|s| s.kind == Kind::Osd) { s.dirty = true; }
     }
 
     pub fn poll_osd(&mut self) {
         if self.status.osd.is_none() { return; }
-        let leaving = osd_leaving(&self.settings, self.status.osd);
+        let leaving = osd_leaving(&self.settings, &self.status.osd);
         if leaving >= 1. { self.hide_osd(); }
         else if leaving > 0. { for s in self.surfaces.iter_mut().filter(|s| s.kind == Kind::Osd) { s.dirty = true; } }
     }
@@ -424,9 +521,12 @@ impl Shell {
 
 #[test]
 fn cards_stack_with_gaps_and_wait_for_room() {
-    assert_eq!(stack(&[97., 50., 60.], 400., 0), [Some(0.), Some(105.), Some(163.)]);
-    assert_eq!(stack(&[97., 200., 60.], 250., 0), [Some(0.), None, Some(105.)]);
-    assert_eq!(stack(&[97., 50., 60.], 400., 2), [None, Some(0.), Some(58.)]);
+    let new = |heights: [f64; 3]| heights.map(|h| (h, None));
+    assert_eq!(stack(&new([97., 50., 60.]), 400., 0), [Some(0.), Some(105.), Some(163.)]);
+    assert_eq!(stack(&new([97., 200., 60.]), 250., 0), [Some(0.), None, Some(105.)]);
+    assert_eq!(stack(&new([97., 50., 60.]), 400., 2), [None, Some(0.), Some(58.)]);
+    // With cards that stay where they are, a new one goes below them.
+    assert_eq!(stack(&[(50., Some(105.)), (60., None)], 400., 0), [Some(105.), Some(163.)]);
     assert_eq!(reveal([10., 5., 100., 40.], from("top_right"), 0.5).0, [60., 5., 50., 40.]);
     assert_eq!(reveal([10., 5., 100., 40.], from("bottom_center"), 0.5).0, [10., 25., 100., 20.]);
     assert_eq!(anchored("top_right", (20., 8.), 12.), (Anchor::TOP | Anchor::RIGHT, [8, 8, 8, 8]));
@@ -460,7 +560,7 @@ fn the_level_bar_fills_the_requested_share() {
     let settings = Settings::read("");
     let filled = |percent, muted| {
         let mut data = vec![0; 252 * 46 * 4];
-        Canvas::paint(&mut data, 252, 46, 1, |c| { osd_draw(c, &settings, Device::Speakers, Level { percent, muted }, (252., 46.), 1.); });
+        Canvas::paint(&mut data, 252, 46, 1, |c| { osd_draw(c, &settings, &Shown::Level(Device::Speakers, Level { percent, muted }), (252., 46.), 1.); });
         let row: Vec<_> = data[23 * 252 * 4..24 * 252 * 4].chunks_exact(4).map(|p| u32::from_ne_bytes(p.try_into().unwrap())).collect();
         let bar = &row[42..200];
         bar.iter().filter(|p| **p == settings.role(if muted { "on_surface_variant" } else { "primary" })).count()
@@ -468,4 +568,17 @@ fn the_level_bar_fills_the_requested_share() {
     let (half, all) = (filled(50, false), filled(100, false));
     assert!(all > 120 && half.abs_diff(all / 2) <= 2, "{half} of {all}");
     assert_eq!((filled(0, false), filled(100, true)), (0, all));
+}
+
+#[test]
+fn the_first_filter_about_a_notification_decides() {
+    let settings = Settings::read("[notification]\nfilter_order=['off','text','app']\n[notification.filter.app]\nmatch='chat'\nshow_toast=false\n\
+        [notification.filter.text]\nmatch='Chat'\nmatch_content='^build \\d+'\nplay_sound=false\nallowed_urgencies=['critical']\n[notification.filter.off]\nenabled=false\nmatch='chat'\n\
+        [notification.filter.entry]\nmatch='org.mail'\n[notification.filter.empty]\n[notification.filter.broken]\nmatch_content='('\n");
+    let find = |app: &str, title: &str, entry: &str| filter_for(&settings.notification, &Toast { app: app.into(), title: title.into(), entry: entry.into(), ..Default::default() }).cloned();
+    let text = find("My Chat App", "Build 12 done", "").unwrap();
+    assert!(!text.play_sound && text.show_toast && text.lets(2) && !text.lets(1));
+    assert!(!find("My Chat App", "Hello", "").unwrap().show_toast);
+    // A desktop entry has to be the whole one, and neither an empty nor a broken filter is about anything.
+    assert!(find("Mail", "Hi", "org.mail").is_some() && find("Mail", "Hi", "org.mail.other").is_none());
 }

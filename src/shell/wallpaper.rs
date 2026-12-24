@@ -1,5 +1,6 @@
 use super::*;
-use draw::g_object_unref;
+use draw::{Beyond, g_object_unref};
+use look::Fill;
 use std::{ffi::{CString, c_char, c_void}, path::{Path,PathBuf}, thread::JoinHandle};
 
 type Ptr = *mut c_void;
@@ -119,25 +120,115 @@ fn resize(image: &Image, scale: f64) -> Option<Image> {
     Some(Image { pixels: bytes.as_chunks::<4>().0.iter().map(|p| u32::from_ne_bytes(*p)).collect(), w, h })
 }
 
+/// A picture's scale across and down and where its corner goes. `span` is a screen's place on the whole desktop and the desktop's size.
+pub fn fitted(fill: Fill, (iw, ih): (f64, f64), (w, h): (f64, f64), span: Option<[f64; 4]>) -> [f64; 4] {
+    let middle = |sx: f64, sy: f64, w: f64, h: f64| [sx, sy, ((w - iw * sx) / 2.).round(), ((h - ih * sy) / 2.).round()];
+    match (fill, span) {
+        (Fill::Center, _) => middle(1., 1., w, h),
+        (Fill::Repeat, _) => [1., 1., 0., 0.],
+        (Fill::Stretch, _) => [w / iw, h / ih, 0., 0.],
+        (Fill::Fit, _) => { let s = (w / iw).min(h / ih); middle(s, s, w, h) }
+        (Fill::Span, Some([x, y, all, high])) => {
+            let s = (all / iw).max(high / ih);
+            let [_, _, dx, dy] = middle(s, s, all, high);
+            [s, s, dx - x, dy - y]
+        }
+        _ => { let s = (w / iw).max(h / ih); middle(s, s, w, h) }
+    }
+}
+
+/// How one picture gives way to the next.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Effect { Fade, Zoom, Wipe(u8), Disc([f64; 2]), Stripes(f64, f64), Honeycomb(f64, [f64; 2]) }
+
+fn between(from: f64, to: f64) -> f64 {
+    use std::hash::{BuildHasher, RandomState};
+    from + (to - from) * (RandomState::new().hash_one(0) as f64 / u64::MAX as f64)
+}
+
+/// 0 below `edge - soft`, 1 above `edge + soft`, and smooth in between.
+fn step(edge: f64, soft: f64, x: f64) -> f64 {
+    let t = ((x - edge + soft) / (2. * soft)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+impl Effect {
+    /// One of those allowed, with its details left to chance.
+    pub fn pick(names: &[String]) -> Option<Self> {
+        let known: Vec<_> = names.iter().filter(|n| ["fade", "zoom", "wipe", "disc", "stripes", "honeycomb"].contains(&n.as_str())).collect();
+        let spot = || [between(0.2, 0.8), between(0.2, 0.8)];
+        Some(match known.get(between(0., known.len() as f64) as usize)?.as_str() {
+            "wipe" => Self::Wipe(between(0., 4.) as u8),
+            "disc" => Self::Disc(spot()),
+            "stripes" => Self::Stripes(between(4., 24.).round(), between(0., 360.).to_radians()),
+            "honeycomb" => Self::Honeycomb(between(0.02, 0.06), spot()),
+            "zoom" => Self::Zoom,
+            _ => Self::Fade,
+        })
+    }
+
+    /// How much of the new picture shows at a point, both from 0 to 1, when `part` of the time is over.
+    fn cover(self, smooth: f64, aspect: f64, part: f64, u: f64, v: f64) -> f64 {
+        let soft = |most: f64| 0.001 + (most - 0.001) * smooth * smooth;
+        // A circle growing from a spot until it reaches the farthest corner.
+        let ring = |[cx, cy]: [f64; 2], x: f64, y: f64, more: f64| {
+            let far = |x: f64, y: f64| (x - cx * aspect).hypot(y - cy);
+            let most = [(0., 0.), (aspect, 0.), (0., 1.), (aspect, 1.)].into_iter().map(|(x, y)| far(x, y)).fold(more, |a, b| a.max(b + more));
+            let s = soft(0.5);
+            1. - step(part * (most + 2. * s) - s, s, far(x, y))
+        };
+        match self {
+            Self::Fade | Self::Zoom => part,
+            Self::Wipe(side) => {
+                let s = soft(0.5);
+                1. - step(part * (1. + 2. * s) - s, s, match side { 0 => 1. - u, 1 => u, 2 => 1. - v, _ => v })
+            }
+            Self::Disc(at) => ring(at, u * aspect, v, 0.),
+            Self::Honeycomb(size, at) => {
+                let (x, y) = (u * aspect, v);
+                let (q, r) = (x * 2. / 3. / size, (y * 3_f64.sqrt() - x) / 3. / size);
+                let (mut a, b, mut c) = (q.round(), (-q - r).round(), r.round());
+                let (da, db, dc) = ((a - q).abs(), (b + q + r).abs(), (c - r).abs());
+                if da > db && da > dc { a = -b - c; } else if dc >= db { c = -a - b; }
+                // The middle of a cell can be outside the screen.
+                ring(at, a * 1.5 * size, (a / 2. + c) * 3_f64.sqrt() * size, size)
+            }
+            Self::Stripes(count, angle) => {
+                let s = soft(0.3);
+                let ((sin, cos), x) = (angle.sin_cos(), u * aspect);
+                let along = (x * cos + v * sin) * count / (aspect * cos.abs() + sin.abs());
+                let delay = ((v * cos - x * sin) / (aspect * sin.abs() + cos.abs())).abs() * 0.3;
+                let at = ((part - delay) / (1. - delay)).clamp(0., 1.);
+                let inside = along - along.floor();
+                // Neighbours open in opposite directions.
+                1. - step(at * (1. + 2. * s) - s, s, if along.floor().rem_euclid(2.) > 0.5 { 1. - inside } else { inside })
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Background {
     request: Option<(PathBuf, (i32, i32))>,
     worker: Option<JoinHandle<Option<Image>>>,
     current: Option<Image>,
-    previous: Option<(Image,Instant)>,
+    /// What the current picture replaces, if anything, and how.
+    previous: Option<(Option<Image>,Instant,Effect)>,
 }
 
 impl Background {
     pub fn busy(&self) -> bool { self.worker.is_some() || self.previous.is_some() }
+    pub fn changing(&self) -> bool { self.previous.is_some() }
 
-    /// `room` is what the largest outputs need.
-    pub fn update(&mut self, path:&Path, room:(i32,i32), fade:bool) -> bool {
+    /// `room` is what the largest outputs need. `effect` is also for the very first picture if `first` says so.
+    pub fn update(&mut self, path:&Path, room:(i32,i32), effect:Option<Effect>, first:bool) -> bool {
         let mut changed = false;
         if self.worker.as_ref().is_some_and(|job|job.is_finished()) {
             let result = self.worker.take().unwrap().join().ok().flatten();
             if self.request.as_ref().is_some_and(|(old, _)| old == path) {
                 if let Some(next) = result {
-                    self.previous = self.current.replace(next).filter(|_|fade).map(|img|(img,Instant::now()));
+                    let old = self.current.replace(next);
+                    self.previous = effect.filter(|_| old.is_some() || first).map(|effect| (old, Instant::now(), effect));
                     changed = true;
                 } else { tracing::warn!(?path,"Wallpaper could not be decoded"); }
             }
@@ -166,25 +257,165 @@ impl Background {
 
     pub fn card(&self,c:&Canvas,rect:draw::Rect) {
         let [x,y,w,h]=rect.map(|n|n.round() as i32);
-        if let Some(image)=&self.current { c.image_area(image,x,y,w,h,0,1.); }
+        if let Some(image)=&self.current { c.image_area(image,x,y,w,h,1.); }
     }
 
-    pub fn draw(&self, c:&Canvas, duration:u64) -> bool {
-        let Some(image) = &self.current else { return false };
-        let mut alpha = 1.;
-        if let Some((old,start)) = &self.previous {
-            alpha = (start.elapsed().as_secs_f64()*1000./duration.max(1) as f64).min(1.);
-            if alpha < 1. { c.background(old,1.); }
-        }
-        c.background(image,alpha);
+    /// Fills a canvas of `size` pixels. `color` shows wherever the picture does not reach.
+    pub fn draw(&self, c:&Canvas, size:(f64,f64), wall:&look::Wall, color:u32, span:Option<[f64;4]>, duration:u64) -> bool {
+        if self.current.is_none() { return false; }
+        let fill = wall.fill_mode;
+        let layer = |image: Option<&Image>, zoom: f64, alpha: f64| {
+            let whole = matches!(fill, Fill::Crop | Fill::Stretch | Fill::Span);
+            let paint = |alpha| {
+                if alpha >= 1. { c.rect(0,0,size.0 as i32,size.1 as i32,0,color); }
+                let Some(image) = image else { return };
+                let [sx,sy,x,y] = fitted(fill,(image.w.into(),image.h.into()),size,span);
+                let around = |at: f64, middle: f64| middle + (at - middle) * zoom;
+                c.paint_image(image,[sx*zoom,sy*zoom,around(x,size.0/2.),around(y,size.1/2.)],if whole { Beyond::Edge } else if fill==Fill::Repeat { Beyond::Repeat } else { Beyond::Nothing },alpha);
+            };
+            // A picture that covers everything can fade by itself.
+            if whole { paint(alpha); } else { c.transition(alpha,|| paint(1.)); }
+        };
+        let current = self.current.as_ref();
+        c.scaled(0.,0.,1./c.scale,|| {
+            let Some((old,start,effect)) = &self.previous else { return layer(current,1.,1.) };
+            let part = (start.elapsed().as_secs_f64()*1000./duration.max(1) as f64).min(1.);
+            if part >= 1. { return layer(current,1.,1.); }
+            let grow = if *effect == Effect::Zoom { 0.15 } else { 0. };
+            layer(old.as_ref(),1.+grow*part,1.);
+            if matches!(effect,Effect::Fade|Effect::Zoom) { return layer(current,1.+grow*(1.-part),part); }
+            const WIDE: i32 = 320;
+            let aspect = size.0/size.1;
+            let high = ((f64::from(WIDE)/aspect).round() as i32).clamp(1,2*WIDE);
+            let mut mask: Vec<u8> = (0..WIDE*high).map(|i| {
+                let (u,v) = ((f64::from(i%WIDE)+0.5)/f64::from(WIDE),(f64::from(i/WIDE)+0.5)/f64::from(high));
+                (effect.cover(wall.edge_smoothness.clamp(0.,1.),aspect,part,u,v)*255.).round() as u8
+            }).collect();
+            c.masked(&mut mask,(WIDE,high),size,|| layer(current,1.,1.));
+        });
         true
     }
 
     pub fn animating(&mut self, duration:u64) -> bool {
-        if self.previous.as_ref().is_some_and(|(_,t)|t.elapsed()<Duration::from_millis(duration)) { return true; }
+        if self.previous.as_ref().is_some_and(|(_,t,_)|t.elapsed()<Duration::from_millis(duration)) { return true; }
         self.previous = None;
         false
     }
+}
+
+/// The background an output shows: its own once that is there, or the general one.
+pub fn shown<'a>(own: &'a std::collections::BTreeMap<String, Background>, general: &'a Background, output: &str) -> &'a Background {
+    own.get(output).filter(|b| b.current.is_some()).unwrap_or(general)
+}
+
+/// An output's place on the desktop and the desktop's size, in the output's own pixels.
+pub fn span(outputs: &OutputState, output: &WlOutput) -> Option<[f64; 4]> {
+    let areas: Vec<_> = outputs.outputs().filter_map(|o| { let i = outputs.info(&o)?; Some((o, i.logical_position?, i.logical_size?)) }).collect();
+    let (_, at, size) = areas.iter().find(|a| a.0 == *output)?;
+    let real = f64::from(room(&outputs.info(output)?).0) / f64::from(size.0.max(1));
+    let (left, top) = (areas.iter().map(|a| a.1.0).min()?, areas.iter().map(|a| a.1.1).min()?);
+    let (right, bottom) = (areas.iter().map(|a| a.1.0 + a.2.0).max()?, areas.iter().map(|a| a.1.1 + a.2.1).max()?);
+    Some([at.0 - left, at.1 - top, right - left, bottom - top].map(|n| f64::from(n) * real))
+}
+
+impl Shell {
+    pub fn walls_busy(&self) -> bool { self.background.busy() || self.own_walls.values().any(Background::busy) }
+    pub fn walls_animate(&mut self) -> bool {
+        let ms = self.settings.transition_ms;
+        self.own_walls.values_mut().fold(self.background.animating(ms), |all, b| b.animating(ms) || all)
+    }
+
+    /// Changes the pictures when their time is up, and loads those that show.
+    pub fn poll_walls(&mut self) {
+        let every = Duration::from_secs(self.settings.wall.automation.interval_seconds.max(1));
+        let ready = self.surfaces.iter().any(|s| s.kind == Kind::Background);
+        if self.settings.wall.automation.enabled && ready && self.lock.is_none() && self.turned.is_none_or(|at| at.elapsed() >= every) {
+            self.turned = Some(Instant::now());
+            let how = if self.settings.wall.automation.order == "alphabetical" { "next" } else { "random" };
+            if let Err(error) = self.turn_walls(how) { tracing::warn!(error, "wallpaper rotation"); }
+        }
+        let default = settings::asset("rougarou-default-bg.png");
+        let mut rooms: Vec<_> = self.outputs.outputs().filter_map(|o| {
+            let info = self.outputs.info(&o)?;
+            // Pictures that keep their size, or cover several screens, may not be made smaller for one.
+            let need = match self.settings.wall.fill_mode {
+                Fill::Center | Fill::Repeat => (i32::MAX, i32::MAX),
+                Fill::Span => span(&self.outputs, &o).map_or(room(&info), |s| (s[2] as i32, s[3] as i32)),
+                _ => room(&info),
+            };
+            Some((info.name.unwrap_or_default(), need))
+        }).collect();
+        let s = &self.settings;
+        let effect = if s.animations && s.transition_ms > 0 { Effect::pick(&s.wall.transition) } else { None };
+        let first = s.wall.transition_on_startup;
+        self.own_walls.retain(|name, _| s.walls.contains_key(name) && rooms.iter().any(|r| r.0 == *name));
+        let mut changed = vec![];
+        for (name, need) in &rooms {
+            if let Some(path) = s.walls.get(name) && self.own_walls.entry(name.clone()).or_default().update(path, *need, effect, first) { changed.push(name.clone()); }
+        }
+        // The general picture also shows in Control Center and Settings.
+        if rooms.iter().any(|r| !s.walls.contains_key(&r.0)) { rooms.retain(|r| !s.walls.contains_key(&r.0)); }
+        let need = rooms.iter().fold((0, 0), |a, b| (a.0.max(b.1.0), a.1.max(b.1.1)));
+        let general = self.background.update(s.wallpaper.as_deref().unwrap_or(&default), need, effect, first);
+        if general && let Some(w) = &mut self.preferences { w.wallpaper(self.background.small()); }
+        for s in self.surfaces.iter_mut().filter(|s| s.kind == Kind::Background) { s.dirty |= general || changed.contains(&output_name(&self.outputs, &s.output)); }
+    }
+
+    /// Shows the next, previous or a random picture of the folder, or of each monitor's own.
+    pub fn turn_walls(&mut self, how: &str) -> std::result::Result<(), &'static str> {
+        let names: Vec<_> = self.outputs.outputs().map(|o| output_name(&self.outputs, &o)).filter(|n| !n.is_empty()).collect();
+        let saved = (self.settings.wallpaper.clone(), self.settings.walls.clone());
+        self.settings.turn(how, &names)?;
+        // Not saved, but it outlasts a change of other settings.
+        self.rotated.get_or_insert(saved);
+        Ok(())
+    }
+}
+
+#[test]
+fn pictures_fit_screens_in_every_way() {
+    let at = |fill, span| fitted(fill, (400., 200.), (100., 100.), span);
+    assert_eq!(at(Fill::Crop, None), [0.5, 0.5, -50., 0.]);
+    assert_eq!(at(Fill::Fit, None), [0.25, 0.25, 0., 25.]);
+    assert_eq!(at(Fill::Stretch, None), [0.25, 0.5, 0., 0.]);
+    assert_eq!(at(Fill::Center, None), [1., 1., -150., -50.]);
+    // The right one of two screens gets the right half.
+    assert_eq!(at(Fill::Span, Some([100., 0., 200., 100.])), [0.5, 0.5, -100., 0.]);
+}
+
+#[test]
+fn effects_start_with_the_old_picture_and_end_with_the_new() {
+    let all = [Effect::Fade, Effect::Zoom, Effect::Wipe(0), Effect::Wipe(3), Effect::Disc([0.2, 0.7]), Effect::Stripes(9., 1.), Effect::Stripes(4., 5.), Effect::Honeycomb(0.05, [0.5, 0.5])];
+    for effect in all {
+        for smooth in [0., 0.3, 1.] {
+            let row = |part: f64| (0..100).map(|i| effect.cover(smooth, 16. / 9., part, f64::from(i % 10) / 9., f64::from(i / 10) / 9.)).collect::<Vec<_>>();
+            let near = |list: Vec<f64>, to: f64| list.iter().all(|n| (n - to).abs() < 0.02);
+            assert!(near(row(0.), 0.) && near(row(1.), 1.), "{effect:?} {smooth}");
+            let half: f64 = row(0.5).iter().sum();
+            assert!((10. ..90.).contains(&half), "{effect:?} {smooth} {half}");
+        }
+    }
+    assert!(Effect::pick(&["sparkle".into()]).is_none());
+    assert!(matches!(Effect::pick(&["sparkle".into(), "disc".into()]), Some(Effect::Disc(_))));
+}
+
+#[test]
+fn a_picture_that_does_not_fill_the_screen_leaves_the_colour() {
+    let image = Image { pixels: vec![0xffffffff; 4], w: 2, h: 2 };
+    let background = Background { current: Some(image), previous: Some((None, Instant::now() - Duration::from_millis(500), Effect::Wipe(1))), ..Default::default() };
+    let draw = |fill, duration| {
+        let mut data = vec![0; 40 * 20 * 4];
+        Canvas::paint(&mut data, 40, 20, 1, |c| { background.draw(c, (40., 20.), &look::Wall { fill_mode: fill, edge_smoothness: 0., ..Default::default() }, 0xff102030, None, duration); });
+        move |x: usize, y: usize| u32::from_ne_bytes(data[(y * 40 + x) * 4..][..4].try_into().unwrap())
+    };
+    let fit = draw(Fill::Fit, 1);
+    assert_eq!((fit(2, 10), fit(20, 10), fit(38, 10)), (0xff102030, 0xffffffff, 0xff102030));
+    let center = draw(Fill::Center, 1);
+    assert_eq!((center(20, 10), center(24, 10)), (0xffffffff, 0xff102030));
+    assert_eq!(draw(Fill::Repeat, 1)(39, 19), 0xffffffff);
+    // Halfway through a wipe from the left, over nothing but the colour.
+    let half = draw(Fill::Stretch, 1000);
+    assert_eq!((half(3, 10), half(37, 10)), (0xffffffff, 0xff102030));
 }
 
 #[test]

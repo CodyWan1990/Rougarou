@@ -1,4 +1,4 @@
-use super::{Device, Level, Shell, Value, status::Track};
+use super::{Device, Shell, Value, status::{Level, Shown, Track}};
 use std::{fs, io::Write, os::unix::net::UnixStream, path::Path, thread, time::{Duration, Instant}};
 
 type Result<T> = std::result::Result<T, String>;
@@ -237,11 +237,11 @@ impl Shell {
             if job.stale { continue; }
             self.status.devices[panel as usize] = match result {
                 Ok(Reading::Keyboard(percent)) => {
-                    if !job.probe { self.show_osd(Device::Keyboard, Level { percent, muted: false }); }
+                    if !job.probe { self.show_osd(Shown::Level(Device::Keyboard, Level { percent, muted: false })); }
                     format!("{percent}%")
                 }
                 Ok(Reading::Profile(name)) => {
-                    if !job.probe && self.osd_enabled { self.notify(panel.title().into(), name.clone()); }
+                    self.status.profile = Some(name.clone());
                     name
                 }
                 Ok(Reading::Media(name, track)) => {

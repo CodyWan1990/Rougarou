@@ -74,6 +74,10 @@ pub struct Bar {
     pub capsule_border: String,
     pub capsule_border_width: f64,
     pub hover_highlight: bool,
+    pub show_tooltip: bool,
+    /// How long a hidden bar stays after the pointer left it.
+    pub auto_hide_delay_ms: u64,
+    pub show_on_workspace_switch: bool,
     pub compositor_blur: bool,
     pub actions: Table,
     /// What gestures do where no widget is.
@@ -96,7 +100,7 @@ impl Default for Bar {
             end: names(&["media", "volume", "spacer", "wallpaper", "clipboard", "notifications", "spacer", "tray", "spacer", "session"]),
             capsule: false, capsule_fill: "surface_variant".into(), capsule_foreground: String::new(),
             color: String::new(), icon_color: String::new(), capsule_padding: 6., capsule_radius: None,
-            capsule_opacity: 1., capsule_border: String::new(), capsule_border_width: 1., hover_highlight: true,
+            capsule_opacity: 1., capsule_border: String::new(), capsule_border_width: 1., hover_highlight: true, show_tooltip: true, auto_hide_delay_ms: 0, show_on_workspace_switch: false,
             compositor_blur: true, actions: Table::new(), dead_zone: Table::new(),
         }
     }
@@ -196,6 +200,109 @@ impl Dock {
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
+pub struct ScreenCorners { pub enabled: bool, pub size: i64 }
+
+impl Default for ScreenCorners { fn default() -> Self { Self { enabled: false, size: 32 } } }
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct HotCorner { pub action: String, pub command: String }
+
+/// `[hot_corners]`
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct HotCorners { pub enabled: bool, pub delay_ms: u64, pub top_left: HotCorner, pub top_right: HotCorner, pub bottom_right: HotCorner, pub bottom_left: HotCorner }
+
+impl HotCorners {
+    /// What a corner does, clockwise from the top left: a shell command, if anything.
+    pub fn act(&self, corner: u8) -> Option<String> {
+        let c = [&self.top_left, &self.top_right, &self.bottom_right, &self.bottom_left][usize::from(corner)];
+        Some(match c.action.as_str() {
+            _ if !self.enabled => return None,
+            "launcher" => "panel-toggle launcher".into(),
+            "control_center" => "panel-toggle control-center".into(),
+            "window_switcher" => "window-switcher".into(),
+            "command" if !c.command.trim().is_empty() => format!("exec {}", c.command),
+            _ => return None,
+        })
+    }
+}
+
+/// How a wallpaper meets the shape of a screen.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fill { Center, Crop, Fit, Stretch, Repeat, Span }
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Rotation { pub enabled: bool, pub interval_seconds: u64, pub order: String, pub recursive: bool }
+
+impl Default for Rotation {
+    fn default() -> Self { Self { enabled: false, interval_seconds: 1800, order: "random".into(), recursive: false } }
+}
+
+/// `[wallpaper.monitor.*]`: what one monitor does differently.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct OwnWall { pub enabled: Option<bool>, pub fill_color: String, pub directory: String, pub directory_light: String, pub directory_dark: String }
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Picked { pub path: String }
+
+/// `[wallpaper]`; the general picture and folders are read separately.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Wall {
+    pub enabled: bool,
+    pub fill_mode: Fill,
+    pub fill_color: String,
+    pub edge_smoothness: f64,
+    pub per_monitor_directories: bool,
+    pub transition: Vec<String>,
+    pub transition_on_startup: bool,
+    pub automation: Rotation,
+    pub monitor: std::collections::BTreeMap<String, OwnWall>,
+    /// Pictures of single monitors, by connector. Not under `monitors`, where files taken over from paw2-shell may hold long forgotten ones.
+    pub outputs: std::collections::BTreeMap<String, Picked>,
+}
+
+impl Default for Wall {
+    fn default() -> Self {
+        Self {
+            enabled: true, fill_mode: Fill::Crop, fill_color: String::new(), edge_smoothness: 0.3, per_monitor_directories: false,
+            transition: ["fade", "wipe", "disc", "stripes", "zoom", "honeycomb"].map(Into::into).into(), transition_on_startup: false,
+            automation: Rotation::default(), monitor: Default::default(), outputs: Default::default(),
+        }
+    }
+}
+
+impl Wall {
+    pub fn on(&self, output: &str) -> bool { self.monitor.get(output).and_then(|m| m.enabled).unwrap_or(self.enabled) }
+}
+
+/// `[audio]`, as far as it is about the shell's own sounds.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Sounds {
+    pub enable_sounds: bool,
+    pub enable_volume_sounds: bool,
+    pub enable_notification_sounds: bool,
+    pub enable_power_sounds: bool,
+    pub enable_screenshot_sounds: bool,
+    pub sound_theme: String,
+    pub sound_volume: f64,
+}
+
+impl Default for Sounds {
+    fn default() -> Self {
+        Self { enable_sounds: true, enable_volume_sounds: true, enable_notification_sounds: true, enable_power_sounds: true, enable_screenshot_sounds: true,
+            sound_theme: "freedesktop".into(), sound_volume: 0.5 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
 pub struct Weather { pub enabled: bool, pub refresh_minutes: i64, pub unit: String }
 
 impl Default for Weather {
@@ -226,6 +333,7 @@ pub struct Shell {
     pub screenshot: super::capture::Config,
     pub session: super::session::Config,
     pub window_switcher: super::switcher::Config,
+    pub screen_corners: ScreenCorners,
 }
 
 impl Default for Shell {
@@ -236,7 +344,7 @@ impl Default for Shell {
             clipboard_confirm_clear_history: true, clipboard_image_action_command: String::new(),
             card_borders: false, time_format: "{:%H:%M}".into(), date_format: "%A, %x".into(), avatar_path: String::new(),
             show_location: true, screen_time_enabled: false, panel: Panel::default(),
-            screenshot: Default::default(), session: Default::default(), window_switcher: Default::default(),
+            screenshot: Default::default(), session: Default::default(), window_switcher: Default::default(), screen_corners: Default::default(),
         }
     }
 }
@@ -346,6 +454,13 @@ pub struct Notification {
     pub monitors: Vec<String>,
     /// 0 shows as many as fit.
     pub max_visible: usize,
+    /// Whether cards move up when one before them goes.
+    pub collapse_on_dismiss: bool,
+    pub keep_dismissed_in_history: bool,
+    /// 0 keeps them for as long as there is room.
+    pub history_retention_hours: i64,
+    pub filter: std::collections::BTreeMap<String, super::popups::Filter>,
+    pub filter_order: Vec<String>,
 }
 
 impl Default for Notification {
@@ -354,6 +469,7 @@ impl Default for Notification {
             show_app_name: true, show_actions: true, position: "top_right".into(), layer: "top".into(), scale: 1., width: 360.,
             background_opacity: 0.97, border: true, border_color: "outline".into(), border_width: 1., follow_focused_output: false,
             offset_x: 20., offset_y: 8., monitors: vec![], max_visible: 0,
+            collapse_on_dismiss: true, keep_dismissed_in_history: true, history_retention_hours: 0, filter: Default::default(), filter_order: vec![],
         }
     }
 }

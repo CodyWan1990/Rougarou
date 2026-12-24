@@ -43,6 +43,8 @@ Suggests:       NetworkManager
 Suggests:       bluez
 Recommends:     /usr/bin/pactl
 Recommends:     /usr/bin/pw-record
+Recommends:     /usr/bin/pw-play
+Recommends:     sound-theme-freedesktop
 Recommends:     /usr/bin/curl
 Suggests:       upower
 Suggests:       kitty

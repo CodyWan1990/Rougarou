@@ -424,6 +424,7 @@ impl Dispatch<Frame,()> for Shell {
                 let (w,h)=(r.size.0 as i32,r.size.1 as i32);
                 let pixels=bytes.chunks_exact(4).take((w*h) as usize).map(|p|u32::from_ne_bytes(p.try_into().unwrap())|0xff000000).collect();
                 let output=r.output.clone();
+                state.play("screen-capture");
                 let mut request=state.capture.request.take().unwrap();
                 let strokes=std::mem::take(&mut request.strokes);
                 let image=wallpaper::Image { pixels,w,h };

@@ -129,16 +129,40 @@ impl Settings {
             .or_else(|| std::env::home_dir().map(|p| p.join("Pictures")))
     }
 
-    fn wallpapers(&self) -> Vec<PathBuf> {
-        let mut paths: Vec<_> = self.wallpaper_dir().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten()
-            .filter_map(Result::ok).map(|entry| entry.path()).filter(|p| image_file(p)).collect();
+    /// The folder with a monitor's own pictures, or the general one.
+    pub fn wallpaper_dir_of(&self, output: Option<&str>) -> Option<PathBuf> {
+        let own = output.filter(|_| self.wall.per_monitor_directories).and_then(|name| self.wall.monitor.get(name)).and_then(|m| {
+            [if self.light { &m.directory_light } else { &m.directory_dark }, &m.directory].into_iter().find(|d| !d.is_empty())
+        });
+        own.map(|d| settings::expand(d)).or_else(|| self.wallpaper_dir())
+    }
+
+    fn wallpapers(&self, output: Option<&str>) -> Vec<PathBuf> {
+        let mut paths = self.wallpaper_dir_of(output).map(|d| super::wallpapers::pictures(&d, self.wall.automation.recursive)).unwrap_or_default();
         paths.sort();
         paths
     }
 
+    /// Moves on to the `next`, `previous` or a `random` picture, for each of these outputs if they have folders of their own.
+    pub fn turn(&mut self, how: &str, outputs: &[String]) -> Result<(), &'static str> {
+        let pick = |s: &Self, output: Option<&str>, now: Option<&PathBuf>| {
+            let paths = s.wallpapers(output);
+            adjacent(paths.iter().position(|p| Some(p) == now), paths.len(), how).map(|i| paths[i].clone())
+        };
+        if self.wall.per_monitor_directories {
+            let next: Vec<_> = outputs.iter().filter_map(|name| Some((name.clone(), pick(self, Some(name), self.walls.get(name).or(self.wallpaper.as_ref()))?))).collect();
+            if next.is_empty() { return Err("no wallpapers in these directories"); }
+            self.walls.extend(next);
+        } else {
+            self.wallpaper = Some(pick(self, None, self.wallpaper.as_ref()).ok_or("no wallpapers in this directory")?);
+            self.walls.clear();
+        }
+        Ok(())
+    }
+
     pub fn browse(&self, panel: &str) -> Vec<Choice> {
         if panel == "wallpapers" {
-            return self.wallpapers().into_iter().filter_map(|path| {
+            return self.wallpapers(None).into_iter().filter_map(|path| {
                 Some(Choice { label: path.file_name()?.to_str()?.into(), command: format!("wallpaper-set {}", path.to_str()?), swatches: None })
             }).collect();
         }
@@ -201,10 +225,7 @@ impl Settings {
                 self.wallpaper = Some(path);
             }
             "wallpaper-next" | "wallpaper-previous" | "wallpaper-random" => {
-                let paths = self.wallpapers();
-                let index = paths.iter().position(|p| Some(p) == self.wallpaper.as_ref());
-                let i = adjacent(index, paths.len(), cmd.trim_start_matches("wallpaper-")).ok_or("no wallpapers in this directory")?;
-                self.wallpaper = Some(paths[i].clone());
+                self.turn(cmd.trim_start_matches("wallpaper-"), &[])?;
             }
             _ => return Err("unsupported appearance command"),
         }
@@ -252,6 +273,26 @@ fn saved_theme_lookup_and_atomic_apply() {
     assert_eq!(adjacent(Some(0), 3, "previous"), Some(2));
     assert_eq!(adjacent(Some(2), 3, "next"), Some(0));
     assert_ne!(adjacent(Some(1), 3, "random"), Some(1));
+}
+
+#[test]
+fn monitors_with_folders_of_their_own_turn_on_their_own() {
+    let dir = crate::dirs::Tree::new("own walls");
+    let bundled = settings::asset("rougarou-default-bg.png");
+    for name in ["all/1.png", "all/deep/2.png", "own/3.png", "own/4.png"] {
+        fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&bundled, dir.join(name)).unwrap();
+    }
+    let mut s = Settings::read(&format!("[wallpaper]\ndirectory='{0}/all'\nautomation.recursive=true\nmonitor.B.directory='{0}/own'", dir.display()));
+    let names = ["A".to_owned(), "B".to_owned()];
+    s.turn("next", &names).unwrap();
+    s.turn("next", &names).unwrap();
+    assert_eq!((s.wallpaper.clone(), s.walls.len()), (Some(dir.join("all/deep/2.png")), 0));
+    s.wall.per_monitor_directories = true;
+    s.turn("next", &names).unwrap();
+    assert_eq!((&s.walls["A"], &s.walls["B"]), (&dir.join("all/1.png"), &dir.join("own/3.png")));
+    s.turn("next", &names).unwrap();
+    assert_eq!((&s.walls["A"], &s.walls["B"]), (&dir.join("all/deep/2.png"), &dir.join("own/4.png")));
 }
 
 #[test]

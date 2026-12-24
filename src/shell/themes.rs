@@ -157,6 +157,7 @@ impl Shell {
 
     /// Saves and applies a change of theme or wallpaper.
     pub fn apply_look(&mut self, cmd: &str) {
+        if !cmd.starts_with("color-scheme-") { self.rotated = None; }
         match self.settings.persist_action(cmd) {
             Ok(_) => {
                 let reply = self.message("config-reload");

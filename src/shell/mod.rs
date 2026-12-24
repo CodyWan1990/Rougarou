@@ -1,4 +1,5 @@
 mod appearance;
+mod events;
 mod apps;
 mod feed;
 mod pages;
@@ -46,7 +47,7 @@ mod services;
 mod radio;
 use radio::{Radio, Request};
 mod status;
-use status::{Device, Level, Status};
+use status::{Device, Level, Shown, Status};
 mod ui;
 mod wayland;
 
@@ -98,7 +99,9 @@ pub fn cli(args:Vec<OsString>)->Result<()>{
 }
 
 #[derive(Clone,Copy,PartialEq,Debug)]
-enum Kind{Background,Bar,Dock,Panel,Toast,Osd,Fade}
+enum Kind{Background,Bar,Dock,Panel,Toast,Osd,Fade,
+    /// A rounded screen corner and one that reacts to the pointer, clockwise from the top left.
+    Corner(u8),Hot(u8)}
 struct Surface{
     // First, so its protocol objects go before the surface they belong to.
     extra: wayland::Extra,
@@ -106,6 +109,8 @@ struct Surface{
     entered: Option<Instant>,
     scroll: f64,
     hovered: bool,
+    /// When the pointer left it.
+    left: Option<Instant>,
     hidden: bool,
     /// Bars, docks and panels that draw their own body.
     place: Option<(bar::Place, settings::AutoHide, Layer)>,
@@ -123,9 +128,23 @@ struct Shell{
     capture: capture::Capture,
     revision: Option<Vec<(std::path::PathBuf, std::time::SystemTime)>>,
     background: wallpaper::Background,
+    /// Of the monitors that show a picture of their own.
+    own_walls: std::collections::BTreeMap<String, wallpaper::Background>,
+    /// When the pictures last changed, and what was saved before they did so by themselves.
+    turned: Option<Instant>,
+    rotated: Option<(Option<std::path::PathBuf>, std::collections::BTreeMap<String, std::path::PathBuf>)>,
+    moment: Option<events::Moment>,
+    /// A track that may just be passing by.
+    upcoming: Option<(String, Instant)>,
+    chimed: Option<Instant>,
+    /// Outputs whose workspace just changed.
+    peeks: Vec<(String, Instant)>,
+    /// The corner the pointer rests in.
+    corner: Option<(u8, WlOutput, Instant)>,
     /// Listen while a bar shows the volume or the player.
     sound: Option<listen::Listener>,
     players: Option<listen::Listener>,
+    machine: Option<listen::Listener>,
     notifications: Option<notifications::Service>,
     clipboard: selection::Clipboard,
     history: history::History,
@@ -195,8 +214,8 @@ fn run()->Result<()>{
         revision,
         capture: capture::Capture::new(&globals,&qh),
         pictures: Default::default(), gallery: Default::default(), walls: Default::default(),
-        background: wallpaper::Background::default(),
-        sound: None, players: None,
+        background: wallpaper::Background::default(), own_walls: Default::default(), turned: None, rotated: None, moment: None, upcoming: None, chimed: None, peeks: vec![], corner: None,
+        sound: None, players: None, machine: None,
         notifications: notifications::Service::start(settings.daemon),
         clipboard: selection::Clipboard::new(&globals,&qh),
         history: history::History::new(&globals,&qh),
@@ -224,7 +243,6 @@ fn run()->Result<()>{
         control,snapshot:Value::Null,settings,apps:App::all(),panel:None,query:String::new(),
         selected:0,clock:String::new(),menu:None,toasts:vec![],status,logout:false,osd_enabled:true,jobs:vec![],radios:vec![],devices:vec![],
     };
-    let default_wallpaper = settings::asset("rougarou-default-bg.png");
     let mut event_loop=EventLoop::try_new()?;
     WaylandSource::new(conn,queue).insert(event_loop.handle())?;
     let (ping, pinged) = make_ping()?;
@@ -236,12 +254,14 @@ fn run()->Result<()>{
     }
     // The last shell died while the session was locked.
     if std::env::var_os(crate::LOCKED).is_some() { state.begin_lock()?; }
+    state.hook("started", &[]);
     loop{
         let wait = state.patience();
         event_loop.dispatch(wait,&mut state)?;
         if state.logout { return Ok(()); }
         if let Some(snapshot)=state.control.snapshot()?{
             state.status.visit(&state.snapshot, &snapshot);
+            for name in changed_workspaces(&state.snapshot, &snapshot) { state.peeks.push((name, Instant::now())); }
             state.snapshot=snapshot;
             state.update_bars();
             state.switcher_update();
@@ -266,6 +286,8 @@ fn run()->Result<()>{
         let clock=ui::clock();
         if clock!=state.clock{
             state.clock=clock;
+            let hours = state.settings.notification.history_retention_hours;
+            if hours > 0 { state.status.history.retain(|n| n.id.is_some() || style::now() - n.at < hours.saturating_mul(3600)); }
             state.update_light();
             for s in &mut state.surfaces {
                 if s.kind == Kind::Panel && state.panel.as_deref().and_then(center::tab).is_some() { s.dirty = true; }
@@ -282,6 +304,8 @@ fn run()->Result<()>{
         state.poll_clipboard();
         state.poll_clip();
         state.poll_hover();
+        state.poll_corner();
+        state.poll_bars();
         state.poll_preferences();
         state.poll_center();
         state.poll_session();
@@ -303,12 +327,10 @@ fn run()->Result<()>{
             let focused = state.snapshot["windows"].as_array().and_then(|w| w.iter().find(|w| w["focused"] == true)).and_then(|w| w["app_id"].as_str()).unwrap_or_default();
             state.center.screen.update(state.settings.shell.screen_time_enabled, focused);
             state.status.levels[Device::Brightness as usize] = services::backlight();
-            if bar::shows(&state.settings,&["network","bluetooth"]) { state.refresh_radios(); }
             if let Some(panel) = state.panel.clone().filter(|p| center::tab(p).is_some()) { state.probe_center(&panel); }
             if let Some(panel) = state.panel.as_deref().and_then(devices::Panel::for_panel) {
                 state.request_device(panel, "", None);
             }
-            if bar::shows(&state.settings, &["power_profile"]) { state.request_device(devices::Panel::Power, "", None); }
             state.refresh_status();
         }
         state.update_radios();
@@ -324,12 +346,8 @@ fn run()->Result<()>{
             }
         }
         crate::reap_children();
-        let path = state.settings.wallpaper.as_deref().unwrap_or(&default_wallpaper);
-        let room = state.outputs.outputs().filter_map(|o| state.outputs.info(&o)).map(|info| wallpaper::room(&info)).fold((0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)));
-        if state.background.update(path,room,state.settings.animations && state.settings.transition_ms > 0) {
-            for s in &mut state.surfaces { if s.kind == Kind::Background { s.dirty = true; } }
-            if let Some(w) = &mut state.preferences { w.wallpaper(state.background.small()); }
-        }
+        state.poll_walls();
+        state.poll_events();
         state.paint()?;
         state.paint_popups()?;
         state.paint_lock()?;
@@ -341,6 +359,13 @@ fn run()->Result<()>{
 
 /// An output's connector, such as `DP-1`.
 fn output_name(outputs: &OutputState, output: &WlOutput) -> String { outputs.info(output).and_then(|i| i.name).unwrap_or_default() }
+
+/// The outputs that show another workspace than before.
+fn changed_workspaces(old: &Value, new: &Value) -> Vec<String> {
+    let list = |v: &Value| v["outputs"].as_array().cloned().unwrap_or_default();
+    let before = list(old);
+    list(new).iter().filter(|o| before.iter().any(|b| b["name"] == o["name"] && b["active"] != o["active"])).filter_map(|o| o["name"].as_str().map(Into::into)).collect()
+}
 
 /// Whether a text cursor that appeared at `since` shows right now.
 fn caret(since: Instant) -> bool { (since.elapsed().as_millis() / 530).is_multiple_of(2) }
@@ -356,7 +381,8 @@ impl Shell{
         let busy = self.panel.is_some() || self.preferences.is_some() || !self.toasts.is_empty() || self.status.osd.is_some()
             || !self.jobs.is_empty() || !self.radios.is_empty() || !self.devices.is_empty()
             || self.lock.as_ref().is_some_and(lock::Lock::busy) || self.hover.as_ref().is_some_and(popup::Hover::waiting)
-            || self.background.busy() || self.history.busy() || self.center.feed.working() || self.thumbs.busy() || self.capture.busy() || self.idle.fading();
+            || self.corner.is_some() || !self.peeks.is_empty() || self.surfaces.iter().any(|s| s.left.is_some())
+            || self.walls_busy() || self.history.busy() || self.center.feed.working() || self.thumbs.busy() || self.capture.busy() || self.idle.fading();
         if busy { return Duration::from_millis(60); }
         // On the full second, for clocks.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
@@ -369,9 +395,17 @@ impl Shell{
             let sound = self.sound.get_or_insert_with(listen::Listener::sound);
             if !self.jobs.iter().any(services::Job::reading) && sound.due(clock) { services::Job::refresh(&mut self.jobs); }
         }
-        if bar::shows(&self.settings, &["media"]) || self.lock.is_some() {
+        let announced = self.settings.osd.enabled && self.settings.osd_texts[events::KINDS.iter().position(|k| *k == "media").unwrap()];
+        if announced || bar::shows(&self.settings, &["media"]) || self.lock.is_some() {
             let players = self.players.get_or_insert_with(listen::Listener::players);
             if !self.devices.iter().any(|job| job.panel == devices::Panel::Media) && players.due(clock) { self.request_device(devices::Panel::Media, "", None); }
+        }
+        // Without word from them these are asked only for the bar.
+        let clock = clock && bar::shows(&self.settings, &["network", "bluetooth", "power_profile"]);
+        let machine = self.machine.get_or_insert_with(listen::Listener::devices);
+        if self.radios.is_empty() && !self.devices.iter().any(|job| job.panel == devices::Panel::Power) && machine.due(clock) {
+            self.refresh_radios();
+            self.request_device(devices::Panel::Power, "", None);
         }
     }
 
@@ -424,6 +458,12 @@ impl Shell{
             Kind::Panel if matches!(self.panel.as_deref(), Some("capture" | "windows")) => (Layer::Overlay,Anchor::all(),0,0,-1),
             Kind::Panel=>(Layer::Overlay,Anchor::empty(),480,408,0),
             Kind::Fade => (Layer::Overlay,Anchor::all(),0,0,-1),
+            Kind::Corner(i) | Kind::Hot(i) => {
+                let anchor = [Anchor::TOP|Anchor::LEFT,Anchor::TOP|Anchor::RIGHT,Anchor::BOTTOM|Anchor::RIGHT,Anchor::BOTTOM|Anchor::LEFT][usize::from(i)];
+                let side = if kind == Kind::Hot(i) { 2 } else { self.settings.shell.screen_corners.size.clamp(1,100) as u32 };
+                // As high as the bar, which would take the pointer from it otherwise.
+                (if kind == Kind::Hot(i) && self.settings.bar_overlay { Layer::Overlay } else { Layer::Top },anchor,side,side,-1)
+            }
             Kind::Osd | Kind::Toast => { let (level, anchor, size, _) = self.popup_place(kind); (level, anchor, size.0, size.1, 0) }
         };
         let surface=self.compositor.create_surface(&self.qh);
@@ -436,8 +476,10 @@ impl Shell{
             Kind::Toast => "rougarou-notification".into(),
             Kind::Osd => "rougarou-osd".into(),
             Kind::Fade => "rougarou-idle".into(),
+            Kind::Corner(_) => "rougarou-corner".into(),
+            Kind::Hot(_) => "rougarou-hot-corner".into(),
         };
-        let extra = self.extras.attach(&surface, placed.is_some() || !matches!(kind, Kind::Panel | Kind::Background | Kind::Fade), &self.qh);
+        let extra = self.extras.attach(&surface, placed.is_some() || !matches!(kind, Kind::Panel | Kind::Background | Kind::Fade | Kind::Corner(_) | Kind::Hot(_)), &self.qh);
         let layer=self.layers.create_layer_surface(&self.qh,surface,level,Some(namespace),Some(&output));
         layer.set_anchor(anchor);
         layer.set_size(w,h);
@@ -446,7 +488,7 @@ impl Shell{
         if let Some((place, _)) = &placed { let [top, right, bottom, left] = place.margin; layer.set_margin(top, right, bottom, left); }
         if kind==Kind::Panel{layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive)}
         layer.commit();
-        self.surfaces.push(Surface{extra,layer,output,kind,size:(0,0),scale:1.,dirty:false,entered:None,hovered:false,hidden:false,
+        self.surfaces.push(Surface{extra,layer,output,kind,size:(0,0),scale:1.,dirty:false,entered:None,hovered:false,left:None,hidden:false,
             place:placed.map(|(place, _)| (place, settings::AutoHide::Off, level)),region:None,shown:None,motion:Default::default(),pointer:None,scroll:0.,hits:vec![]});
     }
     fn desktop(&mut self,output:WlOutput){
@@ -455,7 +497,34 @@ impl Shell{
         }
         let name = output_name(&self.outputs, &output);
         if self.settings.bar && self.settings.bars.get(&name).enabled { self.add(output.clone(),Kind::Bar); }
-        if self.settings.dock && self.settings.docks.get(&name).enabled { self.add(output,Kind::Dock); }
+        if self.settings.dock && self.settings.docks.get(&name).enabled { self.add(output.clone(),Kind::Dock); }
+        self.corners(&output);
+        self.update_bars();
+    }
+    /// Puts an output's corners above its bar and dock.
+    fn corners(&mut self, output: &WlOutput) {
+        self.surfaces.retain(|s| s.output != *output || !matches!(s.kind, Kind::Corner(_) | Kind::Hot(_)));
+        for i in 0..4 {
+            if self.settings.shell.screen_corners.enabled { self.add(output.clone(), Kind::Corner(i)); }
+            if self.settings.hot_corners.act(i).is_some() { self.add(output.clone(), Kind::Hot(i)); }
+        }
+    }
+    /// Does what the corner is for once the pointer has rested there.
+    fn poll_corner(&mut self) {
+        let delay = Duration::from_millis(self.settings.hot_corners.delay_ms);
+        let Some((corner, output, _)) = self.corner.take_if(|c| c.2.elapsed() >= delay) else { return };
+        if let Some(line) = self.settings.hot_corners.act(corner) { self.command(&line, Some(output)); }
+    }
+    /// Hides bars whose time is up.
+    fn poll_bars(&mut self) {
+        const PEEK: Duration = Duration::from_millis(530);
+        if self.peeks.is_empty() && self.surfaces.iter().all(|s| s.left.is_none()) { return; }
+        self.peeks.retain(|(_, at)| at.elapsed() < PEEK);
+        for i in 0..self.surfaces.len() {
+            let s = &self.surfaces[i];
+            let delay = Duration::from_millis(self.settings.bars.get(&output_name(&self.outputs, &s.output)).auto_hide_delay_ms);
+            if s.kind != Kind::Bar || self.settings.bar_hide != settings::AutoHide::On || s.left.is_some_and(|at| at.elapsed() >= delay) { self.surfaces[i].left = None; }
+        }
         self.update_bars();
     }
     fn focused(&self)->Option<WlOutput>{
@@ -477,8 +546,9 @@ impl Shell{
             let name = output_name(&self.outputs, &s.output);
             let occupied = self.snapshot["outputs"].as_array().and_then(|outputs| outputs.iter().find(|o| o["name"] == name))
                 .and_then(|o| o["occupied"].get(o["active"].as_u64()? as usize)).is_some_and(|v| v == true);
+            let peek = s.kind == Kind::Bar && self.settings.bars.get(&name).show_on_workspace_switch && self.peeks.iter().any(|p| p.0 == name);
             let s = &mut self.surfaces[i];
-            let hidden = hide.hidden(s.hovered, occupied);
+            let hidden = hide.hidden(s.hovered || s.left.is_some() || peek, occupied);
             if s.hidden != hidden { s.hidden = hidden; s.dirty = true; }
             if s.place == Some(next) { continue; }
             s.place = Some(next);
@@ -548,7 +618,7 @@ impl Shell{
     }
 
     fn paint(&mut self)->Result<()>{
-        let fade = self.background.animating(self.settings.transition_ms);
+        let fade = self.walls_animate();
         for i in 0..self.surfaces.len(){
             let s=&self.surfaces[i];
             if !s.dirty || s.size.0==0 || s.size.1==0{continue}
@@ -640,13 +710,18 @@ impl Shell{
                 }
                 if s.kind == Kind::Panel && let Some(p) = &self.capture.preview { p.draw(c); return; }
                 if s.kind == Kind::Toast { popup = Some(popups::draw_toasts(&self.settings, &self.toasts, &self.apps, c, s, &mut motion, &mut hits)); return; }
-                if s.kind == Kind::Osd { popup = Some(popups::draw_osd(&self.settings, self.status.osd, c, s, opacity)); return; }
+                if s.kind == Kind::Osd { popup = Some(popups::draw_osd(&self.settings, &self.status.osd, c, s, opacity)); return; }
                 if switcher {
                     let v = &mut view::View { c, settings: &self.settings, pointer: s.pointer, hits: &mut hits };
                     return self.switcher.draw(v, (f64::from(s.size.0), f64::from(s.size.1)), opacity, &self.apps, &self.thumbs.done);
                 }
+                if let Kind::Corner(i) = s.kind { return c.corner(i, s.size.0.into()); }
                 if s.kind == Kind::Background {
-                    if !self.background.draw(c,self.settings.transition_ms) {
+                    // Off leaves the screen to another program's wallpaper.
+                    if !self.settings.wall.on(&name) { return; }
+                    let wall = &self.settings.wall;
+                    let color = wall.monitor.get(&name).and_then(|m| self.settings.spec(&m.fill_color)).or_else(|| self.settings.spec(&wall.fill_color)).unwrap_or(0xff000000);
+                    if !wallpaper::shown(&self.own_walls, &self.background, &name).draw(c, (w.into(), h.into()), wall, color, wallpaper::span(&self.outputs, &s.output), self.settings.transition_ms) {
                         c.rect(0,0,c.w,c.h,0,0xff1c243c);
                     }
                     return;
@@ -671,8 +746,9 @@ impl Shell{
                     continue;
                 }
             }
-            if popping || (opacity < 1. && s.kind != Kind::Toast) || motion.moving || (framed && self.session.armed.is_some()) || (switcher && self.switcher.moving()) || (s.kind == Kind::Background && fade) { surface.frame(&self.qh,surface.clone()); }
+            if popping || (opacity < 1. && s.kind != Kind::Toast) || motion.moving || (framed && self.session.armed.is_some()) || (switcher && self.switcher.moving()) || (s.kind == Kind::Background && wallpaper::shown(&self.own_walls, &self.background, &name).changing()) { surface.frame(&self.qh,surface.clone()); }
             if let Some((cards, _)) = &popup { self.popup_regions(i, cards); }
+            if matches!(s.kind, Kind::Corner(_)) { surface.set_input_region(Region::new(&self.compositor).ok().as_ref().map(Region::wl_region)); }
             s.extra.present(surface, s.size, scale, &buffer)?;
             self.surfaces[i].shown=shown;
             self.surfaces[i].dirty=false;
@@ -749,7 +825,12 @@ impl Shell{
                     if !show && old == level { continue; }
                     if show {
                         if let Some(level) = level {
-                            self.show_osd(device, level);
+                            self.show_osd(Shown::Level(device, level));
+                            // Holding a key down should not pile them up.
+                            if matches!(device, Device::Speakers | Device::Microphone) && self.chimed.is_none_or(|at| at.elapsed() >= Duration::from_millis(100)) {
+                                self.chimed = Some(Instant::now());
+                                self.play("audio-volume-change");
+                            }
                         } else {
                             self.notify(device.label().into(), "Could not read the current level".into());
                         }
@@ -795,16 +876,7 @@ impl Shell{
             let result = job.finish();
             self.status.radios[radio as usize] = result.ok();
             self.status.switching[radio as usize] = false;
-            if request != Request::Status {
-                let message = match result {
-                    Ok(true) => "On",
-                    Ok(false) => "Off",
-                    Err(error) => error,
-                };
-                if result.is_err() || self.osd_enabled {
-                    self.notify(radio.name().into(), message.into());
-                }
-            }
+            if request != Request::Status && let Err(error) = result { self.notify(radio.name().into(), error.into()); }
             self.refresh_status();
         }
     }
@@ -900,6 +972,7 @@ impl Shell{
                 self.revision = settings::revision().ok();
                 for listener in [&self.sound, &self.players].into_iter().flatten() { listener.refresh(); }
                 let old_daemon = self.settings.daemon;
+                let shown = (self.settings.wallpaper.clone(), self.settings.walls.clone());
                 self.settings=match Settings::load(None){Ok(s)=>s,Err(e)=>return format!("error: {e}")};
                 if self.panel.as_deref()==Some("launcher") {
                     self.status.launcher.configure(&self.settings,&self.apps);
@@ -908,12 +981,20 @@ impl Shell{
                 if old_daemon != self.settings.daemon {
                     self.notifications = notifications::Service::start(self.settings.daemon);
                 }
-                if self.status.osd.is_some_and(|(device, _, _)| !self.settings.osd_kinds[device as usize]) {
-                    self.hide_osd();
+                match self.rotated.take() {
+                    // The pictures moved on by themselves, and nobody chose another since.
+                    Some(saved) if saved == (self.settings.wallpaper.clone(), self.settings.walls.clone()) => {
+                        (self.settings.wallpaper, self.settings.walls) = shown;
+                        self.rotated = Some(saved);
+                    }
+                    _ => (),
                 }
+                self.hide_osd();
                 self.status.sample(self.settings.monitor, self.panel.as_deref() == Some("system"));
                 self.close_popups(0);
                 self.surfaces.retain(|s| !matches!(s.kind, Kind::Bar | Kind::Dock));
+                self.corner = None;
+                for s in self.surfaces.iter_mut().filter(|s| s.kind == Kind::Background) { s.dirty = true; }
                 for o in self.outputs.outputs().collect::<Vec<_>>(){self.desktop(o)}
                 self.update_light();
                 self.redraw();
@@ -923,7 +1004,7 @@ impl Shell{
                 *show=if cmd.ends_with("toggle"){!*show}else{cmd.ends_with("show")};
                 if *show{
                     for o in self.outputs.outputs().collect::<Vec<_>>(){
-                        if !self.surfaces.iter().any(|s|s.output==o && s.kind==kind){self.add(o,kind)}
+                        if !self.surfaces.iter().any(|s|s.output==o && s.kind==kind){self.add(o.clone(),kind);self.corners(&o)}
                     }
                     self.update_bars();
                 }else{self.close_popups(0);self.surfaces.retain(|s|s.kind!=kind)}
@@ -943,7 +1024,7 @@ impl Shell{
                 let Some((device, level)) = services::display_level(name, value) else {
                     return "error: expected a volume or brightness level".into();
                 };
-                self.show_osd(device, level);
+                self.show_osd(Shown::Level(device, level));
             }
             ["notification-show",_,..]=>{
                 let raw=line.trim_start().strip_prefix("notification-show").unwrap().trim_start();
@@ -973,13 +1054,13 @@ impl Shell{
             ["theme-list"] => return self.settings.themes.list(),
             ["color-scheme-set", "builtin", _, ..] | ["wallpaper-set" | "theme-apply", _, ..]
             | ["wallpaper-default" | "theme-next" | "theme-previous" | "theme-wallpaper-next" | "theme-wallpaper-previous"
-                | "theme-wallpaper-random" | "wallpaper-next" | "wallpaper-previous" | "wallpaper-random"] => {
+                | "theme-wallpaper-random"] => {
                 let old = self.settings.wallpaper.clone();
                 if let Err(e) = self.settings.appearance(line) { return format!("error: {e}"); }
-                if old != self.settings.wallpaper {
-                    for s in &mut self.surfaces { if s.kind == Kind::Background { s.dirty = true; } }
-                }
+                // Chosen for every monitor.
+                if old != self.settings.wallpaper { self.settings.walls.clear(); }
             }
+            ["wallpaper-next" | "wallpaper-previous" | "wallpaper-random"] => if let Err(e) = self.turn_walls(words[0].trim_start_matches("wallpaper-")) { return format!("error: {e}"); },
             ["theme-mode-get"]=>return if self.settings.auto_mode {"auto"}else if self.settings.light{"light"}else{"dark"}.into(),
             ["theme-mode-set",mode @ ("dark"|"light"|"auto")]=>{
                 self.settings.auto_mode = *mode == "auto";
@@ -1009,7 +1090,9 @@ impl Shell{
                     self.control.action(json!({"cmd":"focus-window","id":list[index]["id"]}));
                 }
             }
-            ["wallpaper-get"] => return self.settings.wallpaper.clone()
+            ["wallpaper-get", output @ ..] if output.len() < 2 => return output.first().map(|name| (*name).to_owned())
+                .or_else(|| self.focused().map(|o| output_name(&self.outputs, &o)))
+                .and_then(|name| self.settings.walls.get(&name).cloned()).or_else(|| self.settings.wallpaper.clone())
                 .unwrap_or_else(||settings::asset("rougarou-default-bg.png")).display().to_string(),
             ["notification-invoke-latest"] => if !self.latest_notice().is_some_and(|key| self.invoke_notice(key, None)) { return "error: no default notification action".into(); },
             ["notification-clear-active"]=>self.dismiss(),
@@ -1030,8 +1113,22 @@ impl Shell{
         if let Some(w) = &mut self.preferences {
             w.changed(words.first().copied().unwrap_or(""));
         }
-        if self.status.dnd{self.dismiss()}
+        if self.status.dnd{self.silence()}
         self.redraw();
         "ok\n".into()
     }
+}
+
+#[test]
+fn a_bar_peeks_only_where_the_workspace_changed() {
+    let state = |a: i32, b: i32| json!({"outputs": [{"name": "DP-1", "active": a}, {"name": "DP-2", "active": b}]});
+    assert_eq!(changed_workspaces(&state(1, 2), &state(1, 3)), ["DP-2"]);
+    assert!(changed_workspaces(&Value::Null, &state(1, 2)).is_empty(), "a monitor that just appeared did not change");
+}
+
+#[test]
+fn corners_do_what_they_are_set_to() {
+    let read = |on: bool| Settings::read(&format!("[hot_corners]\nenabled={on}\n[hot_corners.top_left]\naction='launcher'\n[hot_corners.bottom_right]\naction='command'\ncommand='foot -e top'\n[hot_corners.bottom_left]\naction='command'\n")).hot_corners;
+    assert_eq!([0, 1, 2, 3].map(|i| read(true).act(i)), [Some("panel-toggle launcher".into()), None, Some("exec foot -e top".into()), None]);
+    assert_eq!(read(false).act(0), None);
 }

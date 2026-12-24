@@ -25,6 +25,14 @@ pub struct Level {
     pub muted: bool,
 }
 
+/// What the popup in the middle of a screen's edge says.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shown {
+    Level(Device, Level),
+    /// `kind` counts in `events::KINDS`.
+    Text { kind: usize, glyph: &'static str, text: String, lit: bool },
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Track {
     pub playing: bool,
@@ -150,7 +158,11 @@ pub struct Status {
     pub battery: Option<u64>,
     pub uptime: Option<u64>,
     pub levels: [Option<Level>; 3],
-    pub osd: Option<(Device, Level, Instant)>,
+    pub osd: Option<(Shown, Instant)>,
+    /// The active power profile, once it is known.
+    pub profile: Option<String>,
+    /// What the kernel says the battery does.
+    pub charge: String,
     pub caffeine: bool,
     pub dnd: bool,
     pub radios: [Option<bool>; 2],
@@ -207,14 +219,16 @@ fn traffic(text: &str) -> (u64, u64) {
     }).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
 }
 
-pub fn battery() -> Option<u64> {
+/// Percent, and what it is doing.
+pub fn battery() -> Option<(u64, String)> {
     fs::read_dir("/sys/class/power_supply").ok()?.flatten().find_map(|entry| {
         let path = entry.path();
         let read = |name: &str| fs::read_to_string(path.join(name)).ok();
         if read("type")?.trim() != "Battery" || read("scope").is_some_and(|s| s.trim() == "Device") {
             return None;
         }
-        read("capacity")?.trim().parse().ok().filter(|n| *n <= 100)
+        let percent = read("capacity")?.trim().parse().ok().filter(|n| *n <= 100)?;
+        Some((percent, read("status").unwrap_or_default().trim().into()))
     })
 }
 
@@ -305,7 +319,9 @@ impl Status {
             self.uptime = None;
             self.samples.clear();
         }
-        self.battery = battery();
+        let battery = battery();
+        self.battery = battery.as_ref().map(|b| b.0);
+        self.charge = battery.map(|b| b.1).unwrap_or_default();
     }
 
 }

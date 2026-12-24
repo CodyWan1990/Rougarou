@@ -44,7 +44,14 @@ impl Page {
         v.c.gradient(rect, [round; 4], true, &[(0., style::alpha(role("primary"), 0.55)), (1., style::alpha(role("tertiary"), 0.2))]);
         if let Some(image) = &self.wallpaper && self.store.on("wallpaper.enabled") {
             let [x, y, w, h] = [rect[0].floor(), rect[1].floor(), rect[2].ceil() + 1., rect[3].ceil() + 1.].map(|n| n as i32);
-            v.c.clip(rect, [round; 4], || v.c.image_area(image, x, y, w, h, 0, 1.));
+            use super::super::{look::Fill, wallpaper::fitted};
+            // This small picture says nothing about the size the others keep.
+            let fill = if matches!(v.settings.wall.fill_mode, Fill::Fit | Fill::Stretch) { v.settings.wall.fill_mode } else { Fill::Crop };
+            v.c.clip(rect, [round; 4], || {
+                if fill == Fill::Fit { v.c.rect(x, y, w, h, 0, v.settings.spec(&v.settings.wall.fill_color).unwrap_or(0xff000000)); }
+                let [sx, sy, dx, dy] = fitted(fill, (image.w.into(), image.h.into()), (w.into(), h.into()), None);
+                v.c.paint_image(image, [sx, sy, dx + f64::from(x), dy + f64::from(y)], if fill == Fill::Fit { super::super::draw::Beyond::Nothing } else { super::super::draw::Beyond::Edge }, 1.);
+            });
         }
     }
 

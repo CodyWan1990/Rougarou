@@ -45,6 +45,10 @@ unsafe extern "C" {
     fn cairo_pattern_create_linear(x0: f64, y0: f64, x1: f64, y1: f64) -> Ptr;
     fn cairo_pattern_add_color_stop_rgba(p: Ptr, at: f64, r: f64, g: f64, b: f64, a: f64);
     fn cairo_pattern_destroy(p: Ptr);
+    fn cairo_pattern_create_for_surface(s: Ptr) -> Ptr;
+    fn cairo_pattern_set_extend(p: Ptr, mode: i32);
+    fn cairo_get_source(c: Ptr) -> Ptr;
+    fn cairo_mask(c: Ptr, p: Ptr);
     fn cairo_set_source(c: Ptr, p: Ptr);
     fn cairo_surface_mark_dirty(s: Ptr);
     fn cairo_set_fill_rule(c: Ptr, rule: i32);
@@ -275,6 +279,10 @@ pub fn with_image<R>(path: &Path, draw: impl FnOnce(&Icon) -> R) -> Option<R> {
         cache.iter().find(|(p, ..)| p == path)?.2.as_ref().map(draw)
     })
 }
+
+/// What is painted outside a picture. An enlarged one needs its edge continued to be solid up to the end.
+#[derive(Clone, Copy)]
+pub enum Beyond { Nothing = 0, Repeat = 1, Edge = 3 }
 
 pub struct Canvas {
     ctx:Ptr,
@@ -779,24 +787,65 @@ impl Canvas {
         }
     }
 
-    pub fn background(&self, image:&super::wallpaper::Image, alpha:f64) {
-        self.image_area(image,0,0,self.w,self.h,0,alpha);
+    /// The black a rounded screen corner leaves, clockwise from the top left.
+    pub fn corner(&self, corner: u8, size: f64) {
+        let (right, low) = (matches!(corner, 1 | 2), matches!(corner, 2 | 3));
+        let at = |x: f64, y: f64| (if right { x } else { size - x }, if low { y } else { size - y });
+        self.color(0xff000000);
+        unsafe {
+            cairo_new_path(self.ctx);
+            let (x, y) = at(size, size);
+            cairo_move_to(self.ctx, x, y);
+            // A curve flatter than a circle: x⁴ + y⁴ = 1.
+            for i in 0..=64 {
+                let (sin, cos) = (f64::from(i) / 64. * std::f64::consts::FRAC_PI_2).sin_cos();
+                let (x, y) = at(size * cos.max(0.).sqrt(), size * sin.sqrt());
+                cairo_line_to(self.ctx, x, y);
+            }
+            cairo_fill(self.ctx);
+        }
     }
 
-    pub fn image_area(&self, image:&super::wallpaper::Image, x:i32,y:i32,width:i32,height:i32,r:i32,alpha:f64) {
-        let (w,h) = (image.w as f64,image.h as f64);
-        let scale = (width as f64/w).max(height as f64/h);
+    /// Shows what `draw` paints where a mask of `mw` by `mh` lets it through, stretched over `size`.
+    pub fn masked(&self, mask: &mut [u8], (mw, mh): (i32, i32), size: (f64, f64), draw: impl FnOnce()) {
+        const A8: i32 = 2;
+        const PAD: i32 = 3;
+        assert!(mw % 4 == 0 && mask.len() >= mw as usize * mh as usize);
+        unsafe { cairo_push_group(self.ctx); }
+        draw();
+        // The mask is only borrowed, and released before this function returns.
+        unsafe {
+            cairo_pop_group_to_source(self.ctx);
+            let surface = cairo_image_surface_create_for_data(mask.as_mut_ptr(), A8, mw, mh, mw);
+            let pattern = cairo_pattern_create_for_surface(surface);
+            cairo_pattern_set_extend(pattern, PAD);
+            cairo_save(self.ctx);
+            cairo_scale(self.ctx, size.0 / f64::from(mw), size.1 / f64::from(mh));
+            cairo_mask(self.ctx, pattern);
+            cairo_restore(self.ctx);
+            cairo_pattern_destroy(pattern);
+            cairo_surface_destroy(surface);
+        }
+    }
+
+    pub fn background(&self, image:&super::wallpaper::Image, alpha:f64) { self.image_area(image,0,0,self.w,self.h,alpha); }
+
+    /// Covers an area with a picture, cutting off what does not fit.
+    pub fn image_area(&self, image:&super::wallpaper::Image, x:i32,y:i32,width:i32,height:i32,alpha:f64) {
+        let [sx,sy,dx,dy] = super::wallpaper::fitted(super::look::Fill::Crop,(image.w.into(),image.h.into()),(width.into(),height.into()),None);
+        self.paint_image(image,[sx,sy,dx+f64::from(x),dy+f64::from(y)],Beyond::Edge,alpha);
+    }
+
+    /// A picture at a scale across and down, with its corner at a point.
+    pub fn paint_image(&self, image:&super::wallpaper::Image, [sx,sy,x,y]:[f64;4], beyond:Beyond, alpha:f64) {
         // The borrowed pixels are only a source, released before this function returns.
         unsafe {
             let surface = cairo_image_surface_create_for_data(image.pixels.as_ptr().cast_mut().cast(),0,image.w,image.h,image.w*4);
             cairo_save(self.ctx);
-            if r>0 {
-                self.rounded_path(x,y,width,height,r);
-                cairo_clip(self.ctx);
-            }
-            cairo_translate(self.ctx,x.into(),y.into());
-            cairo_scale(self.ctx,scale,scale);
-            cairo_set_source_surface(self.ctx,surface,(width as f64/scale-w)/2.,(height as f64/scale-h)/2.);
+            cairo_translate(self.ctx,x,y);
+            cairo_scale(self.ctx,sx,sy);
+            cairo_set_source_surface(self.ctx,surface,0.,0.);
+            cairo_pattern_set_extend(cairo_get_source(self.ctx),beyond as i32);
             cairo_paint_with_alpha(self.ctx,alpha);
             cairo_restore(self.ctx);
             cairo_surface_destroy(surface);

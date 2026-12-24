@@ -7,7 +7,7 @@ const PATH: &CStr = c"/org/freedesktop/Notifications";
 
 /// A notification as it arrives. Pictures become icons on the shell's own thread.
 #[derive(Default)]
-struct Notice { id: u32, app: String, icon: String, title: String, body: String, action: Option<CString>, buttons: Vec<(CString,String)>, timeout: Option<Duration>, urgency: u8, image: Option<wallpaper::Image> }
+struct Notice { id: u32, app: String, icon: String, title: String, body: String, action: Option<CString>, buttons: Vec<(CString,String)>, timeout: Option<Duration>, urgency: u8, image: Option<wallpaper::Image>, category: String, entry: String }
 
 enum Incoming { Show(Notice), Close(u32) }
 enum Reply { Closed(u32,u32), Invoke(u32,CString) }
@@ -69,10 +69,11 @@ fn read_notice(msg: Ptr, next: &mut u32) -> Option<Notice> {
         if icon.is_empty() && let Some(entry) = hints.get("desktop-entry") { icon = entry.text().chars().take(1024).collect(); }
         let image = ["image-data", "image_data", "icon_data"].iter().find_map(|k| hints.get(k)).and_then(picture);
         let urgency = hints.get("urgency").and_then(bus::Value::number).map_or(1, |n| n.clamp(0, 2) as u8);
+        let hint = |key: &str| hints.get(key).map(|v| v.text().chars().take(256).collect::<String>()).unwrap_or_default();
         let title = CStr::from_ptr(title);
         let title = if title.is_empty() { CStr::from_ptr(app) } else { title };
         Some(Notice { id, app: name, icon, title: title.to_string_lossy().chars().take(256).collect(),
-            body: plain(&CStr::from_ptr(body).to_string_lossy().chars().take(2048).collect::<String>()), action, buttons, timeout: timeout(ms), urgency, image })
+            category: hint("category"), entry: hint("desktop-entry"), body: plain(&CStr::from_ptr(body).to_string_lossy().chars().take(2048).collect::<String>()), action, buttons, timeout: timeout(ms), urgency, image })
     }
 }
 
@@ -174,7 +175,7 @@ impl Shell {
                     self.toast_replace(n.id);
                     self.push_toast(popups::Toast {
                         id: Some(n.id), app: n.app, icon: n.icon, image: n.image.as_ref().and_then(draw::Icon::from_image), title: n.title, body: n.body,
-                        action: n.action, buttons: n.buttons, timeout: n.timeout, urgency: n.urgency, ..Default::default()
+                        action: n.action, buttons: n.buttons, timeout: n.timeout, urgency: n.urgency, category: n.category, entry: n.entry, ..Default::default()
                     });
                 }
             }

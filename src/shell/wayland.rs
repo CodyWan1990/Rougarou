@@ -330,16 +330,20 @@ impl PointerHandler for Shell {
                     // Whatever is under the pointer, the card it belongs to goes.
                     if let Some(ui::Action::Invoke(key, _) | ui::Action::Dismiss(key)) = hit.map(|h| h.action.clone()) { self.dismiss_toast(key, 2); }
                 }
+                PointerEventKind::Leave { .. } if matches!(s.kind, Kind::Hot(_)) => self.corner = None,
                 PointerEventKind::Leave { .. } if matches!(s.kind,Kind::Bar|Kind::Dock) => {
                     s.hovered = false;
+                    s.left = Some(Instant::now());
                     s.pointer = None;
                     s.dirty = true;
                     self.update_bars();
                     self.hover(&event.surface, None);
                 }
                 PointerEventKind::Enter { .. } => {
+                    if let Kind::Hot(i) = s.kind { self.corner = Some((i, s.output.clone(), Instant::now())); }
                     if matches!(s.kind,Kind::Bar|Kind::Dock) {
                         s.hovered = true;
+                        s.left = None;
                         s.pointer = Some((x,y));
                         s.dirty = true;
                         self.update_bars();
