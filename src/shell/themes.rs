@@ -24,7 +24,7 @@ pub struct Panel {
 }
 
 /// The surface colour and accents of a palette.
-fn swatches(settings: &Settings, palette: &str) -> Option<[u32; 5]> {
+pub fn swatches(settings: &Settings, palette: &str) -> Option<[u32; 5]> {
     let data = settings::palette(palette).ok()?;
     Some(["mSurface", "mPrimary", "mSecondary", "mTertiary", "mError"].map(|key| settings::color(&data, settings.light, key, 0xff808080)))
 }

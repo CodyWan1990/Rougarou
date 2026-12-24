@@ -134,7 +134,9 @@ impl Page {
         };
         let strip = |v: &mut View, options: &[(Value, String)], now: &Option<Value>, change: &dyn Fn(&Value) -> Act| {
             let items: Vec<_> = options.iter().map(|(value, label)| ("", label.as_str(), act(change(value)))).collect();
-            v.strip(rect, &items, options.iter().position(|(o, _)| same(o, now)), card, SPACE_MD);
+            // A wider place is shared out between them.
+            let spare = (w - v.strip_width(&items, SPACE_MD)).max(0.) / (2 * items.len().max(1)) as f64;
+            v.strip(rect, &items, options.iter().position(|(o, _)| same(o, now)), card, SPACE_MD + spare);
         };
         match &row.control {
             Control::Toggle => {
@@ -174,28 +176,38 @@ impl Page {
             Control::Color(none) => self.color(v, rect, path, none.as_deref()),
             Control::Slider { min, max, step, int, suffix } => {
                 let value = value.as_ref().and_then(number).unwrap_or(*min);
-                let slide = Slide { path: path.clone(), high: None, item: None, left: x, wide: 180., min: *min, max: *max, step: *step, int: *int, floor: f64::MIN };
-                v.slider([x, middle, 180.], (8., 18.), Some((value - min) / (max - min)), act(Act::Slide(slide)));
-                let left = x + 180. + SPACE_SM;
+                let units = if suffix.is_empty() { 0. } else { 36. + SPACE_SM };
+                let track = w - 50. - SPACE_SM - units;
+                let slide = Slide { path: path.clone(), high: None, item: None, left: x, wide: track, min: *min, max: *max, step: *step, int: *int, floor: f64::MIN };
+                v.slider([x, middle, track], (8., 18.), Some((value - min) / (max - min)), act(Act::Slide(slide)));
+                let left = x + track + SPACE_SM;
                 self.figure(v, [left, middle - SMALL / 2., 50., SMALL], path, value, (*min, *max), *int);
                 v.text(suffix, (FONT_CAPTION, 400), left + 50. + SPACE_SM, middle, 36., settings.role("on_surface_variant"));
             }
             Control::Range { min, max, step, high, suffix } => {
                 let read = |p: &Path, other: f64| self.store.get(p).as_ref().and_then(number).unwrap_or(other);
                 let (low, top) = (read(path, *min), read(high, *max));
-                let (track, room) = (x + 2., 176.);
+                let long = w - 2. * 50. - 10. - 3. * SPACE_SM - if suffix.is_empty() { 0. } else { 36. + SPACE_SM };
+                let (track, room) = (x + 2., long - 4.);
                 let part = |n: f64| ((n - min) / (max - min)).clamp(0., 1.) * room;
                 let round = [4.; 4];
-                v.c.fill([track, middle - 4., room, 8.], round, settings.role("outline"));
-                v.c.fill([track + part(low), middle - 4., (part(top) - part(low)).max(0.), 8.], round, settings.role("primary"));
+                if path[..path.len().min(2)] == ["system", "monitor"] {
+                    // Calm, busy and critical.
+                    v.c.clip([track, middle - 4., room, 8.], round, || for (from, to, role) in [(0., part(low), "tertiary"), (part(low), part(top), "primary"), (part(top), room, "error")] {
+                        v.c.fill([track + from, middle - 4., (to - from).max(0.), 8.], [0.; 4], settings.role(role));
+                    });
+                } else {
+                    v.c.fill([track, middle - 4., room, 8.], round, settings.role("outline"));
+                    v.c.fill([track + part(low), middle - 4., (part(top) - part(low)).max(0.), 8.], round, settings.role("primary"));
+                }
                 for n in [low, top] {
                     let at = [(track + part(n) - 9.).clamp(track, track + room - 18.), middle - 9., 18., 18.];
                     v.c.fill(at, [9.; 4], settings.role("on_primary"));
                     v.c.border(at, [9.; 4], 1., settings.role("outline"));
                 }
-                let slide = Slide { path: path.clone(), high: Some(high.clone()), item: None, left: x, wide: 180., min: *min, max: *max, step: *step, int: *step >= 1., floor: f64::MIN };
-                v.hits.push(super::super::bar::hit([x, middle - 16., 180., 32.], act(Act::Slide(slide))));
-                let mut left = x + 180. + SPACE_SM;
+                let slide = Slide { path: path.clone(), high: Some(high.clone()), item: None, left: x, wide: long, min: *min, max: *max, step: *step, int: *step >= 1., floor: f64::MIN };
+                v.hits.push(super::super::bar::hit([x, middle - 16., long, 32.], act(Act::Slide(slide))));
+                let mut left = x + long + SPACE_SM;
                 self.figure(v, [left, middle - SMALL / 2., 50., SMALL], path, low, (*min, top), *step >= 1.);
                 left += 50. + SPACE_SM;
                 v.text("–", (FONT_BODY, 400), left, middle, 10., settings.role("on_surface_variant"));
@@ -393,7 +405,7 @@ impl Page {
     }
 
     /// What a gesture's button says, and whether a field for arguments follows it.
-    fn bound(&self, path: &Path) -> (String, bool) {
+    pub fn bound(&self, path: &Path) -> (String, bool) {
         let word = |key: &str| tr(&format!("settings.widgets.actions.{key}")).to_string();
         match self.store.get(path).as_ref().map(text) {
             None if path[0] == "widget" => (word("default"), false),
@@ -410,7 +422,7 @@ impl Page {
     fn gesture_width(&self, v: &View, shown: &str) -> f64 { (v.c.line(v.font(FONT_BODY, 400), shown, None).w.ceil() + 2. * SPACE_MD).max(FIELD) }
 
     /// What a mouse gesture does: a shell message, with its arguments, or a command.
-    fn gesture(&self, v: &mut View, [x, y, _, h]: Rect, path: &Path, now: Option<String>) {
+    fn gesture(&self, v: &mut View, [x, y, w, h]: Rect, path: &Path, now: Option<String>) {
         let label = |name: &str| { let key = format!("settings.widgets.actions.commands.{name}.label"); let text = tr(&key); if text == key { name.to_string() } else { text.into() } };
         let word = |key: &str| tr(&format!("settings.widgets.actions.{key}")).to_string();
         let default = if path[0] == "widget" { word("default") } else { word("unset") };
@@ -418,7 +430,10 @@ impl Page {
         let (shown, field) = self.bound(path);
         // An action by default still shows its arguments, to change them.
         let (name, rest) = if now.is_none() && field { ("panel-toggle", "control-center home") } else { (name, rest) };
-        let wide = self.gesture_width(v, &shown);
+        // In a taller place the arguments go below.
+        let below = h > TALL;
+        let wide = if below || !field { w } else { self.gesture_width(v, &shown) };
+        let h = h.min(TALL);
         let target = path.clone();
         let chosen = match (&now, now.as_deref().map_or("", |_| name)) { (None, _) => "default", (_, "") => "none", (_, name) => name }.to_string();
         let open = Act::Open(Rc::new(move || {
@@ -435,7 +450,7 @@ impl Page {
         if !field { return; }
         let (target, name) = (path.clone(), name.to_string());
         let hint = if name == "exec" { word("command-placeholder") } else { String::new() };
-        self.input(v, &path.join("."), [x + wide + SPACE_SM, y, 220., h], rest, &hint, FONT_BODY, Rc::new(move |t: &str| set(&target, format!("{name} {}", t.trim()).trim())));
+        self.input(v, &path.join("."), if below { [x, y + h + SPACE_XS, w, h] } else { [x + wide + SPACE_SM, y, 220., h] }, rest, &hint, FONT_BODY, Rc::new(move |t: &str| set(&target, format!("{name} {}", t.trim()).trim())));
     }
 
     /// A control that takes the whole width below its row's text. Returns where it ended.

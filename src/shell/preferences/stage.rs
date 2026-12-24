@@ -1,29 +1,10 @@
 //! The picture at the top of a page: what its settings do, drawn small, with places to click.
 use super::super::{bar, draw::Rect, style::{self, *}, view::View};
-use super::{Act, Page, catalog::{self, Control, Output, Row, tr}, controls::{act, set, summary}, keys, page::key, store::{self, Path, number, text, trimmed}};
+use super::{Act, Page, catalog::{self, Control, Output, Row, tr}, controls::{act, set, summary}, store::{self, number, text}};
 
 const TALL: f64 = 212.;
 const PLACES: [&str; 9] = ["top_left", "top_center", "top_right", "center_left", "center", "center_right", "bottom_left", "bottom_center", "bottom_right"];
 const EDGES: [&str; 4] = ["top", "bottom", "left", "right"];
-
-/// The settings each page shows as tiles; `~` is the page's own bar or dock.
-// shortcut: only settings the shell acts on are listed, add the others as they start to work
-pub fn tiles(page: &str) -> &'static [&'static str] {
-    match page {
-        "appearance" => &["theme.mode", "theme.builtin", "shell.font_family", "shell.corner_radius_scale", "shell.animation.enabled", "shell.button_borders", "shell.card_borders", "accessibility.ui_scale"],
-        "wallpaper" => &["wallpaper.enabled", "wallpaper.directory", "wallpaper.transition", "wallpaper.transition_duration"],
-        "effects" => &["rougarou.appearance.gaps", "rougarou.appearance.focus_ring_width", "rougarou.appearance.titlebars", "rougarou.appearance.smart_gaps", "rougarou.appearance.shadow", "rougarou.appearance.blur", "rougarou.appearance.transparency", "shell.panel.transparency_mode"],
-        "bar" => &["~.enabled", "~.auto_hide", "~.position", "~.thickness", "~.reserve_space", "~.shadow", "~.radius", "~.background_opacity"],
-        "dock" => &["~.enabled", "~.auto_hide", "~.position", "~.icon_size", "~.magnification", "~.show_dots", "~.reserve_space", "~.pinned"],
-        "launcher" => &["shell.panel.launcher_placement", "shell.launcher.layout", "shell.launcher.width", "shell.launcher.app_grid"],
-        "panels" => &["shell.panel.control_center_placement", "control_center.width", "shell.clipboard_enabled", "shell.panel.floating_offset"],
-        "notifications" => &["notification.enable_daemon", "notification.show_actions", "notification.max_visible", "osd.enabled", "osd.orientation", "osd.hide_delay_ms"],
-        "security" => &["lockscreen.enabled", "lockscreen.lock_before_suspend", "lockscreen.blur_intensity", "lockscreen.tint_intensity"],
-        "calendar" => &["location.custom_schedule", "weather.enabled", "weather.unit", "calendar.enabled"],
-        "rougarou" => &["rougarou.layout.default", "rougarou.layout.tab_grouping", "rougarou.layout.scrolling.column_width", "rougarou.layout.master_stack.master_ratio"],
-        _ => &[],
-    }
-}
 
 /// The picture of a screen: where it is, and how many of its pixels one of the real ones takes.
 #[derive(Clone, Copy)]
@@ -187,112 +168,54 @@ impl Page {
         told
     }
 
-    /// The value of a setting in words.
-    fn reading_of(&self, row: &Row) -> String {
-        let value = self.store.get(&row.path);
-        let plain = value.as_ref().map(text).unwrap_or_default();
-        match &row.control {
-            Control::Toggle => tr(if value.and_then(|v| v.as_bool()) == Some(true) { "common.states.on" } else { "common.states.off" }).into(),
-            Control::Pick { options, .. } => options.iter().find(|(v, _)| text(v) == plain).map_or(plain, |(_, label)| label.clone()),
-            Control::Slider { suffix, .. } | Control::Step { suffix, .. } => value.as_ref().and_then(number).map_or(plain, |n| format!("{}{suffix}", trimmed((n * 100.).round() / 100.))),
-            Control::AutoHide => {
-                let mut smart = row.path.clone();
-                if let Some(last) = smart.last_mut() { *last = "smart_auto_hide".into(); }
-                let on = |path: &Path| self.store.get(path).and_then(|v| v.as_bool()) == Some(true);
-                label("bar.auto-hide", if on(&smart) { "smart" } else if on(&row.path) { "on" } else { "off" })
-            }
-            Control::List { .. } => value.and_then(|v| v.as_array().map(Vec::len)).unwrap_or(0).to_string(),
-            _ if plain.is_empty() => "–".into(),
-            _ => plain,
-        }
-    }
-
-    pub fn tile_rows(&self) -> Vec<&Row> {
-        let root = catalog::root(&self.page);
-        tiles(self.page.split([':', '/']).next().unwrap_or_default()).iter().filter_map(|name| {
-            let path = store::resolve(name, &root);
-            self.rows.iter().find(|r| r.page == self.page && r.path == path)
-        }).filter(|r| r.visible(&self.store)).collect()
-    }
-
-    /// Settings as tiles: a switch turns over, anything else leads to its group.
-    fn draw_tiles(&self, v: &mut View, rows: &[&Row], [x, y, w]: [f64; 3], across: usize) -> f64 {
-        const HIGH: f64 = 46.;
-        let settings = v.settings;
-        let wide = (w - (across - 1) as f64 * SPACE_SM) / across as f64;
-        for (i, row) in rows.iter().enumerate() {
-            let rect = [x + (i % across) as f64 * (wide + SPACE_SM), y + (i / across) as f64 * (HIGH + SPACE_SM), wide, HIGH];
-            let switch = (row.control == Control::Toggle).then(|| self.store.get(&row.path).and_then(|v| v.as_bool()) == Some(true));
-            let (on, hot) = (switch == Some(true), v.over(rect));
-            let accent = settings.role("primary");
-            let round = [settings.radius(10.); 4];
-            v.c.fill(rect, round, if on { style::alpha(accent, if hot { 0.34 } else { 0.2 }) } else { style::alpha(settings.role("surface_variant"), if hot { 1. } else { 0.6 }) });
-            v.c.border(rect, round, 1., style::alpha(if on || hot { accent } else { settings.role("outline") }, if on || hot { 0.6 } else { 0.4 }));
-            let ink = if on || switch.is_none() { accent } else { settings.role("on_surface_variant") };
-            let middle = rect[1] + HIGH / 2.;
-            v.c.glyph(style::glyph(match switch { Some(true) => "check", Some(false) => "close", None => keys::emblem(&row.group).unwrap_or("settings") }), FONT_TITLE, rect[0] + 20., middle, ink);
-            let (from, room) = (rect[0] + 38., wide - 46.);
-            v.text(&row.title, (FONT_MINI, 400), from, middle - 9., room, settings.role("on_surface_variant"));
-            v.text(&self.reading_of(row), (FONT_CAPTION, 700), from, middle + 8., room, settings.role("on_surface"));
-            v.hits.push(bar::hit(rect, act(match switch { Some(on) => set(&row.path, !on), None => Act::Reveal(key(row), None) })));
-        }
-        y + rows.len().div_ceil(across) as f64 * (HIGH + SPACE_SM) - SPACE_SM
-    }
-
     /// The picture of this page, if it has one. Returns where it ended.
-    pub fn stage(&self, v: &mut View, x: f64, y: f64, w: f64) -> f64 {
+    /// Whether a page's picture gains from being large, so that it goes beside the cards in a wide window.
+    pub fn pictured(&self) -> bool {
+        ["appearance", "wallpaper", "effects", "bar", "dock", "launcher", "panels", "notifications", "security", "calendar", "rougarou-displays"].contains(&self.page.split([':', '/']).next().unwrap_or_default())
+    }
+
+    /// The picture at the top of a page, or `beside` its cards, with `most` height to spare. Returns where it ends and a hint about it.
+    pub fn stage(&self, v: &mut View, [x, y, w]: [f64; 3], most: f64, beside: bool) -> (f64, String) {
         let page = self.page.split([':', '/']).next().unwrap_or_default().to_string();
-        let rows = self.tile_rows();
-        let full = matches!(page.as_str(), "rougarou" | "screenshot" | "power");
-        if !matches!(page.as_str(), "appearance" | "wallpaper" | "effects" | "bar" | "dock" | "launcher" | "panels" | "notifications" | "security" | "calendar") && !full { return y; }
+        let tall = match page.as_str() {
+            "power" => 2. * TALL,
+            "rougarou" | "screenshot" => TALL,
+            "appearance" | "wallpaper" | "effects" | "bar" | "dock" | "launcher" | "panels" | "notifications" | "security" | "calendar" => TALL + 28.,
+            _ => return (y, String::new()),
+        };
+        // The pictures of a screen grow with the window. Notifications have two: next to each other, or stacked beside the cards.
+        let two = page == "notifications";
+        let tall = if beside { (w * if two { 1.16 } else { 0.62 }).min(most) }
+            else if self.pictured() { (w * if two { 0.34 } else { 0.5 }).min(most * 0.42).max(tall) }
+            else { tall };
+        let area = [x + SPACE_LG, y + SPACE_LG, w - 2. * SPACE_LG, tall];
         let (settings, c) = (v.settings, v.c);
-        c.behind(|| {
-            let (left, room, top) = (x + SPACE_LG, w - 2. * SPACE_LG, y + SPACE_LG);
-            // The tiles stand beside the picture if there is room, or else below it.
-            let beside = !full && room > 760.;
-            let wide = if beside { room * 0.56 } else { room };
-            let tall = if page == "power" { 2. * TALL } else { TALL };
-            let area = [left, top, wide, tall];
-            let said = match page.as_str() {
-                "appearance" => self.show_theme(v, area),
-                "wallpaper" => self.show_walls(v, area),
-                "effects" => self.show_effects(v, area),
-                "bar" | "dock" => self.show_edges(v, area),
-                "launcher" => self.show_panel(v, area, "launcher"),
-                "panels" => self.show_panel(v, area, "control_center"),
-                "notifications" => self.show_popups(v, area),
-                "security" => self.show_lock(v, area),
-                "calendar" => self.show_sun(v, area),
-                "rougarou" => self.show_layouts(v, area),
-                "screenshot" => self.show_shot(v, area),
-                _ => {
-                    self.show_session(v, [left, top, wide, TALL]);
-                    self.show_away(v, [left, top + TALL, wide, TALL])
-                }
-            };
-            let mut at = top + tall + SPACE_MD;
-            let words = c.block(v.font(FONT_CAPTION, 400), &said, wide, 2);
-            c.write(&words, left, at, settings.role("on_surface_variant"));
-            let line = words.h;
-            at += line;
-            if rows.is_empty() { return at + SPACE_LG; }
-            if beside {
-                let from = left + wide + SPACE_LG;
-                let count = rows.len().div_ceil(2) as f64;
-                let high = count * 46. + (count - 1.) * SPACE_SM;
-                return self.draw_tiles(v, &rows, [from, top + ((TALL + SPACE_MD + line - high) / 2.).max(0.), left + room - from], 2).max(at) + SPACE_LG;
+        let said = c.behind(|| match page.as_str() {
+            "appearance" => self.show_theme(v, area),
+            "wallpaper" => self.show_walls(v, area),
+            "effects" => self.show_effects(v, area),
+            "bar" | "dock" => self.show_edges(v, area),
+            "launcher" => self.show_panel(v, area, "launcher"),
+            "panels" => self.show_panel(v, area, "control_center"),
+            "notifications" => self.show_popups(v, area),
+            "security" => self.show_lock(v, area),
+            "calendar" => self.show_sun(v, area),
+            "rougarou" => self.show_layouts(v, area),
+            "screenshot" => self.show_shot(v, area),
+            _ => {
+                self.show_session(v, [area[0], area[1], area[2], TALL]);
+                self.show_away(v, [area[0], area[1] + TALL, area[2], TALL])
             }
-            self.draw_tiles(v, &rows, [left, at + SPACE_MD, room], ((room / 230.) as usize).clamp(2, 4)) + SPACE_LG
-        }, |end| {
-            let round = [settings.radius(14.); 4];
-            c.fill([x, y, w, end - y], round, style::alpha(settings.role("surface_variant"), 0.4));
-        }) + SPACE_SM
+        }, |_| c.fill([x, y, w, tall + 2. * SPACE_LG], [settings.radius(14.); 4], style::alpha(settings.role("surface_variant"), 0.4)));
+        (y + tall + 2. * SPACE_LG + SPACE_MD, said)
     }
 
     fn show_theme(&self, v: &mut View, [x, y, w, h]: Rect) -> String {
         const CHIPS: [&str; 7] = ["primary", "secondary", "tertiary", "error", "surface_variant", "outline", "on_surface"];
         let settings = v.settings;
         let chip = 28.;
+        // The colours stay beside the screen in a wide window.
+        let (x, w) = (x + (w - w.min(h * 2.4)) / 2., w.min(h * 2.4));
         let screen = self.monitor(v, [x, y, w - chip - SPACE_LG, h], self.outputs.first());
         let area = shrink(self.furnish(v, screen), 8.);
         let half = (area[2] - 8.) / 2.;
@@ -432,7 +355,8 @@ impl Page {
 
     /// Where notifications and the volume popup appear, each on a screen of its own.
     fn show_popups(&self, v: &mut View, [x, y, w, h]: Rect) -> String {
-        let half = (w - SPACE_LG) / 2.;
+        let stacked = h > w * 0.75;
+        let (half, high) = if stacked { (w, (h - SPACE_LG) / 2.) } else { ((w - SPACE_LG) / 2., h) };
         let around: Vec<_> = PLACES.into_iter().filter(|p| *p != "center").collect();
         let line = v.height(FONT_CAPTION);
         let mut said = "Click a spot on either screen to move what appears there.".to_string();
@@ -440,10 +364,10 @@ impl Page {
         for (i, (title, glyph, path)) in [("Notifications", "bell", "notification.position"), ("Volume and other popups", "volume", if upright { "osd.position_vertical" } else { "osd.position" })].into_iter().enumerate() {
             let settings = v.settings;
             let role = |name| settings.role(name);
-            let left = x + i as f64 * (half + SPACE_LG);
+            let (left, y) = if stacked { (x, y + i as f64 * (high + SPACE_LG)) } else { (x + i as f64 * (half + SPACE_LG), y) };
             v.c.glyph(style::glyph(glyph), FONT_CAPTION, left + 8., y + line / 2., role("primary"));
             v.text(title, (FONT_CAPTION, 700), left + 22., y + line / 2., half - 22., role("on_surface"));
-            let screen = self.monitor(v, [left, y + line + SPACE_SM, half, h - line - SPACE_SM], self.outputs.first());
+            let screen = self.monitor(v, [left, y + line + SPACE_SM, half, high - line - SPACE_SM], self.outputs.first());
             let rest = self.furnish(v, screen);
             let now = self.word(path);
             let size = if i == 0 { [(self.num("notification.width", 360.) * screen.k).max(52.), 20.] } else if upright { [11., 46.] } else { [64., 12.] };

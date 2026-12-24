@@ -7,6 +7,9 @@ const SIDE: f64 = 216.;
 /// The most search results shown.
 const MOST: usize = 50;
 
+/// Where the choice of groups is.
+pub const TABS: &str = "tabs";
+
 pub fn key(row: &Row) -> String { format!("{}|{}", row.section, row.group) }
 
 impl Page {
@@ -34,7 +37,11 @@ impl Page {
         let covered = self.covered();
         let mut under = vec![];
         let pointer = v.pointer.filter(|_| !covered);
+        self.tips.borrow_mut().clear();
+        self.told.take();
         self.main(&mut View { c: v.c, settings, pointer, hits: &mut under }, w, h);
+        let ring = self.ring.filter(|_| !covered).and_then(|i| under.get(i)).map(|hit| { let [x, y, w, h] = hit.rect(); (x + w / 2., y + h / 2.) });
+        self.explain(&View { c: v.c, settings, pointer, hits: &mut vec![] }, ring.or(pointer));
         match self.asks.split_last().filter(|_| covered) {
             Some((open, below)) => {
                 for open in below { self.popup(&mut View { c: v.c, settings, pointer: None, hits: &mut under }, open, w, h); }
@@ -159,33 +166,18 @@ impl Page {
             v.text(&text, (FONT_HEADER, 700), x + FONT_HEADER + SPACE_SM, y + height / 2., w - FONT_HEADER - SPACE_SM, ink);
             height
         };
-        let inset = x + SPACE_LG;
+        // Past some width a page only gets emptier: there its picture goes beside the cards, or it stays in the middle.
+        let plain = !self.searching() && self.page != keys::PAGE;
+        let full = w - 2. * SPACE_LG;
+        let beside = plain && full >= 1240. && h >= 560. && self.pictured();
+        let room = if self.page == keys::PAGE && !self.searching() { full } else { full.min(if beside { 1760. } else { 1080. }) };
+        let inset = x + SPACE_LG + (full - room) / 2.;
+        // The section the page is named after goes first.
+        if plain { sections.sort_by_key(|(page, section, _)| page.split([':', '/']).next() != Some(section)); }
         let open: Vec<_> = sections.iter().flat_map(|(_, _, groups)| groups.iter().map(|g| key(g[0]))).enumerate().filter(|(i, group)| self.opened(group, *i == 0)).map(|(_, group)| group).collect();
-        if !self.searching() && let Some(first) = self.rows.iter().find(|r| r.page == self.page) {
+        if !self.searching() && let Some(first) = self.rows.iter().filter(|r| r.page == self.page).min_by_key(|r| self.page.split([':', '/']).next() != Some(&r.section)) {
             y += SPACE_MD;
             y += title(v, first, inset, y) + SPACE_SM;
-            let mut left = inset;
-            y += SPACE_SM;
-            // The shortcuts have a keyboard to find them by instead, and a single group is easy to find.
-            let mapped = self.page == keys::PAGE || sections.iter().map(|s| s.2.len()).sum::<usize>() < 2;
-            for group in sections.iter().filter(|_| !mapped).flat_map(|s| &s.2) {
-                let id = key(group[0]);
-                let label = self.named(&group[0].group);
-                let line = v.c.line(v.font(FONT_CAPTION, 700), &label, None);
-                let wide = line.w + FONT_BODY + SPACE_XS + 2. * SPACE_MD;
-                if left > inset && left + wide > x + w - SPACE_LG { (left, y) = (inset, y + SMALL + SPACE_XS); }
-                let rect = [left, y, wide, SMALL];
-                let (on, accent) = (open.contains(&id), settings.role("primary"));
-                let round = [settings.radius(SMALL / 2.); 4];
-                if on || v.over(rect) { v.c.fill(rect, round, style::alpha(accent, if on { 0.2 } else { 0.08 })); }
-                v.c.border(rect, round, 1., if on { style::alpha(accent, 0.7) } else { style::alpha(settings.role("outline"), 0.5) });
-                let ink = if on { accent } else { settings.role("on_surface") };
-                v.c.glyph(style::glyph(keys::emblem(&group[0].group).unwrap_or("settings")), FONT_BODY, left + SPACE_MD + FONT_BODY / 2., y + SMALL / 2., ink);
-                v.c.write(&line, left + SPACE_MD + FONT_BODY + SPACE_XS, y + (SMALL - line.h) / 2., ink);
-                v.hits.push(bar::hit(rect, act(Act::Group(id, true))));
-                left += wide + SPACE_XS;
-            }
-            if !mapped { y += SMALL + SPACE_SM; }
         }
         if rows.is_empty() {
             let middle = y + (bottom - y) / 2.;
@@ -200,9 +192,10 @@ impl Page {
         let area = [x, y, w, bottom - y];
         let offset = self.scroll;
         self.tops.borrow_mut().clear();
-        let limit = v.scroll(area, offset, self.long.get(), |v, x, mut y, w| {
+        let limit = v.scroll(area, offset, self.long.get(), |v, _, mut y, w| {
             let start = y;
-            let (x, w) = (x + SPACE_LG, w - 2. * SPACE_LG);
+            // The scroll bar takes some room.
+            let (mut x, mut w) = (inset, room.min(w - 2. * SPACE_LG));
             if self.searching() && all.len() > MOST {
                 let line = v.height(FONT_CAPTION);
                 v.text(&catalog::fill("settings.window.search-truncated", "count", &MOST.to_string()), (FONT_CAPTION, 400), x, y + line / 2., w, settings.role("on_surface_variant"));
@@ -213,8 +206,41 @@ impl Page {
                 y = self.management(v, x, y, w);
             }
             y += SPACE_LG;
-            if !self.searching() && self.page == "rougarou-displays" && !self.outputs.is_empty() { y = self.arrangement(v, x, y, w) + SPACE_SM; }
-            if !self.searching() { y = self.stage(v, x, y, w); }
+            if plain {
+                let top = y;
+                let wide = if beside { (w * 0.42).floor() } else { w };
+                // Beside the cards it stays in view while they scroll.
+                let at = if beside { y.max(area[1] + SPACE_LG) } else { y };
+                let (end, said) = if self.page == "rougarou-displays" && !self.outputs.is_empty() { (self.arrangement(v, x, at, wide) + SPACE_SM, String::new()) }
+                    else { self.stage(v, [x, at, wide], area[3] - 4. * SPACE_LG, beside) };
+                if beside { (x, w) = (x + wide + SPACE_LG + SPACE_SM, w - wide - SPACE_LG - SPACE_SM); } else { y = end; }
+                self.tops.borrow_mut().push((TABS.into(), y - start));
+                y = self.tab_row(v, &sections, [x, y, w]);
+                y = self.reserve(v, [x, y, w], area, if said.is_empty() { "Point at a setting to see what it does.".into() } else { said });
+                let (now, all) = (self.tab(&sections), self.everything());
+                for group in sections.iter().flat_map(|s| &s.2) {
+                    let id = key(group[0]);
+                    if !all && id != now { continue; }
+                    self.tops.borrow_mut().push((id, y - start));
+                    if all {
+                        let line = v.height(FONT_TITLE);
+                        v.text(&self.named(&group[0].group), (FONT_TITLE, 700), x, y + SPACE_SM + line / 2., w, settings.role("on_surface"));
+                        y += line + 2. * SPACE_SM;
+                    }
+                    // One line for all of them.
+                    self.idle.set(group.iter().all(|r| catalog::idle(&r.path)));
+                    if self.idle.get() {
+                        let banner = [x, y, w, 36.];
+                        v.c.fill(banner, [settings.radius(8.); 4], style::alpha(settings.role("tertiary"), 0.14));
+                        v.c.glyph(style::glyph("info-circle"), FONT_TITLE, x + 20., y + 18., settings.role("tertiary"));
+                        v.text("Nothing here works yet, but your choices are saved.", (FONT_CAPTION, 700), x + 38., y + 18., w - 50., settings.role("on_surface"));
+                        y += 44.;
+                    }
+                    y = self.figure_of(v, group, [x, y, w]) + SPACE_LG;
+                    self.idle.set(false);
+                }
+                return if beside { y.max(top + end - at) } else { y };
+            }
             if !self.searching() && self.page == keys::PAGE { y = self.keyboard(v, x, y, w) + SPACE_LG; self.tops.borrow_mut().push((keys::END.into(), y - start - area[3])); }
             for (i, (_, _, groups)) in sections.iter().enumerate() {
                 if i > 0 || self.searching() {
@@ -260,7 +286,7 @@ impl Page {
             v.text(&self.named(&rows[0].group), (FONT_TITLE, 700), from, at + line / 2., end - from - SPACE_SM, ink);
             if !self.searching() {
                 v.c.glyph(style::glyph(if open { "chevron-up" } else { "chevron-down" }), FONT_BODY, left + room - FONT_BODY / 2., at + line / 2., ink);
-                v.hits.push(bar::hit(head, act(Act::Group(id.into(), false))));
+                v.hits.push(bar::hit(head, act(Act::Group(id.into()))));
             }
             at += line;
             if open {
@@ -299,7 +325,7 @@ impl Page {
     }
 
     /// The heading of a group. A display goes by the name it advertises.
-    fn named(&self, group: &str) -> String {
+    pub fn named(&self, group: &str) -> String {
         let shown = group.strip_prefix("rougarou-output:").and_then(|name| self.outputs.iter().find(|o| o.name == name)).filter(|o| !o.model.is_empty());
         shown.map_or_else(|| catalog::group(group), |o| format!("{}  ·  {}", o.model, o.name))
     }
@@ -338,8 +364,7 @@ impl Page {
         let changed = self.changed(row);
         let id = row.path.join(".");
         let sure = changed && self.confirm.as_ref() == Some(&id);
-        let reset = if sure { tr("settings.actions.reset") } else { "" };
-        let undo = if sure { v.button_width("arrow-back-up", reset) } else { SMALL };
+        let undo = if sure { v.button_width("arrow-back-up", tr("settings.actions.reset")) } else { SMALL };
         let tools = size.map_or(0., |s| s.0) + if changed { undo + if size.is_some() { SPACE_SM } else { 0. } } else { 0. };
         let room = w - tools - if tools > 0. { SPACE_XS } else { 0. };
         let title = v.height(FONT_BODY);
@@ -361,9 +386,7 @@ impl Page {
         let at = x + (w - tools).max(SPACE_XS);
         if changed {
             v.c.fill([x - 9., middle - 2.5, 5., 5.], [2.5; 4], settings.role("primary"));
-            let also = match &row.control { Control::Range { high, .. } => Some(high.clone()), Control::AutoHide => { let mut p = row.path.clone(); if let Some(l) = p.last_mut() { *l = "smart_auto_hide".into(); } Some(p) } _ => None };
-            let changes = std::iter::once(row.path.clone()).chain(also).map(|p| (p, None)).collect();
-            v.tool([at, centre - SMALL / 2., undo, SMALL], "arrow-back-up", FONT_BODY, reset, if sure { Variant::Destructive } else { Variant::Ghost }, Some(act(Act::Confirm(id, Rc::new(Act::Set(changes))))));
+            self.undo(v, row, at + undo, centre - SMALL / 2., SMALL);
         }
         if let Some((wide, high)) = size {
             self.control(v, row, [x + (w - wide).max(tools - wide + SPACE_XS), centre - high / 2., wide, high]);
@@ -421,9 +444,7 @@ impl Page {
     /// Shows a display's own settings.
     pub fn show_display(&mut self) {
         let Some(name) = &self.chosen else { return };
-        let id = displays::group(name);
-        let first = self.shown().first().is_some_and(|r| key(r) == id);
-        if !self.opened(&id, first) { self.flip(&id); }
+        self.tabs.insert(self.page.clone(), displays::group(name));
     }
 
     pub fn flip(&mut self, group: &str) {

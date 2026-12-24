@@ -1,6 +1,8 @@
 //! The settings window.
 pub(super) mod catalog;
+mod cards;
 mod controls;
+mod figures;
 mod keys;
 mod stage;
 mod displays;
@@ -26,7 +28,7 @@ use smithay_client_toolkit::{
     seat::pointer::{CursorIcon, PointerData, PointerEvent, PointerEventKind},
     shell::xdg::window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
 };
-use std::{cell::RefCell, collections::HashSet, rc::Rc};
+use std::{cell::{Cell, RefCell}, collections::{HashMap, HashSet}, rc::Rc};
 use store::{Draft, Path, Store};
 pub use store::Change;
 use toml::Value as Toml;
@@ -127,7 +129,7 @@ pub struct Drag { pub grab: Grab, pub at: (f64, f64) }
 #[derive(Clone)]
 pub enum Act {
     Nothing,
-    Page(String), Group(String, bool), Layer(String), Reveal(String, Option<usize>), ChangedOnly, Clear, Close, Quiet, More([f64; 4]),
+    Page(String), Group(String), Tab(String), Layer(String), Reveal(String, Option<usize>), ChangedOnly, Clear, Close, Quiet, More([f64; 4]),
     /// Runs the act when it is asked for a second time.
     Confirm(String, Rc<Act>),
     Set(Vec<Change>), Table(Path, String), Fail(String), Custom(Path), Pending(String, String),
@@ -165,6 +167,14 @@ pub struct Page {
     changed_only: bool,
     /// Groups that are not in the state they start in.
     flipped: HashSet<String>,
+    /// The group each page shows.
+    tabs: HashMap<String, String>,
+    /// What the page explains, the line for it with the area it is in, and what it says otherwise.
+    tips: RefCell<Vec<cards::Tip>>,
+    told: RefCell<(([f64; 4], [f64; 4]), String)>,
+    /// Whether nothing in the group being drawn works yet, which is said once above it.
+    idle: Cell<bool>,
+    palettes: std::cell::OnceCell<Vec<(String, [u32; 5])>>,
     notice: Option<(bool, String)>,
     confirm: Option<String>,
     focus: Option<Field>,
@@ -299,9 +309,10 @@ impl Page {
         match act {
             Act::Nothing => (),
             Act::Page(page) => self.go(&page),
-            Act::Group(id, jump) => {
-                self.flip(&id);
-                if jump { self.jump = Some(id); }
+            Act::Group(id) => self.flip(&id),
+            Act::Tab(id) => {
+                if self.everything() { self.jump = Some(id.clone()); }
+                self.tabs.insert(self.page.clone(), id);
             }
             Act::Layer(mods) => self.layer = Some(mods),
             Act::Reveal(group, row) => self.reveal(group, row),
@@ -796,13 +807,14 @@ impl Shell {
         }
         let Some(w) = &mut self.preferences else { return };
         w.dirty = true;
+        // A group can follow the page.
+        let (context, own) = context.split_once(' ').unwrap_or((context, ""));
         let Some((page, group)) = target(context, catalog::bar(&w.page.store)) else { return };
         if !w.page.nav.iter().any(|n| n.level > 0 && n.page == page) { return; }
         w.page.go(&page);
         w.page.asks.clear();
-        if let Some(group) = group {
-            w.page.reveal(group.into(), None);
-        }
+        let own = w.page.rows.iter().find(|r| r.page == page && r.group == own).map(page::key);
+        if let Some(group) = own.or(group.map(String::from)) { w.page.reveal(group, None); }
     }
 
     pub(super) fn poll_preferences(&mut self) {
@@ -1213,13 +1225,111 @@ mod tests {
     }
 
     #[test]
+    fn every_setting_has_a_card() {
+        let (mut page, settings) = page();
+        for (key, value) in [("shell.settings_show_advanced", Toml::from(true)), ("nightlight.enabled", true.into()), ("theme.source", "builtin".into())] { page.store = page.store.saved_with(key, value); }
+        page.rebuild();
+        let mut seen = 0;
+        for size in [(700, 5000), (1152, 5000), (2200, 5000)] {
+            for name in page.nav.iter().filter(|n| matches!(n.level, 1 | 2) && n.page != keys::PAGE && n.page != "apps").map(|n| n.page.clone()).collect::<Vec<_>>() {
+                page.go(&name);
+                for group in page.shown().iter().filter(|r| r.page == name).map(|r| page::key(r)).collect::<HashSet<_>>() {
+                    page.run(Act::Tab(group.clone()));
+                    let hits = draw(&page, &settings, size);
+                    let tips = page.tips.borrow();
+                    for row in page.shown().iter().filter(|r| r.page == name && page::key(r) == group) {
+                        let what = format!("{size:?} {name} {group}: {}", row.path.join("."));
+                        let found: Vec<_> = tips.iter().filter(|t| t.title == row.title).map(|t| t.at).collect();
+                        assert!(!found.is_empty(), "{what} has no card");
+                        // What another setting has to allow first can't be clicked.
+                        if row.path.last().is_some_and(|k| ["sort_by_usage", "enable_ddcutil"].contains(&k.as_str())) { continue; }
+                        assert!(found.iter().any(|[x, y, w, h]| hits.iter().any(|hit| {
+                            let [a, b, c, d] = hit.rect();
+                            a >= x - 1. && b >= y - 1. && a + c <= x + w + 1. && b + d <= y + h + 1.
+                        })), "{what} can't be clicked");
+                        seen += 1;
+                    }
+                }
+            }
+        }
+        assert!(seen > 700, "{seen}");
+    }
+
+    /// The settings that change nothing the shell knows about.
+    #[test]
+    fn unread_settings_say_so() {
+        let (page, _) = page();
+        let user: Toml = toml::from_str("[bar.default.monitor.DP-1]").unwrap();
+        let known = |v: &Toml| Settings::from_values(v).map(|s| format!("{s:?}")).ok();
+        let before = known(&user);
+        let mut wrong = vec![];
+        for row in &page.rows {
+            // Keys are on a page of their own, this window reads the next three itself, and no guess below names a palette.
+            let key = row.path.join(".");
+            if row.path.is_empty() || ["rougarou", "keybinds"].contains(&row.path[0].as_str())
+                || ["accessibility.ui_scale", "shell.settings_expand_all_groups", "shell.settings_window_translucent", "theme.builtin"].contains(&key.as_str()) { continue; }
+            // One of these is not the default.
+            let mut tries: Vec<Toml> = vec![true.into(), false.into(), 3.into(), 12.into(), 0.5.into(), 12.5.into(), "x".into(), "12:34".into(), Toml::Array(vec!["x".into()]), Toml::Array(vec![]), Toml::Table(Default::default())];
+            match &row.control {
+                Control::Slider { min, max, .. } | Control::Range { min, max, .. } => tries.extend([*min, *max].into_iter().flat_map(|n| [Toml::from(n), Toml::from(n as i64)])),
+                Control::Pick { options, .. } => tries.extend(options.iter().map(|(o, _)| o.clone())),
+                _ => {}
+            }
+            let read = tries.into_iter().any(|value| {
+                let mut next = user.clone();
+                crate::config::editor::put(&mut next, &row.path, Some(value)).unwrap();
+                known(&next) != before
+            });
+            if read == catalog::idle(&row.path) { wrong.push(format!("{} {key}", if read { "works:" } else { "unread:" })); }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_picture_beside_the_cards_stays_while_they_scroll() {
+        let (mut page, settings) = page();
+        page.go("appearance");
+        // Where the colours next to the screen are.
+        let spots = |page: &Page| draw(page, &settings, (1900, 700)).iter().filter(|h| matches!(h.action, Action::Settings(Act::Copy(_)))).map(|h| h.rect()).collect::<Vec<_>>();
+        // The scroll bar takes its room from the second time on.
+        spots(&page);
+        let before = spots(&page);
+        page.scroll = page.limits.borrow()[0];
+        assert!(page.scroll > 50. && before.len() == 7);
+        assert_eq!(spots(&page), before);
+    }
+
+    #[test]
+    fn links_lead_to_their_tab() {
+        let (mut page, settings) = page();
+        page.go("rougarou-displays");
+        page.chosen = Some("DP-2".into());
+        page.show_display();
+        let group = displays::group("DP-2");
+        draw(&page, &settings, (1152, 900));
+        assert!(page.top(&group).is_some() && page.top(&displays::group("DP-1")).is_none());
+        // The page keeps it while another one is open.
+        page.go("dock");
+        page.go("rougarou-displays");
+        draw(&page, &settings, (1152, 900));
+        assert!(page.top(&group).is_some());
+        // With every group open, they are all there.
+        page.store = page.store.saved_with("shell.settings_expand_all_groups", true.into());
+        page.rebuild();
+        draw(&page, &settings, (1152, 900));
+        assert!(page.top(&group).is_some() && page.top(&displays::group("DP-1")).is_some());
+    }
+
+    #[test]
     fn pictures_show_real_settings_and_change_them() {
         let (mut page, settings) = page();
         for name in page.nav.iter().filter(|n| n.level == 1).map(|n| n.page.clone()).collect::<Vec<_>>() {
             page.go(&name);
-            for tile in stage::tiles(name.split(':').next().unwrap()) {
-                let path = store::resolve(tile, &catalog::root(&name));
-                assert!(page.rows.iter().any(|r| r.page == name && r.path == path), "{name}: {tile}");
+            // The first group shows, and any other one when it is chosen.
+            for row in page.shown().into_iter().filter(|r| r.page == name && name != keys::PAGE).map(page::key).collect::<HashSet<_>>() {
+                page.run(Act::Reveal(row.clone(), None));
+                draw(&page, &settings, (1540, 900));
+                assert!(page.top(&row).is_some(), "{name}: {row}");
             }
         }
         let sets = |page: &Page, key: &str, value: &str| draw(page, &settings, (1540, 900)).iter().any(|h| matches!(&h.action,

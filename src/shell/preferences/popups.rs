@@ -510,7 +510,7 @@ impl Page {
                     open = row.group != "actions" || self.flipped.contains(&format!("{}|actions", self.page));
                     if row.group == "actions" {
                         v.c.glyph(style::glyph(if open { "chevron-up" } else { "chevron-down" }), FONT_BODY, x + w - FONT_BODY / 2., y + height / 2., v.settings.role("on_surface_variant"));
-                        v.hits.push(super::super::bar::hit([x, y - SPACE_XS, w, height + 2. * SPACE_XS], act(Act::Group("actions".into(), false))));
+                        v.hits.push(super::super::bar::hit([x, y - SPACE_XS, w, height + 2. * SPACE_XS], act(Act::Group("actions".into()))));
                     }
                     y += height + SPACE_XS;
                     last = &row.group;

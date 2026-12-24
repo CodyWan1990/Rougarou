@@ -103,7 +103,8 @@ fn solar_schedule_handles_polar_extremes_and_equinox() {
     assert!((350..380).contains(&rise) && (1070..1100).contains(&set));
 }
 
-fn ramp(kelvin: u16, size: u32) -> Vec<u8> {
+/// Red, green and blue of white light this warm, 0 to 255.
+fn channels(kelvin: u16) -> [f64; 3] {
     let t = kelvin as f64/100.;
     let rgb = if t <= 66. {
         [255., 99.4708025861*t.ln()-161.1195681661,
@@ -111,9 +112,15 @@ fn ramp(kelvin: u16, size: u32) -> Vec<u8> {
     } else {
         [329.698727446*(t-60.).powf(-0.1332047592),288.1221695283*(t-60.).powf(-0.0755148492),255.]
     };
+    rgb.map(|c| c.clamp(0.,255.))
+}
+
+pub fn white(kelvin: u16) -> u32 { channels(kelvin).iter().fold(0xff, |all, c| all << 8 | c.round() as u32) }
+
+fn ramp(kelvin: u16, size: u32) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(size as usize*6);
-    for channel in rgb {
-        let scale = channel.clamp(0.,255.) * 257. / (size-1) as f64;
+    for channel in channels(kelvin) {
+        let scale = channel * 257. / (size-1) as f64;
         for i in 0..size { bytes.extend_from_slice(&((i as f64*scale).round() as u16).to_ne_bytes()); }
     }
     bytes

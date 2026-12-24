@@ -564,6 +564,11 @@ impl Page {
 
     /// Opens a group and marks one of its shortcuts.
     pub fn reveal(&mut self, group: String, row: Option<usize>) {
+        if self.page != PAGE {
+            self.jump = Some(if self.everything() { group.clone() } else { super::page::TABS.into() });
+            self.tabs.insert(self.page.clone(), group);
+            return;
+        }
         let first = self.shown().first().is_some_and(|r| key(r) == group);
         if !self.opened(&group, first) { self.flip(&group); }
         self.lit = row;

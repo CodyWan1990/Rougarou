@@ -449,6 +449,37 @@ pub fn heading(row: &Row, nav: &[Nav]) -> (String, &'static str) {
     (title, glyph)
 }
 
+/// Settings that are saved but that nothing uses so far. A name also stands for what is below it.
+pub const IDLE: &str = "accessibility.high_contrast audio.enable_sounds audio.enable_volume_sounds audio.enable_notification_sounds audio.enable_power_sounds audio.enable_screenshot_sounds audio.sound_theme audio.sound_volume
+    bar.auto_hide_delay_ms bar.concave_edge_corners bar.contact_shadow bar.show_on_workspace_switch bar.show_tooltip brightness.enable_ddcutil brightness.sync_all_monitors calendar desktop_widgets
+    dock.concave_edge_corners dock.launcher_custom_image dock.launcher_custom_image_colorize hooks hot_corners lockscreen.blurred_desktop lockscreen.edge_smoothness lockscreen.fingerprint lockscreen.grace_period_seconds
+    lockscreen.transition lockscreen.transition_duration lockscreen_widgets.enabled notification.collapse_on_dismiss notification.filter notification.history_retention_hours notification.keep_dismissed_in_history
+    osd.kinds.bluetooth osd.kinds.caffeine osd.kinds.dnd osd.kinds.keyboard_layout osd.kinds.lock_keys osd.kinds.media osd.kinds.nightlight osd.kinds.power_profile osd.kinds.privacy osd.kinds.wifi
+    shell.app_icon_color shell.app_icon_colorize shell.clipboard_auto_paste shell.external_ip_enabled shell.input_borders shell.keyboard_layout shell.lang shell.launch_apps_as_systemd_services shell.launch_apps_custom_command
+    shell.launcher.auto_paste shell.launcher.fetch_exchange_rates shell.launcher.panels shell.launcher.provider_prefix shell.launcher.providers shell.launcher.show_app_actions shell.mpris shell.offline_mode
+    shell.panel.border_color shell.panel.polkit_placement shell.panel.polkit_position shell.panel_anchor_bar shell.password_style shell.polkit_agent shell.privacy shell.readline_shortcuts shell.screen_corners
+    shell.screenshot.annotate shell.screenshot.close_on_copy shell.screenshot.close_on_save shell.screenshot.freeze_screen shell.screenshot.pipe_command shell.screenshot.pipe_to_command shell.screenshot.region_modifier
+    shell.screenshot.remember_last_region shell.screenshot.show_cursor shell.screenshot.skip_annotate_on_copy_save system.monitor.*_threshold system.monitor.*_seconds
+    theme.custom_palette theme.pure_black_dark theme.source theme.sync_color_scheme theme.templates theme.wallpaper_scheme
+    wallpaper.automation wallpaper.edge_smoothness wallpaper.enabled wallpaper.fill_color wallpaper.fill_mode wallpaper.monitor wallpaper.per_monitor_directories wallpaper.transition_on_startup weather.effects";
+
+pub fn idle(path: &Path) -> bool {
+    let mut path: Vec<&str> = path.iter().map(String::as_str).collect();
+    if path.len() > 2 && path[0] == "bar" {
+        path.remove(1);
+        if path.len() > 3 && path[1] == "monitor" {
+            path.drain(1..3);
+            // These follow the bar itself on every monitor.
+            if ["auto_hide", "layer", "reserve_space"].contains(&path[1]) { return true; }
+        }
+    }
+    let key = path.join(".");
+    IDLE.split_whitespace().any(|name| match name.split_once('*') {
+        Some((start, end)) => key.starts_with(start) && key.ends_with(end),
+        None => key.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')),
+    })
+}
+
 struct Widget { id: &'static str, glyph: &'static str, rows: Vec<(&'static str, &'static str)> }
 
 /// The kinds of bar widget; `look` and `common` hold what they share.
