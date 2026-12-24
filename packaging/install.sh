@@ -11,6 +11,6 @@ install -Dm644 packaging/rougarou-portal-wlr.conf "$root/etc/xdg/xdg-desktop-por
 install -Dm644 packaging/rougarou-session.target "$root/usr/lib/systemd/user/rougarou-session.target"
 install -Dm644 packaging/rougarou-512.png "$share/icons/hicolor/512x512/apps/rougarou.png"
 install -Dm644 assets/shell/rougarou.png "$share/icons/hicolor/128x128/apps/rougarou.png"
-install -Dm644 README.md "$share/doc/rougarou/README.md"
-install -Dm644 EXAMPLE.toml "$share/doc/rougarou/EXAMPLE.toml"
+install -Dm644 packaging/rougarou-512.png "$share/doc/rougarou/packaging/rougarou-512.png"
+cp -R README.md EXAMPLE.toml LICENSE LICENSES docs "$share/doc/rougarou/"
 cp -R LICENSE LICENSES THIRD_PARTY_LICENSES.html docs/SHELL-CREDITS.md "$share/licenses/rougarou/"

@@ -8,7 +8,7 @@ paw2-shell is made possible by the work of many open-source projects and contrib
 
 paw2-shell began as a fork of [Noctalia](https://github.com/noctalia-dev/noctalia) v5.3.0 by noctalia-dev and its
 contributors. The bars, panels, renderer, settings and most of the services are their work, used under the MIT License
-(see [LICENSE](LICENSE)). If you enjoy this shell, please consider supporting the people who built its foundation:
+(see [its license](../LICENSES/paw2-shell.txt)). If you enjoy this shell, please consider supporting the people who built its foundation:
 
 - Star [noctalia-dev/noctalia](https://github.com/noctalia-dev/noctalia) on GitHub
 - Donate through [Buy Me a Coffee](https://www.buymeacoffee.com/noctalia) or [Ko-fi](https://ko-fi.com/noctaliadev)
@@ -95,6 +95,6 @@ External tools paw2-shell integrates with at runtime when present:
 
 ## License
 
-paw2-shell is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+paw2-shell is licensed under the MIT License. See [its license](../LICENSES/paw2-shell.txt) for details.
 
 Each dependency listed above is governed by its own respective license. Please refer to their individual projects for licensing information.

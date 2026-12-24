@@ -3218,7 +3218,7 @@ swap_right = ["Super+Shift+l"]
     /// A nested table names its *parent* section. Writing only
     /// `[bindings.workspace]` therefore hands the drop-in all of `[bindings]`,
     /// and the flat keys in `config.toml` are gone - which is surprising enough
-    /// that the README calls it out.
+    /// that docs/CONFIGURATION.md calls it out.
     #[test]
     fn a_nested_table_takes_over_its_whole_parent_section() {
         let root = Tree::new("overlay-nested");

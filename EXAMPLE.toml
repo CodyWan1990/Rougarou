@@ -27,7 +27,7 @@
 # typo names itself rather than being silently ignored.
 #
 # Anything in ~/.config/rougarou/config.d/*.toml applies over config.toml, one
-# whole section at a time. See the README for how that works.
+# whole section at a time. docs/CONFIGURATION.md says how that works.
 
 # A layout has to put windows somewhere, so this section's defaults are the
 # values below rather than nothing.
@@ -208,7 +208,7 @@ direct_scanout = true
 
 # Monitors are auto-detected and placed left to right. Add a [[monitors]] entry
 # only to pin a connector's mode, position, scale, rotation, or VRR policy; see the
-# README for the full example. Each connector may appear once, only one
+# docs/CONFIGURATION.md for the full example. Each connector may appear once, only one
 # monitor may take startup focus, and the scale must be positive.
 #[[monitors]]
 #connector = "DP-1"
