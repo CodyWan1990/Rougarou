@@ -323,11 +323,6 @@ impl Page {
                 at += SPACE_MD;
                 c.fill([left, at - SPACE_XS, room, 1.], [0.; 4], style::alpha(settings.role("outline"), 0.55));
                 at += SPACE_SM;
-                if rows[0].group == "screenshot-output" {
-                    let note = v.c.block(v.font(FONT_BODY, 400), tr("settings.schema.shell.screenshot-output.description"), room, 5);
-                    v.c.write(&note, left, at, settings.role("on_surface_variant"));
-                    at += note.h + SPACE_SM;
-                }
                 // Applications stand side by side instead of in rows.
                 let cards = matches!(rows[0].control, Control::App(_));
                 if cards { at = self.app_cards(v, rows, left, at, room) + SPACE_SM; }

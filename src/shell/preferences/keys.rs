@@ -136,7 +136,7 @@ pub fn emblem(group: &str) -> Option<&'static str> {
         "focus-styling" => Some("focus-2"), "pinned-apps" => Some("pin"), "clipboard" => Some("clipboard"), "navigation" => Some("compass"), "home" => Some("home"),
         "widgets" | "widget-list" => Some("layout-grid"), "screen-corners" => Some("border-radius"), "hot-corners" => Some("pointer"), "capsules" => Some("capsule-horizontal"),
         "dead-zone" => Some("square-off"), "network" => Some("network"), "authentication" => Some("key"), "lock-screen" => Some("lock"), "privacy" => Some("eye-off"),
-        "screenshot-capture" => Some("camera"), "screenshot-annotation" => Some("pencil"), "screenshot-output" => Some("download"), "launcher" => Some("rocket"),
+        "screenshot-capture" => Some("camera"), "screenshot-output" => Some("download"), "launcher" => Some("rocket"),
         "osd" | "toasts" => Some("message-circle"), "kinds" => Some("list-check"), "history" | "screen-time" => Some("history"), "filtering" => Some("filter"),
         "profile" => Some("user"), "formats" => Some("clock"), "monitor" => Some("activity"), "monitor-polling" => Some("refresh"), "monitor-thresholds" => Some("gauge"),
         "location" => Some("map-pin"), "weather" => Some("cloud"), "calendar-reminders" => Some("bell"), "calendar-accounts" => Some("users"),

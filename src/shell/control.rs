@@ -31,6 +31,8 @@ pub struct Control{
     clients:Vec<(UnixStream,Vec<u8>,Instant)>,
     stream:UnixStream,
     pending:Vec<u8>,
+    /// The last answer about where the windows are.
+    pub geometry:Option<Value>,
 }
 impl Drop for Control{
     fn drop(&mut self){let _=fs::remove_file(&self.path);}
@@ -49,7 +51,7 @@ impl Control{
         let listener=UnixListener::bind(&path)?;
         fs::set_permissions(&path,fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
-        Ok(Self{stream,listener,path,clients:vec![],pending:vec![]})
+        Ok(Self{stream,listener,path,clients:vec![],pending:vec![],geometry:None})
     }
     /// What to watch for snapshots and commands.
     pub fn sources(&self) -> io::Result<[std::os::fd::OwnedFd; 2]> { Ok([self.stream.try_clone()?.into(), self.listener.try_clone()?.into()]) }
@@ -70,7 +72,7 @@ impl Control{
                     while let Some(i)=self.pending.iter().position(|b|*b==b'\n'){
                         let v:Value=serde_json::from_slice(&self.pending[..i])?;
                         self.pending.drain(..=i);
-                        if v["type"]=="snapshot"{latest=Some(v)}
+                        if v["type"]=="snapshot"{latest=Some(v)}else if v["type"]=="geometry"{self.geometry=Some(v)}
                     }
                 }
                 Err(e) if e.kind()==io::ErrorKind::WouldBlock=>return Ok(latest),

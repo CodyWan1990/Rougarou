@@ -39,6 +39,7 @@ mod switcher;
 mod notifications;
 mod wallpaper;
 mod capture;
+mod shot;
 pub(crate) const SETTINGS_ID: &str = "rougarou.settings";
 mod control;
 mod center;
@@ -270,6 +271,7 @@ fn run()->Result<()>{
             state.switcher_update();
             state.redraw_surfaces();
         }
+        if let Some(answer)=state.control.geometry.take() { state.capture_windows(answer); }
         for (mut client,line) in state.control.requests(){
             if let Some(request) = line.strip_prefix("dmenu ") {
                 state.menu_request(client, request);
@@ -439,7 +441,6 @@ impl Shell{
                 "clipboard" => clipboard::SIZE,
                 "session" => session::size(&self.settings),
                 "themes" => themes::SIZE,
-                "screenshot" => capture::SIZE,
                 "wallpapers" => wallpapers::SIZE,
                 "launcher" | "dmenu" => launcher::size(&self.settings, panel),
                 _ if center::tab(panel).is_some() => {
@@ -685,7 +686,6 @@ impl Shell{
                                 apps: &self.apps, state: &self.snapshot, status: &self.status, query: &self.query, selected: self.selected,
                                 menu: self.menu.as_ref().map(|(menu, _)| menu).filter(|_| panel == "dmenu"), opacity: card, pictures: &self.pictures,
                             }.draw(v, place.body),
-                            "screenshot" => if let Some(prompt) = &self.capture.prompt { prompt.draw(v, place.body, &self.query, card) },
                             "themes" => self.gallery.draw(v, place.body, &self.query, self.status.launcher.cursor, &self.pictures, card),
                             "wallpapers" => self.walls.draw(v, place.body, &self.query, &self.pictures, card, self.status.launcher.cursor),
                             _ => self.clip.draw(c, place.body, &self.settings, &self.history.store, &self.query, card, s.pointer, v.hits),
@@ -711,7 +711,11 @@ impl Shell{
                     });
                     return;
                 }
-                if s.kind == Kind::Panel && let Some(p) = &self.capture.preview { p.draw(c); return; }
+                if s.kind == Kind::Panel && let Some(shot) = &self.capture.shot {
+                    let v = &mut view::View { c, settings: &self.settings, pointer: s.pointer, hits: &mut hits };
+                    if let Some(screen) = shot.screens.iter().position(|s| s.name == name) { shot.draw(v, screen, &self.query, &self.settings.shell.screenshot); }
+                    return;
+                }
                 if s.kind == Kind::Toast { popup = Some(popups::draw_toasts(&self.settings, &self.toasts, &self.apps, c, s, &mut motion, &mut hits)); return; }
                 if s.kind == Kind::Osd { popup = Some(popups::draw_osd(&self.settings, &self.status.osd, c, s, opacity)); return; }
                 if switcher {
@@ -932,14 +936,13 @@ impl Shell{
                 }
                 self.update_light();
             }
-            ["annotate"] => {
-                self.open("capture","",None);
-                if self.panel.is_none() {return "error: no display".into();}
-                self.capture.preview = Some(capture::Preview::live());
-            }
-            ["screenshot-annotate"] | ["screenshot-fullscreen"] | ["screenshot-fullscreen","monitor"] | ["screenshot-region"] => {
-                let begun = if words[0] == "screenshot-region" { self.screenshot_region() } else { self.screenshot(words[0],vec![]) };
-                if let Err(err) = begun { return format!("error: {err}"); }
+            ["annotate"] => if let Err(err) = self.annotate() { return format!("error: {err}"); },
+            ["screenshot-annotate" | "screenshot-region" | "screenshot-window" | "screenshot-fullscreen"] | ["screenshot-fullscreen","monitor"] => {
+                let mode = match words[0] {
+                    "screenshot-region" => capture::Mode::Region, "screenshot-window" => capture::Mode::Window,
+                    "screenshot-annotate" => capture::Mode::Annotate, _ => capture::Mode::Screen,
+                };
+                if let Err(err) = self.screenshot(mode, None) { return format!("error: {err}"); }
             }
             ["brightness-list-backlight-devices"] => return devices::backlights(),
             ["status"]=>return json!({"running":true,"settings":self.preferences.is_some(),"panel":self.panel,"dock":self.settings.dock,"bar":self.settings.bar}).to_string(),

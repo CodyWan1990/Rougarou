@@ -100,6 +100,7 @@ impl OutputHandler for Shell{
     fn output_destroyed(&mut self,_:&Connection,_:&QueueHandle<Self>,o:WlOutput){
         self.unlock_output(&o);
         self.close_popups(0);
+        self.capture_unplugged(&o);
         self.surfaces.retain(|s|s.output!=o);
         self.update_light();
         if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.clear()}
@@ -130,6 +131,7 @@ impl LayerShellHandler for Shell{
     fn closed(&mut self,_:&Connection,_:&QueueHandle<Self>,l:&LayerSurface){
         self.close_popups(0);
         self.surfaces.retain(|s|&s.layer!=l);
+        if self.capture.shot.is_some() { self.close(); }
         if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.clear()}
     }
     fn configure(&mut self,_:&Connection,_:&QueueHandle<Self>,l:&LayerSurface,c:LayerSurfaceConfigure,_:u32){
@@ -240,7 +242,7 @@ impl Shell {
 impl Shell {
     /// Pointer events on panels that draw their own controls.
     fn sheet_pointer(&mut self, event: &PointerEvent) -> bool {
-        let Some(panel @ ("clipboard" | "session" | "windows" | "launcher" | "dmenu" | "themes" | "wallpapers" | "screenshot")) = self.panel.as_deref() else { return false };
+        let Some(panel @ ("clipboard" | "session" | "windows" | "launcher" | "dmenu" | "themes" | "wallpapers")) = self.panel.as_deref() else { return false };
         let (clip, windows, launcher) = (panel == "clipboard", panel == "windows", matches!(panel, "launcher" | "dmenu"));
         let (themes, walls) = (panel == "themes", panel == "wallpapers");
         let Some(s) = self.surfaces.iter_mut().find(|s| s.kind == Kind::Panel && s.layer.wl_surface() == &event.surface) else { return false };
@@ -293,6 +295,7 @@ impl PointerHandler for Shell {
     fn pointer_frame(&mut self, conn: &Connection, _: &QueueHandle<Self>, pointer: &WlPointer, events: &[PointerEvent]) {
         for event in events {
             if self.lock.is_some() { self.lock_pointer(conn, event); continue; }
+            if self.shot_pointer(conn, event) { continue; }
             if self.popup_pointer(event) {
                 if let (PointerEventKind::Enter { .. }, Some(p)) = (&event.kind, &self.pointer) { let _ = p.set_cursor(conn, CursorIcon::Default); }
                 continue;
@@ -305,21 +308,10 @@ impl PointerHandler for Shell {
                 self.preference_pointer(conn, pointer, event);
                 continue;
             }
-            let held = self.capture.preview.is_some() && self.settings.shell.screenshot.modifier().is_some_and(|m| self.held(&[m]));
             let Some(s) = self.surfaces.iter_mut().find(|s| s.layer.wl_surface() == &event.surface) else {
                 continue;
             };
             let (x, y) = event.position;
-            if s.kind == Kind::Panel && let Some(preview) = &mut self.capture.preview {
-                if preview.modifier.is_some() { preview.modifier = Some(held); }
-                let was = preview.dragging();
-                preview.pointer((x as i32,y as i32),(s.size.0 as i32,s.size.1 as i32),&event.kind);
-                s.dirty=true;
-                if let Some(p) = &self.pointer { let _ = p.set_cursor(conn, preview.cursor((x as i32,y as i32))); }
-                let picked = was && !preview.dragging() && preview.picks();
-                if picked && !self.settings.shell.screenshot.confirm_region { self.region_done(None); }
-                continue;
-            }
             if s.kind == Kind::Toast {
                 s.pointer = (!matches!(event.kind, PointerEventKind::Leave { .. })).then_some((x, y));
                 s.dirty = true;

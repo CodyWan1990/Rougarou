@@ -3614,26 +3614,87 @@ impl Rougarou {
         if self.scroller.focused_output.as_deref() != Some(monitor.name.as_str()) {
             return None;
         }
-        let window = if let Some(window) = self
-            .scroller
+        let window = self.focused_window_on(monitor)?;
+        let frame = self.window_frame(monitor, window)?;
+        Some((frame, Id::from_wayland_resource(&window_surface(window)?)))
+    }
+
+    /// The window with the focus while `monitor` has it: a scratchpad before the workspace.
+    fn focused_window_on<'a>(&'a self, monitor: &'a Scroller) -> Option<&'a Window> {
+        self.scroller
             .focused_scratchpad
             .as_ref()
             .and_then(|name| self.scroller.scratchpads.get(name))
             .filter(|runtime| runtime.visible && runtime.output.as_deref() == Some(&monitor.name))
             .and_then(|runtime| runtime.window.as_ref())
-        {
-            window
-        } else {
-            let workspace = monitor.active();
-            workspace.windows.get(workspace.focused?)?
-        };
+            .or_else(|| {
+                let workspace = monitor.active();
+                workspace.windows.get(workspace.focused?)
+            })
+    }
+
+    /// Where a window is, together with its bar.
+    fn window_frame(&self, monitor: &Scroller, window: &Window) -> Option<Rectangle<i32, Logical>> {
         let client = monitor.space.element_geometry(window)?;
-        let frame = if has_bar(monitor.active(), window, &self.config) {
+        Some(if has_bar(monitor.active(), window, &self.config) {
             bar_outer_rectangle(client, bar_height(&self.config))
         } else {
             client
-        };
-        Some((frame, Id::from_wayland_resource(&window_surface(window)?)))
+        })
+    }
+
+    /// The monitor under the pointer, and the visible part of every window on
+    /// the monitors, topmost first and in their monitor's own coordinates.
+    pub fn window_geometry(&self) -> (Option<String>, Vec<crate::ipc::WindowGeometry>) {
+        let pointer = self
+            .monitor_at(self.pointer().current_location())
+            .map(|monitor| monitor.name.clone());
+        let mut windows = Vec::new();
+        if self.session_locked() || self.overview_visible() {
+            return (pointer, windows);
+        }
+        for monitor in &self.scroller.monitors {
+            let Some(screen) = monitor.space.output_geometry(&monitor.output) else {
+                continue;
+            };
+            if self.scratchpad_overview_visible_on(&monitor.output) {
+                continue;
+            }
+            let focused = self
+                .focused_window_on(monitor)
+                .filter(|_| self.scroller.focused_output.as_deref() == Some(&monitor.name));
+            let fullscreen = monitor.active().fullscreen.as_ref();
+            for window in monitor.space.elements().rev() {
+                // Only a scratchpad shows above a fullscreen window.
+                let frame = if fullscreen == Some(window) {
+                    aspect_fit(window.geometry(), screen.size).map(|placement| {
+                        let mut target = placement.target.to_i32_round();
+                        target.loc += screen.loc;
+                        target
+                    })
+                } else if fullscreen.is_some() && !self.is_scratchpad_window(window) {
+                    None
+                } else {
+                    self.window_frame(monitor, window)
+                };
+                let Some(shown) = frame.and_then(|frame| frame.intersection(screen)) else {
+                    continue;
+                };
+                if shown.is_empty() {
+                    continue;
+                }
+                windows.push(crate::ipc::WindowGeometry {
+                    id: window.id(),
+                    output: monitor.name.clone(),
+                    focused: focused == Some(window),
+                    x: shown.loc.x - screen.loc.x,
+                    y: shown.loc.y - screen.loc.y,
+                    w: shown.size.w,
+                    h: shown.size.h,
+                });
+            }
+        }
+        (pointer, windows)
     }
 
     /// Every bar on `output`'s active workspace: one per tab group, and one per

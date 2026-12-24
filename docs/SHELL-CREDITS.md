@@ -15,6 +15,10 @@ contributors. The bars, panels, renderer, settings and most of the services are 
 
 Please report paw2-shell bugs to paw2-shell, not to Noctalia. They don't maintain it.
 
+## Screenshot tool
+
+The screenshot tool is a port of the selector in [Revenant](https://github.com/CodyWan1990/Revenant) by CodyWan, used under the MIT License.
+
 ## Icons
 
 - **[Tabler Icons](https://tabler.io/icons)** — Icon set used throughout the shell

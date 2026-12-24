@@ -10,7 +10,7 @@ pub enum Action{
     Tray(String), TrayMenu(String,i32), TrayClick(String,i32),
     /// An extra action from an application's desktop file.
     AppAction(usize,String),
-    Shot(capture::Deliver), Theme(themes::Act), Wall(wallpapers::Act),
+    Shot(shot::Act), Theme(themes::Act), Wall(wallpapers::Act),
     Commands(Vec<Value>), Clip(clipboard::Act),
     Tab(&'static str), Center(center::Act),
     Browse(&'static str,Option<usize>), LauncherToggle(&'static str), LauncherPin(usize),
@@ -215,7 +215,7 @@ impl Shell{
                 }
             }
             Action::Session(i) => self.session_act(i),
-            Action::Shot(how) => self.prompt_answer(how),
+            Action::Shot(act) => self.shot_act(act),
             Action::Window(id) => self.switcher_pick(Some(id)),
             Action::Copy(text) => match self.copy_selection(text) {
                 Ok(()) => {
@@ -279,12 +279,11 @@ impl Shell{
     }
 
     pub fn key(&mut self,key:xkb::Keysym,text:String){
-        if self.capture.preview.is_some() { self.capture_key(key); return; }
+        if self.capture.shot.is_some() { return self.shot_key(key, &text); }
         let Some(panel)=self.panel.as_deref() else{return};
         if center::tab(panel).is_some() { return self.center_key(key, text); }
         if panel == "clipboard" { return self.clip_key(key, text); }
         if panel == "session" { return self.session_key(key); }
-        if panel == "screenshot" { return self.prompt_key(key, text); }
         if panel == "themes" { return self.themes_key(key, text); }
         if panel == "wallpapers" { return self.walls_key(key, text); }
         if panel == "windows" { return self.switcher_key(key); }

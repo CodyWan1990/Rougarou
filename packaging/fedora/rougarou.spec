@@ -2,7 +2,7 @@
 
 Name:           rougarou
 Version:        0.1.0
-Release:        3%{?dist}
+Release:        5%{?dist}
 Summary:        Rougarou Wayland desktop
 License:        MIT AND OFL-1.1
 URL:            https://github.com/CodyWan1990/paw2

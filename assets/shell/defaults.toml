@@ -443,22 +443,13 @@ enabled = false
 size = 32
 
 [shell.screenshot]
-annotate = false
-ask_action = true
-close_on_copy = true
-close_on_save = true
-confirm_region = false
-copy_to_clipboard = true
+ask_name = false
 directory = ""
 filename_pattern = ""
-freeze_screen = true
 pipe_command = ""
 pipe_to_command = false
-region_modifier = "none"
 remember_last_region = false
-save_to_file = true
 show_cursor = false
-skip_annotate_on_copy_save = false
 
 [shell.session]
 grid = false

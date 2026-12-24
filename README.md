@@ -63,9 +63,13 @@ The display-only `volume-osd 50%` example leaves the actual volume unchanged. So
 
 ## Screenshots and annotation
 
-Inside the preview, run `rougarou msg screenshot-region` and drag to select a rectangle. Use `screenshot-fullscreen` for the focused output or `screenshot-annotate` to start with the pen. **A** switches between freehand drawing and cropping, **Z** undoes a stroke, **C** copies, **S** saves a PNG in `~/Pictures/Screenshots`, **B** does both, **Enter** goes on with what Settings › Screenshots says and **Esc** cancels. Drag inside a region to move it and its edges to resize it. A command set to receive the picture gets the PNG on its input, and the path in `ROUGAROU_SCREENSHOT_PATH` if it was saved. A saved file goes to your real home directory even with a temporary settings profile.
+Inside the preview, run `rougarou msg screenshot-region`. Every monitor freezes. Click a window or a monitor, or drag over an area. Drag inside the selection to move it and its handles to resize it. The arrow keys move it by one pixel, with Shift by ten. A right click starts over and **Esc** cancels. A selection stays on one monitor.
 
-Use `rougarou msg annotate` for a transparent drawing overlay. Press **F** to freeze the underlying output for export. The nested compositor exposes whole-output capture to clients within that session. As with the direct compositor, only run trusted applications in it.
+The toolbar beside the selection has move (**V**), pen (**P**), arrow (**A**), rectangle (**R**) and highlighter (**M**), five colours (**1** to **5**) and undo (**Ctrl+Z**). **Enter** or **Ctrl+C** copies, **Ctrl+S** saves a PNG in `~/Pictures/Screenshots`, **Shift+Enter** does both and **Ctrl+O** saves and opens it. Settings › Screenshots changes the folder and the file names, and can ask for a name before saving. A command set to receive the picture gets the PNG on its input, and the path in `ROUGAROU_SCREENSHOT_PATH` if it was saved. A saved file goes to your real home directory even with a temporary settings profile.
+
+`screenshot-window` opens the tool with the focused window selected, `screenshot-fullscreen` with the monitor under the pointer, and `screenshot-annotate` with that monitor and the pen. Bind them in Settings › Keyboard & Shortcuts.
+
+Use `rougarou msg annotate` for a transparent drawing overlay. Press **F** to freeze the screens and copy or save the result. The nested compositor exposes whole-output capture to clients within that session. As with the direct compositor, only run trusted applications in it.
 
 ## Desktop settings
 

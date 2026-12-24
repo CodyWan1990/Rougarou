@@ -107,6 +107,7 @@ Of 118 commands in `paw2-shell/src/cli/schema_msg.h:805`, 104 have at least part
 | `screenshot-annotate` | Preview |
 | `screenshot-fullscreen` | Preview |
 | `screenshot-region` | Preview |
+| `screenshot-window` | Preview |
 | `session` | Preview |
 | `settings-close` | Preview |
 | `settings-open` | Preview |

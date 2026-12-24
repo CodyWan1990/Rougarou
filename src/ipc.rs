@@ -14,6 +14,10 @@
 //! no "write this key" command, and so no second path into the config with its
 //! own idea of what is valid.
 //!
+//! Window positions are not in the snapshot, which would then be sent again for
+//! every step of a move. `window-geometry` asks for them once, and only the
+//! client that asked gets the answer.
+//!
 //! # What a peer is told
 //!
 //! Every process running as the user can reach this socket - the path is even
@@ -71,6 +75,28 @@ pub struct WindowState {
     pub focused: bool,
     /// Out of its workspace until restored; `focus-window` brings it back.
     pub minimized: bool,
+}
+
+/// Where a window shows on its monitor. Like the reduced snapshot this says
+/// nothing about what the window is, so any peer may ask.
+#[derive(Serialize)]
+pub struct WindowGeometry {
+    pub id: usize,
+    pub output: String,
+    pub focused: bool,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+#[derive(Serialize)]
+struct Geometry {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    /// The monitor under the pointer.
+    output: Option<String>,
+    windows: Vec<WindowGeometry>,
 }
 
 #[derive(Clone, Serialize, PartialEq)]
@@ -344,7 +370,7 @@ fn read_client(state: &mut Rougarou, id: u64, reader: &UnixStream) -> PostAction
                 let privileged = client.privileged;
                 if chunk[..read].contains(&b'\n') {
                     for line in take_lines(&mut client.pending) {
-                        run(state, &line, privileged);
+                        run(state, &line, privileged, id);
                     }
                 }
             }
@@ -426,6 +452,8 @@ enum Command {
     },
     ToggleScratchpadOverview,
     ToggleOverview,
+    /// Where the windows are right now, for a screenshot tool.
+    WindowGeometry,
     /// A bar or lock screen has no other way to switch layouts: it rarely holds
     /// the keyboard focus, and the keymap is the compositor's.
     CycleKeyboardLayout,
@@ -438,7 +466,7 @@ enum Command {
     // config watcher picks up within half a second.
 }
 
-fn run(state: &mut Rougarou, line: &str, privileged: bool) {
+fn run(state: &mut Rougarou, line: &str, privileged: bool, client: u64) {
     let line = line.trim();
     if line.is_empty() {
         return;
@@ -490,6 +518,12 @@ fn run(state: &mut Rougarou, line: &str, privileged: bool) {
         Command::ResetScratchpad { name } => state.reset_scratchpad(&name),
         Command::ToggleScratchpadOverview => state.toggle_scratchpad_overview(),
         Command::ToggleOverview => state.run_action(Action::ToggleOverview),
+        Command::WindowGeometry => {
+            let (output, windows) = state.window_geometry();
+            let message = serialize(&Geometry { kind: "geometry", output, windows });
+            // One that cannot take the answer is dropped, as in `flush`.
+            state.ipc.clients.retain_mut(|c| c.id != client || send(c, &message));
+        }
         Command::CycleKeyboardLayout => {
             let keyboard = state.keyboard();
             keyboard.with_xkb_state(state, |mut context| context.cycle_next_layout());

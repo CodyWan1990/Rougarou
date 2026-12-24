@@ -80,8 +80,29 @@
           "{copy} to copy · {save} to save · Enter or Space for defaults · {cancel} to cancel · Drag to reselect",
       "fullscreen": "Full screen",
       "overlay-alloc-failed": "Could not display the screenshot overlay (GPU out of video memory?)",
-      "prompt-hint": "Esc: discard   Tab: cycle buttons   Enter: confirm",
-      "prompt-title": "Screenshot",
+      "both-tip": "Copy and save to {dir}  (Shift+Enter, Ctrl+Shift+S)",
+      "cancel-tip": "Cancel  (Esc, right-click: reselect)",
+      "close-tip": "Close  (Esc)",
+      "color": "Colour  ({n})",
+      "copy-tip": "Copy to clipboard  (Enter, Ctrl+C, double-click)",
+      "freeze": "Freeze",
+      "freeze-tip": "Freeze the screen to copy or save it  (F)",
+      "hint-edit": "Arrows move (Shift ×10)  ·  1–5 colour  ·  Enter copies",
+      "hint-live": "Draw on the screen  ·  1–5 colour  ·  F freezes it  ·  Esc closes",
+      "hint-pick": "Click a window or screen  ·  Drag an area  ·  Enter copies the highlight  ·  Esc cancels",
+      "name": "Name",
+      "name-back": "Back to editing  (Esc)",
+      "name-both": "Copy + save",
+      "name-hint": "Saving to {dir}  ·  Enter saves  ·  Esc goes back",
+      "name-open": "Save + open",
+      "open-tip": "Save and open  (Ctrl+O)",
+      "save-tip": "Save to {dir}  (Ctrl+S)",
+      "tool-arrow": "Arrow  (A)",
+      "tool-marker": "Highlighter  (M)",
+      "tool-pen": "Pen  (P)",
+      "tool-rectangle": "Rectangle  (R)",
+      "tool-select": "Move / resize  (V)",
+      "undo": "Undo  (Ctrl+Z)",
       "region": "Select region"
     },
     "widgets": {
@@ -1789,10 +1810,11 @@
             "panel-close": "Close active panel",
             "power-cycle": "Cycle power profile",
             "screenshot-annotate": "Freeze and annotate screen",
-            "screenshot-fullscreen": "Fullscreen screenshot (focused monitor)",
+            "screenshot-fullscreen": "Screenshot of a monitor",
             "screenshot-fullscreen-all": "Fullscreen screenshot (all monitors)",
             "screenshot-fullscreen-pick": "Fullscreen screenshot (pick monitor)",
-            "screenshot-region": "Region screenshot",
+            "screenshot-region": "Screenshot",
+            "screenshot-window": "Screenshot of the focused window",
             "session-lock": "Lock screen",
             "session-lock-and-suspend": "Lock and suspend",
             "session-logout": "Log out",
@@ -3881,30 +3903,9 @@
           "description": "Clear stored per-app foreground usage history",
           "label": "Reset Screen Time Data"
         },
-        "screenshot-annotate": {
-          "description":
-              "Open the annotation editor on every screenshot; Done applies the save, clipboard, and pipe settings",
-          "label": "Annotate Before Delivering"
-        },
-        "screenshot-close-on-copy": {
-          "description": "Close after a successful copy from the editor, including when opened directly",
-          "label": "Close Editor After Copying"
-        },
-        "screenshot-close-on-save": {
-          "description": "Close after a successful save from the editor, including when opened directly",
-          "label": "Close Editor After Saving"
-        },
-        "screenshot-confirm-region": {
-          "description": "After drawing a region, keep the overlay open until you confirm with Enter or Space",
-          "label": "Confirm Region"
-        },
-        "screenshot-ask-action": {
-          "description": "After a capture, show a preview and ask: Copy, Save or Both, with an optional file name",
-          "label": "Ask What To Do"
-        },
-        "screenshot-copy-to-clipboard": {
-          "description": "Place the captured PNG on the clipboard selection",
-          "label": "Copy to Clipboard"
+        "screenshot-ask-name": {
+          "description": "Before saving, show a name field beside the selection. Without it, files are named after the date and time. Copying never asks",
+          "label": "Ask for a Name"
         },
         "screenshot-directory": {
           "description": "Folder for saved PNG files; leave empty to use the standard XDG Pictures directory",
@@ -3914,13 +3915,6 @@
         "screenshot-filename-pattern": {
           "description": "strftime pattern without extension (.png is added); use %s for unix epoch",
           "label": "Filename Pattern"
-        },
-        "screenshot-freeze-screen": {
-          "description": "Capture the desktop before region selection so moving content stays still",
-          "label": "Freeze Screen"
-        },
-        "screenshot-output": {
-          "description": "Actions applied after capture, or when you choose Done in the annotation editor."
         },
         "screenshot-pipe-command": {
           "description":
@@ -3932,27 +3926,13 @@
           "description": "Send the captured PNG to a shell command on stdin",
           "label": "Pipe to Command"
         },
-        "screenshot-region-modifier": {
-          "description":
-              "Modifier to move or resize a selected region: left-drag to move, right-drag to resize from the outer thirds (corners resize both axes). None (default) keeps the plain drag-to-adjust behavior",
-          "label": "Move/Resize Modifier"
-        },
         "screenshot-remember-last-region": {
           "description": "Pre-select the last region (including after cancel) on the next region screenshot",
           "label": "Remember Last Region"
         },
-        "screenshot-save-to-file": {
-          "description": "Write screenshots as PNG files to the output directory",
-          "label": "Save to File"
-        },
         "screenshot-show-cursor": {
           "description": "Include the mouse pointer in screenshots",
           "label": "Show Cursor"
-        },
-        "screenshot-skip-annotate-on-copy-save": {
-          "description":
-              "Copy and Save in the region overlay deliver immediately; Enter and Space still open the editor",
-          "label": "Skip Editor on Copy or Save"
         },
         "settings-expand-all-groups": {
           "description": "Open every settings group expanded instead of only the first one on each page",
@@ -4465,13 +4445,16 @@
             "label": "Annotate screenshot"
           },
           "screenshot-fullscreen": {
-            "description":
-                "Capture the focused monitor by default, pick interactively with pick, or all outputs with all",
+            "description": "Open the screenshot tool with the monitor under the pointer selected",
             "label": "Fullscreen screenshot"
           },
           "screenshot-region": {
-            "description": "Start an interactive region screenshot",
-            "label": "Region screenshot"
+            "description": "Freeze the screens, then choose a window, a monitor or an area",
+            "label": "Screenshot"
+          },
+          "screenshot-window": {
+            "description": "Open the screenshot tool with the focused window selected",
+            "label": "Window screenshot"
           },
           "session": {
             "description": "Run a built-in session action",

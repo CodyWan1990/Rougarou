@@ -18,6 +18,7 @@ const SHELL: &[(&str, &str, &str)] = &[
     ("bar-toggle", "bar-toggle", "panels"),
     ("dock-toggle", "dock-toggle", "panels"),
     ("screenshot-region", "screenshot-region", "screenshot"),
+    ("screenshot-window", "screenshot-window", "screenshot"),
     ("screenshot-fullscreen", "screenshot-fullscreen", "screenshot"),
     ("screenshot-annotate", "screenshot-annotate", "screenshot"),
     ("annotate", "annotate", "screenshot"),

@@ -293,33 +293,67 @@ pub struct Canvas {
     pub h:i32,
 }
 
-fn ink(ctx:Ptr, strokes:&[Vec<(i32,i32)>]) {
-    unsafe {
-        cairo_save(ctx);
-        cairo_set_line_cap(ctx,1);
-        cairo_set_line_join(ctx,1);
-        cairo_set_line_width(ctx,4.);
-        cairo_set_source_rgba(ctx,1.,0.23,0.24,1.);
-        for path in strokes {
-            let Some(&(x,y)) = path.first() else {continue};
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tool { Select, Pen, Arrow, Rectangle, Marker }
+
+impl Tool {
+    /// Whether it follows the pointer, instead of joining two points.
+    pub fn free(self) -> bool { matches!(self, Tool::Pen | Tool::Marker) }
+}
+
+/// Something drawn on a screenshot. It has at least one point.
+#[derive(Clone, Debug)]
+pub struct Shape { pub tool: Tool, pub color: u32, pub points: Vec<(f64, f64)> }
+
+fn ink(ctx: Ptr, shapes: &[Shape]) {
+    const HEAD: f64 = 16.;
+    for Shape { tool, color, points } in shapes {
+        let (Some(&(ax, ay)), Some(&(bx, by))) = (points.first(), points.last()) else { continue };
+        let channel = |shift: u32| f64::from(color >> shift & 255) / 255.;
+        unsafe {
+            cairo_save(ctx);
+            cairo_set_line_cap(ctx, 1);
+            cairo_set_line_join(ctx, 1);
+            cairo_set_line_width(ctx, if *tool == Tool::Marker { 18. } else { 3. });
+            cairo_set_source_rgba(ctx, channel(16), channel(8), channel(0), if *tool == Tool::Marker { 0.35 } else { 1. });
             cairo_new_path(ctx);
-            cairo_move_to(ctx,x.into(),y.into());
-            for &(x,y) in path { cairo_line_to(ctx,x.into(),y.into()); }
-            cairo_stroke(ctx);
+            match tool {
+                Tool::Rectangle => {
+                    for (x, y) in [(ax, ay), (bx, ay), (bx, by), (ax, by)] { cairo_line_to(ctx, x, y); }
+                    cairo_close_path(ctx);
+                    cairo_stroke(ctx);
+                }
+                Tool::Arrow => {
+                    let angle = (by - ay).atan2(bx - ax);
+                    let back = |length: f64, turn: f64| (bx - length * (angle + turn).cos(), by - length * (angle + turn).sin());
+                    let neck = back(HEAD * 0.8, 0.);
+                    cairo_move_to(ctx, ax, ay);
+                    cairo_line_to(ctx, neck.0, neck.1);
+                    cairo_stroke(ctx);
+                    for (x, y) in [(bx, by), back(HEAD, -0.45), back(HEAD, 0.45)] { cairo_line_to(ctx, x, y); }
+                    cairo_close_path(ctx);
+                    cairo_fill(ctx);
+                }
+                _ => {
+                    cairo_move_to(ctx, ax, ay);
+                    for &(x, y) in points { cairo_line_to(ctx, x, y); }
+                    cairo_stroke(ctx);
+                }
+            }
+            cairo_restore(ctx);
         }
-        cairo_restore(ctx);
     }
 }
 
-pub fn ink_crop(image:&mut super::wallpaper::Image, offset:(i32,i32), scale:(f64,f64), strokes:&[Vec<(i32,i32)>]) {
-    if strokes.is_empty() {return}
+pub fn ink_crop(image:&mut super::wallpaper::Image, offset:(i32,i32), scale:(f64,f64), shapes:&[Shape]) {
+    if shapes.is_empty() {return}
     assert!(image.w>0 && image.h>0 && image.pixels.len()==image.w as usize * image.h as usize);
     unsafe {
         let surface=cairo_image_surface_create_for_data(image.pixels.as_mut_ptr().cast(),0,image.w,image.h,image.w*4);
         let ctx=cairo_create(surface);
         cairo_translate(ctx,-f64::from(offset.0),-f64::from(offset.1));
         cairo_scale(ctx,scale.0,scale.1);
-        ink(ctx,strokes);
+        ink(ctx,shapes);
         cairo_destroy(ctx);
         cairo_surface_flush(surface);
         cairo_surface_destroy(surface);
@@ -355,7 +389,7 @@ impl Canvas {
         }
     }
 
-    pub fn ink(&self, strokes:&[Vec<(i32,i32)>]) { ink(self.ctx,strokes); }
+    pub fn ink(&self, shapes: &[Shape]) { ink(self.ctx, shapes); }
 
     // Keep the Wayland buffer borrowed until Cairo has released its last reference.
     pub fn paint(data:&mut [u8],w:i32,h:i32,scale:impl Into<f64>,draw:impl FnOnce(&mut Self)){
@@ -603,14 +637,6 @@ impl Canvas {
         let reach = Self::reach(layout);
         unsafe { g_object_unref(layout); }
         reach.map_or(font.size * 1.32, |(up, down)| (up + down) / 1024. / self.scale).round()
-    }
-
-    /// The whole pixels a line takes above and below its baseline.
-    pub fn room(&self, font: Font) -> f64 {
-        let layout = self.layout(font, "", None);
-        let reach = Self::reach(layout);
-        unsafe { g_object_unref(layout); }
-        reach.map_or((font.size * 1.4).ceil(), |(up, down)| [up, down].map(|n| (n / 1024. / self.scale).ceil()).iter().sum())
     }
 
     /// Measures a single line, ellipsized to `max` when given.

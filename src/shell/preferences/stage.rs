@@ -535,42 +535,38 @@ impl Page {
         "Click the layout new workspaces should start in. The numbers are the order the shortcut cycles through.".into()
     }
 
-    /// What happens to a screenshot, step by step. Each step can be switched.
+    /// What happens to a screenshot, step by step.
     fn show_shot(&self, v: &mut View, [x, y, w, h]: Rect) -> String {
         let settings = v.settings;
         let on = |key: &str| self.store.on(&format!("shell.screenshot.{key}"));
-        let steps = [("crop", "Choose an area", "Drag over the screen", ""), ("check", "Confirm it", "Adjust before taking it", "confirm_region"), ("brush", "Draw on it", "In the editor", "annotate"), ("message-circle", "Ask what to do", "Copy, save or both", "ask_action"),
-            ("copy", "Copy", "Ready to paste", "copy_to_clipboard"), ("device-floppy", "Save", "As a file in your folder", "save_to_file")];
+        let steps = [("crop", "Choose", "A window, a screen or an area", ""), ("pencil", "Draw on it", "Only if you want to", ""), ("copy", "Copy", "Press Enter", ""),
+            ("device-floppy", "Save", "Press Ctrl+S", ""), ("cursor-text", "Ask for a name", "Before saving", "ask_name")];
         let gap = 34.;
-        let across = if h > TALL { 3 } else { 6 };
+        let across = if h > TALL { 3 } else { 5 };
         let each = (w - gap * (across - 1) as f64) / across as f64;
-        let asks = on("ask_action");
         for (i, (glyph, title, note, key)) in steps.into_iter().enumerate() {
             let y = y + (i / across) as f64 * TALL;
             let card = [x + (i % across) as f64 * (each + gap), y + 6., each, TALL - 12.];
-            // While it asks, copying and saving are up to the answer.
-            let (lit, moot) = (key.is_empty() || on(key), i > 3 && asks);
+            let lit = key.is_empty() || on(key);
             let hot = !key.is_empty() && v.over(card);
-            let accent = settings.role("primary");
-            let ink = if moot { settings.role("tertiary") } else { accent };
-            let shows = lit || moot;
+            let ink = settings.role("primary");
             let round = [settings.radius(12.); 4];
-            v.c.fill(card, round, style::alpha(if shows { ink } else { settings.role("surface") }, if shows { 0.16 } else { 0.6 }));
-            v.c.border(card, round, if hot { 2. } else { 1. }, if shows || hot { style::alpha(ink, 0.8) } else { style::alpha(settings.role("outline"), 0.6) });
+            v.c.fill(card, round, style::alpha(if lit { ink } else { settings.role("surface") }, if lit { 0.16 } else { 0.6 }));
+            v.c.border(card, round, if hot { 2. } else { 1. }, if lit || hot { style::alpha(ink, 0.8) } else { style::alpha(settings.role("outline"), 0.6) });
             let (centre, size) = (card[0] + each / 2., 56.);
-            v.c.fill([centre - size / 2., y + 30., size, size], [size / 2.; 4], if shows { ink } else { settings.role("surface_variant") });
-            v.c.glyph(style::glyph(glyph), 28., centre, y + 30. + size / 2., settings.role(if moot { "on_tertiary" } else if shows { "on_primary" } else { "on_surface_variant" }));
-            let state = if key.is_empty() { "" } else if moot { "You choose" } else { tr(if lit { "common.states.on" } else { "common.states.off" }) };
+            v.c.fill([centre - size / 2., y + 30., size, size], [size / 2.; 4], if lit { ink } else { settings.role("surface_variant") });
+            v.c.glyph(style::glyph(glyph), 28., centre, y + 30. + size / 2., settings.role(if lit { "on_primary" } else { "on_surface_variant" }));
+            let state = if key.is_empty() { "" } else { tr(if lit { "common.states.on" } else { "common.states.off" }) };
             for (words, size, weight, down, role) in [(title, FONT_BODY, 700, 108., "on_surface"), (note, FONT_MINI, 400, 130., "on_surface_variant"), (state, FONT_CAPTION, 700, 164., "on_surface_variant")] {
                 // In a narrow window the note gives way to a longer title.
                 if role == "on_surface_variant" && size == FONT_MINI && each < 140. { continue; }
                 let line = v.c.block(v.font(size, weight), words, each - 12., 2);
-                v.c.centred(&line, card[0] + 6., y + down - line.h / 2., each - 12., if down > 150. && shows { ink } else { settings.role(role) });
+                v.c.centred(&line, card[0] + 6., y + down - line.h / 2., each - 12., if down > 150. && lit { ink } else { settings.role(role) });
             }
-            if i % across > 0 { v.c.glyph(style::glyph(if i == 5 { "plus" } else { "arrow-right" }), 18., card[0] - gap / 2., y + TALL / 2., settings.role("on_surface_variant")); }
+            if i % across > 0 { v.c.glyph(style::glyph(if i == 3 { "plus" } else { "arrow-right" }), 18., card[0] - gap / 2., y + TALL / 2., settings.role("on_surface_variant")); }
             if !key.is_empty() { v.hits.push(bar::hit(card, act(set(&store::path(&format!("shell.screenshot.{key}")), !lit)))); }
         }
-        if asks { "What happens when you take a screenshot. Click a step to switch it. Copy and Save only count when it doesn't ask.".into() } else { "What happens when you take a screenshot. Click a step to switch it on or off.".into() }
+        "What happens when you take a screenshot. Click the last step to be asked for a name before saving.".into()
     }
 
     /// The applications that open each kind of file, to be changed.

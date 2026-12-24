@@ -1408,7 +1408,7 @@ mod tests {
             Action::Settings(Act::Set(all)) if all.iter().any(|(path, v)| path.join(".") == key && v.as_ref().map(store::text).as_deref() == Some(value))));
         for (name, key, value) in [("bar:default", "bar.default.position", "left"), ("bar:default/DP-1", "bar.default.monitor.DP-1.position", "bottom"), ("dock", "dock.position", "right"),
             ("launcher", "shell.panel.launcher_position", "bottom_left"), ("panels", "shell.panel.control_center_placement", "floating"), ("notifications", "notification.position", "bottom_right"),
-            ("notifications", "osd.position", "center_left"), ("rougarou", "rougarou.layout.default", "monocle"), ("screenshot", "shell.screenshot.ask_action", "false")] {
+            ("notifications", "osd.position", "center_left"), ("rougarou", "rougarou.layout.default", "monocle"), ("screenshot", "shell.screenshot.ask_name", "true")] {
             page.go(name);
             assert!(sets(&page, key, value), "{name}: {key}");
         }

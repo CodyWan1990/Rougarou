@@ -263,20 +263,10 @@ shell.privacy.mic_filter_regex | shell.privacy-mic-filter-regex | text |  |  | p
 shell.privacy.cam_filter_regex | shell.privacy-cam-filter-regex | text |  |  | privacy camera webcam app process regex filter ignore
 shell.privacy.screen_filter_regex | shell.privacy-screen-filter-regex | text |  |  | privacy screen share screenshare app process regex filter ignore
 # screenshot screenshot-capture
-shell.screenshot.freeze_screen | shell.screenshot-freeze-screen | toggle |  |  | screenshot capture freeze region selection
-shell.screenshot.confirm_region | shell.screenshot-confirm-region | toggle |  |  | screenshot capture confirm region selection
 shell.screenshot.remember_last_region | shell.screenshot-remember-last-region | toggle |  |  | screenshot capture remember last region selection
-shell.screenshot.region_modifier | shell.screenshot-region-modifier | select settings.options.screenshot.region-modifier none super ctrl alt shift |  |  | screenshot region modifier move resize drag selection captures
 shell.screenshot.show_cursor | shell.screenshot-show-cursor | toggle |  |  | screenshot capture show cursor pointer mouse
-# screenshot screenshot-annotation
-shell.screenshot.annotate | shell.screenshot-annotate | toggle |  |  | screenshot annotate annotation draw edit markup
-shell.screenshot.skip_annotate_on_copy_save | shell.screenshot-skip-annotate-on-copy-save | toggle |  |  | screenshot annotate annotation skip copy save region quick
-shell.screenshot.close_on_copy | shell.screenshot-close-on-copy | toggle |  |  | screenshot annotation close copy clipboard exit
-shell.screenshot.close_on_save | shell.screenshot-close-on-save | toggle |  |  | screenshot annotation close save exit
 # screenshot screenshot-output
-shell.screenshot.ask_action | shell.screenshot-ask-action | toggle |  |  | screenshot capture ask prompt copy save both file name
-shell.screenshot.copy_to_clipboard | shell.screenshot-copy-to-clipboard | toggle |  |  | screenshot capture clipboard copy
-shell.screenshot.save_to_file | shell.screenshot-save-to-file | toggle |  |  | screenshot capture save png file
+shell.screenshot.ask_name | shell.screenshot-ask-name | toggle |  |  | screenshot capture ask prompt save file name
 shell.screenshot.directory | shell.screenshot-directory | folder @settings.schema.shell.screenshot-directory.placeholder |  |  | screenshot capture directory folder save location
 shell.screenshot.filename_pattern | shell.screenshot-filename-pattern | text %B-%d-%Y-%I-%M-%S-%p | adv |  | screenshot capture filename pattern strftime
 shell.screenshot.pipe_to_command | shell.screenshot-pipe-to-command | toggle |  |  | screenshot capture run pipe command stdin
