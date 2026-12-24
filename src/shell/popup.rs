@@ -110,14 +110,16 @@ impl Content {
             Self::Tip(tip) => {
                 let round = [settings.radius(6.); 4];
                 c.fill(body, round, settings.role("surface"));
-                c.border(body, round, 1., settings.role("outline"));
+                c.fill(body, round, style::alpha(settings.role("primary"), 0.08));
+                c.border(body, round, 1., style::alpha(settings.role("primary"), 0.45));
+                c.clip(body, round, || c.fill([x, y, 3., h], [0.; 4], settings.role("primary")));
                 let (x, y) = (x + SPACE_MD + 1., y + SPACE_SM + 1.);
                 match tip {
                     Tip::Text(text) => c.write(&c.block(font(settings), text, 280., 3), x, y, settings.role("on_surface")),
                     Tip::Table(rows) => {
                         let mut y = y;
                         for (key, value, height) in table(c, settings, rows).0 {
-                            c.write(&key, x, y, settings.role("secondary"));
+                            c.write(&key, x, y, settings.role("primary"));
                             c.write(&value, body[0] + w - SPACE_MD - 1. - value.w, y, settings.role("on_surface"));
                             y += height;
                         }
@@ -129,7 +131,9 @@ impl Content {
                     let shadow = &settings.shadow;
                     c.shadow(body, [radius; 4], shadow.size, shadow.offset(), style::alpha(0xff000000, shadow.alpha.clamp(0., 1.)));
                 }
-                c.fill(body, [radius; 4], settings.role("surface_variant"));
+                c.fill(body, [radius; 4], settings.role("surface"));
+                c.fill(body, [radius; 4], style::alpha(settings.role("surface_variant"), 0.5));
+                super::frame::glow(c, settings, body, [radius; 4]);
                 if settings.shell.popup_borders { c.border(body, [radius; 4], 1., settings.role("outline")); }
                 let marks = rows.iter().any(|r| !r.glyph.is_empty());
                 let mut top = y + PAD;
@@ -143,15 +147,15 @@ impl Content {
                         continue;
                     }
                     let hot = *over == Some(i) && row.action.is_some();
-                    if hot { c.fill(line, [(radius - PAD).max(0.); 4], settings.role("hover")); }
-                    let ink = match (hot, &row.action) {
-                        (true, _) => settings.role("on_hover"),
-                        (_, Some(_)) => settings.role("on_surface"),
-                        _ => style::alpha(settings.role("on_surface"), 0.55),
-                    };
+                    if hot {
+                        let (round, accent) = ([(radius - PAD).max(0.); 4], settings.role("primary"));
+                        c.fill(line, round, style::alpha(accent, 0.24));
+                        c.clip(line, round, || c.fill([line[0], line[1], 3., line[3]], [0.; 4], accent));
+                    }
+                    let ink = if row.action.is_some() { settings.role("on_surface") } else { style::alpha(settings.role("on_surface"), 0.55) };
                     let middle = line[1] + height / 2.;
                     let mut left = line[0] + 8.;
-                    if !row.glyph.is_empty() { c.glyph(style::glyph(row.glyph), MARK, left + MARK / 2., middle, ink); }
+                    if !row.glyph.is_empty() { c.glyph(style::glyph(row.glyph), MARK, left + MARK / 2., middle, if row.action.is_some() { settings.role("primary") } else { ink }); }
                     if marks { left += MARK + SPACE_XS; }
                     let right = if row.submenu { 22. } else { 8. };
                     if row.submenu { c.glyph(style::glyph("chevron-right"), MARK, line[0] + line[2] - 8. - MARK / 2., middle, ink); }

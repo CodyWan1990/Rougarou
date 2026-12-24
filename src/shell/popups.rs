@@ -122,16 +122,16 @@ impl Toast {
         let (c, settings) = (v.c, v.settings);
         let cfg = &settings.notification;
         let (fg, soft) = (settings.role("on_surface"), settings.role("on_surface_variant"));
-        let mut top = y;
-        if self.timeout.is_some() || self.urgency == 2 {
-            if paint {
-                let left = self.timeout.map_or(1., |t| 1. - self.time().as_secs_f64() / t.as_secs_f64()).clamp(0., 1.);
-                let wide = (w - 2. * SPACE_MD) * left;
-                let color = match self.urgency { 2 => settings.role("error"), 0 => style::alpha(fg, 0.9), _ => settings.role("primary") };
-                c.fill([x + (w - wide) / 2., y, wide, LINE], [LINE / 2.; 4], color);
-            }
-            top += LINE;
+        let color = settings.role(match self.urgency { 2 => "error", 0 => "on_surface_variant", _ => "primary" });
+        if paint {
+            c.clip([x, y, w, h], [settings.radius(12.); 4], || {
+                c.gradient([x, y, w, h], [0.; 4], false, &[(0., style::alpha(color, 0.2)), (0.6, style::alpha(color, 0.))]);
+                c.fill([x, y, LINE, h], [0.; 4], color);
+                // The time it has left runs out along the bottom.
+                if let Some(t) = self.timeout { c.fill([x + LINE, y + h - 2., (w - LINE) * (1. - self.time().as_secs_f64() / t.as_secs_f64()).clamp(0., 1.), 2.], [0.; 4], style::alpha(color, 0.7)); }
+            });
         }
+        let top = y;
         let (left, room) = (x + SPACE_MD + ICON + SPACE_SM, w - 2. * SPACE_MD - ICON - SPACE_SM);
         let mut at = top + SPACE_MD;
         let closes = settings.shell.show_close_buttons;
@@ -144,7 +144,7 @@ impl Toast {
             else if !(file.is_absolute() && draw::with_image(file, |image| c.clip(icon, [round; 4], || c.fitted(image, icon))).is_some()) {
                 match app() {
                     Some(found) => c.picture(found, icon[0], icon[1], ICON, 1.),
-                    None => { c.glyph(style::glyph("bell"), 24., icon[0] + ICON / 2., icon[1] + ICON / 2., soft); }
+                    None => v.badge([icon[0], icon[1], ICON], "bell", color, false),
                 }
             }
             if closes { v.tool([x + w - SPACE_MD - CLOSE, y + SPACE_MD, CLOSE, CLOSE], "close", FONT_CAPTION - 1., "", Variant::Ghost, Some(Action::Dismiss(self.key))); }
@@ -154,8 +154,9 @@ impl Toast {
             if paint { c.write(&block, left, at, color); }
             at += block.h;
         };
-        write(&self.title, FONT_TITLE, 700, if closes { room - CLOSE - SPACE_SM } else { room }, 2, fg);
-        if !self.body.trim().is_empty() { write(&self.body, FONT_BODY, 400, room, 3, soft); }
+        if cfg.show_app_name && !self.app.trim().is_empty() { write(&self.app, FONT_MINI, 700, if closes { room - CLOSE - SPACE_SM } else { room }, 1, color); }
+        write(&self.title, FONT_BODY, 700, if closes { room - CLOSE - SPACE_SM } else { room }, 2, fg);
+        if !self.body.trim().is_empty() { write(&self.body, FONT_CAPTION, 400, room, 3, soft); }
         if cfg.show_actions && !self.buttons.is_empty() {
             at += SPACE_XS;
             let mut from = left;
@@ -165,19 +166,13 @@ impl Toast {
                 if from > left && from + wide > left + room { from = left; at += ACTION + SPACE_XS; }
                 if paint {
                     let rect = [from, at, wide, ACTION];
-                    let (fill, ink) = v.colors(Variant::Default, v.over(rect), false);
-                    c.fill(rect, [settings.radius(6.); 4], fill);
-                    c.write(&label, from + SPACE_MD, at + (ACTION - label.h) / 2., ink);
+                    v.lit(rect, color, i == 0, v.over(rect));
+                    c.write(&label, from + SPACE_MD, at + (ACTION - label.h) / 2., fg);
                     v.hits.push(bar::hit(rect, Action::Invoke(self.key, Some(i))));
                 }
                 from += wide + SPACE_XS;
             }
             at += ACTION + SPACE_SM + SPACE_XS;
-        }
-        if cfg.show_app_name && !self.app.trim().is_empty() {
-            let name = c.line(v.font(FONT_MINI, 400), &self.app, Some(room - 2. * SPACE_XS));
-            if paint { c.write(&name, left + room - SPACE_XS - name.w, at + SPACE_XS, soft); }
-            at += name.h + 2. * SPACE_XS;
         }
         if paint { v.hits.push(bar::hit([x, y, w, h], Action::Invoke(self.key, None))); }
         (at.max(top + SPACE_MD + ICON) + SPACE_MD - y).ceil().min(TALLEST)
@@ -216,11 +211,11 @@ fn anchored(position: &str, offset: (f64, f64), pad: f64) -> (Anchor, [i32; 4]) 
 
 fn pad(offset: f64) -> f64 { offset.clamp(0., SPACE_MD) }
 
-const OSD: (f64, f64) = (252., 46.);
+const OSD: (f64, f64) = (280., 60.);
 
 /// Words need the wide shape whatever the levels use.
 fn osd_shape<'a>(cfg: &'a look::Osd, shown: Option<&Shown>) -> (bool, (f64, f64), &'a str) {
-    if cfg.orientation == "vertical" && !matches!(shown, Some(Shown::Text { .. })) { (true, (66., OSD.0), &cfg.position_vertical) } else { (false, OSD, &cfg.position) }
+    if cfg.orientation == "vertical" && !matches!(shown, Some(Shown::Text { .. })) { (true, (72., 252.), &cfg.position_vertical) } else { (false, OSD, &cfg.position) }
 }
 
 fn osd_draw(c: &Canvas, settings: &Settings, shown: &Shown, size: (f64, f64), part: f64) -> Rect {
@@ -233,16 +228,22 @@ fn osd_draw(c: &Canvas, settings: &Settings, shown: &Shown, size: (f64, f64), pa
     let round = [settings.radius(12.).min(w.min(h) / 2.); 4];
     c.fill(seen, round, style::alpha(settings.role("surface"), cfg.background_opacity.clamp(0., 1.)));
     if cfg.border { c.border(seen, round, cfg.border_width.max(0.), settings.spec(&cfg.border_color).unwrap_or(settings.role("outline"))); }
-    const GLYPH: f64 = 20.;
-    const GAP: f64 = 10.;
+    const SIDE: f64 = 36.;
+    let pad = SPACE_MD;
+    let font = |size, weight| draw::Font { family: &settings.font_family, size, weight };
+    let glow = |color: u32| c.gradient(seen, round, false, &[(0., style::alpha(color, 0.22)), (1., style::alpha(color, 0.04))]);
+    let mut none = vec![];
+    let v = View { c, settings, pointer: None, hits: &mut none };
     let (device, level) = match shown {
         Shown::Level(device, level) => (*device, level),
         Shown::Text { glyph, text, lit, .. } => {
+            let color = settings.role(if *lit { "primary" } else { "on_surface_variant" });
             c.clip(seen, round, || c.transition(opacity, || {
-                let line = c.line(draw::Font { family: &settings.font_family, size: FONT_BODY, weight: 700 }, text, Some(w - 2. * SPACE_MD - GLYPH - GAP));
-                let (from, middle) = (full[0] + (w - GLYPH - GAP - line.w) / 2., full[1] + h / 2.);
-                c.glyph(style::glyph(glyph), GLYPH, from + GLYPH / 2., middle, settings.role(if *lit { "primary" } else { "on_surface_variant" }));
-                c.write(&line, from + GLYPH + GAP, middle - line.h / 2., settings.role(if *lit { "on_surface" } else { "on_surface_variant" }));
+                glow(color);
+                let line = c.line(font(FONT_BODY, 700), text, Some(w - 3. * pad - SIDE));
+                let middle = full[1] + h / 2.;
+                v.badge([full[0] + pad, middle - SIDE / 2., SIDE], glyph, color, *lit);
+                c.write(&line, full[0] + 2. * pad + SIDE, middle - line.h / 2., settings.role("on_surface"));
             }));
             return seen;
         }
@@ -258,26 +259,29 @@ fn osd_draw(c: &Canvas, settings: &Settings, shown: &Shown, size: (f64, f64), pa
         Device::Keyboard => if level.percent <= 0 { "keyboard-off" } else { "keyboard" },
     };
     c.clip(seen, round, || c.transition(opacity, || {
-        let font = draw::Font { family: &settings.font_family, size: FONT_BODY, weight: 700 };
-        let value = c.line(font, &format!("{}%", level.percent), None);
-        let (middle, track) = (full[1] + h / 2., settings.role("surface_variant"));
-        let share = share.clamp(0., 1.);
+        glow(color);
+        let value = c.line(font(FONT_TITLE, 700), &format!("{}%", level.percent), None);
+        let (share, track) = (share.clamp(0., 1.), settings.role("surface_variant"));
+        let r = [settings.radius(4.); 4];
         if vertical {
-            let (cx, wide) = (full[0] + w / 2., 10.5);
-            c.glyph(style::glyph(glyph), GLYPH, cx, y + SPACE_MD + GLYPH / 2., color);
-            c.write(&value, cx - value.w / 2., y + h - SPACE_MD - value.h, ink);
-            let (top, bottom) = (y + SPACE_MD + GLYPH + GAP, y + h - SPACE_MD - value.h - GAP);
-            let (long, r) = (bottom - top, [settings.radius(3.); 4]);
-            c.fill([cx - wide / 2., top, wide, long], r, track);
-            c.fill([cx - wide / 2., bottom - long * share, wide, long * share], r, color);
+            let cx = full[0] + w / 2.;
+            v.badge([cx - SIDE / 2., y + pad, SIDE], glyph, color, !level.muted);
+            c.write(&value, cx - value.w / 2., y + h - pad - value.h, ink);
+            let (top, bottom) = (y + 2. * pad + SIDE, y + h - 2. * pad - value.h);
+            let long = bottom - top;
+            c.fill([cx - 5., top, 10., long], r, track);
+            c.fill([cx - 5., bottom - long * share, 10., long * share], r, color);
         } else {
-            let (left, right) = (full[0] + SPACE_MD, full[0] + w - SPACE_MD);
-            c.glyph(style::glyph(glyph), GLYPH, left + GLYPH / 2., middle, color);
-            c.write(&value, right - value.w, middle - value.h / 2., ink);
-            let (from, to) = (left + GLYPH + GAP, right - c.line(font, "100%", None).w.max(value.w) - GAP);
-            let r = [settings.radius(3.); 4];
-            c.fill([from, middle - 3., to - from, 6.], r, track);
-            c.fill([from, middle - 3., (to - from) * share, 6.], r, color);
+            let (left, right, middle) = (full[0] + pad, full[0] + w - pad, full[1] + h / 2.);
+            v.badge([left, middle - SIDE / 2., SIDE], glyph, color, !level.muted);
+            let from = left + SIDE + pad;
+            let name = match device { Device::Speakers => "Volume", Device::Microphone => "Microphone", Device::Brightness => "Brightness", Device::Keyboard => "Keyboard Light" };
+            let name = c.line(font(FONT_CAPTION, 400), name, Some(right - from - value.w - SPACE_SM));
+            let top = middle - (value.h + SPACE_XS + 8.) / 2.;
+            c.write(&name, from, top + (value.h - name.h) / 2., settings.role("on_surface_variant"));
+            c.write(&value, right - value.w, top, ink);
+            c.fill([from, top + value.h + SPACE_XS, right - from, 8.], r, track);
+            c.fill([from, top + value.h + SPACE_XS, (right - from) * share, 8.], r, color);
         }
     }));
     seen
@@ -425,7 +429,7 @@ impl Shell {
         for s in self.surfaces.iter_mut().filter(|s| s.kind == Kind::Toast) {
             s.dirty = true;
             // It only grows while cards are up, so those leaving are not cut off.
-            if s.size.1 != 0 && s.size.1 < size.1 { s.layer.set_size(size.0, size.1); s.layer.commit(); }
+            if s.size.1 < size.1 { s.layer.set_size(size.0, size.1); s.layer.commit(); }
         }
     }
 
@@ -552,17 +556,17 @@ fn a_card_is_as_tall_as_its_contents_and_every_button_has_its_own_target() {
         assert_eq!(hits.len(), 1 + toast.buttons.len());
         ui::assert_separate(&hits, 360, 320);
     }
-    assert!((94. ..=100.).contains(&heights[0]) && heights[1] > 200. && heights[1] <= TALLEST, "{heights:?}");
+    assert!((76. ..=88.).contains(&heights[0]) && heights[1] > 200. && heights[1] <= TALLEST, "{heights:?}");
 }
 
 #[test]
 fn the_level_bar_fills_the_requested_share() {
     let settings = Settings::read("");
     let filled = |percent, muted| {
-        let mut data = vec![0; 252 * 46 * 4];
-        Canvas::paint(&mut data, 252, 46, 1, |c| { osd_draw(c, &settings, &Shown::Level(Device::Speakers, Level { percent, muted }), (252., 46.), 1.); });
-        let row: Vec<_> = data[23 * 252 * 4..24 * 252 * 4].chunks_exact(4).map(|p| u32::from_ne_bytes(p.try_into().unwrap())).collect();
-        let bar = &row[42..200];
+        let mut data = vec![0; 280 * 60 * 4];
+        Canvas::paint(&mut data, 280, 60, 1, |c| { osd_draw(c, &settings, &Shown::Level(Device::Speakers, Level { percent, muted }), OSD, 1.); });
+        let row: Vec<_> = data[42 * 280 * 4..43 * 280 * 4].chunks_exact(4).map(|p| u32::from_ne_bytes(p.try_into().unwrap())).collect();
+        let bar = &row[60..268];
         bar.iter().filter(|p| **p == settings.role(if muted { "on_surface_variant" } else { "primary" })).count()
     };
     let (half, all) = (filled(50, false), filled(100, false));

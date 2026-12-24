@@ -4,7 +4,7 @@ use draw::Rect;
 use feed::{Args, Feed, Kind as Source, Weather, args};
 use look::Edge;
 use std::{cell::Cell, collections::HashSet, sync::OnceLock};
-use style::{FONT_BODY, FONT_CAPTION, FONT_MINI, FONT_TITLE, SPACE_MD, SPACE_SM, SPACE_XS};
+use style::{FONT_BODY, FONT_CAPTION, FONT_MINI, FONT_TITLE, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use ui::{Action, Hit};
 use view::{Variant, View};
 
@@ -339,13 +339,16 @@ impl Page<'_> {
             v.button([right - BUTTON, top, BUTTON, BUTTON], glyph, "", variant, action);
             right -= BUTTON + SPACE_SM;
         }
-        v.text(GROUPS[group].0, (FONT_TITLE, 700), left, middle, right - left, settings.role("primary"));
+        v.badge([left, top, BUTTON], GROUPS[group].1, settings.role("primary"), true);
+        let from = left + BUTTON + SPACE_SM + SPACE_XS;
+        let used = v.text(GROUPS[group].0, (FONT_TITLE, 700), from, middle, right - from, settings.role("on_surface"));
+        v.text(&self.subtitle(panel), (FONT_CAPTION, 400), from + used + SPACE_MD, middle, right - from - used - SPACE_MD, settings.role("on_surface_variant"));
 
         let mut at = top + BUTTON + SPACE_MD;
         let pages: Vec<_> = TABS.iter().filter(|t| t.3 == group && (t.0 == panel || visible(t.0, settings))).collect();
         if pages.len() > 1 {
             let items: Vec<_> = pages.iter().map(|t| (t.2, t.1, Action::Tab(t.0))).collect();
-            v.segmented([left, at, width, BUTTON], &items, pages.iter().position(|t| t.0 == panel), settings.role("surface_variant"), FONT_CAPTION);
+            v.tabs([left, at, width, BUTTON], &items, pages.iter().position(|t| t.0 == panel), true, false);
             at += BUTTON + SPACE_MD;
         }
         // A pixel short of the sidebar, like the original.
@@ -363,6 +366,22 @@ impl Page<'_> {
             }
         }
         if let Some(hit) = self.state.focus.and_then(|i| v.hits.get(i)) { c.border(hit.rect(), [settings.radius(6.); 4], 2., settings.role("secondary")); }
+    }
+
+    /// What a tab is about right now, beside its title.
+    fn subtitle(&self, panel: &str) -> String {
+        let feed = &self.state.feed;
+        match panel {
+            "control-center" => style::date(&self.settings.shell.date_format, style::now()),
+            "sound" => feed.audio.as_ref().and_then(|a| a.current(false)).map(|n| n.label.clone()).unwrap_or_default(),
+            "network" => feed.network.as_ref().map(|n| n.title.clone()).unwrap_or_default(),
+            "bluetooth" => feed.bluetooth.as_ref().map(|b| b.devices.iter().filter(|d| d.connected).count()).filter(|n| *n > 0).map(|n| format!("{n} connected")).unwrap_or_default(),
+            "notifications" => match self.status.history.len() { 0 => String::new(), n => format!("{n} saved") },
+            "calendar" => style::date("Week %V", style::now()),
+            "weather" => self.forecast().1,
+            "system" => self.status.uptime.map(|n| format!("Up {}", duration(n))).unwrap_or_default(),
+            _ => String::new(),
+        }
     }
 
     /// Returns its width.
@@ -442,7 +461,7 @@ impl Page<'_> {
         let (settings, status) = (self.settings, self.status);
         let role = |name: &str| settings.role(name);
         let round = [settings.radius(12.); 4];
-        let hover = |v: &View, rect: Rect| if v.over(rect) { v.c.border(rect, round, 1., role("hover")); };
+        let hover = |v: &View, rect: Rect| if v.over(rect) { v.c.border(rect, round, 1., role("primary")); };
         // Square-ish shortcuts set the height of the lower cards, and the top card takes the rest.
         let tiles = shortcuts(settings, status, &self.state.feed);
         let columns = if tiles.len() <= 2 { 1 } else { 2 };
@@ -453,36 +472,49 @@ impl Page<'_> {
         let tile = cell * 0.82;
         let banner = h - SPACE_MD - rows * tile - (rows - 1.) * SPACE_MD;
 
-        // Who is logged in, over the wallpaper.
+        // Who is logged in and the time, over the wallpaper.
         let card = [x, y, w, banner];
         let inside = [x + 1., y + 1., w - 2., banner - 2.];
         v.c.clip(inside, round, || self.background.card(v.c, inside));
         let surface = role("surface");
-        v.c.gradient(card, round, false, &[(0., style::alpha(surface, 0.9)), (0.25, style::alpha(surface, 0.9)), (0.9, style::alpha(surface, 0.))]);
+        v.c.gradient(card, round, false, &[(0., style::alpha(surface, 0.9)), (0.3, style::alpha(surface, 0.8)), (0.55, style::alpha(surface, 0.35)), (1., style::alpha(surface, 0.85))]);
+        v.c.gradient(card, round, false, &[(0., style::alpha(role("primary"), 0.16)), (0.5, style::alpha(role("primary"), 0.))]);
         if settings.shell.card_borders { v.c.border(card, round, 1., role("outline")); }
-        hover(v, card);
+        let shade = |v: &View, line: &draw::Line, x: f64, y: f64, ink: u32| {
+            v.c.write(line, x, y + 1., style::alpha(role("shadow"), 0.42));
+            v.c.write(line, x, y, ink);
+        };
+        let time = v.c.line(v.font(FONT_TITLE * 2.4, 700), &style::time(&settings.shell.time_format), None);
+        let day = v.c.line(v.font(FONT_BODY, 400), &style::date("%A %-d %B", style::now()), None);
+        let wide = time.w.max(day.w) + 2. * SPACE_LG;
+        let (clock, person) = ([x + w - wide, y, wide, banner], [x, y, w - wide, banner]);
+        let top = y + (banner - time.h - day.h) / 2.;
+        let hot = v.over(clock);
+        shade(v, &time, x + w - SPACE_LG - time.w, top, role(if hot { "on_surface" } else { "primary" }));
+        shade(v, &day, x + w - SPACE_LG - day.w, top + time.h, role("on_surface"));
         let (name, host, picture) = user();
-        let size = 114.4;
+        let size = 114.4_f64.min(banner - 2. * SPACE_MD);
         let (left, top) = (x + SPACE_MD, y + (banner - size) / 2.);
         let own = Some(settings::expand(&settings.shell.avatar_path)).filter(|p| p.is_file());
+        let mut text = left + SPACE_XS;
         if let Some(path) = own.as_ref().or(picture.as_ref())
             && self.cover(v.c, path, [left + 1., top + 1., size - 2., size - 2.], size / 2.) {
             v.c.border([left, top, size, size], [size / 2.; 4], 3., role("primary"));
+            text = left + size + SPACE_MD;
         }
-        let small = v.height(FONT_CAPTION);
-        let title = FONT_TITLE * 1.12;
-        let tall = v.height(title);
-        let text = left + size + SPACE_MD;
-        let mut at = y + (banner - tall - 3. * (small + 2.)) / 2.;
-        let lines = [host.clone(), format!("Uptime – {}", status.uptime.map_or("unknown".into(), duration)), format!("Rougarou v{}", env!("CARGO_PKG_VERSION"))];
-        for (line, font, height, ink, shade) in std::iter::once((name, (title, 700), tall, role("on_surface"), 0.42))
-            .chain(lines.iter().map(|l| (l, (FONT_CAPTION, 400), small, role("on_surface_variant"), 0.36))) {
-            let room = x + w - SPACE_MD - text;
-            v.text(line, font, text, at + height / 2. + 1., room, style::alpha(role("shadow"), shade));
-            v.text(line, font, text, at + height / 2., room, ink);
-            at += height + 2.;
+        let lines = [
+            v.c.line(v.font(FONT_TITLE * 1.25, 700), name, Some(person[0] + person[2] - text)),
+            v.c.line(v.font(FONT_CAPTION, 400), host, Some(person[0] + person[2] - text)),
+            v.c.line(v.font(FONT_CAPTION, 400), &format!("Up {}", status.uptime.map_or("unknown".into(), duration)), Some(person[0] + person[2] - text)),
+        ];
+        let mut at = y + (banner - lines.iter().map(|l| l.h + 2.).sum::<f64>()) / 2.;
+        for (i, line) in lines.iter().enumerate() {
+            shade(v, line, text, at, role(if i == 0 { "on_surface" } else { "on_surface_variant" }));
+            at += line.h + 2.;
         }
-        v.hits.push(bar::hit(card, Action::Open("wallpapers")));
+        hover(v, card);
+        v.hits.push(bar::hit(person, Action::Open("wallpapers")));
+        v.hits.push(bar::hit(clock, Action::Tab("calendar")));
 
         let y = y + banner + SPACE_MD;
         let h = h - banner - SPACE_MD;
@@ -490,17 +522,22 @@ impl Page<'_> {
         for (i, item) in tiles.into_iter().enumerate() {
             let last = i % columns == 0 && i + 1 == settings.center.shortcuts.len().min(6) && columns == 2;
             let rect = [x + w - cells + (i % columns) as f64 * (cell + SPACE_MD), y + (i / columns) as f64 * (tile + SPACE_MD), if last { cells } else { cell }, tile];
-            let hot = v.over(rect);
-            if item.on { v.c.fill(rect, round, role("primary")); } else { v.card(rect, self.card()); }
-            if hot { v.c.border(rect, round, 1., role("hover")); }
-            let ink = role(if item.on { "on_primary" } else { "on_surface" });
-            let mini = if settings.center.show_shortcut_labels { v.height(FONT_MINI) } else { 0. };
-            let block = 21.6 + if mini > 0. { SPACE_XS + mini } else { 0. };
-            let (middle, top) = (rect[0] + rect[2] / 2., rect[1] + (tile - block) / 2.);
-            v.c.glyph(style::glyph(item.glyph), 21.6, middle, top + 10.8, ink);
-            if mini > 0. {
-                let line = v.c.line(v.font(FONT_MINI, 400), &item.label, Some(rect[2] - 2. * SPACE_SM));
-                v.c.write(&line, middle - line.w / 2., top + block - mini / 2. - line.h / 2., ink);
+            v.slab(rect, item.on, v.over(rect));
+            let ink = role(if item.on { "primary" } else { "on_surface_variant" });
+            let side = (tile * 0.38).clamp(20., 36.);
+            if settings.center.show_shortcut_labels {
+                let (from, room) = (rect[0] + SPACE_SM + 2., rect[2] - 2. * SPACE_SM - 2.);
+                v.badge([from, rect[1] + SPACE_SM + 2., side], item.glyph, ink, item.on);
+                let state = match &item.action {
+                    Action::Message("power-cycle next") => match status.devices[devices::Panel::Power as usize].as_str() { "power-saver" => "Saver", "performance" => "Performance", _ => "Balanced" },
+                    Action::Toggle(_) | Action::Message("nightlight-toggle" | "notification-dnd-toggle" | "caffeine-toggle") => if item.on { "On" } else { "Off" },
+                    Action::Message("volume-mute" | "mic-mute") => if item.on { "Muted" } else { "On" },
+                    _ => "",
+                };
+                v.text(&item.label, (FONT_CAPTION, 700), from, rect[1] + tile - SPACE_SM - v.height(FONT_CAPTION) / 2., room, role("on_surface"));
+                v.text(state, (FONT_MINI, 400), from + side + SPACE_SM, rect[1] + SPACE_SM + 2. + side / 2., room - side - SPACE_SM, ink);
+            } else {
+                v.badge([rect[0] + (rect[2] - side) / 2., rect[1] + (tile - side) / 2., side], item.glyph, ink, item.on);
             }
             v.hits.push(bar::hit(rect, item.action));
         }
@@ -508,54 +545,88 @@ impl Page<'_> {
         let media = ((h - SPACE_MD) * 1.4 / 2.4).round();
         let card = [x, y, left, media];
         v.card(card, self.card());
-        hover(v, card);
+        let track = status.media.as_ref();
+        let cover = track.and_then(|t| t.art.as_ref());
+        if let Some(path) = cover { self.wash(v.c, path, card); }
         let art = (media - 2. * SPACE_MD).clamp(53.7, 114.4);
         let (ax, middle) = (x + SPACE_MD, y + media / 2.);
-        let track = status.media.as_ref();
-        if !track.and_then(|t| t.art.as_ref()).is_some_and(|p| self.cover(v.c, p, [ax, middle - art / 2., art, art], settings.radius(9.))) {
-            v.c.glyph(style::glyph("disc"), art * 0.55, ax + art / 2., middle, role("on_surface_variant"));
+        if !cover.is_some_and(|p| self.cover(v.c, p, [ax, middle - art / 2., art, art], settings.radius(9.))) {
+            let side = art.min(64.);
+            v.badge([ax + (art - side) / 2., middle - side / 2., side], "disc", role("primary"), false);
         }
         let or = |text: &str, other: &str| if text.is_empty() { other.to_owned() } else { text.to_owned() };
         let lines = match track {
-            None => vec!["Nothing Playing".to_owned(), "Idle".into()],
+            None => vec!["Nothing Playing".to_owned(), "Start something to see it here".into()],
             Some(t) => {
                 let state = if t.playing { "Playing" } else { "Paused" };
                 vec![or(&t.title, "Unknown track"), or(&t.artist, "Unknown artist"),
                     if t.length > 0. { format!("{state} · {} / {}", stamp(t.elapsed()), stamp(t.length)) } else { state.into() }]
             }
         };
-        let sizes = [FONT_BODY * 0.95, FONT_CAPTION, FONT_CAPTION];
+        let play = if track.is_some() { 40. + SPACE_MD } else { 0. };
+        let sizes = [FONT_BODY, FONT_CAPTION, FONT_MINI];
         let heights = sizes.map(|s| v.height(s));
         let mut at = middle - (heights[..lines.len()].iter().sum::<f64>() + 2. * (lines.len() - 1) as f64) / 2.;
         for (i, line) in lines.iter().enumerate() {
             let ink = match i { 0 => "on_surface", 2 if track.is_some_and(|t| t.playing) => "primary", _ => "on_surface_variant" };
-            v.text(line, (sizes[i], 400), ax + art + SPACE_SM, at + heights[i] / 2., left - 2. * SPACE_MD - art - SPACE_SM, role(ink));
+            v.text(line, (sizes[i], if i == 0 { 700 } else { 400 }), ax + art + SPACE_MD, at + heights[i] / 2., left - 3. * SPACE_MD - art - play, role(ink));
             at += heights[i] + 2.;
         }
-        v.hits.push(bar::hit(card, Action::Tab("media")));
-
-        let top = y + media + SPACE_MD;
-        let card = [x, top, left, y + h - top];
-        v.card(card, self.card());
-        hover(v, card);
-        let middle = top + card[3] / 2.;
-        let time = v.c.line(v.font(FONT_TITLE * 1.7, 700), &style::time(&settings.shell.time_format), None);
-        let date = v.c.line(v.font(FONT_BODY * 0.9, 400), &style::date(&settings.shell.date_format, style::now()), None);
-        let (glyph, words) = self.forecast();
-        let weather = v.c.line(v.font(FONT_CAPTION, 400), &words, Some((left - 2. * SPACE_MD - time.w - 32.).max(40.)));
-        let icon = FONT_CAPTION * 1.12;
-        let wide = date.w.max(if settings.weather.enabled { icon + SPACE_XS + weather.w } else { 0. });
-        let start = x + (left - time.w - 16. - wide) / 2.;
-        v.c.write(&time, start, middle - time.h / 2., role("primary"));
-        let (tall, low) = (v.height(FONT_BODY * 0.9), if settings.weather.enabled { 2. + small } else { 0. });
-        let (text, top) = (start + time.w + 16., middle - (tall + low) / 2.);
-        v.c.write(&date, text, top + (tall - date.h) / 2., role("on_surface"));
-        if settings.weather.enabled {
-            let at = top + tall + 2. + small / 2.;
-            v.c.glyph(style::glyph(glyph), icon, text + icon / 2., at, role(if self.state.feed.weather.is_some() { "primary" } else { "on_surface_variant" }));
-            v.c.write(&weather, text + icon + SPACE_XS, at - weather.h / 2., role("on_surface_variant"));
+        if let Some(t) = track.filter(|t| t.length > 0.) {
+            v.c.clip(card, round, || v.c.fill([x, y + media - 3., left * (t.elapsed() / t.length).clamp(0., 1.), 3.], [0.; 4], role("primary")));
         }
-        v.hits.push(bar::hit(card, Action::Tab(if visible("weather", settings) { "weather" } else { "calendar" })));
+        hover(v, card);
+        if play > 0. { v.press([x + left - play, middle - 20., 40.], if track.is_some_and(|t| t.playing) { "media-pause" } else { "media-play" }, role("primary"), true, Action::Message("media toggle")); }
+        v.hits.push(bar::hit([x, y, left - play, media], Action::Tab("media")));
+
+        // The weather and the volume share the last line.
+        let top = y + media + SPACE_MD;
+        let low = y + h - top;
+        let sky = settings.weather.enabled;
+        let each = if sky { ((left - SPACE_MD) / 2.).round() } else { left };
+        if sky {
+            let card = [x, top, each, low];
+            v.card(card, self.card());
+            hover(v, card);
+            let (glyph, words) = self.forecast();
+            let side = 36_f64.min(low - 2. * SPACE_SM);
+            v.badge([x + SPACE_MD, top + (low - side) / 2., side], glyph, role(if self.state.feed.weather.is_some() { "primary" } else { "on_surface_variant" }), false);
+            let (first, rest) = words.split_once(" · ").map_or(("", words.as_str()), |(a, b)| (a, b));
+            let (from, room) = (x + SPACE_MD + side + SPACE_SM, each - 2. * SPACE_MD - side - SPACE_SM);
+            let block = v.c.block(v.font(FONT_CAPTION, 400), rest, room, 2);
+            let big = (!first.is_empty()).then(|| v.c.line(v.font(FONT_TITLE * 1.25, 700), first, Some(room)));
+            let mut at = top + (low - block.h - big.as_ref().map_or(0., |b| b.h)) / 2.;
+            if let Some(big) = &big { v.c.write(big, from, at, role("on_surface")); at += big.h; }
+            v.c.write(&block, from, at, role("on_surface_variant"));
+            v.hits.push(bar::hit(card, Action::Tab(if visible("weather", settings) { "weather" } else { "calendar" })));
+        }
+        let from = x + left - each;
+        let card = [from, top, each, low];
+        v.card(card, self.card());
+        let level = status.levels[0];
+        let most = if settings.overdrive { 150. } else { 100. };
+        let value = level.map(|l| self.state.value(Key::Output, f64::from(l.percent) / most));
+        let muted = level.is_some_and(|l| l.muted);
+        let side = 32_f64.min(low - 2. * SPACE_SM);
+        let roomy = low >= side + 18. + SPACE_SM + 2. * SPACE_MD;
+        let middle = if roomy { top + (low - side - SPACE_SM - 18.) / 2. + side / 2. } else { top + low / 2. };
+        v.press([from + SPACE_MD, middle - side / 2., side], if muted { "volume-mute" } else { "volume-high" }, role(if muted { "error" } else { "primary" }), false, Action::Message("volume-mute"));
+        let text = v.c.line(v.font(FONT_TITLE, 700), &value.map_or("--".into(), |n| format!("{:.0}%", n * most)), None);
+        v.c.write(&text, from + each - SPACE_MD - text.w, middle - text.h / 2., role("on_surface"));
+        let start = from + SPACE_MD + side + SPACE_SM;
+        let slide = Action::Center(Act::Slide(Key::Output));
+        if roomy {
+            v.text("Volume", (FONT_CAPTION, 700), start, middle, from + each - SPACE_MD - text.w - SPACE_SM - start, role("on_surface"));
+            // The thumb is 18 px high, and what can be clicked reaches 7 px further on both sides.
+            v.slider([from + SPACE_MD, middle + side / 2. + 16. + 1., each - 2. * SPACE_MD], (8., 18.), value, slide);
+        } else { v.slider([start, middle, from + each - SPACE_MD - text.w - SPACE_SM - start], (8., 18.), value, slide); }
+    }
+
+    /// A cover as the faint back of a card, giving it the colours of the picture.
+    pub fn wash(&self, c: &Canvas, path: &std::path::Path, card @ [x, y, w, h]: Rect) {
+        let (round, side, surface) = ([self.settings.radius(12.); 4], w.max(h), self.settings.role("surface"));
+        c.clip(card, round, || { self.cover(c, path, [x + (w - side) / 2., y + (h - side) / 2., side, side], 0.); });
+        c.gradient(card, round, false, &[(0., style::alpha(surface, 0.9)), (1., style::alpha(surface, 0.72))]);
     }
 
     /// One line about the weather, and its glyph.

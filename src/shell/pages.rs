@@ -123,14 +123,7 @@ impl Page<'_> {
     }
 
     /// A card holding a title and a sentence.
-    fn empty(&self, v: &View, [x, y, w, _]: Rect, title: &str, text: &str) -> f64 {
-        let (body, small) = (height(v, FONT_BODY), height(v, FONT_CAPTION));
-        let h = body + small + SPACE_XS + 2. * SPACE_MD;
-        v.c.fill([x, y, w, h], [self.settings.radius(9.); 4], self.role("surface"));
-        v.text(title, (FONT_BODY, 700), x + SPACE_MD, y + SPACE_MD + body / 2., w - 2. * SPACE_MD, self.role("on_surface"));
-        v.text(text, (FONT_CAPTION, 400), x + SPACE_MD, y + h - SPACE_MD - small / 2., w - 2. * SPACE_MD, self.role("on_surface_variant"));
-        h
-    }
+
 
     /// Text ending at `right`. Returns its width.
     fn right(&self, v: &View, text: &str, font: (f64, i32), right: f64, middle: f64, max: f64, color: u32) -> f64 {
@@ -148,8 +141,17 @@ impl Page<'_> {
 
     fn row(&self, v: &View, rect: Rect) {
         let round = [self.settings.radius(6.); 4];
-        v.c.fill(rect, round, self.role("surface"));
-        if v.over(rect) { v.c.border(rect, round, 1., self.role("hover")); }
+        v.c.fill(rect, round, style::alpha(self.role("surface"), 0.8));
+        if v.over(rect) {
+            v.c.fill(rect, round, style::alpha(self.role("primary"), 0.1));
+            v.c.border(rect, round, 1., style::alpha(self.role("primary"), 0.6));
+        }
+    }
+
+    /// The name of a card behind its glyph.
+    fn titled(&self, v: &View, glyph: &str, text: &str, x: f64, middle: f64, max: f64) {
+        v.c.glyph(style::glyph(glyph), 18., x + 9., middle, self.role("primary"));
+        v.text(text, (FONT_BODY, 700), x + 18. + SPACE_SM, middle, max - 18. - SPACE_SM, self.role("on_surface"));
     }
 
     // ---- Audio ----
@@ -159,8 +161,9 @@ impl Page<'_> {
         let (title, small) = (height(v, FONT_TITLE), height(v, FONT_CAPTION));
         let top = if self.settings.overdrive { 150. } else { 100. };
         let each = (w - SPACE_MD) / 2.;
-        let head = (title + small).max(BUTTON);
-        let card = head + SPACE_XS + ROW + 2. * SPACE_MD;
+        const SIDE: f64 = 40.;
+        let head = (title + small).max(SIDE);
+        let card = head + SPACE_SM + 18. + 2. * SPACE_MD + SPACE_XS;
         let figure = v.c.line(v.font(FONT_BODY, 700), if self.settings.overdrive { "150%" } else { "100%" }, None).w.ceil();
         for input in [false, true] {
             let left = x + if input { each + SPACE_MD } else { 0. };
@@ -172,33 +175,35 @@ impl Page<'_> {
                 None if !audio.ok => "Audio unavailable",
                 None => if input { "No input device selected" } else { "No output device selected" },
             };
-            let (at, room) = (y + SPACE_MD, right - left - BUTTON - SPACE_SM);
-            self.heading(v, if input { "Input" } else { "Output" }, left, at + title / 2., room);
-            let line = v.c.line(v.font(FONT_CAPTION, 400), label, Some(room)).middle();
-            v.c.write(&line, left, at + title + (small - line.h) / 2., self.role("on_surface_variant"));
-            v.tool([right - BUTTON, at + (head - BUTTON) / 2., BUTTON, BUTTON], "more-vertical", FONT_CAPTION, "", Variant::Ghost,
-                (!list.is_empty()).then(|| act(Act::Menu(if input { Menu::Input } else { Menu::Output }))));
-            let middle = at + head + SPACE_XS + ROW / 2.;
+            let (at, middle) = (y + SPACE_MD, y + SPACE_MD + head / 2.);
             let key = if input { Key::Input } else { Key::Output };
             let value = node.map(|n| self.state.value(key, n.percent / top));
             let muted = node.is_some_and(|n| n.muted);
             let mute = if input { ["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "toggle"] } else { ["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"] };
             let glyph = match (input, muted) { (true, true) => "microphone-mute", (true, _) => "microphone", (_, true) => "volume-mute", _ => "volume-high" };
-            v.tool([right - BUTTON, middle - BUTTON / 2., BUTTON, BUTTON], glyph, FONT_BODY, "", if muted { Variant::Destructive } else { Variant::Default }, node.map(|_| run(&[&mute], Source::Audio)));
-            let end = right - BUTTON - SPACE_SM;
-            self.right(v, &format!("{:.0}%", value.unwrap_or(0.) * top), (FONT_BODY, 700), end, middle, figure, self.role("on_surface"));
-            v.slider([left, middle, end - figure - SPACE_XS - left], (8., 18.), value, act(Act::Slide(key)));
+            let color = self.role(if muted { "error" } else if node.is_some() { "primary" } else { "on_surface_variant" });
+            let side = [left, middle - SIDE / 2., SIDE];
+            if node.is_some() { v.press(side, glyph, color, false, run(&[&mute], Source::Audio)); } else { v.badge(side, glyph, color, false); }
+            v.tool([right - 24., middle - BUTTON / 2., 24., BUTTON], "more-vertical", FONT_BODY, "", Variant::Ghost,
+                (!list.is_empty()).then(|| act(Act::Menu(if input { Menu::Input } else { Menu::Output }))));
+            let end = right - 24. - SPACE_XS;
+            let used = self.right(v, &format!("{:.0}%", value.unwrap_or(0.) * top), (FONT_HEADER, 700), end, middle, each / 2., self.role("on_surface"));
+            let (from, room) = (left + SIDE + SPACE_SM, end - used - SPACE_SM - left - SIDE - SPACE_SM);
+            self.heading(v, if input { "Input" } else { "Output" }, from, at + (head - title - small) / 2. + title / 2., room);
+            let line = v.c.line(v.font(FONT_CAPTION, 400), label, Some(room)).middle();
+            v.c.write(&line, from, at + (head + title - small) / 2. + (small - line.h) / 2., self.role("on_surface_variant"));
+            v.slider([left, y + card - SPACE_MD - 9., right - left], (8., 18.), value, act(Act::Slide(key)));
         }
 
         let y = y + card + SPACE_MD;
         let h = h - card - SPACE_MD;
         v.card([x, y, w, h], self.card());
         let (left, inner) = (x + SPACE_MD, w - 2. * SPACE_MD);
-        self.heading(v, "Application Volumes", left, y + SPACE_MD + title / 2., inner);
+        self.titled(v, "apps", "Apps", left, y + SPACE_MD + title / 2., inner);
         let at = y + SPACE_MD + title + SPACE_SM;
         if !audio.ok || audio.streams.is_empty() {
-            let (title, text) = if audio.ok { ("No Application Audio", "No application playback streams are currently available.") } else { ("Audio unavailable", "PipeWire is not active.") };
-            self.empty(v, [left, at, inner, 0.], title, text);
+            let (title, text) = if audio.ok { ("Nothing is playing", "Apps that play sound show up here with their own volume.") } else { ("Audio unavailable", "PipeWire is not active.") };
+            v.blank([left, at, inner, y + h - SPACE_MD - at], "volume-high", title, text);
             return;
         }
         self.list(v, [left, at, inner, y + h - SPACE_MD - at], |v, x, mut y, w| {
@@ -239,14 +244,18 @@ impl Page<'_> {
         let (left, right, inner) = (x + SPACE_MD, x + w - SPACE_MD, w - 2. * SPACE_MD);
         let (fg, soft) = (self.role("on_surface"), self.role("on_surface_variant"));
 
-        let card = title + SPACE_SM + BUTTON + 2. * SPACE_MD;
-        v.card([x, y, w, card], self.card());
-        self.heading(v, "Current Connection", left, y + SPACE_MD + title / 2., inner);
-        let middle = y + card - SPACE_MD - BUTTON / 2.;
+        const SIDE: f64 = 48.;
+        let (card, small) = (SIDE + 2. * SPACE_MD, height(v, FONT_CAPTION));
+        v.slab([x, y, w, card], net.active.is_some(), false);
+        let middle = y + card / 2.;
         let (name, detail) = if net.ok { (net.title.as_str(), net.detail.as_str()) }
             else { ("Network service unavailable", "Install and enable NetworkManager to manage networks from here.") };
-        let used = v.text(name, (FONT_BODY, 700), left, middle, inner - BUTTON - SPACE_SM, fg);
-        v.text(detail, (FONT_CAPTION, 400), left + used + SPACE_SM, middle, inner - used - BUTTON - 2. * SPACE_SM, soft);
+        let wifi = net.aps.iter().any(|a| a.active);
+        let on = net.active.is_some();
+        v.badge([left, middle - SIDE / 2., SIDE], if wifi { "wifi" } else if on { "network" } else { "plug-off" }, self.role(if on { "primary" } else { "on_surface_variant" }), on);
+        let (from, room) = (left + SIDE + SPACE_MD, inner - SIDE - BUTTON - 2. * SPACE_MD);
+        self.heading(v, name, from, middle - small / 2. - 1., room);
+        v.text(&if on { format!("Connected · {detail}") } else { detail.into() }, (FONT_CAPTION, 400), from, middle + title / 2. + 1., room, soft);
         let button = [right - BUTTON, middle - BUTTON / 2., BUTTON, BUTTON];
         if let Some(id) = &net.active {
             v.tool(button, "plug-off", FONT_TITLE, "", Variant::Destructive, Some(run(&[&["nmcli", "connection", "down", "uuid", id]], Source::Network)));
@@ -275,7 +284,7 @@ impl Page<'_> {
             let card = BUTTON + net.vpns.len() as f64 * (44. + SPACE_SM) + 2. * SPACE_MD;
             v.card([x, y, w, card], self.card());
             let mut at = y + SPACE_MD;
-            v.text("VPNs", (FONT_BODY, 700), left, at + BUTTON / 2., inner, fg);
+            self.titled(v, "shield-check", "VPNs", left, at + BUTTON / 2., inner);
             at += BUTTON + SPACE_SM;
             for (name, id, on) in &net.vpns {
                 let (rect, middle) = ([left, at, inner, 44.], at + 22.);
@@ -292,7 +301,6 @@ impl Page<'_> {
 
         let saved: Vec<_> = net.aps.iter().filter(|a| !a.active && a.saved.is_some()).collect();
         let others: Vec<_> = net.aps.iter().filter(|a| !a.active && a.saved.is_none()).collect();
-        let small = height(v, FONT_CAPTION);
         let rows = |n: usize| n as f64 * (44. + SPACE_XS);
         let active: Vec<_> = net.aps.iter().filter(|a| a.active).collect();
         let mut card = BUTTON + 2. * SPACE_MD;
@@ -303,14 +311,14 @@ impl Page<'_> {
         v.card([x, y, w, card], self.card());
         let mut at = y + SPACE_MD;
         let middle = at + BUTTON / 2.;
-        v.text("Wi-Fi", (FONT_BODY, 700), left, middle, inner, fg);
+        self.titled(v, if net.wifi { "wifi" } else { "wifi-off" }, "Wi-Fi", left, middle, inner);
         let radio = self.status.switching[Radio::Wifi as usize];
         let mut end = right - v.toggle(right, middle, false, net.wifi, (!radio).then_some(Action::Toggle(Radio::Wifi))) - SPACE_MD;
         v.tool([end - TOOL, middle - TOOL / 2., TOOL, TOOL], "refresh", FONT_TITLE, "", Variant::Ghost, Some(act(Act::Rescan(Source::Network))));
         end -= TOOL + SPACE_MD;
         if self.state.feed.busy > 0 { self.spinner(v, end - 8., middle); }
         at += BUTTON;
-        if net.aps.is_empty() { self.note(v, "No networks in range", left, at + SPACE_SM, inner); }
+        if net.aps.is_empty() { self.note(v, if net.wifi { "No networks in range" } else { "Wi-Fi is off" }, left, at + SPACE_SM, inner); }
         for (list, head) in [(&active, ""), (&saved, "Saved"), (&others, "Available")] {
             if list.is_empty() { continue; }
             at += SPACE_SM;
@@ -355,7 +363,8 @@ impl Page<'_> {
 
     // ---- Bluetooth ----
 
-    pub fn bluetooth(&self, v: &mut View, [x, mut y, w, _]: Rect) -> f64 {
+    pub fn bluetooth(&self, v: &mut View, [x, mut y, w, h]: Rect) -> f64 {
+        let end = y + h;
         let Some(b) = &self.state.feed.bluetooth else { return y };
         let (left, right, inner) = (x + SPACE_MD, x + w - SPACE_MD, w - 2. * SPACE_MD);
         let (fg, soft) = (self.role("on_surface"), self.role("on_surface_variant"));
@@ -363,18 +372,27 @@ impl Page<'_> {
         let card = 2. * BUTTON + SPACE_SM + 2. * SPACE_MD;
         v.card([x, y, w, card], self.card());
         let middle = y + SPACE_MD + BUTTON / 2.;
-        v.text("Bluetooth", (FONT_BODY, 400), left, middle, inner, fg);
+        self.titled(v, if b.powered { "bluetooth" } else { "bluetooth-off" }, "Bluetooth", left, middle, inner);
         let there = !b.adapter.is_empty();
         let ready = there && !self.status.switching[Radio::Bluetooth as usize];
-        let end = right - v.toggle(right, middle, false, b.powered, ready.then_some(Action::Toggle(Radio::Bluetooth))) - SPACE_SM;
-        v.tool([end - TOOL, middle - TOOL / 2., TOOL, TOOL], "refresh", FONT_TITLE, "", Variant::Ghost, (b.powered && !b.scanning).then(|| act(Act::Rescan(Source::Bluetooth))));
-        if b.scanning { self.spinner(v, end - TOOL - SPACE_SM - 8., middle); }
+        let edge = right - v.toggle(right, middle, false, b.powered, ready.then_some(Action::Toggle(Radio::Bluetooth))) - SPACE_SM;
+        v.tool([edge - TOOL, middle - TOOL / 2., TOOL, TOOL], "refresh", FONT_TITLE, "", Variant::Ghost, (b.powered && !b.scanning).then(|| act(Act::Rescan(Source::Bluetooth))));
+        if b.scanning { self.spinner(v, edge - TOOL - SPACE_SM - 8., middle); }
         let middle = middle + BUTTON + SPACE_SM;
-        v.text("Discoverable by nearby devices", (FONT_BODY, 400), left, middle, inner, fg);
+        v.text("Visible to nearby devices", (FONT_CAPTION, 400), left + 18. + SPACE_SM, middle, inner, soft);
         v.toggle(right, middle, false, b.visible, b.powered.then(|| run(&[&["busctl", "set-property", "org.bluez", &b.adapter, "org.bluez.Adapter1", "Discoverable", "b", if b.visible { "false" } else { "true" }]], Source::Bluetooth)));
         y += card + SPACE_MD;
-        if !b.ok || !b.powered { return y + self.note(v, if b.ok { "Bluetooth is off" } else { "Bluetooth service unavailable" }, x, y, w); }
-        if b.devices.is_empty() { return y + self.note(v, "No devices found. Start scanning to discover nearby Bluetooth devices.", x, y, w); }
+        let none = match () {
+            _ if !b.ok => Some(("Bluetooth is unavailable", "Its service is not running.")),
+            _ if !b.powered => Some(("Bluetooth is off", "Turn it on to see your devices.")),
+            _ if b.devices.is_empty() => Some(("No devices yet", "Scan to look for devices nearby.")),
+            _ => None,
+        };
+        if let Some((title, text)) = none {
+            v.card([x, y, w, end - y], self.card());
+            v.blank([x, y, w, end - y], "bluetooth", title, text);
+            return end;
+        }
 
         for (head, test) in [("Connected", (|d| d.connected) as fn(&feed::Device) -> bool), ("Paired", |d| d.paired && !d.connected), ("Available", |d| !d.paired && !d.connected)] {
             let list: Vec<_> = b.devices.iter().filter(|d| test(d)).collect();
@@ -440,12 +458,13 @@ impl Page<'_> {
         let (body, small) = (height(v, FONT_BODY), height(v, FONT_CAPTION));
         if self.displays.is_empty() { return y + self.note(v, "No monitors available", x, y, w); }
         for (name, detail) in self.displays {
-            let card = body + small + ROW + 4. * SPACE_MD;
+            const SIDE: f64 = 40.;
+            let card = SIDE + ROW + 3. * SPACE_MD;
             v.card([x, y, w, card], self.card());
-            let middle = y + SPACE_MD + body / 2.;
-            v.c.glyph(style::glyph("device-desktop"), FONT_TITLE, left + 8., middle, fg);
-            v.text(name, (FONT_BODY, 700), left + 16. + SPACE_SM, middle, inner - 24., fg);
-            v.text(detail, (FONT_CAPTION, 400), left, y + SPACE_MD + body + SPACE_MD + small / 2., inner, soft);
+            let (from, top) = (left + SIDE + SPACE_SM, y + SPACE_MD + (SIDE - body - small) / 2.);
+            v.badge([left, y + SPACE_MD, SIDE], "device-desktop", self.role("primary"), false);
+            v.text(name, (FONT_BODY, 700), from, top + body / 2., inner - SIDE - SPACE_SM, fg);
+            v.text(detail, (FONT_CAPTION, 400), from, top + body + small / 2., inner - SIDE - SPACE_SM, soft);
             let middle = y + card - SPACE_MD - ROW / 2.;
             // shortcut: only a laptop's own panel has a backlight here, add DDC/CI for desktop monitors through ddcutil
             let own = ["eDP", "LVDS", "DSI"].iter().any(|kind| name.contains(kind));
@@ -468,9 +487,10 @@ impl Page<'_> {
         let track = self.status.media.as_ref();
         let card = ((w - SPACE_MD) * 2. / 3.).round();
         v.card([x, y, card, h], self.card());
+        if let Some(path) = track.and_then(|t| t.art.as_ref()) { self.wash(v.c, path, [x, y, card, h]); }
         let (left, inner) = (x + SPACE_MD, card - 2. * SPACE_MD);
         let middle = y + SPACE_MD + BUTTON / 2.;
-        self.heading(v, "Now Playing", left, middle, inner - BUTTON - SPACE_SM);
+        self.titled(v, "disc", "Now Playing", left, middle, inner - BUTTON - SPACE_SM);
         v.tool([left + inner - BUTTON, middle - BUTTON / 2., BUTTON, BUTTON], "headphones", FONT_BODY, "", if track.is_some() { Variant::Ghost } else { Variant::Default }, track.map(|_| act(Act::Menu(Menu::Player))));
 
         let inner = inner.min(396.);
@@ -488,12 +508,13 @@ impl Page<'_> {
             at -= SPACE_SM;
         }
         at -= body;
-        v.text(&track.map_or("Start playback in an MPRIS app".into(), |t| text(&t.artist, &t.player)), (FONT_BODY, 400), left, at + body / 2., inner, soft);
+        v.text(&track.map_or("Start something and it shows here".into(), |t| text(&t.artist, &t.player)), (FONT_BODY, 400), left, at + body / 2., inner, soft);
         at -= SPACE_SM + title;
         v.text(&track.map_or("Nothing Playing".into(), |t| text(&t.title, "Unknown track")), (FONT_TITLE, 700), left, at + title / 2., inner, self.role("primary"));
         let top = y + SPACE_MD + BUTTON + SPACE_MD;
         let art = inner.min(at - SPACE_MD - top).max(0.).floor();
         if let Some(path) = track.and_then(|t| t.art.as_ref()) { self.cover(v.c, path, [left + (inner - art) / 2., top + (at - SPACE_MD - top - art) / 2., art, art], self.settings.radius(12.)); }
+        else { let side = art.min(120.); v.badge([left + (inner - side) / 2., top + (at - SPACE_MD - top - side) / 2., side], "disc", self.role("primary"), false); }
 
         let value = track.filter(|t| t.can_seek && t.length > 0.).map(|t| self.state.value(Key::Seek, t.elapsed() / t.length));
         v.slider([left, bar, inner], (7., 16.), value, act(Act::Slide(Key::Seek)));
@@ -535,11 +556,11 @@ impl Page<'_> {
 
     pub fn filters(&self, v: &mut View, [x, y, w, _]: Rect) -> f64 {
         let items: Vec<_> = ["All", "Today", "Yesterday", "Older"].iter().enumerate().map(|(i, name)| ("", *name, act(Act::Filter(i)))).collect();
-        v.segmented([x, y, w, ROW], &items, Some(self.state.filter), style::alpha(self.role("surface_variant"), self.card()), FONT_BODY);
-        ROW + SPACE_MD
+        v.tabs([x, y, w, BUTTON], &items, Some(self.state.filter), true, false);
+        BUTTON + SPACE_MD
     }
 
-    pub fn notifications(&self, v: &mut View, [x, mut y, w, _]: Rect) -> f64 {
+    pub fn notifications(&self, v: &mut View, [x, mut y, w, h]: Rect) -> f64 {
         let day = |at: i64| { let t = style::local(at); (t.tm_year, t.tm_yday) };
         let now = style::now();
         let (today, yesterday) = (day(now), { let t = style::local(now); day(style::noon(t.tm_year + 1900, t.tm_mon, t.tm_mday - 1)) });
@@ -550,38 +571,37 @@ impl Page<'_> {
             _ => day(n.at) != today && day(n.at) != yesterday,
         }).collect();
         let (fg, soft) = (self.role("on_surface"), self.role("on_surface_variant"));
-        let body = height(v, FONT_BODY);
         if shown.is_empty() {
-            let (title, text) = if self.status.history.is_empty() { ("No Notifications", "Recent notifications will show here.") } else { ("Nothing here", "No notifications match this filter.") };
-            let h = 2. * body + SPACE_SM + 32.;
+            let (title, text) = if self.status.history.is_empty() { ("All caught up", "New notifications wait here for you.") } else { ("Nothing here", "No notifications match this filter.") };
             v.card([x, y, w, h], self.card());
-            for (i, (text, weight, ink)) in [(title, 700, fg), (text, 400, soft)].into_iter().enumerate() {
-                let line = v.c.line(v.font(FONT_BODY, weight), text, Some(w - 2. * SPACE_MD));
-                v.c.write(&line, x + (w - line.w) / 2., y + 16. + body / 2. + i as f64 * (body + SPACE_SM) - line.h / 2., ink);
-            }
+            v.blank([x, y, w, h], "bell", title, text);
             return y + h;
         }
         for n in shown {
             let key = n.key.to_string();
             let open = self.state.expanded.contains(&key);
             let (left, room) = (x + SPACE_MD, w - 2. * SPACE_MD);
-            let title = v.c.block(v.font(FONT_BODY, 700), if n.title.is_empty() { "Untitled notification" } else { &n.title }, room, if open { 20 } else { 2 });
-            let text = (!n.body.is_empty()).then(|| v.c.block(v.font(FONT_BODY, 400), &n.body, room, if open { 24 } else { 3 }));
+            let mini = height(v, FONT_MINI);
+            // Beside the icon, short of the buttons.
+            let beside = room - 36. - 2. * SPACE_SM - 2. * BUTTON - SPACE_XS;
+            let title = v.c.block(v.font(FONT_BODY, 700), if n.title.is_empty() { "Untitled notification" } else { &n.title }, beside, if open { 20 } else { 2 });
+            let text = (!n.body.is_empty()).then(|| v.c.block(v.font(FONT_CAPTION, 400), &n.body, room, if open { 24 } else { 3 }));
             // Taller when nothing is cut off means there is more to read.
-            let full = v.c.block(v.font(FONT_BODY, 400), &n.body, room, 24).h + v.c.block(v.font(FONT_BODY, 700), &n.title, room, 20).h;
+            let full = v.c.block(v.font(FONT_CAPTION, 400), &n.body, room, 24).h + v.c.block(v.font(FONT_BODY, 700), &n.title, beside, 20).h;
             let more = open || full > title.h + text.as_ref().map_or(0., |t| t.h) + 1.;
             let buttons = n.id.is_some() && !n.buttons.is_empty();
-            let mut h = 2. * SPACE_MD + 36. + SPACE_SM + title.h;
+            let head = (mini + 2. + title.h).max(36.);
+            let mut h = 2. * SPACE_MD + head;
             if let Some(t) = &text { h += SPACE_SM + t.h; }
             if buttons { h += SPACE_SM + BUTTON; }
             v.card([x, y, w, h], self.card());
+            v.c.clip([x, y, w, h], [self.settings.radius(12.); 4], || v.c.fill([x, y, 3., h], [0.; 4], self.role("primary")));
             let icon = [x + SPACE_MD, y + SPACE_MD, 36., 36.];
-            v.c.fill(icon, [self.settings.radius(6.); 4], self.role("surface_variant"));
             let file = std::path::Path::new(n.icon.strip_prefix("file://").unwrap_or(&n.icon));
             let app = || [&n.icon, &n.app].into_iter().find_map(|id| App::find(self.apps, id)).and_then(|i| self.apps[i].icon());
             if !(file.is_absolute() && self.cover(v.c, file, icon, self.settings.radius(6.))) {
                 if let Some(found) = app() { v.c.picture(found, icon[0], icon[1], 36., 1.); }
-                else { v.c.glyph(style::glyph("bell"), 22., icon[0] + 18., icon[1] + 18., soft); }
+                else { v.badge([icon[0], icon[1], 36.], "bell", self.role("primary"), false); }
             }
             let middle = y + SPACE_MD + 18.;
             let mut end = x + w - SPACE_MD;
@@ -592,10 +612,10 @@ impl Page<'_> {
                 end -= BUTTON + SPACE_XS;
             }
             let ago = match (now - n.at).max(0) / 60 { 0 => "just now".into(), m @ 1..60 => format!("{m} min ago"), m @ 60..1440 => format!("{} hr ago", m / 60), m if m < 2880 => "1 day ago".into(), m => format!("{} days ago", m / 1440) };
-            v.text(&format!("{} • {ago}", n.app), (FONT_MINI, 400), left + 36. + SPACE_SM, middle, end - left - 36. - SPACE_SM, soft);
-            let mut at = y + SPACE_MD + 36. + SPACE_SM;
-            v.c.write(&title, left, at, fg);
-            at += title.h;
+            let (from, top) = (left + 36. + SPACE_SM, y + SPACE_MD + (head - mini - 2. - title.h) / 2.);
+            v.text(&format!("{} · {ago}", n.app), (FONT_MINI, 400), from, top + mini / 2., end - from, soft);
+            v.c.write(&title, from, top + mini + 2., fg);
+            let mut at = y + SPACE_MD + head;
             if let Some(t) = &text { v.c.write(t, left, at + SPACE_SM, soft); at += SPACE_SM + t.h; }
             if buttons {
                 let mut from = left;
@@ -619,24 +639,22 @@ impl Page<'_> {
         let card = if events { ((w - SPACE_MD) * 0.6).round() } else { w };
         v.card([x, y, card, h], self.card());
         let (left, inner) = (x + SPACE_MD, card - 2. * SPACE_MD);
-        let title = height(v, FONT_TITLE);
         let mut at = y + SPACE_MD;
         let now = style::now();
         let today = style::local(now);
-        let used = v.text(&style::date(&self.settings.shell.date_format, now), (FONT_TITLE, 500), left, at + title / 2., inner, self.role("secondary"));
-        v.hits.push(bar::hit([left, at, used, title], act(Act::Date(0, None))));
-        at += title + SPACE_MD;
-
         // Noon on the first; the C library carries months past the end of a year.
         let first = style::noon(today.tm_year + 1900, today.tm_mon + self.state.month, 1);
         let month = style::local(first);
         let day = |n: i32| style::noon(month.tm_year + 1900, month.tm_mon, n);
         let days = style::local(style::noon(month.tm_year + 1900, month.tm_mon + 1, 0)).tm_mday;
         let middle = at + ROW / 2.;
-        v.tool([left, at, ROW, ROW], "chevron-left", FONT_BODY, "", Variant::Ghost, Some(act(Act::Date(-1, None))));
-        v.tool([left + inner - ROW, at, ROW, ROW], "chevron-right", FONT_BODY, "", Variant::Ghost, Some(act(Act::Date(1, None))));
-        let line = v.c.line(v.font(FONT_HEADER, 700), &style::date("%B %Y", first), Some(inner - 2. * ROW - 2. * GAP));
-        v.c.write(&line, left + (inner - line.w) / 2., middle - line.h / 2., self.role("on_surface"));
+        v.tool([left + inner - 2. * ROW - SPACE_XS, at, ROW, ROW], "chevron-left", FONT_TITLE, "", Variant::Ghost, Some(act(Act::Date(-1, None))));
+        v.tool([left + inner - ROW, at, ROW, ROW], "chevron-right", FONT_TITLE, "", Variant::Ghost, Some(act(Act::Date(1, None))));
+        let name = v.c.line(v.font(FONT_HEADER, 700), &style::date("%B", first), Some(inner - 2. * ROW - 2. * GAP));
+        v.c.write(&name, left, middle - name.h / 2., self.role("on_surface"));
+        v.text(&style::date("%Y", first), (FONT_HEADER, 400), left + name.w + SPACE_SM, middle, inner - 2. * ROW - name.w - 2. * GAP, self.role("primary"));
+        // The month's name leads back to today.
+        v.hits.push(bar::hit([left, at, inner - 2. * ROW - 2. * GAP, ROW], act(Act::Date(0, None))));
         at += ROW + SPACE_MD;
 
         let weeks = self.settings.center.calendar.show_week_numbers;
@@ -665,12 +683,14 @@ impl Page<'_> {
             let (cx, cy) = (grid + f64::from(i % 7) * (cell + GAP) + cell / 2., at + f64::from(i / 7) * (tall + GAP) + (tall - 7.) / 2.);
             let rect = [(cx - button / 2.).round(), (cy - button / 2.).round(), button, button];
             let (outside, on, hot) = (n < 1 || n > days, same(noon, chosen) && (1..=days).contains(&n), v.over(rect));
-            if on || hot { v.c.fill(rect, [self.settings.radius(6.); 4], self.role(if on { "primary" } else { "hover" })); }
+            let round = [self.settings.radius(6.); 4];
+            if on { v.c.fill(rect, round, self.role("primary")); } else if hot { v.c.fill(rect, round, style::alpha(self.role("primary"), 0.2)); }
+            if same(noon, now) && !on { v.c.border(rect, round, 1.5, self.role("primary")); }
             let ink = match () {
                 _ if on => self.role("on_primary"),
-                _ if hot => self.role("on_hover"),
-                _ if outside => style::alpha(self.role("on_surface_variant"), 0.75),
+                _ if outside => style::alpha(self.role("on_surface_variant"), 0.45),
                 _ if same(noon, now) => self.role("primary"),
+                _ if matches!((start + i % 7) % 7, 0 | 6) => self.role("secondary"),
                 _ => self.role("on_surface"),
             };
             let line = v.c.line(v.font(FONT_BODY, if outside || on { 400 } else { 700 }), &style::local(noon).tm_mday.to_string(), None);
@@ -686,10 +706,19 @@ impl Page<'_> {
         if !events { return; }
         let (left, wide) = (x + card + SPACE_MD, w - card - SPACE_MD);
         v.card([left, y, wide, h], self.card());
-        self.heading(v, &style::date("%A %-d %B", chosen), left + SPACE_MD, y + SPACE_MD + title / 2., wide - 2. * SPACE_MD);
+        // The chosen day like the leaf of a wall calendar.
+        let number = v.c.line(v.font(64., 700), &style::date("%-d", chosen), None);
+        let words = [("%A", FONT_TITLE, 700, "on_surface"), ("%B %Y", FONT_CAPTION, 400, "on_surface_variant")].map(|(f, size, weight, role)| (v.c.line(v.font(size, weight), &style::date(f, chosen), Some(wide - 2. * SPACE_MD)), role));
+        let leaf = number.h + words[0].0.h + words[1].0.h + 2. * SPACE_MD;
+        let round = self.settings.radius(12.);
+        v.c.fill([left, y, wide, leaf], [round, round, 0., 0.], style::alpha(self.role("primary"), 0.14));
+        v.c.fill([left, y, wide, 4.], [round.min(4.), round.min(4.), 0., 0.], self.role("primary"));
+        let mut at = y + SPACE_MD;
+        v.c.write(&number, left + (wide - number.w) / 2., at, self.role("primary"));
+        at += number.h;
+        for (line, role) in &words { v.c.write(line, left + (wide - line.w) / 2., at, self.role(role)); at += line.h; }
         // shortcut: no events yet, they come with calendar accounts, which are outside this port
-        let body = height(v, FONT_BODY);
-        v.text("No events.", (FONT_BODY, 400), left + SPACE_MD + SPACE_XS, y + SPACE_MD + title + SPACE_SM + SPACE_MD - 4. + body / 2., wide - 32., self.role("on_surface_variant"));
+        v.blank([left, y + leaf, wide, h - leaf], "calendar-event", "No events", "This day is free.");
     }
 
     // ---- System ----
@@ -697,23 +726,31 @@ impl Page<'_> {
     fn graph(&self, v: &View, [x, y, w, h]: Rect, title: &str, lines: &[(&str, String, u32, Vec<f64>)]) {
         v.card([x, y, w, h], self.card());
         let (tall, small) = (height(v, FONT_TITLE), height(v, FONT_CAPTION));
-        self.heading(v, title, x + SPACE_MD, y + SPACE_SM + tall / 2., w - 2. * SPACE_MD);
-        let area = [x + SPACE_MD, y + SPACE_SM + tall + SPACE_XS, w - 2. * SPACE_MD, h - SPACE_SM - tall - small - 3. * SPACE_XS];
-        let pad = area[3] * ((2.4 / area[3].max(1.)) + 0.04).clamp(0.06, 0.18);
-        let base = area[1] + area[3] - pad;
-        for (_, _, color, values) in lines {
+        let round = [self.settings.radius(12.); 4];
+        const SIDE: f64 = 28.;
+        let middle = y + SPACE_SM + SIDE / 2.;
+        let head = SPACE_SM + SIDE.max(tall);
+        // The first figure is the big one, the others stand below it.
+        let Some((glyph, text, color, _)) = lines.first() else { return };
+        v.badge([x + SPACE_SM, y + SPACE_SM, SIDE], glyph, *color, false);
+        let used = self.right(v, text, (FONT_TITLE, 700), x + w - SPACE_MD, middle, w * 0.6, *color);
+        let from = x + 2. * SPACE_SM + SIDE;
+        self.heading(v, title, from, middle, x + w - SPACE_MD - used - SPACE_SM - from);
+        let more = if lines.len() > 1 { small } else { 0. };
+        let mut at = x + w - SPACE_MD;
+        for (glyph, text, color, _) in lines[1..].iter().rev() {
+            at -= self.right(v, text, (FONT_CAPTION, 400), at, y + head + small / 2., w / 2., *color) + SPACE_XS;
+            v.c.glyph(style::glyph(glyph), FONT_CAPTION, at - FONT_CAPTION / 2., y + head + small / 2., *color);
+            at -= FONT_CAPTION + SPACE_MD;
+        }
+        // The curves fill the rest of the card down to its edge.
+        let area = [x, y + head + more + SPACE_XS, w, h - head - more - SPACE_XS];
+        let base = y + h;
+        v.c.clip([x, y, w, h], round, || for (_, _, color, values) in lines.iter().rev() {
             let step = area[2] / (values.len().max(2) - 1) as f64;
-            let points: Vec<_> = values.iter().enumerate().map(|(i, n)| (area[0] + step * i as f64, base - (area[3] - 2. * pad) * n.clamp(0., 1.))).collect();
-            v.c.plot(&points, base, 1.5, *color);
-        }
-        let parts: Vec<_> = lines.iter().map(|(glyph, text, color, _)| (glyph, v.c.line(v.font(FONT_CAPTION, 400), text, None), *color)).collect();
-        let total: f64 = parts.iter().map(|p| FONT_CAPTION + SPACE_XS + p.1.w).sum::<f64>() + SPACE_MD * (parts.len().max(1) - 1) as f64;
-        let (mut at, middle) = (x + (w - total) / 2., y + h - SPACE_XS - small / 2.);
-        for (glyph, line, color) in parts {
-            v.c.glyph(style::glyph(glyph), FONT_CAPTION, at + FONT_CAPTION / 2., middle, color);
-            v.c.write(&line, at + FONT_CAPTION + SPACE_XS, middle - line.h / 2., color);
-            at += FONT_CAPTION + SPACE_XS + line.w + SPACE_MD;
-        }
+            let points: Vec<_> = values.iter().enumerate().map(|(i, n)| (area[0] + step * i as f64, base - 2. - (area[3] - 4.) * n.clamp(0., 1.))).collect();
+            v.c.plot(&points, base, 2., *color);
+        });
     }
 
     pub fn system(&self, v: &mut View, [x, y, w, h]: Rect) {
@@ -761,10 +798,10 @@ impl Page<'_> {
         let ink = self.role("on_surface_variant");
         for (at, name, lines) in [(x, "System", left), (x + each + SPACE_MD, "Resources", right)] {
             v.card([at, top, each, info], self.card());
-            self.heading(v, name, at + SPACE_MD, top + SPACE_MD + title / 2., each - 2. * SPACE_MD);
+            self.titled(v, if name == "System" { "device-desktop" } else { "gauge" }, name, at + SPACE_MD, top + SPACE_MD + title / 2., each - 2. * SPACE_MD);
             for (i, (glyph, label, value)) in lines.iter().enumerate() {
                 let middle = top + SPACE_MD + title + SPACE_XS + i as f64 * pitch + mini / 2.;
-                v.c.glyph(style::glyph(glyph), FONT_MINI, at + SPACE_MD + FONT_MINI / 2., middle, ink);
+                v.c.glyph(style::glyph(glyph), FONT_MINI, at + SPACE_MD + FONT_MINI / 2., middle, self.role("primary"));
                 let used = if value.is_empty() { 0. } else { self.right(v, value, (FONT_MINI, 400), at + each - SPACE_MD, middle, each * 0.7, ink) + SPACE_SM };
                 v.text(label, (FONT_MINI, 400), at + SPACE_MD + FONT_MINI + SPACE_XS, middle, each - 2. * SPACE_MD - FONT_MINI - SPACE_XS - used, ink);
             }
@@ -787,7 +824,8 @@ impl Page<'_> {
         // Opens a card with its heading and returns where its content starts.
         let card = |v: &View, y: f64, name: &str, content: f64| {
             v.card([x, y, w, BUTTON + SPACE_SM + content + 2. * SPACE_MD], self.card());
-            v.text(name, (FONT_BODY, 700), left, y + SPACE_MD + BUTTON / 2., inner, fg);
+            let glyph = match name { "Power Profile" => "gauge", "Battery Health" => "heart", "Connected Devices" => "bluetooth", _ => "battery-charging-2" };
+            self.titled(v, glyph, name, left, y + SPACE_MD + BUTTON / 2., inner);
             y + SPACE_MD + BUTTON + SPACE_SM
         };
         for b in &p.batteries {
@@ -818,7 +856,7 @@ impl Page<'_> {
             let content = ROW + if degraded { SPACE_SM + small } else { 0. };
             let at = card(v, y, "Power Profile", content);
             let items: Vec<_> = order.iter().map(|o| (o.1, o.2, run(&[&["busctl", "set-property", feed::PROFILES.0, feed::PROFILES.1, feed::PROFILES.0, "ActiveProfile", "s", o.0]], Source::Power))).collect();
-            v.segmented([left, at, inner, ROW], &items, order.iter().position(|o| o.0 == p.profile), style::alpha(self.role("surface"), self.card()), FONT_CAPTION);
+            v.tabs([left, at, inner, ROW], &items, order.iter().position(|o| o.0 == p.profile), true, false);
             if degraded {
                 let middle = at + ROW + SPACE_SM + small / 2.;
                 v.c.glyph(style::glyph("alert-triangle"), FONT_CAPTION, left + 6.5, middle, self.role("error"));
@@ -866,7 +904,7 @@ impl Page<'_> {
         let left = ((w - SPACE_MD) * 0.6).round();
         let details = h - 135. - SPACE_MD;
         v.card([x, y, left, 136.], self.card());
-        v.card([x, y + 136. + SPACE_MD, left, details], self.card());
+        v.c.gradient([x, y, left, 136.], [self.settings.radius(12.); 4], false, &[(0., style::alpha(self.role("primary"), 0.22)), (1., style::alpha(self.role("primary"), 0.))]);
         v.card([x + left + SPACE_MD, y, w - left - SPACE_MD, h], self.card());
         let located = feed::located(settings);
         let none = Value::Null;
@@ -920,24 +958,30 @@ impl Page<'_> {
             _ => name.to_owned(),
         });
         let mut rows = vec![
-            ("temperature", "Feels Like", degrees(&now["apparent_temperature"])), ("temperature", "Temperature Min", degrees(&daily["temperature_2m_min"][0])),
-            ("temperature-sun", "Temperature Max", degrees(&daily["temperature_2m_max"][0])), ("wind", "Wind", wind),
+            ("temperature", "Feels Like", degrees(&now["apparent_temperature"])), ("temperature", "Low", degrees(&daily["temperature_2m_min"][0])),
+            ("temperature-sun", "High", degrees(&daily["temperature_2m_max"][0])), ("wind", "Wind", wind),
             ("weather-sunrise", "Sunrise", time(&daily["sunrise"][0])), ("weather-sunset", "Sunset", time(&daily["sunset"][0])),
             ("mountain", "Elevation", doc["elevation"].as_f64().map_or("--".into(), |m| if miles { format!("{}ft", (m * 3.28084) as i64) } else { format!("{}m", m as i64) })),
             ("sun", "UV Index", now["uv_index"].as_f64().map_or("--".into(), |n| format!("{n:.1}"))), ("clock", "Timezone", zone),
         ];
         rows[0].0 = "thermometer";
         if !settings.shell.show_location { rows.pop(); }
+        // Small cards, three on a line.
+        let (each, lines) = ((left - 2. * SPACE_SM) / 3., rows.len().div_ceil(3) as f64);
+        let tall = (details - (lines - 1.) * SPACE_SM) / lines;
         for (i, (glyph, label, value)) in rows.iter().enumerate() {
-            let middle = y + 136. + 2. * SPACE_MD + 13. + 26. * i as f64;
-            v.c.glyph(style::glyph(glyph), 18., x + SPACE_MD + 9., middle, soft);
-            let used = self.right(v, value, (FONT_BODY, 700), x + left - SPACE_MD, middle, left / 2., fg);
-            v.text(label, (FONT_BODY, 400), x + 42., middle, left - 42. - 2. * SPACE_MD - used, soft);
+            let (at, top) = (x + (i % 3) as f64 * (each + SPACE_SM), y + 136. + SPACE_MD + (i / 3) as f64 * (tall + SPACE_SM));
+            v.card([at, top, each, tall], self.card());
+            let (mini, big) = (height(v, FONT_MINI), v.c.block(v.font(FONT_CAPTION, 700), value, each - 2. * SPACE_SM, 2));
+            let from = top + (tall - 20. - SPACE_XS - big.h) / 2.;
+            v.c.glyph(style::glyph(glyph), 16., at + SPACE_SM + 8., from + 10., self.role("primary"));
+            v.text(label, (FONT_MINI, 400), at + SPACE_SM + 16. + SPACE_XS, from + 10., each - 2. * SPACE_SM - 16. - SPACE_XS, soft);
+            v.c.write(&big, at + SPACE_SM, from + 20_f64.max(mini) + SPACE_XS, fg);
         }
 
         let (at, wide) = (x + left + 2. * SPACE_MD, w - left - 3. * SPACE_MD);
         let hourly = self.state.hourly;
-        v.segmented([at, y + SPACE_MD, wide, BUTTON], &[("", "Daily", act(Act::Hourly(false))), ("", "Hourly", act(Act::Hourly(true)))], Some(usize::from(hourly)), style::alpha(self.role("surface"), 0.75), FONT_CAPTION);
+        v.tabs([at, y + SPACE_MD, wide, BUTTON], &[("", "Daily", act(Act::Hourly(false))), ("", "Hourly", act(Act::Hourly(true)))], Some(usize::from(hourly)), true, false);
         let top = y + SPACE_MD + BUTTON + SPACE_XS;
         let hours = &doc["hourly"];
         // Tomorrow comes first; today is on the left.
@@ -945,6 +989,7 @@ impl Page<'_> {
         let count = if hourly { hours["time"].as_array() } else { daily["time"].as_array() }.map_or(0, |t| t.len().saturating_sub(if hourly { 0 } else { skip })).min(7);
         // Rows share the height with the lines between them.
         let tall = ((h - 2. * SPACE_MD - BUTTON - (count.max(1) - 1) as f64 - SPACE_XS * (2 * count.max(1) - 1) as f64) / count.max(1) as f64).max(44.);
+        if count == 0 { v.blank([at, top, wide, y + h - SPACE_MD - top], "weather-cloud-off", "No forecast", "It shows here once a location is set."); }
         for i in 0..count {
             let (code, day, name, value, text) = if hourly {
                 let Some(code) = hours["weather_code"][i].as_i64() else { break };
@@ -972,11 +1017,11 @@ impl Page<'_> {
     pub fn ranges(&self, v: &mut View, [x, y, w, _]: Rect) -> f64 {
         let days = [1, 3, 14];
         let items: Vec<_> = ["Today", "3 days", "14 days"].iter().zip(days).map(|(name, n)| ("", *name, act(Act::Range(n)))).collect();
-        v.segmented([x, y, w, ROW], &items, days.iter().position(|n| *n == self.state.range), style::alpha(self.role("surface_variant"), self.card()), FONT_CAPTION);
-        ROW + SPACE_SM
+        v.tabs([x, y, w, BUTTON], &items, days.iter().position(|n| *n == self.state.range), true, false);
+        BUTTON + SPACE_SM
     }
 
-    pub fn screen_time(&self, v: &mut View, [x, mut y, w, _]: Rect) -> f64 {
+    pub fn screen_time(&self, v: &mut View, [x, mut y, w, h]: Rect) -> f64 {
         let day = self.state.day.as_deref();
         let use_ = self.state.screen.summary(self.state.range, day);
         let (left, inner) = (x + SPACE_MD, w - 2. * SPACE_MD);
@@ -987,7 +1032,11 @@ impl Page<'_> {
             v.text(&style::date("%a · %b %d", screen_time::noon(day)), (FONT_BODY, 700), x + v.button_width("chevron-left", "Back") + SPACE_MD, y + BUTTON / 2., w / 2., fg);
             y += BUTTON + SPACE_SM;
         }
-        if use_.apps.is_empty() { return y + self.note(v, "No app usage recorded yet. Focus a window to start tracking.", x, y, w); }
+        if use_.apps.is_empty() {
+            v.card([x, y, w, h], self.card());
+            v.blank([x, y, w, h], "hourglass", "Nothing recorded yet", "Use an app for a while and it shows up here.");
+            return y + h;
+        }
 
         let card = big + SPACE_MD + 132. + SPACE_XS + small + 2. * SPACE_MD;
         v.card([x, y, w, card], self.card());

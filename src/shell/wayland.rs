@@ -256,10 +256,6 @@ impl Shell {
                 let app = s.hits.iter().find(|h| h.contains(x as i32, y as i32)).and_then(|h| if let ui::Action::Launch(i) = h.action { Some(i) } else { None });
                 if let Some(app) = app { self.app_menu(app, (x, y)); }
             }
-            PointerEventKind::Press { button: 0x111, .. } if themes => {
-                let card = s.hits.iter().find(|h| h.contains(x as i32, y as i32)).is_some_and(|h| matches!(h.action, ui::Action::Theme(themes::Act::Pick(_))));
-                if card && !self.gallery.wallpapers { self.theme_act(themes::Act::Edit); }
-            }
             PointerEventKind::Axis { horizontal, vertical, .. } if themes => {
                 let axis = if vertical.absolute == 0. && vertical.value120 == 0 { horizontal } else { vertical };
                 self.themes_scroll(if axis.value120 != 0 { f64::from(axis.value120) / 120. * 56. } else { axis.absolute });

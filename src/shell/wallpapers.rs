@@ -95,7 +95,15 @@ fn favorite<'a>(settings: &'a Settings, path: &Path) -> Option<&'a toml::Table> 
 }
 
 /// The wallpaper in use, which is the bundled one until another is chosen.
-fn on_screen(settings: &Settings, monitor: Option<&String>) -> PathBuf { monitor.and_then(|m| settings.walls.get(m)).or(settings.wallpaper.as_ref()).cloned().unwrap_or_else(|| settings::asset("rougarou-default-bg.png")) }
+pub fn on_screen(settings: &Settings, monitor: Option<&String>) -> PathBuf { monitor.and_then(|m| settings.walls.get(m)).or(settings.wallpaper.as_ref()).cloned().unwrap_or_else(|| settings::asset("rougarou-default-bg.png")) }
+
+/// Dark, light or by the time of day.
+pub fn modes() -> [(&'static str, &'static str, Action); 3] {
+    [("moon", "Dark", "dark"), ("sun", "Light", "light"), ("contrast-filled", "Auto", "auto")].map(|(glyph, name, id)| (glyph, name, Action::Wall(Act::Mode(id))))
+}
+
+/// Which of them is on.
+pub fn mode(settings: &Settings) -> usize { if settings.auto_mode { 2 } else { usize::from(settings.light) } }
 
 impl Panel {
     fn configure(&mut self) {
@@ -143,12 +151,13 @@ impl Panel {
     pub fn draw(&self, v: &mut View, [x, y, w, h]: Rect, query: &str, pictures: &pictures::Pictures, opacity: f64, cursor: bool) {
         let settings = v.settings;
         let act = |a| Action::Wall(a);
-        let tint = style::alpha(settings.role("surface_variant"), opacity);
         let (left, end, mut top) = (x + center::PAD, x + w - center::PAD, y + center::PAD);
         let middle = top + BUTTON / 2.;
         let square = |at: f64, top: f64| [at, top, BUTTON, BUTTON];
 
-        let mut at = left + v.text("Wallpaper", (FONT_TITLE, 700), left, middle, 200., settings.role("primary")) + SPACE_SM;
+        v.badge([left, top, BUTTON], "photo", settings.role("primary"), true);
+        let mut at = left + BUTTON + SPACE_SM;
+        at += v.text("Wallpaper", (FONT_TITLE, 700), at, middle, 200., settings.role("on_surface")) + SPACE_MD;
         v.field([at, top, 210., BUTTON], query, "Filter…", opacity, cursor);
         at += 210. + SPACE_SM;
         v.button(square(at, top), "palette", "", Variant::Secondary, Action::Open("themes"));
@@ -168,15 +177,15 @@ impl Panel {
 
         top += BUTTON + SPACE_SM;
         let sources = [("", "Presets", act(Act::Palettes)), ("", "Wallpaper", act(Act::FromPicture))];
-        let wide = v.strip_width(&sources, SPACE_SM);
-        v.strip([left, top, wide, BUTTON], &sources, Some(0), tint, SPACE_SM);
+        let wide = v.tabs_width(&sources);
+        v.tabs([left, top, wide, BUTTON], &sources, Some(0), false, false);
         at = left + wide + SPACE_SM;
         v.select([at, top, 168., BUTTON], &settings.palette_name, (FONT_CAPTION, SPACE_SM), opacity, act(Act::Palettes));
         let starred = favorite(settings, &on_screen(settings, self.monitor.as_ref())).is_some();
         v.button(square(at + 168. + SPACE_SM, top), if starred { "star-filled" } else { "star" }, "", Variant::Default, act(Act::StarCurrent));
-        let modes = [("", "Dark", act(Act::Mode("dark"))), ("", "Light", act(Act::Mode("light"))), ("", "Auto", act(Act::Mode("auto")))];
-        let wide = v.strip_width(&modes, SPACE_SM);
-        v.strip([end - wide, top, wide, BUTTON], &modes, Some(if settings.auto_mode { 2 } else { usize::from(settings.light) }), tint, SPACE_SM);
+        let modes = modes();
+        let wide = v.tabs_width(&modes);
+        v.tabs([end - wide, top, wide, BUTTON], &modes, Some(mode(settings)), false, false);
 
         top += BUTTON + SPACE_SM;
         let area = [left, top, end - left, y + h - center::PAD - top];

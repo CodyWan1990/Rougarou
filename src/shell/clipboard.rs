@@ -70,14 +70,8 @@ impl Panel {
     fn row(&self, v: &mut View, entry: &Entry, rect: Rect, index: usize) {
         let (settings, [x, y, w, h]) = (v.settings, rect);
         let (chosen, hot) = (self.selected == index, v.over(rect));
-        let fill = match () {
-            _ if chosen => settings.role("primary"),
-            _ if hot => settings.role("hover"),
-            _ if settings.shell.panel.list_item_background => style::alpha(settings.role("surface_variant"), settings.shell.panel.card()),
-            _ => 0,
-        };
-        v.c.fill(rect, [settings.radius(6.); 4], fill);
-        let active = (chosen || hot).then(|| settings.role(if chosen { "on_primary" } else { "on_hover" }));
+        if settings.shell.panel.list_item_background { v.c.fill(rect, [settings.radius(6.); 4], style::alpha(settings.role("surface_variant"), 0.42 * settings.shell.panel.card())); }
+        v.pick(rect, chosen, hot);
         let (middle, lead) = (y + h / 2., x + SPACE_SM);
         if let Some((thumb, (iw, ih))) = &entry.thumb {
             // Fills its square, cropping the longer side.
@@ -89,7 +83,7 @@ impl Panel {
             v.c.fill([(lead + (THUMB - side) / 2.).floor(), (middle - side / 2.).floor(), side, side], [settings.radius(3.); 4], color);
         } else {
             let (glyph, role) = if entry.is_image() { ("photo", "secondary") } else { ("file-text", "primary") };
-            v.c.glyph(style::glyph(glyph), 24., lead + THUMB / 2., middle, active.unwrap_or(settings.role(role)));
+            v.badge([lead, middle - THUMB / 2., THUMB], glyph, settings.role(role), false);
         }
         let left = lead + THUMB + SPACE_MD;
         let room = x + w - SPACE_SM - left - if entry.pinned { 16. + SPACE_MD } else { 0. };
@@ -97,9 +91,9 @@ impl Panel {
         let meta = v.c.line(v.font(FONT_CAPTION, 400), &format!("{}  •  {}", ago(entry.at), size(entry.data.len())), Some(room));
         let heights = [v.c.height(v.font(FONT_BODY, 600)), v.c.height(v.font(FONT_CAPTION, 400))];
         let top = (middle - (heights[0] + heights[1]) / 2.).floor();
-        v.c.write(&title, left, top + (heights[0] - title.h) / 2., active.unwrap_or(settings.role("on_surface")));
-        v.c.write(&meta, left, top + heights[0] + (heights[1] - meta.h) / 2., active.map_or(settings.role("on_surface_variant"), |ink| style::alpha(ink, 0.7)));
-        if entry.pinned { v.c.glyph(style::glyph("pin"), 16., x + w - SPACE_SM - 8., middle, active.unwrap_or(settings.role("primary"))); }
+        v.c.write(&title, left, top + (heights[0] - title.h) / 2., settings.role("on_surface"));
+        v.c.write(&meta, left, top + heights[0] + (heights[1] - meta.h) / 2., settings.role("on_surface_variant"));
+        if entry.pinned { v.c.glyph(style::glyph("pin"), 16., x + w - SPACE_SM - 8., middle, settings.role("primary")); }
     }
 
     /// A question with its buttons, right-aligned. Returns the height it took.
@@ -152,7 +146,9 @@ impl Panel {
         let side = (w - SPACE_SM) * 0.4;
         let (left, inner) = (x + SPACE_SM, side - 2. * SPACE_SM);
         let head = y + SPACE_SM + BUTTON / 2.;
-        v.text("Clipboard", (FONT_TITLE, 700), left, head, inner - BUTTON - SPACE_SM, primary);
+        v.badge([left, head - BUTTON / 2., BUTTON], "clipboard", primary, true);
+        let from = left + BUTTON + SPACE_SM;
+        v.text("Clipboard", (FONT_TITLE, 700), from, head, left + inner - BUTTON - SPACE_SM - from, settings.role("on_surface"));
         if !store.entries.is_empty() {
             v.button([(left + inner - BUTTON).round(), head - BUTTON / 2., BUTTON, BUTTON], if clearing { "warning" } else { "trash" }, "", Variant::Destructive, Action::Clip(Act::Clear));
         }
@@ -167,8 +163,8 @@ impl Panel {
         let scroll = self.scroll[0].min((length - list[3]).max(0.));
         self.view.set((list[3], row_height));
         if shown.is_empty() {
-            let line = c.line(v.font(FONT_CAPTION, 400), if store.entries.is_empty() || query.is_empty() { "Clipboard history is empty" } else { "No matching entries" }, Some(inner));
-            c.write(&line, left, top, soft);
+            let (title, text) = if store.entries.is_empty() { ("Nothing copied yet", "What you copy is kept here.") } else { ("No matches", "Try other words.") };
+            v.blank(list, "clipboard", title, text);
         }
         let mut rows = vec![];
         c.clip(list, [0.; 4], || {
@@ -201,8 +197,8 @@ impl Panel {
             v.button([(right - BUTTON).round(), head - BUTTON / 2., BUTTON, BUTTON], glyph, "", variant, action);
             right -= BUTTON + SPACE_SM;
         }
-        v.text(match entry { Some(e) if e.is_image() => "Image Clipboard Entry", Some(_) => "Text Clipboard Entry", None => "Clipboard Entry" },
-            (FONT_TITLE, 700), left, head, right - left, primary);
+        v.text(match entry { Some(e) if e.is_image() => "Image Clipboard Entry", Some(_) => "Text Clipboard Entry", None => "Preview" },
+            (FONT_TITLE, 700), left, head, right - left, settings.role("on_surface"));
         let meta = entry.map(|e| format!("{}  •  {}{}", ago(e.at), size(e.data.len()),
             e.thumb.as_ref().map_or(String::new(), |(_, (w, h))| format!("  •  {w}x{h}")))).unwrap_or_default();
         let line = c.line(v.font(FONT_CAPTION, 400), &meta, Some(inner));
@@ -212,13 +208,12 @@ impl Panel {
 
         let top = top + height + SPACE_SM;
         let card = [left, top, inner, (bottom - SPACE_SM - top).max(0.)];
-        c.fill(card, [settings.radius(12.); 4], style::alpha(settings.role("surface_variant"), opacity));
+        v.card(card, opacity);
         let area = [left + PAD, top + PAD, inner - 2. * PAD, (card[3] - 2. * PAD).max(0.)];
         let mut limit = 0.;
         c.clip(area, [0.; 4], || match entry {
             None => {
-                let text = if store.entries.is_empty() { "No entries in the clipboard history." } else { "No entries match the current filter." };
-                c.write(&c.block(v.font(FONT_BODY, 400), text, area[2], 4), area[0], area[1], soft);
+                c.write(&c.block(v.font(FONT_BODY, 400), "What you point at shows here in full.", area[2], 4), area[0], area[1], soft);
             }
             Some(e) if e.is_image() => if let Some((_, Some(image))) = self.image.as_ref().filter(|(id, _)| *id == e.id) {
                 let (iw, ih) = image.size();

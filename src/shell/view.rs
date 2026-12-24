@@ -42,14 +42,6 @@ impl View<'_> {
         }
     }
 
-    pub fn pressed(&self, variant: Variant) -> (u32, u32) {
-        match variant {
-            Variant::Destructive => self.colors(variant, false, false),
-            Variant::Ghost => self.colors(Variant::Default, false, false),
-            _ => self.colors(Variant::Primary, false, false),
-        }
-    }
-
     /// One line of text, centred on `middle`. Returns its width.
     pub fn text(&self, text: &str, (size, weight): (f64, i32), x: f64, middle: f64, max: f64, color: u32) -> f64 {
         let line = self.c.line(self.font(size, weight), text, Some(max.max(0.)));
@@ -97,58 +89,82 @@ impl View<'_> {
     pub fn card(&self, rect: Rect, opacity: f64) {
         let rect = self.snap(rect);
         let round = [self.settings.radius(12.); 4];
-        self.c.fill(rect, round, style::alpha(self.settings.role("surface_variant"), opacity));
+        self.c.fill(rect, round, style::alpha(self.settings.role("surface_variant"), 0.5 * opacity));
         if self.settings.shell.card_borders { self.c.border(rect, round, 1., self.settings.role("outline")); }
     }
 
-    /// Joined buttons of equal width, one of them chosen, with text of the given size.
-    pub fn segmented(&mut self, [x, y, w, h]: Rect, items: &[(&str, &str, Action)], chosen: Option<usize>, fill: u32, size: f64) {
-        let settings = self.settings;
-        let r = settings.radius(6.);
-        self.c.fill([x, y, w, h], [r; 4], fill);
-        // The separators take a pixel each.
-        let each = (w - (items.len().max(1) - 1) as f64) / items.len().max(1) as f64;
+    /// The back of something to click, in its own colour while it is on.
+    pub fn lit(&self, rect: Rect, color: u32, on: bool, hot: bool) {
+        let round = [self.settings.radius(10.); 4];
+        self.c.fill(rect, round, if on { style::alpha(color, if hot { 0.28 } else { 0.18 }) } else { style::alpha(self.settings.role("surface_variant"), if hot { 0.7 } else { 0.42 }) });
+        if on || hot { self.c.border(rect, round, 1., style::alpha(color, if hot { 0.8 } else { 0.45 })); }
+        else if self.settings.shell.card_borders { self.c.border(rect, round, 1., self.settings.role("outline")); }
+    }
+
+    pub fn slab(&self, rect: Rect, on: bool, hot: bool) { self.lit(rect, self.settings.role("primary"), on, hot); }
+
+    /// A row of a list: marked at its start when it is the chosen one.
+    pub fn pick(&self, rect: Rect, chosen: bool, hot: bool) {
+        let (accent, round) = (self.settings.role("primary"), [self.settings.radius(6.); 4]);
+        if chosen || hot { self.c.fill(rect, round, style::alpha(accent, if chosen { 0.24 } else { 0.12 })); }
+        if chosen { self.c.clip(rect, round, || self.c.fill([rect[0], rect[1], 3., rect[3]], [0.; 4], accent)); }
+    }
+
+    /// A glyph on a square of its colour, which `solid` fills.
+    pub fn badge(&self, [x, y, size]: [f64; 3], glyph: &str, color: u32, solid: bool) {
+        self.c.fill([x, y, size, size], [self.settings.radius(size / 4.); 4], if solid { color } else { style::alpha(color, 0.18) });
+        self.c.glyph(style::glyph(glyph), (size * 0.56).round(), x + size / 2., y + size / 2., if solid { self.settings.role("surface") } else { color });
+    }
+
+    /// A badge that does something.
+    pub fn press(&mut self, at @ [x, y, size]: [f64; 3], glyph: &str, color: u32, solid: bool, action: Action) {
+        let rect = [x, y, size, size];
+        self.badge(at, glyph, color, solid);
+        if self.over(rect) { self.c.border(rect, [self.settings.radius(size / 4.); 4], 1., color); }
+        self.hits.push(bar::hit(rect, action));
+    }
+
+    /// Says that there is nothing here, in the middle of the area.
+    pub fn blank(&self, [x, y, w, h]: Rect, glyph: &str, title: &str, text: &str) {
+        const SIDE: f64 = 56.;
+        let (room, ink) = (w - 2. * SPACE_MD, self.settings.role("on_surface_variant"));
+        let title = self.c.line(self.font(FONT_BODY, 700), title, Some(room));
+        let text = self.c.block(self.font(FONT_CAPTION, 400), text, room, 3);
+        let badge = h > SIDE + 2. * SPACE_MD + title.h + text.h;
+        let mut top = y + (h - title.h - SPACE_XS - text.h - if badge { SIDE + SPACE_MD } else { 0. }) / 2.;
+        if badge { self.badge([x + (w - SIDE) / 2., top, SIDE], glyph, self.settings.role("primary"), false); top += SIDE + SPACE_MD; }
+        self.c.write(&title, x + (w - title.w) / 2., top, self.settings.role("on_surface"));
+        self.c.centred(&text, x + SPACE_MD, top + title.h + SPACE_XS, room, ink);
+    }
+
+    /// Separate buttons, one of them chosen, as wide as their contents or, with `fill`, sharing the whole width.
+    pub fn tabs(&mut self, [x, y, w, h]: Rect, items: &[(&str, &str, Action)], chosen: Option<usize>, fill: bool, icons: bool) {
+        let count = items.len().max(1) as f64;
+        let each = (w - (count - 1.) * SPACE_XS) / count;
+        let (settings, accent) = (self.settings, self.settings.role("primary"));
+        let mut left = x;
         for (i, (glyph, label, action)) in items.iter().enumerate() {
-            let rect = self.snap([x + i as f64 * (each + 1.), y, each, h]);
-            let (on, hot) = (chosen == Some(i), self.over(rect));
-            let round = [if i == 0 { r } else { 0. }, if i + 1 == items.len() { r } else { 0. }];
-            if on || hot { self.c.fill(rect, [round[0], round[1], round[1], round[0]], settings.role(if on { "primary" } else { "hover" })); }
-            if i > 0 { self.rule([rect[0] - 1., y, 1., h]); }
-            let ink = settings.role(if on { "on_primary" } else if hot { "on_hover" } else { "on_surface" });
-            let line = self.c.line(self.font(size, 400), label, Some(each - 2. * SPACE_SM));
-            let icon = if glyph.is_empty() { 0. } else { size + SPACE_XS };
-            let left = rect[0] + (each - icon - line.w) / 2.;
-            if icon > 0. { self.c.glyph(style::glyph(glyph), size, left + size / 2., y + h / 2., ink); }
-            self.c.write(&line, left + icon, y + (h - line.h) / 2., ink);
+            let icon = if glyph.is_empty() { 0. } else { FONT_BODY };
+            let gap = if glyph.is_empty() { 0. } else { SPACE_XS };
+            let row = (!icons && !label.is_empty()).then(|| self.c.line(self.font(FONT_CAPTION, 700), label, fill.then_some((each - 2. * SPACE_XS - icon - gap).max(0.))));
+            let content = icon + row.as_ref().map_or(0., |l| gap + l.w);
+            let wide = if fill { each } else { 2. * SPACE_MD + content };
+            let rect = [left, y, wide, h];
+            let (on, hot, round) = (chosen == Some(i), self.over(rect), [settings.radius(h / 2.); 4]);
+            self.c.fill(rect, round, if on { accent } else if hot { style::alpha(accent, 0.16) } else { style::alpha(settings.role("surface_variant"), 0.42) });
+            if hot && !on { self.c.border(rect, round, 1., style::alpha(accent, 0.6)); }
+            let ink = settings.role(if on { "on_primary" } else { "on_surface" });
+            let at = left + (wide - content) / 2.;
+            if icon > 0. { self.c.glyph(style::glyph(glyph), FONT_BODY, at + icon / 2., y + h / 2., if on { ink } else { accent }); }
+            if let Some(line) = &row { self.c.write(line, at + icon + gap, y + (h - line.h) / 2., ink); }
             self.hits.push(bar::hit(rect, action.clone()));
+            left += wide + SPACE_XS;
         }
     }
 
-    /// Choices in one strip, as wide as their contents or, with `fill`, dividing the whole width and shortening their labels.
-    pub fn tabs(&mut self, [x, y, w, h]: Rect, items: &[(&str, &str, Action)], chosen: Option<usize>, card: u32, fill: bool, icons: bool) {
-        let count = items.len().max(1) as f64;
-        let each = (w - count + 1.) / count;
-        let rows: Vec<_> = items.iter().map(|(_, label, _)| (!icons && !label.is_empty()).then(|| {
-            self.c.line(self.font(FONT_BODY, 400), label, fill.then_some((each - 2. * SPACE_SM - FONT_BODY - SPACE_XS).max(0.)))
-        })).collect();
-        let content = |row: &Option<super::draw::Line>| FONT_BODY + row.as_ref().map_or(0., |l| SPACE_XS + l.w);
-        let widths: Vec<f64> = rows.iter().map(|row| if fill { each } else { 2. * SPACE_SM + content(row) }).collect();
-        let (settings, r) = (self.settings, self.settings.radius(6.));
-        self.c.fill([x, y, widths.iter().sum::<f64>() + count - 1., h], [r; 4], card);
-        let mut left = x;
-        for (i, ((glyph, _, action), wide)) in items.iter().zip(widths).enumerate() {
-            let rect = [left, y, wide, h];
-            let (on, hot) = (chosen == Some(i), self.over(rect));
-            let (start, end) = (if i == 0 { r } else { 0. }, if i + 1 == items.len() { r } else { 0. });
-            if on || hot { self.c.fill(rect, [start, end, end, start], settings.role(if on { "primary" } else { "hover" })); }
-            if i > 0 && !fill { self.rule([left - 1., y, 1., h]); }
-            let ink = settings.role(if on { "on_primary" } else if hot { "on_hover" } else { "on_surface" });
-            let at = left + (wide - content(&rows[i])) / 2. + FONT_BODY / 2.;
-            self.c.glyph(style::glyph(glyph), FONT_BODY, at, y + h / 2., ink);
-            if let Some(line) = &rows[i] { self.c.write(line, at + FONT_BODY / 2. + SPACE_XS, y + (h - line.h) / 2., ink); }
-            self.hits.push(bar::hit(rect, action.clone()));
-            left += wide + 1.;
-        }
+    /// How wide tabs are that do not share a given width.
+    pub fn tabs_width(&self, items: &[(&str, &str, Action)]) -> f64 {
+        items.iter().map(|(glyph, label, _)| self.c.line(self.font(FONT_CAPTION, 700), label, None).w + if glyph.is_empty() { 0. } else { FONT_BODY + SPACE_XS } + 2. * SPACE_MD + SPACE_XS).sum::<f64>() - SPACE_XS
     }
 
     /// The width of buttons in one strip, each as wide as its contents and `pad` on both sides.

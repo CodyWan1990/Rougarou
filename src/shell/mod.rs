@@ -683,7 +683,7 @@ impl Shell{
                                 menu: self.menu.as_ref().map(|(menu, _)| menu).filter(|_| panel == "dmenu"), opacity: card, pictures: &self.pictures,
                             }.draw(v, place.body),
                             "screenshot" => if let Some(prompt) = &self.capture.prompt { prompt.draw(v, place.body, &self.query, card) },
-                            "themes" => self.gallery.draw(v, place.body, &self.pictures, card),
+                            "themes" => self.gallery.draw(v, place.body, &self.query, self.status.launcher.cursor, &self.pictures, card),
                             "wallpapers" => self.walls.draw(v, place.body, &self.query, &self.pictures, card, self.status.launcher.cursor),
                             _ => self.clip.draw(c, place.body, &self.settings, &self.history.store, &self.query, card, s.pointer, v.hits),
                         }
@@ -1055,10 +1055,10 @@ impl Shell{
             ["color-scheme-set", "builtin", _, ..] | ["wallpaper-set" | "theme-apply", _, ..]
             | ["wallpaper-default" | "theme-next" | "theme-previous" | "theme-wallpaper-next" | "theme-wallpaper-previous"
                 | "theme-wallpaper-random"] => {
-                let old = self.settings.wallpaper.clone();
-                if let Err(e) = self.settings.appearance(line) { return format!("error: {e}"); }
-                // Chosen for every monitor.
-                if old != self.settings.wallpaper { self.settings.walls.clear(); }
+                let mut next = self.settings.clone();
+                if let Err(e) = next.appearance(line) { return format!("error: {e}"); }
+                if self.settings.for_every_monitor(&next, words[0]) { next.walls.clear(); }
+                self.settings = next;
             }
             ["wallpaper-next" | "wallpaper-previous" | "wallpaper-random"] => if let Err(e) = self.turn_walls(words[0].trim_start_matches("wallpaper-")) { return format!("error: {e}"); },
             ["theme-mode-get"]=>return if self.settings.auto_mode {"auto"}else if self.settings.light{"light"}else{"dark"}.into(),

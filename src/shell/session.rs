@@ -7,7 +7,6 @@ use view::{Variant, View};
 
 const CELL: (f64, f64) = (152., 112.);
 const PAD: f64 = 14.;
-const RING: f64 = 64.;
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
 #[serde(default)]
@@ -103,26 +102,23 @@ impl Panel {
         let down = list.len().div_ceil(across).max(1);
         let each = |room: f64, n: usize| (room - 2. * PAD - SPACE_MD * (n - 1) as f64) / n as f64;
         let (cw, ch) = (each(w, across), each(h, down));
-        let round = [settings.radius(9.); 4];
         for (i, entry) in list.into_iter().enumerate() {
             let rect = [x + PAD + (i % across) as f64 * (cw + SPACE_MD), y + PAD + (i / across) as f64 * (ch + SPACE_MD), cw, ch];
             let armed = self.armed.filter(|a| a.0 == i).map(|a| a.1);
-            let (mut fill, ink) = match () {
-                _ if armed.is_some() => v.pressed(entry.variant),
-                _ if v.over(rect) => v.colors(entry.variant, true, false),
-                _ => v.colors(entry.variant, false, self.chosen == Some(i)),
-            };
-            if armed.is_none() && !v.over(rect) && self.chosen != Some(i) { fill = style::alpha(fill, opacity); }
-            v.c.fill(rect, round, fill);
-            let (cx, label) = (rect[0] + cw / 2., v.c.line(v.font(FONT_BODY + 1., 400), entry.label(), Some(cw - 2. * SPACE_MD)));
-            let top = rect[1] + (ch - 28. - SPACE_SM - label.h) / 2.;
-            v.c.glyph(style::glyph(entry.glyph()), 28., cx, top + 14., ink);
-            v.c.write(&label, cx - label.w / 2., top + 28. + SPACE_SM, ink);
+            let (hot, chosen) = (v.over(rect), self.chosen == Some(i));
+            let color = settings.role(match entry.variant { Variant::Destructive => "error", Variant::Secondary => "secondary", _ => "primary" });
+            let ink = settings.role("on_surface");
+            v.card(rect, opacity);
+            v.lit(rect, color, chosen || armed.is_some(), hot);
+            const SIDE: f64 = 48.;
+            let (cx, label) = (rect[0] + cw / 2., v.c.line(v.font(FONT_BODY, 700), entry.label(), Some(cw - 2. * SPACE_SM)));
+            let top = rect[1] + (ch - SIDE - SPACE_SM - label.h) / 2.;
+            if armed.is_none() { v.badge([cx - SIDE / 2., top, SIDE], entry.glyph(), color, hot || chosen); }
+            v.c.write(&label, cx - label.w / 2., top + SIDE + SPACE_SM, ink);
             if let Some(since) = armed {
                 let left = (entry.countdown_seconds - since.elapsed().as_secs_f64()).max(0.);
-                v.c.fill(rect, round, style::alpha(fill, 0.58));
-                let middle = rect[1] + ch / 2.;
-                v.c.ring(cx, middle, RING / 2., 5.5, left / entry.countdown_seconds, ink);
+                let middle = top + SIDE / 2.;
+                v.c.ring(cx, middle, SIDE / 2., 5., left / entry.countdown_seconds, color);
                 let line = v.c.line(v.font(22., 700), &(left.ceil().max(1.)).to_string(), None);
                 v.c.write(&line, cx - line.w / 2., middle - line.h / 2., ink);
             } else if settings.shell.session.show_shortcuts && let Some((key, mods)) = chord(&entry.shortcut) {
@@ -132,9 +128,11 @@ impl Panel {
                 let line = v.c.line(v.font(FONT_CAPTION * 0.85, 400), &(mods + &name), None);
                 let bh = line.h + 4.;
                 let bw = (line.w + 2. * SPACE_XS).max(bh);
-                let badge = [rect[0] + cw - bw - SPACE_XS, rect[1] + SPACE_XS, bw, bh];
-                v.c.fill(badge, [settings.radius(3.); 4], style::alpha(ink, 0.85));
-                v.c.write(&line, badge[0] + (bw - line.w) / 2., badge[1] + 2., fill);
+                // Like a key: darker than the button, with a lower edge.
+                let key = [rect[0] + cw - bw - 6., rect[1] + 6., bw, bh];
+                v.c.fill([key[0], key[1] + 2., bw, bh], [settings.radius(3.); 4], style::alpha(color, 0.5));
+                v.c.fill(key, [settings.radius(3.); 4], settings.role("surface"));
+                v.c.write(&line, key[0] + (bw - line.w) / 2., key[1] + 2., settings.role("on_surface_variant"));
             }
             v.hits.push(bar::hit(rect, Action::Session(i)));
         }

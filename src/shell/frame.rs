@@ -103,6 +103,13 @@ pub fn card(settings: &Settings, edge: Option<(Edge, f64)>) -> f64 {
     edge.map_or(panel.card(), |(_, bar)| panel.attached_card(bar))
 }
 
+/// The accent shining down a panel from its top.
+pub fn glow(c: &Canvas, settings: &Settings, [x, y, w, h]: Rect, round: [f64; 4]) {
+    let accent = settings.role("primary");
+    let end = (160. / h).min(1.);
+    c.gradient([x, y, w, h], round, true, &[(0., style::alpha(accent, 0.13)), (end, style::alpha(accent, 0.))]);
+}
+
 /// The panel behind what `draw` paints, with `opened` running from 0 to 1 as it appears.
 pub fn chrome(c: &Canvas, settings: &Settings, body: Rect, edge: Option<(Edge, f64)>, opened: f64, draw: impl FnOnce()) {
     let [x, y, w, h] = body;
@@ -112,6 +119,7 @@ pub fn chrome(c: &Canvas, settings: &Settings, body: Rect, edge: Option<(Edge, f
         let opacity = look.opacity();
         return c.transition(opened, || {
             bar::chrome(c, settings, body, round, opacity, look.shadow.then_some(&settings.shadow), ("", 0.));
+            glow(c, settings, body, round);
             if look.borders { c.border(body, round, look.border_width, style::alpha(settings.role("outline"), opacity)); }
             draw();
         });
@@ -127,6 +135,7 @@ pub fn chrome(c: &Canvas, settings: &Settings, body: Rect, edge: Option<(Edge, f
             c.shadow(from, round, shadow.size, shadow.offset(), style::alpha(0xff000000, shadow.alpha.clamp(0., 1.) * opacity * opened));
         }
         c.attached(body, settings.radius(12.), edge, style::alpha(settings.role("surface"), opacity));
+        glow(c, settings, body, match edge { Edge::Top => [0., 0., round[0], round[0]], Edge::Bottom => [round[0], round[0], 0., 0.], _ => [0.; 4] });
         draw();
     });
 }

@@ -347,7 +347,7 @@ impl Shell {
 
     /// Blinks the text cursor.
     pub fn poll_launcher(&mut self) {
-        if !matches!(self.panel.as_deref(),Some("launcher"|"dmenu"|"wallpapers")) {return;}
+        if !matches!(self.panel.as_deref(),Some("launcher"|"dmenu"|"wallpapers"|"themes")) {return;}
         let Some(s)=self.surfaces.iter_mut().find(|s|s.kind==Kind::Panel) else {return};
         let on=s.entered.is_none_or(caret);
         if self.status.launcher.cursor!=on {self.status.launcher.cursor=on;s.dirty=true;}
@@ -424,7 +424,6 @@ impl View<'_> {
         let settings=v.settings;
         let opts=&settings.launcher;
         let browser=&self.status.launcher;
-        let tint=style::alpha(settings.role("surface_variant"),self.opacity);
         let list=ui::rows(if self.menu.is_some() {"dmenu"} else {"launcher"},self.query,self.apps,self.state,self.menu,self.status);
         let categories:Vec<_>=CATEGORIES.iter().enumerate().filter(|(i,_)|self.apps.iter().any(|a|a.category==Some(*i)))
             .map(|(i,(name,_,glyph))|(*glyph,*name,Action::Browse("categories",Some(i)))).collect();
@@ -440,7 +439,7 @@ impl View<'_> {
                 let first=chips.len();
                 chips.extend(categories);
                 let chosen=if browser.view=="recent" {Some(1)} else {browser.category.and_then(|c|chips[first..].iter().position(|t|matches!(t.2,Action::Browse(_,Some(i)) if i==c))).map_or(Some(0),|i|Some(first+i))};
-                v.tabs([x,top,w,center::BUTTON],&chips,chosen,tint,true,opts.category_icons_only);
+                v.tabs([x,top,w,center::BUTTON],&chips,chosen,true,opts.category_icons_only);
                 top+=center::BUTTON+SPACE_SM;
             }
             return self.results(v,[x,top,w,y+h-center::PAD-top],list);
@@ -458,7 +457,7 @@ impl View<'_> {
         if !categories.is_empty() {tabs.push(("tag","Categories",Action::Browse("categories",None)));}
         tabs.push(("sparkles","Providers",Action::Provider("/")));
         let chosen=tabs.iter().position(|t|match t.2 {Action::Browse(id,_)=>id==view,_=>view=="providers"});
-        v.tabs([x,top,w-2.*(center::BUTTON+SPACE_SM),center::BUTTON],&tabs,chosen,tint,false,w+2.*INSET<680.);
+        v.tabs([x,top,w-2.*(center::BUTTON+SPACE_SM),center::BUTTON],&tabs,chosen,false,w+2.*INSET<680.);
         let mut right=x+w-center::BUTTON;
         v.tool([right,top,center::BUTTON,center::BUTTON],if settings.launcher_grid {"list"} else {"layout-grid"},FONT_BODY,"",Variant::Ghost,Some(Action::LauncherToggle("shell.launcher.app_grid")));
         if opts.track_usage && matches!(view,"all"|"categories") {
@@ -468,7 +467,7 @@ impl View<'_> {
         top+=center::BUTTON+SPACE_SM;
         if view=="categories" {
             let chosen=browser.category.and_then(|c|categories.iter().position(|t|matches!(t.2,Action::Browse(_,Some(i)) if i==c))).unwrap_or(0);
-            v.tabs([x,top,w,center::BUTTON],&categories,Some(chosen),tint,true,opts.category_icons_only);
+            v.tabs([x,top,w,center::BUTTON],&categories,Some(chosen),true,opts.category_icons_only);
             top+=center::BUTTON+SPACE_SM;
         }
         self.results(v,[x,top,w,bottom-top],list);
@@ -556,11 +555,9 @@ impl View<'_> {
         let (c,settings,browser)=(v.c,v.settings,&self.status.launcher);
         let [x,y,w,h]=rect;
         let hot=v.over(rect);
-        let fill=if chosen {settings.role("primary")} else if hot {settings.role("hover")}
-            else if settings.shell.panel.list_item_background {style::alpha(settings.role("surface_variant"),self.opacity)} else {0};
-        c.fill(rect,[settings.radius(6.);4],fill);
-        let ink=settings.role(if chosen {"on_primary"} else if hot {"on_hover"} else {"on_surface"});
-        let soft=if chosen || hot {style::alpha(ink,0.7)} else {settings.role("on_surface_variant")};
+        if settings.shell.panel.list_item_background {c.fill(rect,[settings.radius(6.);4],style::alpha(settings.role("surface_variant"),0.42*self.opacity));}
+        v.pick(rect,chosen,hot);
+        let (ink,soft,accent)=(settings.role("on_surface"),settings.role("on_surface_variant"),settings.role("primary"));
         let app=match action {
             Action::Launch(i)=>self.apps.get(*i),
             Action::Window(id)=>ui::windows(&self.state).iter().find(|w|w["id"].as_u64()==Some(*id))
@@ -586,7 +583,7 @@ impl View<'_> {
                 wide=line.w.max(size);
                 c.write(&line,at[0]+if tile {(size-line.w)/2.} else {0.},at[1]+(size-line.h)/2.,ink);
             } else if let Some(icon)=app.and_then(App::icon) {c.picture(icon,at[0],at[1],size,1.);}
-            else if !picture {c.glyph(style::glyph(glyph),size,at[0]+size/2.,at[1]+size/2.,ink);}
+            else if !picture {v.badge([at[0],at[1],size],glyph,accent,chosen);}
             lead+=wide+if settings.launcher.compact {SPACE_SM} else {SPACE_MD};
         }
         let pinned=matches!(action,Action::Launch(i) if browser.pins.contains(i));

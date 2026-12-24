@@ -446,6 +446,11 @@ fn settings_writes_keep_unrelated_values_and_reject_invalid_changes() {
 }
 
 impl Settings {
+    /// Whether the command that led to `next` chose a picture for all monitors, also those with one of their own.
+    pub fn for_every_monitor(&self, next: &Self, cmd: &str) -> bool {
+        cmd.starts_with("wallpaper-") || next.wallpaper != self.wallpaper || cmd.starts_with("theme-") && next.themes.current().is_some_and(|p| !p.wallpapers.is_empty())
+    }
+
     pub fn persist_action(&self, cmd: &str) -> super::Result<bool> {
         let bar = |key: &str| format!("{}.{key}", self.bar_id);
         match cmd {
@@ -466,12 +471,11 @@ impl Settings {
                     changes.push(("theme.source", "builtin".into()));
                     changes.push(("theme.builtin", next.palette_name.clone().into()));
                 }
-                if cmd.starts_with("wallpaper-") || next.wallpaper != self.wallpaper {
+                let every = self.for_every_monitor(&next, cmd);
+                if every {
                     changes.push(("wallpaper.default.path", next.wallpaper.clone().unwrap_or_default().to_string_lossy().into_owned().into()));
                 }
-                let every = changes.iter().any(|c| c.0 == "wallpaper.default.path");
                 save(&changes)?;
-                // It is for every monitor.
                 if every { edit(&[(vec!["wallpaper".into(), "outputs".into()], None)])?; }
                 if cmd.starts_with("theme-") { next.themes.save()?; }
             }

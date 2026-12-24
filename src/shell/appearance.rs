@@ -37,6 +37,9 @@ pub fn image_file(path: &Path) -> bool {
 }
 
 impl Themes {
+    /// The theme Rougarou comes with.
+    pub const DEFAULT: &str = "rougarou";
+
     pub fn read(doc: &Value) -> Self {
         let mut themes = Self {
             applied: doc["lastAppliedId"].as_str().unwrap_or_default().into(),
@@ -64,34 +67,77 @@ impl Themes {
 
     /// Puts the look Rougarou comes with first, unless a saved theme took its place.
     pub fn offer_default(&mut self, applied: bool) {
-        const ID: &str = "rougarou";
-        if !self.presets.iter().any(|p| p.id == ID) {
-            self.presets.insert(0, Preset { id: ID.into(), title: "Rougarou".into(), palette: settings::DEFAULT_PALETTE.into(),
+        if !self.presets.iter().any(|p| p.id == Self::DEFAULT) {
+            self.presets.insert(0, Preset { id: Self::DEFAULT.into(), title: "Rougarou".into(), palette: settings::DEFAULT_PALETTE.into(),
                 wallpapers: vec![settings::asset("rougarou-default-bg.png")], index: 0, screenshot: None });
         }
-        if applied { self.applied = ID.into(); }
+        if applied { self.applied = Self::DEFAULT.into(); }
     }
 
     pub fn current(&self) -> Option<&Preset> { self.presets.iter().find(|p| p.id == self.applied) }
 
     /// Remembers which theme is applied and which of its wallpapers shows, keeping everything else in the file.
-    pub fn save(&self) -> super::Result<()> {
+    pub fn save(&self) -> super::Result<()> { Self::edit(|doc| self.record(doc)) }
+
+    /// Changes the file with the saved themes. One that cannot be read is left alone.
+    pub fn edit(change: impl FnOnce(&mut Value)) -> super::Result<()> {
         let path = settings::root("STATE", ".local/state")?.join("themes.json");
         let mut doc: Value = match fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str(&text)?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => serde_json::json!({"version": 1, "themes": []}),
             Err(error) => return Err(error.into()),
         };
-        self.record(&mut doc);
+        change(&mut doc);
         Ok(crate::config::editor::write(&path, &serde_json::to_string_pretty(&doc)?)?)
+    }
+
+    /// Whether a saved entry goes by this id.
+    fn is(item: &Value, id: &str) -> bool { item["id"].as_str().filter(|s| !s.is_empty()).or(item["title"].as_str()) == Some(id) }
+
+    /// Saves colours and a picture under a name and applies them. A theme of that name keeps its other pictures.
+    pub fn keep(doc: &mut Value, name: &str, palette: &str, picture: &Path) {
+        if !doc["themes"].is_array() { doc["themes"] = serde_json::json!([]); }
+        let themes = doc["themes"].as_array_mut().expect("made above");
+        let same = |item: &Value| item["title"].as_str().filter(|t| !t.is_empty()).or(item["id"].as_str()).is_some_and(|t| t.to_lowercase() == name.to_lowercase());
+        let i = themes.iter().position(same).unwrap_or_else(|| {
+            let slug = name.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("-");
+            let slug = if slug.is_empty() { "theme".into() } else { slug };
+            let id = (1..).map(|n| if n == 1 { slug.clone() } else { format!("{slug}-{n}") }).find(|id| !themes.iter().any(|t| Self::is(t, id))).expect("numbers do not run out");
+            themes.push(serde_json::json!({"id": id, "title": name}));
+            themes.len() - 1
+        });
+        let item = &mut themes[i];
+        let (picture, mut all) = (Value::from(picture.to_string_lossy()), item["wallpapers"].as_array().cloned().unwrap_or_default());
+        if all.is_empty() && item["wallpaperPath"].as_str().is_some_and(|p| !p.is_empty()) { all.push(item["wallpaperPath"].clone()); }
+        // An older picture of the theme no longer shows how it looks.
+        for (key, value) in [("source", "builtin".into()), ("palette", palette.into()), ("screenshotPath", "".into())] { item[key] = value; }
+        let at = all.iter().position(|p| *p == picture).unwrap_or_else(|| { all.push(picture); all.len() - 1 });
+        (item["wallpapers"], item["wallpaperIndex"]) = (all.into(), at.into());
+        let id = item["id"].as_str().filter(|s| !s.is_empty()).or(item["title"].as_str()).unwrap_or_default().to_owned();
+        doc["lastAppliedId"] = id.into();
+    }
+
+    pub fn rename(doc: &mut Value, id: &str, name: &str) {
+        let Some(item) = doc["themes"].as_array_mut().and_then(|list| list.iter_mut().find(|t| Self::is(t, id))) else { return };
+        // One that was only known by its title keeps that as its id.
+        (item["id"], item["title"]) = (id.into(), name.into());
+    }
+
+    pub fn remove(doc: &mut Value, id: &str) {
+        if let Some(list) = doc["themes"].as_array_mut() { list.retain(|t| !Self::is(t, id)); }
+        if doc["lastAppliedId"] == id { doc["lastAppliedId"] = "".into(); }
+    }
+
+    /// A name like this one that no theme has.
+    pub fn free(&self, name: &str) -> String {
+        (1..).map(|n| if n == 1 { name.to_owned() } else { format!("{name} {n}") }).find(|name| !self.presets.iter().any(|p| p.name().to_lowercase() == name.to_lowercase())).expect("numbers do not run out")
     }
 
     fn record(&self, doc: &mut Value) {
         doc["lastAppliedId"] = self.applied.clone().into();
         let Some(preset) = self.current() else { return };
         for item in doc["themes"].as_array_mut().into_iter().flatten() {
-            let id = item["id"].as_str().filter(|s| !s.is_empty()).or(item["title"].as_str());
-            if id == Some(&preset.id) { item["wallpaperIndex"] = preset.index.into(); return; }
+            if Self::is(item, &preset.id) { item["wallpaperIndex"] = preset.index.into(); return; }
         }
     }
 
@@ -202,7 +248,7 @@ impl Settings {
                 let index = if cmd == "theme-apply" { self.themes.find(arg) }
                     else { adjacent(current, self.themes.presets.len(), cmd.trim_start_matches("theme-")) }.ok_or("unknown or ambiguous theme")?;
                 let preset = &self.themes.presets[index];
-                let palette = settings::palette(&preset.palette).map_err(|_| "theme needs a supported builtin palette")?;
+                let palette = settings::palette(&preset.palette).map_err(|_| "This theme takes its colors from its picture, which doesn't work yet. Pick colors and save the look under the same name.")?;
                 if let Some(path) = preset.wallpapers.get(preset.index) {
                     if !image_file(path) { return Err("theme wallpaper must be an available image"); }
                     self.wallpaper = Some(path.clone());
@@ -249,6 +295,26 @@ fn the_default_look_is_always_a_theme() {
 }
 
 #[test]
+fn looks_are_saved_updated_renamed_and_removed() {
+    let mut doc = serde_json::json!({"version": 1, "extra": 1, "themes": [{"title": "Old One", "palette": "x", "source": "wallpaper", "wallpaperPath": "/a.png", "own": 2}]});
+    Themes::keep(&mut doc, "Night Owl!", "Nord", Path::new("/n.png"));
+    Themes::keep(&mut doc, "night-owl", "One", Path::new("/n.png"));
+    let themes = Themes::read(&doc);
+    assert_eq!(themes.presets.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["Old One", "night-owl", "night-owl-2"]);
+    assert_eq!((themes.applied.as_str(), themes.free("night owl!"), themes.free("New")), ("night-owl-2", "night owl! 2".into(), "New".into()));
+    // Saving over one keeps its pictures and what else is in the file.
+    Themes::keep(&mut doc, "old one", "Nord", Path::new("/b.png"));
+    let old = Themes::read(&doc).current().unwrap().clone();
+    assert_eq!((old.palette.as_str(), old.index, old.wallpapers.len()), ("Nord", 1, 2));
+    assert_eq!((&doc["themes"][0]["own"], &doc["extra"]), (&2.into(), &1.into()));
+    Themes::rename(&mut doc, "Old One", "New One");
+    assert_eq!(Themes::read(&doc).current().unwrap().name(), "New One");
+    Themes::remove(&mut doc, "Old One");
+    let left = Themes::read(&doc);
+    assert_eq!((left.presets.len(), left.applied.as_str()), (2, ""));
+}
+
+#[test]
 fn saved_theme_lookup_and_atomic_apply() {
     let mut s = Settings::read("theme.builtin='One'");
     let path = settings::asset("rougarou-default-bg.png");
@@ -260,6 +326,8 @@ fn saved_theme_lookup_and_atomic_apply() {
     s.appearance("theme-apply OCE").unwrap();
     assert!(s.themes.list().starts_with("* ocean"));
     assert_eq!(s.wallpaper, Some(path));
+    // The picture is already the general one, but monitors with their own still need it.
+    assert!(s.for_every_monitor(&s, "theme-apply") && !s.for_every_monitor(&s, "color-scheme-set"));
     s.appearance("theme-wallpaper-next").unwrap();
     s.appearance("theme-wallpaper-show 0").unwrap();
     assert!(s.appearance("theme-wallpaper-show 1").is_err());

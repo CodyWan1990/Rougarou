@@ -275,7 +275,7 @@ impl Shell{
         if panel == "clipboard" { return self.clip_key(key, text); }
         if panel == "session" { return self.session_key(key); }
         if panel == "screenshot" { return self.prompt_key(key, text); }
-        if panel == "themes" { return self.themes_key(key); }
+        if panel == "themes" { return self.themes_key(key, text); }
         if panel == "wallpapers" { return self.walls_key(key, text); }
         if panel == "windows" { return self.switcher_key(key); }
         let choices=rows(panel,&self.query,&self.apps,&self.snapshot,self.menu.as_ref().map(|(menu,_)|menu),&self.status);

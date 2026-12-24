@@ -35,14 +35,6 @@ impl Page {
         if left.is_empty() { y - GAP } else { self.board(v, &left, [x, y, w]) }
     }
 
-    fn card_back(&self, v: &View, rect: Rect, on: bool, hot: bool) {
-        let (settings, accent) = (v.settings, v.settings.role("primary"));
-        let round = [settings.radius(10.); 4];
-        v.c.fill(rect, round, if on { style::alpha(accent, if hot { 0.28 } else { 0.18 }) } else { style::alpha(settings.role("surface_variant"), if hot { 0.7 } else { 0.42 }) });
-        if on || hot { v.c.border(rect, round, 1., style::alpha(accent, if hot { 0.8 } else { 0.45 })); }
-        else if settings.shell.card_borders { v.c.border(rect, round, 1., settings.role("outline")); }
-    }
-
     /// Switches with a picture each, the name below it. Other rows follow as cards.
     fn tiles(&self, v: &mut View, rows: &[&Row], [x, y, w]: [f64; 3], high: f64, picture: &dyn Fn(&View, &Row, Rect, bool)) -> f64 {
         let across = (((w + GAP) / (if high > 100. { 180. } else { 130. } + GAP)) as usize).clamp(2, 6);
@@ -53,7 +45,7 @@ impl Page {
             let on = self.store.get(&row.path).and_then(|v| v.as_bool()) == Some(true);
             let idle = catalog::idle(&row.path);
             let lit = on && !idle;
-            self.card_back(v, rect, lit, v.over(rect));
+            v.slab(rect, lit, v.over(rect));
             self.tip(rect, row);
             if idle {
                 let note = v.c.line(v.font(FONT_MINI, 400), IDLE, Some(each - 12.));
@@ -100,7 +92,7 @@ impl Page {
         for (i, (id, [back, colors @ ..])) in all.iter().enumerate() {
             let rect @ [left, y, ..] = [x + (i % across) as f64 * (each + GAP), top + (i / across) as f64 * (HIGH + GAP), each, HIGH];
             let (on, hot) = (*id == now, v.over(rect));
-            self.card_back(v, rect, on, hot);
+            v.slab(rect, on, hot);
             let window = [left + 8., y + 8., each - 16., HIGH - 40.];
             let r = v.settings.radius(6.);
             v.c.fill(window, [r; 4], *back);
@@ -167,7 +159,7 @@ impl Page {
                 let tall = self.tall(v, row);
                 let rect = [left, top, each, tall + 46.];
                 let hot = v.over(rect);
-                self.card_back(v, rect, false, hot);
+                v.slab(rect, false, hot);
                 self.tip(rect, row);
                 self.title(v, row, [left + PAD, top + 11., each - 2. * PAD], 1);
                 let before = v.hits.len();
@@ -271,7 +263,7 @@ impl Page {
         let start = self.store.key("shell.launcher.provider_prefix").map(|t| text(&t)).unwrap_or_default();
         for (i, (prefix, global)) in pairs.iter().enumerate() {
             let rect @ [left, top, ..] = [x + (i % across) as f64 * (each + GAP), y + (i / across) as f64 * (HIGH + GAP), each, HIGH];
-            self.card_back(v, rect, false, v.over(rect));
+            v.slab(rect, false, v.over(rect));
             let glyph = match prefix.path.get(3).map(String::as_str) { Some("calculator") => "calculator", Some("emoji") => "mood-smile", Some("panels") => "layout-sidebar", Some("session") => "power", Some("wallpaper") => "photo", _ => "app-window" };
             v.c.glyph(style::glyph(glyph), FONT_TITLE, left + PAD + 8., top + 19., v.settings.role("primary"));
             self.title(v, prefix, [left + PAD + 24., top + 11., each - 2. * PAD - 24.], 1);
@@ -303,7 +295,7 @@ impl Page {
                 self.title(v, row, [x + PAD + 26., middle - v.height(FONT_CAPTION) / 2., part - PAD - 30.], 2);
                 v.c.glyph(style::glyph("arrow-right"), FONT_TITLE, x + part + 12., middle, v.settings.role("on_surface_variant"));
                 self.block(v, row, x + part + 34., y + PAD, w - part - 34. - PAD).max(y + PAD + TALL) + PAD
-            }, |end| { let rect = [x, y, w, end - y]; let back = View { c, settings, pointer, hits: &mut vec![] }; self.card_back(&back, rect, false, back.over(rect)); });
+            }, |end| { let rect = [x, y, w, end - y]; let back = View { c, settings, pointer, hits: &mut vec![] }; back.slab(rect, false, back.over(rect)); });
             self.tip([x, y, w, end - y], row);
             y = end + GAP;
         }
