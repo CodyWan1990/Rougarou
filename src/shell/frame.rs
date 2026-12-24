@@ -8,7 +8,6 @@ pub fn spot<'a>(panel: &str, settings: &'a Settings) -> (bool, &'a str) {
         "launcher" => (&look.launcher_placement, &look.launcher_position),
         "clipboard" => (&look.clipboard_placement, &look.clipboard_position),
         "session" => (&look.session_placement, &look.session_position),
-        "wallpapers" => (&look.wallpaper_placement, &look.wallpaper_position),
         _ if center::tab(panel).is_some() => (&look.control_center_placement, &look.control_center_position),
         _ => return (false, "auto"),
     };
@@ -28,7 +27,6 @@ fn follows(settings: &Settings, panel: &str) -> bool {
         "launcher" => look.open_near_click_launcher,
         "clipboard" => look.open_near_click_clipboard,
         "session" => look.open_near_click_session,
-        "wallpapers" => look.open_near_click_wallpaper,
         _ => center::tab(panel).is_some() && look.open_near_click_control_center,
     }
 }
@@ -160,9 +158,8 @@ fn panels_attach_float_and_fall_back_to_the_middle() {
         (left + p.body[0], top + p.body[1])
     };
     let at = |toml: &str, panel: &str| open(toml, panel, None);
-    assert_eq!((at("", "session"), at("", "themes"), at("", "launcher")), ((389., 28.), (389., 36.), (389., 486.)));
+    assert_eq!((at("", "session"), at("", "launcher")), ((389., 28.), (389., 486.)));
     assert_eq!(at("bar.main.enabled=false", "session"), (389., 486.));
-    assert_eq!(at("bar.main.position='right'", "themes"), (742., 486.));
     assert_eq!(at("bar.main.position='bottom'", "session"), (389., 944.));
     assert_eq!(at("shell.panel={session_placement='floating',session_position='bottom_right'}", "session"), (770., 964.));
     // A click moves the Control Center along the bar until its curves reach the bar's end, and others only if asked.

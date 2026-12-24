@@ -377,7 +377,6 @@ impl Shell {
             match &hit.action {
                 action if s.kind == Kind::Panel => super::center::tip(action).or_else(|| match self.panel.as_deref() {
                     Some("launcher") => super::launcher::hint(action, &self.settings),
-                    Some("wallpapers") => super::wallpapers::hint(action, &self.settings, &self.walls),
                     _ => None,
                 }).map(|t| Tip::Text(t.into())),
                 Action::Tray(id) => self.tray.find(id).map(|i| Tip::Text(i.tooltip())),

@@ -1,6 +1,6 @@
 //! The window's layout: header, sidebar, groups and rows.
 use super::super::{bar, draw::Rect, style::{self, *}, view::{Variant, View}};
-use super::{Act, Page, catalog::{self, Control, Row, tr}, controls::{SMALL, TALL, act}, displays, keys, store::Path};
+use super::{Act, Page, catalog::{self, Control, Row, tr}, controls::{SMALL, TALL, act}, displays, keys, looks, store::Path};
 use std::rc::Rc;
 
 const SIDE: f64 = 236.;
@@ -183,6 +183,7 @@ impl Page {
     }
 
     fn content(&self, v: &mut View, [x, mut y, w, h]: Rect) {
+        if self.page == looks::PAGE && !self.searching() && !self.changed_only { return self.studio(v, [x, y, w, h]); }
         let settings = v.settings;
         let bottom = y + h;
         let all = self.shown();
@@ -434,7 +435,7 @@ impl Page {
 
     /// Says what offline mode takes away from a page.
     fn offline(&self, v: &mut View, x: f64, y: f64, w: f64) -> f64 {
-        let key = match self.page.as_str() { page @ ("appearance" | "launcher" | "security" | "calendar") => page, _ => return y };
+        let key = match self.page.as_str() { page @ ("launcher" | "security" | "calendar") => page, _ => return y };
         if !self.store.on("shell.offline_mode") { return y; }
         let settings = v.settings;
         let mut lines = vec![("title".to_string(), FONT_BODY, 700), (key.into(), FONT_CAPTION, 400)];

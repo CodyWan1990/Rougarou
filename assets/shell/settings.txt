@@ -1,13 +1,7 @@
 # appearance theme
-- | appearance.saved-themes | button @settings.schema.appearance.saved-themes.open palette themes |  |  | themes presets saved palette wallpaper switcher
-theme.mode | appearance.theme-mode | seg settings.options.theme.mode dark light auto=common.states.auto |  |  | dark light auto colors
-theme.source | appearance.palette-source | seg settings.options.theme.source builtin=settings.options.theme.source.presets wallpaper custom |  |  | palette colors presets
-theme.builtin | appearance.preset-palette | picker palettes 190 |  | theme.source=builtin | preset builtin palette colors
-theme.wallpaper_scheme | appearance.wallpaper-generation-scheme | select theme.scheme m3-content m3-tonal-spot m3-fruit-salad m3-rainbow m3-monochrome vibrant faithful soft dysfunctional muted |  | theme.source=wallpaper | wallpaper palette generator scheme material you m3 colors
-theme.custom_palette | appearance.custom-palette | text |  | theme.source=custom | custom palette colors
+theme.mode | appearance.theme-mode | seg settings.options.theme.mode dark light auto=common.states.auto |  |  | dark light auto colors palette themes looks
 - | appearance.palette-inspector | button @settings.schema.appearance.palette-inspector.button color-swatch inspector |  |  | palette inspector template tokens colors swatches hex terminal ansi
 theme.pure_black_dark | appearance.pure-black-dark | toggle |  |  | oled amoled true black background contrast
-theme.sync_color_scheme | appearance.sync-color-scheme | toggle |  |  | gnome gtk portal dark light prefer color scheme apps
 # appearance interface
 shell.font_family | appearance.font-family | picker fonts 190 |  |  | typeface
 shell.lang | appearance.language | select-lang | adv |  | locale translation
@@ -72,7 +66,6 @@ shell.panel.shadow | shared.shadow+panels.shadow | toggle |  |  | shadow depth
 shell.panel.list_item_background | panels.list-item-background | toggle |  |  | list item background fill row card launcher clipboard
 # wallpaper general
 wallpaper.enabled | shared.enabled+wallpaper.enabled | toggle |  |  | background image
-- | wallpaper.panel | button @settings.schema.wallpaper.panel.button wallpaper-selector wallpapers |  |  | wallpaper picker panel open
 wallpaper.fill_mode | wallpaper.fill-mode | seg settings.options.wallpaper.fill center crop fit stretch repeat span |  |  | scale aspect
 wallpaper.fill_color | wallpaper.fill-color | color none |  |  | background solid color
 # wallpaper directories
@@ -97,12 +90,9 @@ wallpaper.automation.order | wallpaper.automation-order | seg settings.options.w
 wallpaper.automation.recursive | wallpaper.automation-recursive | toggle | adv | wallpaper.automation.enabled | subdirectories
 # wallpaper picker
 shell.panel.wallpaper_show_names | panels.wallpaper-show-names | toggle |  |  | picker grid caption file name label thumbnail
-shell.panel.wallpaper_placement | panels.placement-wallpaper | seg settings.options.shell.panel-placement attached floating |  |  | attached floating bar panel position
-shell.panel.wallpaper_position | panels.position-wallpaper | select settings.options.screen-position auto=settings.options.panel-position.auto center top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  | shell.panel.wallpaper_placement=floating | panel position screen anchor corner edge floating bottom right
-shell.panel.open_near_click_wallpaper | panels.open-near-click-wallpaper | segb settings.options.panel-bar-alignment false=settings.options.panel-bar-alignment.centered true=settings.options.panel-bar-alignment.near-trigger |  | shell.panel.wallpaper_placement=attached,shell.panel.wallpaper_placement=floating&shell.panel.wallpaper_position=auto | along bar centered near trigger widget click position anchor
 # templates built-in
-theme.templates.enable_builtin_templates | templates.enable-builtins | toggle |  |  | theme templates
-theme.templates.builtin_ids | templates.builtin-ids | templates |  | theme.templates.enable_builtin_templates | theme templates apps foot walker gtk
+theme.sync_color_scheme | appearance.sync-color-scheme | toggle |  |  | gnome gtk portal dark light prefer color scheme apps
+theme.apps | templates.apps | templates |  |  | theme templates apps terminal kitty foot gtk qt starship colors
 # dock general
 ~.enabled | shared.enabled+dock.enabled | toggle |  |  | launcher apps
 ~.active_monitor_only | dock.active-monitor-only | toggle |  |  | monitor

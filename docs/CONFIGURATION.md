@@ -26,7 +26,7 @@ Shell changes go to `$XDG_STATE_HOME/rougarou/settings.toml` (normally under `~/
 
 The compositor retains its existing configuration and drop-ins. The shell reads sorted TOML files under the shell config directory and applies state overrides last. It watches for edits and keeps the last working settings on parse failure.
 
-**Many settings are saved but have no effect yet.** Settings marks them "Not active yet". The largest groups are online calendars and reminders, app templates, system monitor thresholds and poll intervals, desktop widgets, and palettes taken from the wallpaper or a custom source. The **In-Panel Navigation** keys in Keyboard & Shortcuts have no effect yet either, but carry no mark. **Interface scale** applies to the Settings window only.
+**Many settings are saved but have no effect yet.** Settings marks them "Not active yet". The largest groups are online calendars and reminders, system monitor thresholds and poll intervals, and desktop widgets. The **In-Panel Navigation** keys in Keyboard & Shortcuts have no effect yet either, but carry no mark. **Interface scale** applies to the Settings window only.
 
 ## Drop-in files
 
@@ -65,7 +65,27 @@ Saving validates the configuration and rewrites the bindings section in `$XDG_CO
 
 ## Settings pages by name
 
-Pages open by name: `appearance` (also `themes`), `wallpaper` (also `wallpapers`), `effects`, `bar`, `dock`, `desktop`, `launcher`, `panels`, `rougarou`, `rougarou-displays`, `rougarou-shortcuts` (also `shortcuts`), `notifications`, `power`, `security`, `screenshot`, `calendar` and `system`. Names of sections such as `control-center`, `osd`, `templates`, `location`, `services` and `hooks` open the page they are on. `settings-open-widget [bar] <widget>` opens the settings of one bar widget, for example `settings-open-widget clock`. The commands `settings-toggle` and `settings-close` apply to this window. The `status` response reports its presence in `settings` and the active quick panel in `panel`.
+Pages open by name: `appearance` (also `themes`, and `wallpaper` or `templates` for those tabs of it), `effects`, `bar`, `dock`, `desktop`, `launcher`, `panels`, `rougarou`, `rougarou-displays`, `rougarou-shortcuts` (also `shortcuts`), `notifications`, `power`, `security`, `screenshot`, `calendar` and `system`. Names of sections such as `control-center`, `osd`, `location`, `services` and `hooks` open the page they are on. `settings-open-widget [bar] <widget>` opens the settings of one bar widget, for example `settings-open-widget clock`. The commands `settings-toggle` and `settings-close` apply to this window. The `status` response reports its presence in `settings` and the active quick panel in `panel`.
+
+## Themes and looks
+
+The page [Themes & Wallpaper](USING.md#themes-and-wallpaper) writes these for you.
+
+```toml
+[theme]
+source = "builtin"             # builtin, custom (your own) or wallpaper
+builtin = "Nord"
+custom_palette = "My theme"    # a file in ~/.config/rougarou/shell/palettes/, without .json
+wallpaper_scheme = "balanced"  # balanced, vivid or muted
+wallpaper_monitor = "DP-1"     # whose picture gives the colors; leave it out for the main one
+mode = "dark"                  # dark, light or auto
+apps = ["kitty", "gtk"]        # apps that get the colors; rougarou theme --list-templates lists them
+sync_color_scheme = false      # tell GTK apps and browsers about dark and light
+```
+
+Saved looks are in `~/.local/state/rougarou/themes.json`. `rougarou msg theme-apply NAME`, `color-scheme-set builtin|custom|wallpaper NAME` and `wallpaper-set PATH` change the look from a script, and are saved like a click on the page.
+
+`[theme.templates]` from paw2-shell is ignored, so an update never starts to change your apps. Starship's settings are found through `STARSHIP_CONFIG` if the session has it, and otherwise at `~/.config/starship.toml`.
 
 ## Hooks
 

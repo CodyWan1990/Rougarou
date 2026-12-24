@@ -144,7 +144,7 @@ impl Shell {
         let now = Moment {
             radios: self.status.radios, profile: self.status.profile.clone(), caffeine: self.status.caffeine, dnd: self.status.dnd, night: s.night,
             keys: keyboard["caps_lock"].is_boolean().then(|| ["caps_lock", "num_lock", "scroll_lock"].map(|k| keyboard[k] == true)),
-            layout: keyboard["layout"].as_str().map(Into::into), track, light: s.light, colors: s.palette_name.clone(),
+            layout: keyboard["layout"].as_str().map(Into::into), track, light: s.light, colors: format!("{} {:x} {:x}", s.palette_name, s.role("primary"), s.role("surface")),
             wall: s.wallpaper.clone().unwrap_or_else(|| settings::asset("rougarou-default-bg.png")), walls: s.walls.clone(),
             battery: self.status.battery.map(|n| (n, self.status.charge.clone())), locked: self.lock.as_ref().is_some_and(lock::Lock::locked),
         };

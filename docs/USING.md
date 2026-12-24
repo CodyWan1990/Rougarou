@@ -69,23 +69,57 @@ Use `rougarou msg annotate` for a transparent drawing overlay. Press **F** to fr
 
 ## Themes and wallpaper
 
-![The Themes panel showing color palettes](images/themes.webp)
+![Themes & Wallpaper: your desktop on top, and palettes to try on below](images/themes.webp)
 
-**Themes panel** (`panel-open themes`, `panel-open themes wallpapers`): click a theme to use it, or try other colors under **Colors**. **Save this look** keeps the colors and the wallpaper of that monitor as a theme; a name that exists updates that theme and adds the picture to it. Point at a theme to rename or delete it. Themes do not remember light or dark mode.
+Everything about the look is on one page: **Settings › Themes & Wallpaper**. The bar button, the launcher, Control Center, and `rougarou msg panel-open themes` or `panel-open wallpaper` all lead there.
 
-**Theme & Colors** lists saved presets from `themes.json` in the shell state directory plus bundled palettes. A preset needs a builtin palette and, if specified, an available image. Applying one in the Themes panel records it in that file, as the original does.
+Your monitors are at the top, as they stand on your desk. **Point at anything below to try it on. Nothing changes until you click.** The arrow next to **Save this look** takes back the last change. The colored bars copy their color code when clicked.
 
-**Wallpaper panel**: `panel-open wallpaper`. In the Wallpaper panel, stars keep favourites at the front together with the look in use. Choices are saved to `settings.toml`. One picture covers every monitor.
+**A picture for each monitor:** click a monitor at the top, then a picture. Click the monitor again to go back to all of them.
 
-**Wallpapers** searches image files in the light or dark directory specified under `[wallpaper]`, falling back to `directory`, the current image’s folder or `~/Pictures`. Use `directory_light` and `directory_dark` to separate the two modes. PNG uses Cairo. Other formats depend on installed GdkPixbuf loaders. The animation switch controls wallpaper fades and panel transitions.
+| Tab | What you do there |
+|---|---|
+| **Looks** | Use a saved look. The dots on a card rename, update or move it. The bin asks twice. |
+| **Colors** | Choose a palette, take colors **from your wallpaper**, or make your own |
+| **Wallpapers** | Browse your folders. The star keeps favorites, together with the colors they had. The gear has the folder, fit, transitions and slideshow. |
+| **Apps** | Choose which other apps get the same colors |
+| **More** | Fonts, corners, borders, motion, icons and accessibility |
+
+### Saved looks
+
+**Save this look** keeps the colors, the picture on each monitor, and dark, light or auto. Turn on **Include the bar** to keep the bar's place, size and widgets too. A look only changes what it holds, so older ones without a mode leave yours alone.
+
+If a picture of a look is gone, nothing changes and you get a message. Pictures for a monitor that isn't plugged in are kept for when it is.
+
+### Your own colors
+
+**New theme** starts from the colors on screen. The pencil on a card starts from that one. The bundled palettes themselves never change: you edit a copy. A theme has dark and light colors, and text that's hard to read gets a warning with a **Fix** button. Your themes are saved in `~/.config/rougarou/shell/palettes/`.
+
+**From wallpaper** has three styles: balanced, vivid and muted. The colors follow when the picture changes. With several monitors, you choose whose picture leads.
+
+### Colors for other apps
+
+**Apps** can color Alacritty, btop, Cava, Emacs, Foot, Ghostty, GTK, Helix, KDE, Kitty, Qt, Starship and WezTerm. Everything is off until you turn it on.
+
+- Rougarou writes a theme file and adds a line to the app's own settings. Before the first change, it copies those settings to `~/.local/state/rougarou/backups/`.
+- Turning an app off puts its settings back. If you edited them in the meantime, your edits stay.
+- A link sign means that the settings are a link, for example into a dotfiles folder. The file it leads to is the one that changes. Starship's colors are inside its settings file, so that one changes with every theme.
+- Helix and Qt need you to choose the theme `rougarou` in them once.
+- A look at the tile tells you whether it worked.
+
+**Sync App Color Scheme** tells GTK apps and browsers whether to be dark or light.
+
+### Where pictures come from
+
+Pictures come from the folder in `[wallpaper]`: `directory_light` or `directory_dark` for the mode you're in, or else `directory`, the folder of the current picture, or `~/Pictures`. Which formats work besides PNG depends on the GdkPixbuf loaders you have installed.
 
 ## Settings window
 
 ![Keyboard & Shortcuts, with every bound key lit up on a keyboard](images/keybinds.webp)
 
-Use the gear in the bar or Control Center or run `rougarou msg settings-open` inside the desktop. Settings opens as an ordinary managed window with the original’s size, so a scrolling or tiling layout places it like any other. Drag its header to move it when it floats.
+Use the gear in the bar or Control Center or run `rougarou msg settings-open` inside the desktop. Settings opens as an ordinary managed window, so a scrolling or tiling layout places it like any other. Drag its header to move it when it floats.
 
-The sidebar lists the original’s pages: Theme & Colors, Wallpaper, Effects, the bar, Dock, Desktop, Launcher, Panels, Windows & Workspaces, Displays, Keyboard & Shortcuts, Notifications, Power & Session, Lock & Privacy, Screenshots, Calendar & Location and System. Type anywhere to search all of them. **Advanced** shows the less common settings and **Overridden** only those you changed. A changed setting has an **Override** badge and a **Reset** button. Escape closes a popup or clears the search before it closes the window. Hardware changes can outlast the session.
+The sidebar lists the pages: Themes & Wallpaper, Effects, the bar, Dock, Desktop, Launcher, Panels, Windows & Workspaces, Displays, Keyboard & Shortcuts, Notifications, Power & Session, Lock & Privacy, Screenshots, Calendar & Location and System. Type anywhere to search all of them. **Advanced** shows the less common settings and **Overridden** only those you changed. A changed setting has an **Override** badge and a **Reset** button. Escape closes a popup or clears the search before it closes the window. Hardware changes can outlast the session.
 
 **Settings are cards, a tab for each group.** Point at one, or move to it with Tab, to read what it does. `rougarou msg settings-open "dock shape"` opens a page at a group.
 

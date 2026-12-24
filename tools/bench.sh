@@ -7,13 +7,15 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 
 if [[ ${OUT-} && ${BENCH_SECONDS-} ]]; then
-    # Runs inside the session, in a process namespace of its own.
+    # Runs inside the session, in a process namespace of its own. The session ends with it.
+    trap 'kill "$PPID" 2>/dev/null || true' EXIT
+    for _ in $(seq 50); do "$ROUGAROU" msg status >/dev/null 2>&1 && break; sleep 0.2; done
     shell=$(pgrep -f 'rougarou.* shell$' | head -1)
     ticks() { awk -v f="$1" '{ sub(/.*\) /, ""); print f == "self" ? $12 + $13 : $14 + $15 }' "/proc/$shell/stat"; }
     switches() { awk '/_ctxt_switches/ { n += $2 } END { print n }' "/proc/$shell/task/$shell/status"; }
     sleep 6
     if [[ ${BENCH_TRACE-} ]]; then
-        commits() { grep -acE 'wl_surface.*commit' "${OUT%.setup}.session.log" || true; }
+        commits() { grep -acE 'wl_surface.*commit' "$OUT/session.log" || true; }
         before=$(commits); sleep "$BENCH_SECONDS"
         echo "= redraws/min $(( ($(commits) - before) * 60 / BENCH_SECONDS ))"
         exit
@@ -45,11 +47,15 @@ ROUGAROU=$(realpath "$ROUGAROU")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 run() {
-    mkdir -p "$work/$1"
-    env -u WAYLAND_DISPLAY UI_COMPARE_SETUP="$here/tools/bench.sh" UI_COMPARE_TIMEOUT=100 UI_COMPARE_DELAY=1 "${@:3}" \
+    local home=$work/$1
+    mkdir -p "$home"
+    env -u WAYLAND_DISPLAY OUT="$home" XDG_CONFIG_HOME="$home" XDG_STATE_HOME="$home/state" ROUGAROU_CONFIG_HOME="$home" \
+        ROUGAROU_STATE_HOME="$home/state" GSETTINGS_BACKEND=memory "${@:3}" \
         xvfb-run -a -n "$2" -s '-screen 0 1280x800x24' \
-        bwrap --dev-bind / / --unshare-pid --proc /proc --die-with-parent "$here/tools/ui-compare.sh" "$work/$1" --only port desktop >"$work/$1.txt" 2>&1 || { cat "$work/$1.txt" >&2; return 1; }
+        bwrap --dev-bind / / --unshare-pid --proc /proc --die-with-parent \
+        timeout 100 dbus-run-session -- "$ROUGAROU" --nested "$here/tools/bench.sh" >"$home/session.log" 2>&1 || true
+    grep -aq '^= ' "$home/session.log" || { cat "$home/session.log" >&2; return 1; }
 }
 # Far apart, or both could pick the same free display.
 run plain 110 & run trace 140 WAYLAND_DEBUG=1 BENCH_TRACE=1 & wait
-grep -ah '^= ' "$work"/*/port.session.log | cut -c3-
+grep -ah '^= ' "$work"/*/session.log | cut -c3-

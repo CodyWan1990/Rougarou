@@ -7,6 +7,7 @@ mod keys;
 mod stage;
 mod displays;
 mod lanes;
+mod looks;
 mod page;
 mod popups;
 mod store;
@@ -138,15 +139,16 @@ pub enum Act {
     Ask(Ask), Open(Rc<dyn Fn() -> Ask>), Source { source: String, title: String, chosen: String, path: Path }, Apps(Option<String>, String), DefaultApp(usize, Option<String>), Pick(String), Dismiss,
     Tint([f64; 4], bool), Hex(String), Category(String), Choose(String), Inspect, Copy(String),
     Record(Record), StopRecording, Keys(usize, Vec<String>), MapKey(String, usize), MapMove(Record), MapTo(String, Option<usize>), PadKeys(String, Vec<String>), Command(Option<String>, String, String), Unbind(String), Release, OpenFolder,
-    ResetPad(String), DropPad(String), ResetUsage, Run(String), Export(bool), SaveExport(bool, String),
+    ResetPad(String), DropPad(String), ResetUsage, Export(bool), SaveExport(bool, String),
     /// The entries of a list: change one key, open one or a new one, move, remove, add the new one.
     Entry(Path, usize, String, Toml), Edit(Path, Option<usize>), EditGroup(Path, usize), Swap(Path, usize, usize), Remove, Add,
+    Look(looks::Act),
     Grab(Grab), Arrange(Layout), PickWidgets(Vec<Spot>), AddWidget(usize), NameWidget(usize, Option<String>), PutWidget(usize, String, Option<String>), DropWidget(String),
     NewMonitor(String), DropMonitor(Path), Unplace, Place(Option<()>),
 }
 
 /// What the shell must do for the window.
-enum Effect { Reload, Run(String), Copy(String), Record(Record), Control(Value), ClearUsage, Close }
+enum Effect { Look(looks::Act), Reload, Run(String), Copy(String), Record(Record), Control(Value), ClearUsage, Close }
 
 /// Everything the window shows.
 #[derive(Default)]
@@ -174,7 +176,8 @@ pub struct Page {
     told: RefCell<(([f64; 4], [f64; 4]), String)>,
     /// Whether nothing in the group being drawn works yet, which is said once above it.
     idle: Cell<bool>,
-    palettes: std::cell::OnceCell<Vec<(String, [u32; 5])>>,
+    pub looks: looks::State,
+    pub pictures: super::pictures::Pictures,
     notice: Option<(bool, String)>,
     confirm: Option<String>,
     focus: Option<Field>,
@@ -218,11 +221,12 @@ fn target(context: &str, bar: &str) -> Option<(String, Option<&'static str>)> {
     Some(match context {
         "" => return None,
         "bar" => (format!("bar:{bar}"), None),
-        "themes" | "settings" => ("appearance".into(), None),
-        "wallpapers" => ("wallpaper".into(), None),
+        "settings" => (looks::PAGE.into(), None),
+        "themes" => (looks::PAGE.into(), Some("looks")),
+        "wallpapers" | "wallpaper" => (looks::PAGE.into(), Some("walls")),
         "shortcuts" | "keybinds" => ("rougarou-shortcuts".into(), None),
         "shell-shortcuts" => ("rougarou-shortcuts".into(), Some("shell-shortcuts|shell-keys-panels")),
-        "templates" => ("appearance".into(), Some("templates|built-in")),
+        "templates" => (looks::PAGE.into(), Some("apps")),
         "control-center" => ("panels".into(), Some("control-center|layout")),
         "osd" => ("notifications".into(), Some("osd|osd")),
         "location" => ("calendar".into(), Some("location|location")),
@@ -241,6 +245,7 @@ impl Page {
         self.store = Store::load();
         (self.store.draft, self.store.live) = (draft, live);
         self.keys = crate::config::shortcuts::Editor::open().ok();
+        self.looks.reload();
         self.rebuild();
         if !self.store.notice.is_empty() { self.notice = Some((false, self.store.notice.clone())); }
     }
@@ -313,7 +318,8 @@ impl Page {
             Act::Page(page) => self.go(&page),
             Act::Group(id) => self.flip(&id),
             Act::Tab(id) => {
-                self.jump = Some(if self.everything() { id.clone() } else { page::TABS.into() });
+                if self.page == looks::PAGE { self.scroll = 0.; }
+                self.jump = Some(if self.everything() || self.page == looks::PAGE { id.clone() } else { page::TABS.into() });
                 self.tabs.insert(self.page.clone(), id);
             }
             Act::Layer(mods) => self.layer = Some(mods),
@@ -346,6 +352,7 @@ impl Page {
             Act::Focus(field) => self.focus = Some(field),
             Act::Commit => return self.commit(),
             Act::Slide(_) | Act::Tint(..) | Act::Grab(_) => (),
+            Act::Look(act) => return Some(Effect::Look(act)),
             Act::Step { path, from, by, min, max } => {
                 let next = (from + by).clamp(min, max);
                 self.store.live = Some((path.clone(), next.into()));
@@ -404,7 +411,6 @@ impl Page {
                 return self.save(vec![(vec!["rougarou".into(), "scratchpads".into(), name], None)]);
             }
             Act::ResetUsage => return Some(Effect::ClearUsage),
-            Act::Run(line) => return Some(Effect::Run(line)),
             Act::Export(full) => self.ask(Ask::files("", true, Rc::new(move |dir| Act::SaveExport(full, dir.into())))),
             Act::SaveExport(full, dir) => {
                 let dir = std::path::Path::new(&dir);
@@ -688,6 +694,17 @@ impl Preferences {
         self.dirty = true;
     }
 
+    pub fn can_undo(&mut self) { self.page.looks.undo = true; }
+
+    /// Shows how giving the apps their colours went.
+    pub fn show_apps(&mut self, apps: &super::templates::Apps) {
+        (self.page.looks.told, self.page.looks.working) = (apps.told.clone(), apps.busy());
+        self.dirty = true;
+    }
+
+    /// Whether the page with the looks is open, on the tab a panel of this name stood for.
+    pub fn shows(&self, name: &str) -> bool { self.page.page == looks::PAGE && !self.page.searching() && (self.page.look_tab() == 2) == (name == "wallpapers") }
+
     pub fn stop_recording(&mut self) { self.page.recording = None; }
 
     pub fn changed(&mut self, cmd: &str) {
@@ -807,8 +824,11 @@ impl Shell {
         } else {
             self.control.action(json!({"cmd":"focus-settings"}));
         }
+        let undo = self.look_undo.is_some();
         let Some(w) = &mut self.preferences else { return };
         w.dirty = true;
+        w.page.looks.undo = undo;
+        w.show_apps(&self.themed);
         // A group can follow the page.
         let (context, own) = context.split_once(' ').unwrap_or((context, ""));
         let Some((page, group)) = target(context, catalog::bar(&w.page.store)) else { return };
@@ -829,6 +849,7 @@ impl Shell {
             w.page.rebuild();
             w.dirty = true;
         }
+        self.poll_looks();
     }
 
     /// Does what a control of the window asks for.
@@ -856,6 +877,7 @@ impl Shell {
     fn preference_effect(&mut self, effect: Option<Effect>) {
         let fail = match effect {
             None => return,
+            Some(Effect::Look(act)) => return self.look_act(act),
             Some(Effect::Close) => { self.preferences = None; return; }
             Some(Effect::Reload) => {
                 let reply = self.message("config-reload");
@@ -895,8 +917,10 @@ impl Shell {
             if w.page.edit(key, &text) { return; }
             if key == K::Escape { w.page.focus = None; return; }
             if enter || matches!(key, K::Tab | K::ISO_Left_Tab) {
+                let naming = enter && w.page.focus.as_ref().is_some_and(|f| f.id == "look-name");
                 let effect = w.page.commit();
                 self.preference_effect(effect);
+                if naming { self.look_act(looks::Act::Keep); }
                 if enter { return; }
             }
         }
@@ -1238,7 +1262,7 @@ mod tests {
         for name in ["bar", "dock", "themes", "wallpapers", "shortcuts", "shell-shortcuts", "templates", "control-center", "osd", "location", "services", "hooks", "rougarou", "rougarou-displays", "media", "keyboard", "power", "launcher"] {
             let (to, group) = target(name, "default").unwrap();
             assert!(page.nav.iter().any(|n| n.page == to), "{name}");
-            if let Some(group) = group { assert!(page.rows.iter().any(|r| page::key(r) == group), "{name} {group}"); }
+            if let Some(group) = group { assert!(looks::TABS.iter().any(|t| t.0 == group) || page.rows.iter().any(|r| page::key(r) == group), "{name} {group}"); }
         }
     }
 
@@ -1361,6 +1385,7 @@ mod tests {
     fn a_picture_beside_the_cards_stays_while_they_scroll() {
         let (mut page, settings) = page();
         page.go("appearance");
+        page.run(Act::Tab("more".into()));
         // Where the colours next to the screen are.
         let spots = |page: &Page| draw(page, &settings, (1900, 700)).iter().filter(|h| matches!(h.action, Action::Settings(Act::Copy(_)))).map(|h| h.rect()).collect::<Vec<_>>();
         // The scroll bar takes its room from the second time on.
@@ -1369,6 +1394,53 @@ mod tests {
         page.scroll = page.limits.borrow()[0];
         assert!(page.scroll > 50. && before.len() == 7);
         assert_eq!(spots(&page), before);
+    }
+
+    #[test]
+    fn the_look_page_fits_any_desk_and_shows_what_is_pointed_at() {
+        let (mut page, mut settings) = page();
+        let look = |id: &str, more: &str| -> serde_json::Value { let mut look: serde_json::Value = serde_json::from_str(more).unwrap(); look["id"] = id.into(); look["title"] = id.into(); look };
+        settings.themes = super::super::appearance::Themes::read(&json!({"lastAppliedId": "Nord", "themes": [look("Nord", r#"{"palette":"Nord"}"#),
+            look("Two", r#"{"palette":"Dracula","mode":"light","outputs":{"DP-1":"/a.png","DP-2":"/b.png"},"wallpapers":["/a.png"]}"#)]}));
+        page.looks.reload();
+        page.go(looks::PAGE);
+        let (screen, areas) = (page.outputs[0].clone(), [[0, 0, 1920, 1080], [1920, -400, 1080, 1920], [3000, 0, 2560, 1440]]);
+        let paint = |page: &Page, settings: &Settings, (w, h): (i32, i32), pointer| {
+            let (mut data, mut hits) = (vec![0; (w * h * 4) as usize], vec![]);
+            Canvas::paint(&mut data, w, h, 1., |c| page.draw(&mut View { c, settings, pointer, hits: &mut hits }, f64::from(w), f64::from(h)));
+            (hits, data)
+        };
+        for count in 1..=3 {
+            page.outputs = areas[..count].iter().enumerate().map(|(i, area)| Output { name: format!("DP-{}", i + 1), area: *area, ..screen.clone() }).collect();
+            for size @ (w, h) in [(800, 480), (1020, 640), (1900, 1000)] {
+                settings.light = count == 2;
+                for tab in ["looks", "colors", "edit", "walls", "wallpaper|general", "apps", "more", "naming"] {
+                    match tab {
+                        "edit" => { page.run(Act::Tab("colors".into())); page.looks.start(&settings); }
+                        "naming" => { page.run(Act::Tab("looks".into())); page.looks.call(); }
+                        _ => { page.run(Act::Tab(tab.into())); }
+                    }
+                    for bottom in [false, true] {
+                        if bottom { page.scroll = page.limits.borrow()[0]; }
+                        let what = format!("{count} {size:?} {tab} {bottom}");
+                        let (hits, _) = paint(&page, &settings, size, None);
+                        assert_eq!(hits.iter().filter(|h| matches!(h.action, Action::Settings(Act::Look(looks::Act::Monitor(_))))).count(), count, "{what}");
+                        for hit in &hits { let [x, y, a, b] = hit.rect(); assert!(x >= 0. && y >= 0. && x + a <= w.into() && y + b <= h.into(), "{what} {:?}", hit.rect()); }
+                    }
+                    page.looks.end();
+                }
+            }
+        }
+        // Pointing at a look puts it on the monitors above, and changes nothing else.
+        page.run(Act::Tab("looks".into()));
+        let size = (1020, 640);
+        let (hits, plain) = paint(&page, &settings, size, None);
+        let card = hits.iter().find(|h| matches!(&h.action, Action::Settings(Act::Look(looks::Act::Apply(line))) if line == "theme-apply Two")).unwrap().rect();
+        let desk = hits.iter().find(|h| matches!(h.action, Action::Settings(Act::Look(looks::Act::Monitor(_))))).unwrap().rect();
+        let (_, tried) = paint(&page, &settings, size, Some((card[0] + 20., card[1] + 20.)));
+        let at = ((desk[1] + desk[3] / 2.) as usize * size.0 as usize + (desk[0] + desk[2] / 2.) as usize) * 4;
+        assert_ne!(plain[at..at + 4], tried[at..at + 4]);
+        assert_eq!(settings.themes.applied, "Nord");
     }
 
     #[test]

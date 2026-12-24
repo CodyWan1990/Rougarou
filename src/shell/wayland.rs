@@ -242,9 +242,8 @@ impl Shell {
 impl Shell {
     /// Pointer events on panels that draw their own controls.
     fn sheet_pointer(&mut self, event: &PointerEvent) -> bool {
-        let Some(panel @ ("clipboard" | "session" | "windows" | "launcher" | "dmenu" | "themes" | "wallpapers")) = self.panel.as_deref() else { return false };
+        let Some(panel @ ("clipboard" | "session" | "windows" | "launcher" | "dmenu")) = self.panel.as_deref() else { return false };
         let (clip, windows, launcher) = (panel == "clipboard", panel == "windows", matches!(panel, "launcher" | "dmenu"));
-        let (themes, walls) = (panel == "themes", panel == "wallpapers");
         let Some(s) = self.surfaces.iter_mut().find(|s| s.kind == Kind::Panel && s.layer.wl_surface() == &event.surface) else { return false };
         let (x, y) = event.position;
         match event.kind {
@@ -258,13 +257,9 @@ impl Shell {
                 let app = s.hits.iter().find(|h| h.contains(x as i32, y as i32)).and_then(|h| if let ui::Action::Launch(i) = h.action { Some(i) } else { None });
                 if let Some(app) = app { self.app_menu(app, (x, y)); }
             }
-            PointerEventKind::Axis { horizontal, vertical, .. } if themes => {
-                let axis = if vertical.absolute == 0. && vertical.value120 == 0 { horizontal } else { vertical };
-                self.themes_scroll(if axis.value120 != 0 { f64::from(axis.value120) / 120. * 56. } else { axis.absolute });
-            }
-            PointerEventKind::Axis { vertical, .. } if launcher || walls => {
+            PointerEventKind::Axis { vertical, .. } if launcher => {
                 let pixels = if vertical.value120 != 0 { f64::from(vertical.value120) / 120. * 56. } else { vertical.absolute };
-                if walls { self.walls_scroll(pixels) } else { self.launcher_scroll(pixels) }
+                self.launcher_scroll(pixels);
             }
             PointerEventKind::Axis { vertical, .. } if clip => {
                 let pixels = if vertical.value120 != 0 { f64::from(vertical.value120) / 120. * 52. } else { vertical.absolute };

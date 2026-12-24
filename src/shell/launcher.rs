@@ -88,11 +88,11 @@ fn provided(provider:&str,arg:&str,state:&Value,status:&Status)->Vec<(String,Act
         }
         "/pan" => return browser.panels.iter().filter(|(name,..)|score(name,arg).is_some()).map(|&(name,_,id)|(name.into(),Action::Open(id))).collect(),
         "/wall" => {
-            let mut choices=ui::browser_rows("wallpapers",arg,&status.browser);
-            choices.retain(|(_,action)|matches!(action,Action::Run(..)));
+            let wanted=arg.to_lowercase();
+            let mut choices:Vec<_>=status.browser.iter().filter(|c|c.label.to_lowercase().contains(&wanted)).map(|c|(c.label.clone(),Action::Run(c.command.clone()))).collect();
             if browser.sort {
                 choices.sort_by_key(|(_,action)|match action {
-                    Action::Run(cmd,_)=>std::cmp::Reverse(cmd.strip_prefix("wallpaper-set ")
+                    Action::Run(cmd)=>std::cmp::Reverse(cmd.strip_prefix("wallpaper-set ")
                         .and_then(|path|browser.wallpaper_counts.get(path)).copied().unwrap_or(0)),
                     _=>std::cmp::Reverse(u64::MAX),
                 });
@@ -429,7 +429,7 @@ impl Shell {
         let walls=!browser.walls && (provider=="/wall" || provider.is_empty() && !arg.is_empty() && browser.always("/wall"));
         if rates::wanted(arg.trim_start_matches('=')) && (provider=="/calc" || provider.is_empty())
             && self.settings.launcher.fetch_exchange_rates && !self.settings.shell.offline_mode {self.rates.start(&browser.rates);}
-        if walls {(self.status.launcher.walls,self.status.browser)=(true,self.settings.browse("wallpapers"));}
+        if walls {(self.status.launcher.walls,self.status.browser)=(true,self.settings.browse());}
     }
 
     /// Presses the paste keys for the window that gets the keyboard back.
@@ -452,7 +452,7 @@ impl Shell {
             self.status.launcher.rates=rates::Rates::load();
             if self.panel.as_deref()==Some("launcher") {self.redraw();}
         }
-        if !matches!(self.panel.as_deref(),Some("launcher"|"dmenu"|"wallpapers"|"themes")) {return;}
+        if !matches!(self.panel.as_deref(),Some("launcher"|"dmenu")) {return;}
         let Some(s)=self.surfaces.iter_mut().find(|s|s.kind==Kind::Panel) else {return};
         let on=s.entered.is_none_or(caret);
         if self.status.launcher.cursor!=on {self.status.launcher.cursor=on;s.dirty=true;}
@@ -698,7 +698,7 @@ impl View<'_> {
                 .and_then(|w|App::find(self.apps,w["app_id"].as_str()?)).and_then(|i|self.apps.get(i)),
             _=>None,
         };
-        let wallpaper=if let Action::Run(command,_)=action {command.strip_prefix("wallpaper-set ")} else {None};
+        let wallpaper=if let Action::Run(command)=action {command.strip_prefix("wallpaper-set ")} else {None};
         let mut lead=x+SPACE_SM;
         if let Some(size)=icon {
             let at=if tile {[x+(w-size)/2.,y+SPACE_SM]} else {[lead,y+(h-size)/2.]};

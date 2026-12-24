@@ -281,6 +281,33 @@ impl Wall {
     pub fn on(&self, output: &str) -> bool { self.monitor.get(output).and_then(|m| m.enabled).unwrap_or(self.enabled) }
 }
 
+/// `[theme]`, without the mode.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Theme {
+    /// `builtin`, `custom` or `wallpaper`.
+    pub source: String,
+    pub builtin: String,
+    pub custom_palette: String,
+    pub wallpaper_scheme: String,
+    /// The monitor whose picture gives the colours.
+    pub wallpaper_monitor: String,
+    pub sync_color_scheme: bool,
+    /// The apps that get the colours too.
+    pub apps: Vec<String>,
+}
+
+impl Theme {
+    pub fn colors(&self) -> super::appearance::Colors {
+        use super::appearance::Colors;
+        match self.source.as_str() {
+            "wallpaper" => Colors { lead: self.wallpaper_monitor.clone(), ..Colors::new("wallpaper", &self.wallpaper_scheme) },
+            "custom" => Colors::new("custom", &self.custom_palette),
+            _ => Colors::new("builtin", &self.builtin),
+        }
+    }
+}
+
 /// `[audio]`, as far as it is about the shell's own sounds.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
@@ -374,19 +401,16 @@ pub struct Panel {
     pub launcher_placement: String,
     pub clipboard_placement: String,
     pub control_center_placement: String,
-    pub wallpaper_placement: String,
     pub session_placement: String,
     /// Where a floating panel goes; `auto` is next to the bar.
     pub launcher_position: String,
     pub clipboard_position: String,
     pub control_center_position: String,
-    pub wallpaper_position: String,
     pub session_position: String,
     /// Whether a click on the bar opens the panel there rather than at the middle of the bar.
     pub open_near_click_launcher: bool,
     pub open_near_click_clipboard: bool,
     pub open_near_click_control_center: bool,
-    pub open_near_click_wallpaper: bool,
     pub open_near_click_session: bool,
 }
 
@@ -397,10 +421,10 @@ impl Default for Panel {
             transparency_mode: "solid".into(), borders: true, border_width: 1., shadow: true, list_item_background: false,
             wallpaper_show_names: true, floating_layer: "overlay".into(), floating_offset: 8.,
             launcher_placement: floating.clone(), clipboard_placement: floating, control_center_placement: attached.clone(),
-            wallpaper_placement: attached.clone(), session_placement: attached, launcher_position: center.clone(), clipboard_position: center,
-            control_center_position: auto.clone(), wallpaper_position: auto.clone(), session_position: auto,
+            session_placement: attached, launcher_position: center.clone(), clipboard_position: center,
+            control_center_position: auto.clone(), session_position: auto,
             open_near_click_launcher: false, open_near_click_clipboard: false, open_near_click_control_center: true,
-            open_near_click_wallpaper: false, open_near_click_session: false,
+            open_near_click_session: false,
         }
     }
 }

@@ -178,7 +178,7 @@ impl Page {
     /// The picture of this page, if it has one. Returns where it ended.
     /// Whether a page's picture gains from being large, so that it goes beside the cards in a wide window.
     pub fn pictured(&self) -> bool {
-        ["appearance", "wallpaper", "effects", "bar", "dock", "launcher", "panels", "notifications", "security", "calendar", "rougarou-displays"].contains(&self.page.split([':', '/']).next().unwrap_or_default())
+        ["effects", "bar", "dock", "launcher", "panels", "notifications", "security", "calendar", "rougarou-displays"].contains(&self.page.split([':', '/']).next().unwrap_or_default())
     }
 
     /// The picture at the top of a page, or `beside` its cards, with `most` height to spare. Returns where it ends and a hint about it.
@@ -188,7 +188,7 @@ impl Page {
             "power" => 2. * TALL,
             "screenshot" if w - 2. * SPACE_LG < 740. => 2. * TALL,
             "rougarou" | "screenshot" => TALL,
-            "appearance" | "wallpaper" | "effects" | "bar" | "dock" | "launcher" | "panels" | "notifications" | "security" | "calendar" => TALL + 28.,
+            "effects" | "bar" | "dock" | "launcher" | "panels" | "notifications" | "security" | "calendar" => TALL + 28.,
             _ => return (y, String::new()),
         };
         // The pictures of a screen grow with the window. Notifications have two: next to each other, or stacked beside the cards.
@@ -199,8 +199,6 @@ impl Page {
         let area = [x + SPACE_LG, y + SPACE_LG, w - 2. * SPACE_LG, tall];
         let (settings, c) = (v.settings, v.c);
         let said = c.behind(|| match page.as_str() {
-            "appearance" => self.show_theme(v, area),
-            "wallpaper" => self.show_walls(v, area),
             "effects" => self.show_effects(v, area),
             "bar" | "dock" => self.show_edges(v, area),
             "launcher" => self.show_panel(v, area, "launcher"),
@@ -216,45 +214,6 @@ impl Page {
             }
         }, |_| c.fill([x, y, w, tall + 2. * SPACE_LG], [settings.radius(14.); 4], style::alpha(settings.role("surface_variant"), 0.4)));
         (y + tall + 2. * SPACE_LG + SPACE_MD, said)
-    }
-
-    fn show_theme(&self, v: &mut View, [x, y, w, h]: Rect) -> String {
-        const CHIPS: [&str; 7] = ["primary", "secondary", "tertiary", "error", "surface_variant", "outline", "on_surface"];
-        let settings = v.settings;
-        let chip = ((h + SPACE_XS) / CHIPS.len() as f64 - SPACE_XS).min(28.);
-        // The colours stay beside the screen in a wide window.
-        let (x, w) = (x + (w - w.min(h * 2.4)) / 2., w.min(h * 2.4));
-        let screen = self.monitor(v, [x, y, w - chip - SPACE_LG, h], self.outputs.first());
-        let area = shrink(self.furnish(v, screen), 8.);
-        let half = (area[2] - 8.) / 2.;
-        self.window(v, [area[0], area[1], half, area[3]], true, 0.96);
-        self.window(v, [area[0] + half + 8., area[1], half, area[3]], false, 0.96);
-        let mut said = "Your theme's colours. Click one to copy its code.".to_string();
-        let step = (h - chip) / (CHIPS.len() - 1) as f64;
-        for (i, role) in CHIPS.into_iter().enumerate() {
-            let rect = [x + w - chip, y + i as f64 * step, chip, chip];
-            let color = settings.role(role);
-            let hot = v.over(rect);
-            let rect = if hot { shrink(rect, -2.) } else { rect };
-            v.c.fill(rect, [rect[2] / 2.; 4], color);
-            v.c.border(rect, [rect[2] / 2.; 4], 1.5, settings.role(if hot { "on_surface" } else { "outline" }));
-            let code = format!("#{:06x}", color & 0xff_ffff);
-            if hot { said = format!("{}  {code}", role.replace('_', " ")); }
-            v.hits.push(bar::hit(rect, act(Act::Copy(code))));
-        }
-        said
-    }
-
-    fn show_walls(&self, v: &mut View, area: Rect) -> String {
-        let screen = self.monitor(v, area, self.outputs.first());
-        let hot = v.over(screen.area);
-        if hot {
-            v.c.fill(screen.area, [4.; 4], style::alpha(v.settings.role("surface"), 0.45));
-            let [x, y, w, h] = screen.area;
-            v.c.glyph(style::glyph("paint"), 38., x + w / 2., y + h / 2., v.settings.role("primary"));
-        }
-        v.hits.push(bar::hit(screen.area, act(Act::Run("panel-open wallpaper".into()))));
-        "Click the screen to pick another wallpaper.".into()
     }
 
     /// Two windows close up, at half their size.

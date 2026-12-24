@@ -195,7 +195,7 @@ fn row(line: &str, page: &str, section: &str, group: &str, root: &[String], name
 /// The page a folded section is on.
 fn host(section: &str) -> &str {
     match section {
-        "templates" => "appearance",
+        "templates" | "wallpaper" => "appearance",
         "control-center" => "panels",
         "shell-shortcuts" => "rougarou-shortcuts",
         "osd" => "notifications",
@@ -213,7 +213,7 @@ pub fn navigation(store: &Store) -> Vec<Nav> {
     let mut add = |page: &str, label: String, glyph, level| out.push(Nav { page: page.into(), label, glyph, level });
     let section = |id: &str| tr(&format!("settings.navigation.sections.{id}")).to_string();
     for (category, pages) in [
-        ("look-and-feel", &[("appearance", "adjustments-horizontal"), ("wallpaper", "paint"), ("effects", "sparkles")][..]),
+        ("look-and-feel", &[("appearance", "palette"), ("effects", "sparkles")][..]),
         ("desktop-shell", &[("bar", "crop-3-2"), ("dock", "layout-bottombar-inactive"), ("desktop", "layout-board"), ("launcher", "rocket"), ("panels", "layout-bottombar")]),
         ("compositor-input", &[("rougarou", "paw"), ("rougarou-displays", "device-desktop"), ("rougarou-shortcuts", "keyboard")]),
         ("system-services", &[("apps", "apps"), ("notifications", "bell"), ("power", "bolt"), ("security", "shield-lock"), ("screenshot", "screenshot"), ("calendar", "calendar"), ("system", "activity-heartbeat")]),
@@ -283,7 +283,7 @@ pub fn rows(store: &Store, outputs: &[Output], keys: Option<&shortcuts::Editor>)
                 }
             }
             ("wallpaper", "monitors") => for output in outputs {
-                for line in lines { rows.push(row(line, section, section, group, &["wallpaper".into(), "monitor".into(), output.name.clone()], output.title())); }
+                for line in lines { rows.push(row(line, host(section), section, group, &["wallpaper".into(), "monitor".into(), output.name.clone()], output.title())); }
             },
             _ => {
                 if *section == "shell-shortcuts" && let Some(keys) = keys { shortcut_rows(keys, &mut rows); }
@@ -441,7 +441,7 @@ pub fn group(id: &str) -> String {
 /// The heading and glyph of a section of rows.
 pub fn heading(row: &Row, nav: &[Nav]) -> (String, &'static str) {
     // Sections that are folded into another one's page.
-    let folded = [("templates", "color-swatch"), ("control-center", "adjustments"), ("shell-shortcuts", "command"), ("osd", "message-circle"),
+    let folded = [("templates", "color-swatch"), ("wallpaper", "photo"), ("control-center", "adjustments"), ("shell-shortcuts", "command"), ("osd", "message-circle"),
         ("location", "map-pin"), ("services", "volume"), ("hooks", "link")].into_iter().find(|(id, _)| *id == row.section);
     let glyph = folded.map(|(_, glyph)| glyph).or_else(|| nav.iter().find(|n| n.level > 0 && n.page.split('/').next() == row.page.split('/').next()).map(|n| n.glyph)).unwrap_or_default();
     let mut title = if row.section == "bar" { fill("settings.entities.bar.label", "name", &root(&row.page)[1]) } else { tr(&format!("settings.navigation.sections.{}", row.section)).into() };
@@ -455,7 +455,7 @@ pub const IDLE: &str = "accessibility.high_contrast bar.concave_edge_corners bar
     lockscreen_widgets.enabled osd.kinds.privacy shell.app_icon_color shell.app_icon_colorize shell.external_ip_enabled shell.input_borders shell.keyboard_layout shell.lang
     shell.mpris shell.panel.border_color shell.panel.polkit_placement shell.panel.polkit_position shell.panel_anchor_bar
     shell.password_style shell.polkit_agent shell.privacy shell.readline_shortcuts
-    system.monitor.*_threshold system.monitor.*_seconds theme.custom_palette theme.pure_black_dark theme.source theme.sync_color_scheme theme.templates theme.wallpaper_scheme weather.effects";
+    system.monitor.*_threshold system.monitor.*_seconds theme.pure_black_dark weather.effects";
 
 pub fn idle(path: &Path) -> bool {
     let mut path: Vec<&str> = path.iter().map(String::as_str).collect();
@@ -580,8 +580,6 @@ pub fn source(name: &str, settings: &settings::Settings, outputs: &[Output]) -> 
     let known = |prefix: &str, list: &[&str]| list.iter().map(|id| (id.to_string(), tr(&format!("{prefix}.{}", kebab(id))).to_string(), vec![])).collect::<Vec<_>>();
     match name {
         "fonts" => plain(draw::families()),
-        "palettes" => settings.browse("themes").into_iter().filter(|c| c.command.starts_with("color-scheme-set"))
-            .map(|c| (c.label.clone(), c.label, c.swatches.map(Vec::from).unwrap_or_default())).collect(),
         "cursors" => plain(themes("icons", &["cursors"])),
         "icons" => plain(themes("icons", &["index.theme"])),
         "gtk" => plain(themes("themes", &["gtk-3.0", "gtk-4.0"])),
@@ -638,7 +636,7 @@ fn themes(kind: &str, parts: &[&str]) -> Vec<String> {
 pub fn templates() -> &'static [(String, String, String)] {
     static LIST: OnceLock<Vec<(String, String, String)>> = OnceLock::new();
     LIST.get_or_init(|| {
-        let doc: Value = std::fs::read_to_string(settings::asset("templates/builtin.toml")).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or(Value::from(0));
+        let doc: Value = toml::from_str(super::super::templates::CATALOG).expect("the bundled catalog");
         doc.get("catalog").and_then(Value::as_table).into_iter().flatten().map(|(id, t)| {
             let word = |key: &str| t.get(key).and_then(Value::as_str).unwrap_or(id).to_string();
             (id.clone(), word("name"), word("category"))

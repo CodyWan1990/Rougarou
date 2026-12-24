@@ -2213,8 +2213,8 @@ mod tests {
     /// The fixtures below are built by rewriting literal lines of
     /// `EXAMPLE.toml`. `str::replace` returns its input unchanged when the
     /// needle is absent, so rewording one of those lines would quietly turn the
-    /// assertion that follows into one that tests nothing - the hazard
-    /// REFERENCE.md warns about. This fails loudly instead.
+    /// assertion that follows into one that tests nothing. This fails loudly
+    /// instead.
     trait Edited {
         fn edited(&self, from: &str, to: &str) -> String;
     }

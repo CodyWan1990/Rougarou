@@ -64,7 +64,9 @@ if grep -q 'rougarou\.toml' "$config_file"; then
     sed -E 's|"themes/rougarou.toml"|"'"$theme_path"'"|g' "$config_file" >"$tmp_file"
 elif grep -q '^\[general\]' "$config_file"; then
     if grep -q '^import\s*=' "$config_file"; then
-        sed '/^import\s*=\s*\[/,/\]/{/\]/s|]|    "'"$theme_path"'",\n]|}' "$config_file" >"$tmp_file"
+        # At the end, where it wins over other themes. The whole list is one match, for a comma after the last entry is optional.
+        sed -Ez -e 's#((^|\n)import\s*=\s*\[[^]]*[^],[:space:]])(,?\s*)\]#\1, "'"$theme_path"'"\3]#' \
+            -e 's#((^|\n)import\s*=\s*\[)\s*\]#\1"'"$theme_path"'"]#' "$config_file" >"$tmp_file"
     else
         sed '/^\[general\]/a import = ["'"$theme_path"'"]' "$config_file" >"$tmp_file"
     fi

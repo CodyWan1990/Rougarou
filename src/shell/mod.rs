@@ -1,5 +1,6 @@
 mod appearance;
 mod events;
+mod generate;
 mod apps;
 mod feed;
 mod pages;
@@ -7,6 +8,7 @@ mod screen_time;
 mod spectrum;
 mod frame;
 mod pictures;
+mod templates;
 mod themes;
 mod wallpapers;
 mod icons;
@@ -157,8 +159,10 @@ struct Shell{
     guard: lock::Guard,
     switcher: switcher::Panel,
     pictures: pictures::Pictures,
-    gallery: themes::Panel,
-    walls: wallpapers::Panel,
+    /// How to take back the last change of the look, and what the colours were taken from.
+    look_undo: Option<themes::Undo>,
+    themed: templates::Apps,
+    coloured: Option<(appearance::Colors, std::path::PathBuf)>,
     thumbs: switcher::Thumbs,
     /// Windows by when they last had the focus.
     recent: Vec<u64>,
@@ -201,10 +205,13 @@ fn run()->Result<()>{
     let qh=queue.handle();
     let shm=Shm::bind(&globals,&qh)?;
     let control=Control::new()?;
-    let settings=Settings::load(None).unwrap_or_else(|error|{
+    let mut settings=Settings::load(None).unwrap_or_else(|error|{
         tracing::warn!(%error,"using default shell settings");
         Settings::from_values(&toml::Value::Table(Default::default())).unwrap()
     });
+    let colors = settings.theme.colors();
+    // Without waiting, the shell would start in other colours.
+    if colors.from_picture() && let Some(palette) = generate::of(&settings.leading(), &colors.name, true) { (settings.palette, settings.palette_name) = (Some(palette), colors.title()); }
     let revision = settings::revision().ok();
     let mut last_check = Instant::now();
     let mut status = Status::default();
@@ -216,7 +223,7 @@ fn run()->Result<()>{
     let mut state=Shell{
         revision,
         capture: capture::Capture::new(&globals,&qh),
-        pictures: Default::default(), gallery: Default::default(), walls: Default::default(),
+        pictures: Default::default(), look_undo: None, themed: Default::default(), coloured: None,
         background: wallpaper::Background::default(), own_walls: Default::default(), turned: None, rotated: None, moment: None, upcoming: None, chimed: None, peeks: vec![], corner: None,
         sound: None, players: None, machine: None,
         notifications: notifications::Service::start(settings.daemon),
@@ -352,6 +359,8 @@ fn run()->Result<()>{
         }
         crate::reap_children();
         state.poll_walls();
+        state.poll_colors();
+        state.poll_apps();
         state.poll_events();
         state.paint()?;
         state.paint_popups()?;
@@ -387,7 +396,7 @@ impl Shell{
             || !self.jobs.is_empty() || !self.radios.is_empty() || !self.devices.is_empty()
             || self.lock.as_ref().is_some_and(lock::Lock::busy) || self.hover.as_ref().is_some_and(popup::Hover::waiting)
             || self.corner.is_some() || !self.peeks.is_empty() || self.surfaces.iter().any(|s| s.left.is_some())
-            || self.walls_busy() || self.history.busy() || self.center.feed.working() || self.thumbs.busy() || self.capture.busy() || self.idle.fading();
+            || self.walls_busy() || self.history.busy() || self.center.feed.working() || self.thumbs.busy() || self.capture.busy() || self.idle.fading() || generate::busy() || self.themed.busy();
         if busy { return Duration::from_millis(60); }
         // On the full second, for clocks.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
@@ -440,8 +449,6 @@ impl Shell{
             let size = match panel {
                 "clipboard" => clipboard::SIZE,
                 "session" => session::size(&self.settings),
-                "themes" => themes::SIZE,
-                "wallpapers" => wallpapers::SIZE,
                 "launcher" | "dmenu" => launcher::size(&self.settings, panel),
                 _ if center::tab(panel).is_some() => {
                     let (w, h) = self.center.size(&self.settings);
@@ -686,8 +693,6 @@ impl Shell{
                                 apps: &self.apps, state: &self.snapshot, status: &self.status, query: &self.query, selected: self.selected,
                                 menu: self.menu.as_ref().map(|(menu, _)| menu).filter(|_| panel == "dmenu"), opacity: card, pictures: &self.pictures,
                             }.draw(v, place.body),
-                            "themes" => self.gallery.draw(v, place.body, &self.query, self.status.launcher.cursor, &self.pictures, card),
-                            "wallpapers" => self.walls.draw(v, place.body, &self.query, &self.pictures, card, self.status.launcher.cursor),
                             _ => self.clip.draw(c, place.body, &self.settings, &self.history.store, &self.query, card, s.pointer, v.hits),
                         }
                     });
@@ -794,8 +799,6 @@ impl Shell{
         self.panel=Some(panel.into());
         self.query=if panel == "control-center" { String::new() } else { query.into() };
         self.selected=0;
-        if panel == "themes" { self.themes_open(query == "wallpapers"); }
-        if panel == "wallpapers" { self.walls_open(); }
         self.probe_panel(panel);
         if panel == "clipboard" { self.clip_reset(); }
         if panel=="launcher"{
@@ -956,6 +959,11 @@ impl Shell{
             ["panel-close",..]|["window-switcher","close"|"hide"]=>self.close(),
             ["panel-toggle","settings",..] | ["settings-toggle",..] if self.preferences.is_some() => self.preferences = None,
             ["settings-open"|"settings-toggle",rest @ ..] => self.open_preferences(&rest.join(" ")),
+            ["panel-open"|"panel-toggle",panel @ ("themes"|"wallpapers"|"wallpaper"),rest @ ..] => {
+                let tab = if *panel == "themes" && !matches!(rest, ["wallpapers" | "wallpaper", ..]) { "themes" } else { "wallpapers" };
+                if words[0] == "panel-toggle" && self.preferences.as_ref().is_some_and(|w| w.shows(tab)) { self.preferences = None; }
+                else { self.open_preferences(tab); }
+            }
             ["panel-open"|"panel-toggle","clipboard",..] if !self.settings.shell.clipboard_enabled => return "error: clipboard history is off".into(),
             ["clipboard-clear"] => { self.history.store.clear_unpinned(); self.clip_changed(); }
             ["clipboard-copy",_,..] => {
@@ -963,9 +971,8 @@ impl Shell{
                 if !clipboard::text(self,text) { return "error: clipboard access is not available".into(); }
             }
             ["clipboard-text"] => return self.history.text().unwrap_or_default(),
-            ["panel-open"|"panel-toggle",p @ ("launcher"|"clipboard"|"control-center"|"sound"|"calendar"|"notifications"|"themes"|"wallpapers"|"wallpaper"|"bar"|"media"|"power"|"keyboard"|"windows"|"settings"|"session"),rest @ ..]=>{
+            ["panel-open"|"panel-toggle",p @ ("launcher"|"clipboard"|"control-center"|"sound"|"calendar"|"notifications"|"bar"|"media"|"power"|"keyboard"|"windows"|"settings"|"session"),rest @ ..]=>{
                 let target = match (*p, rest) {
-                    ("wallpaper", _) => "wallpapers",
                     ("control-center", [tab,..]) => center::named(tab, &self.settings).unwrap_or("control-center"),
                     _ => *p,
                 };
@@ -982,7 +989,13 @@ impl Shell{
                 for listener in [&self.sound, &self.players].into_iter().flatten() { listener.refresh(); }
                 let old_daemon = self.settings.daemon;
                 let shown = (self.settings.wallpaper.clone(), self.settings.walls.clone());
-                self.settings=match Settings::load(None){Ok(s)=>s,Err(e)=>return format!("error: {e}")};
+                let coloured = self.coloured.as_ref().map(|_| (self.settings.palette.take(), self.settings.palette_name.clone()));
+                self.settings=match Settings::load(None){Ok(s)=>s,Err(e)=>{
+                    if let Some((palette, _)) = coloured { self.settings.palette = palette; }
+                    return format!("error: {e}");
+                }};
+                // Until the new ones are ready, colours from the wallpaper stay.
+                if let Some(old) = coloured.filter(|_| self.settings.theme.colors().from_picture()) { (self.settings.palette, self.settings.palette_name) = old; }
                 self.go_offline();
                 if self.panel.as_deref()==Some("launcher") {
                     self.status.launcher.configure(&self.settings,&self.apps);
@@ -1060,15 +1073,12 @@ impl Shell{
                 self.settings.bar_hide = mode;
                 self.update_bars();
             }
-            ["color-scheme-get"] => return format!("builtin {}\n", self.settings.palette_name),
+            ["color-scheme-get"] => { let colors = self.settings.theme.colors(); return format!("{} {}\n", colors.source, colors.name); }
             ["theme-list"] => return self.settings.themes.list(),
-            ["color-scheme-set", "builtin", _, ..] | ["wallpaper-set" | "theme-apply", _, ..]
+            ["color-scheme-set", "builtin" | "custom" | "wallpaper", _, ..] | ["wallpaper-set" | "theme-apply", _, ..]
             | ["wallpaper-default" | "theme-next" | "theme-previous" | "theme-wallpaper-next" | "theme-wallpaper-previous"
                 | "theme-wallpaper-random"] => {
-                let mut next = self.settings.clone();
-                if let Err(e) = next.appearance(line) { return format!("error: {e}"); }
-                if self.settings.for_every_monitor(&next, words[0]) { next.walls.clear(); }
-                self.settings = next;
+                if let Err(e) = self.apply_look(line) { return format!("error: {e}"); }
             }
             ["wallpaper-next" | "wallpaper-previous" | "wallpaper-random"] => if let Err(e) = self.turn_walls(words[0].trim_start_matches("wallpaper-")) { return format!("error: {e}"); },
             ["theme-mode-get"]=>return if self.settings.auto_mode {"auto"}else if self.settings.light{"light"}else{"dark"}.into(),

@@ -43,7 +43,7 @@ pub fn init(
     output.change_current_state(
         Some(mode),
         Some(Transform::Flipped180),
-        // For checking fractional layouts without the hardware; see tools/ui-compare.sh.
+        // For checking fractional layouts without the hardware.
         std::env::var("ROUGAROU_NESTED_SCALE").ok().and_then(|s| s.parse().ok())
             .filter(|s| (0.5..=4.0).contains(s)).map(smithay::output::Scale::Fractional),
         Some((0, 0).into()),

@@ -34,7 +34,7 @@ impl Pictures {
     }
 
     /// Collects finished pictures and starts on those asked for since. Tells whether there is something new.
-    fn poll(&mut self) -> bool {
+    pub fn poll(&mut self) -> bool {
         let (done, busy): (Vec<_>, Vec<_>) = self.jobs.drain(..).partition(|(_, job)| job.is_finished());
         self.jobs = busy;
         let new = !done.is_empty();

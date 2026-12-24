@@ -32,7 +32,7 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 - **A keyboard you can see.** The shortcuts page draws your keyboard and lights up every key that does something. Click a key to change it.
 - **A launcher that does more than launch.** Type `/calc`, `/emo`, `/win` or `/wall` for sums, emoji, open windows and wallpapers. It converts currencies too.
 - **Screenshots without a second app.** Freeze the screen, pick a window or drag an area, scribble on it, then copy or save.
-- **Themes you can try on.** Over 20 palettes, each previewed on your own wallpaper. Save the combinations you like.
+- **Themes you can try on.** Point at a palette, a wallpaper or a saved look, and see it on a small copy of your own monitors before you click. Take colors from a picture, make your own, and share them with your terminal and other apps.
 - **Settings for nearly everything.** All in one searchable window, with a reset button on whatever you changed.
 
 ## Take a look
@@ -43,7 +43,7 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="docs/images/themes.webp"><img src="docs/images/themes.webp" alt="Themes panel with a grid of color palettes"></a><br><b>Themes.</b> Every palette, shown on the wallpaper you have now.</td>
+<td width="50%" valign="top"><a href="docs/images/themes.webp"><img src="docs/images/themes.webp" alt="Themes and Wallpaper page with a preview of the desktop above a grid of color palettes"></a><br><b>Themes.</b> Try everything on before you click.</td>
 <td width="50%" valign="top"><a href="docs/images/screenshot-tool.webp"><img src="docs/images/screenshot-tool.webp" alt="Screenshot tool with an arrow drawn on the selection"></a><br><b>Screenshot tool.</b> Pick, draw, copy. Please don't poke the wolf in the eye.</td>
 </tr>
 <tr>
@@ -117,7 +117,7 @@ This is a pre-alpha, so some of it is still missing:
 
 - Some settings are saved but do nothing yet. The Settings window marks most of them "Not active yet".
 - Fingerprint login, calendar accounts and desktop widgets are not there yet.
-- [Port status](docs/PORT.md) has the long list of what works and what doesn't.
+- [What works](docs/STATUS.md) has the long list.
 
 ### Found a bug?
 
@@ -139,12 +139,12 @@ Read through the log before you post it, since it can mention your files and app
 | [Configuration](docs/CONFIGURATION.md) | Config files, monitors, hooks and moving over from paw2 |
 | [EXAMPLE.toml](EXAMPLE.toml) | Every window manager option, with its default |
 | [Development](docs/DEVELOPMENT.md) | Building, testing, running it in a window, and packaging |
-| [Port status](docs/PORT.md) | What has been ported from paw2 and what is pending |
+| [What works](docs/STATUS.md) | What is there, and what isn't yet |
 
 ## Thanks
 
 - [Noctalia](https://github.com/noctalia-dev/noctalia), whose shell is where the look and much of the design come from.
-- [paw2](https://github.com/CodyWan1990/paw2) and paw2-shell, the desktop Rougarou grew out of.
+- [paw2](https://github.com/CodyWan1990/paw2) and paw2-shell, Rougarou's parent project. Rougarou began as a rewrite of them and now goes its own way.
 - [Smithay](https://github.com/Smithay/smithay), the Rust library underneath the window manager.
 - [Revenant](https://github.com/CodyWan1990/Revenant), which lent its screenshot tool.
 

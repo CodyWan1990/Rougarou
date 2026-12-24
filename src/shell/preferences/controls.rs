@@ -275,8 +275,6 @@ impl Page {
             }
             Control::Button { label, glyph, act: name } => {
                 let run = match name.as_str() {
-                    "themes" => Act::Run("panel-open themes".into()),
-                    "wallpapers" => Act::Run("panel-open wallpaper".into()),
                     "launcher-reset" => Act::ResetUsage,
                     _ => Act::Inspect,
                 };
@@ -574,11 +572,25 @@ impl Page {
                     let round = [settings.radius(6.); 4];
                     v.c.fill(rect, round, if checked { settings.role("primary") } else if v.over(rect) { settings.role("hover") } else { style::alpha(settings.role("surface_variant"), 0.45) });
                     if !checked { v.c.border(rect, round, 1., style::alpha(settings.role("outline"), 0.5)); }
+                    let state = &self.looks;
+                    let told = state.told.get(id).filter(|_| checked);
+                    let (line, more) = match told {
+                        _ if checked && (told.is_none() || state.working) => ("Updating…", ""),
+                        Some(Err(error)) => ("Didn't work", error.as_str()),
+                        Some(Ok(note)) if !note.is_empty() => ("One step left", note.as_str()),
+                        Some(_) => ("Has the colors", ""),
+                        None => (category.as_str(), "Click to give it Rougarou's colors."),
+                    };
+                    let link = state.links.get(id).map(|to| format!("Its settings are a link, so turning it on changes {}.", to.display()));
+                    let words: Vec<&str> = [more, link.as_deref().unwrap_or_default()].into_iter().filter(|t| !t.is_empty()).collect();
+                    // Before what the whole card says.
+                    self.tips.borrow_mut().insert(0, super::cards::Tip { at: rect, title: name.clone(), text: words.join("  ·  ") });
                     let ink = settings.role(if checked { "on_primary" } else if v.over(rect) { "on_hover" } else { "on_surface" });
                     self.tick(v, rect[0] + SPACE_SM, rect[1] + tall / 2., checked);
                     let (left, room) = (rect[0] + SPACE_SM + 20. + SPACE_SM, each - 20. - 3. * SPACE_SM);
                     v.text(name, (FONT_BODY, 500), left, rect[1] + SPACE_SM + v.height(FONT_BODY) / 2., room, ink);
-                    v.text(category, (FONT_CAPTION, 400), left, rect[1] + tall - SPACE_SM - v.height(FONT_CAPTION) / 2., room, style::alpha(ink, 0.75));
+                    if link.is_some() { v.c.glyph(style::glyph("link"), FONT_CAPTION, rect[0] + each - SPACE_MD, rect[1] + tall / 2., style::alpha(ink, 0.75)); }
+                    v.text(line, (FONT_CAPTION, 400), left, rect[1] + tall - SPACE_SM - v.height(FONT_CAPTION) / 2., room, style::alpha(ink, 0.75));
                     let next: Vec<_> = if checked { on.iter().filter(|t| *t != id).cloned().collect() } else { on.iter().chain([id]).cloned().collect() };
                     v.hits.push(super::super::bar::hit(rect, act(set(path, next))));
                 }

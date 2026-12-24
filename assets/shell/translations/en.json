@@ -1397,7 +1397,7 @@
         "behavior": "Behavior",
         "borders": "Borders",
         "brightness": "Brightness",
-        "built-in": "Built-In",
+        "built-in": "Colors for other apps",
         "calendar-accounts": "Accounts",
         "calendar-reminders": "Reminders",
         "capsules": "Capsules",
@@ -1436,7 +1436,7 @@
         "network": "Network",
         "night-light": "Night Light",
         "osd": "OSD",
-        "picker": "Wallpaper Picker",
+        "picker": "Picture list",
         "pinned-apps": "Pinned Apps",
         "power": "Power",
         "privacy": "Privacy",
@@ -1449,7 +1449,7 @@
         "screenshot-output": "Output",
         "session-panel": "Session Panel",
         "shape": "Shape",
-        "theme": "Theme",
+        "theme": "Light and dark",
         "toasts": "Toasts",
         "transition": "Transition",
         "weather": "Weather",
@@ -1458,7 +1458,7 @@
         "window-switcher": "Window Switcher"
       },
       "sections": {
-        "appearance": "Theme & Colors",
+        "appearance": "Themes & Wallpaper",
         "apps": "Default Apps",
         "bar": "Bar",
         "calendar": "Calendar & Location",
@@ -1481,7 +1481,7 @@
         "security": "Lock & Privacy",
         "services": "Audio & Media",
         "system": "System",
-        "templates": "Templates",
+        "templates": "Apps",
         "wallpaper": "Wallpaper"
       }
     },
@@ -1674,11 +1674,6 @@
         },
         "shell-mode": {
           "follow": "Follow"
-        },
-        "source": {
-          "custom": "Custom",
-          "presets": "Presets",
-          "wallpaper": "Wallpaper"
         }
       },
       "theme-role": {
@@ -2288,16 +2283,6 @@
           "description": "Scale corner radius across the shell, and set window corners to match",
           "label": "Corner Roundness"
         },
-        "custom-palette": {
-          "description": "Choose a palette from ~/.config/rougarou/shell/palettes/",
-          "label": "Custom Palette",
-          "search-placeholder": "Search custom palettes…"
-        },
-        "export-wallpaper-palette": {
-          "button": "Save as Custom Palette",
-          "description": "Save the current wallpaper-generated palette as a reusable custom palette file",
-          "label": "Export Wallpaper Palette"
-        },
         "font-family": {
           "description": "Font family for the shell, and for apps through Rougarou (keeping its size)",
           "label": "Font Family"
@@ -2326,16 +2311,6 @@
           "description": "View template color names, swatches, and hex values for the active palette",
           "label": "Palette Inspector"
         },
-        "saved-themes": {
-          "description":
-              "Named looks, each a palette with its wallpapers. Apply one from the themes panel, the bar or a shortcut.",
-          "label": "Saved themes",
-          "open": "Open themes"
-        },
-        "palette-source": {
-          "description": "Where to derive the color palette from",
-          "label": "Palette Source"
-        },
         "popup-borders": {
           "description": "Draw outlines around popups and dropdowns",
           "label": "Popup Borders"
@@ -2343,11 +2318,6 @@
         "popup-shadows": {
           "description": "Draw drop shadows behind popups and dropdowns",
           "label": "Popup Shadows"
-        },
-        "preset-palette": {
-          "description": "Choose a preset palette",
-          "label": "Preset",
-          "search-placeholder": "Search presets…"
         },
         "pure-black-dark": {
           "description": "Anchor dark surfaces to true black, preventing banding on OLED panels (dark mode only)",
@@ -2362,7 +2332,7 @@
           "label": "Show Close Buttons"
         },
         "sync-color-scheme": {
-          "description": "Set the system dark/light preference read by browsers and other apps to follow Theme Mode",
+          "description": "Tell browsers, GTK and other apps whether to be dark or light. Off leaves their setting alone.",
           "label": "Sync App Color Scheme"
         },
         "theme-mode": {
@@ -2372,10 +2342,6 @@
         "ui-scale": {
           "description": "Scale the entire interface up or down",
           "label": "UI Scale"
-        },
-        "wallpaper-generation-scheme": {
-          "description": "Choose how wallpaper colors are converted into a palette",
-          "label": "Wallpaper Generation Scheme"
         }
       },
       "bar": {
@@ -3274,10 +3240,6 @@
           "description": "Where the session panel is positioned when opened by clicking on the bar widget",
           "label": "Along Bar"
         },
-        "open-near-click-wallpaper": {
-          "description": "Where the wallpaper picker is positioned when opened by clicking on the bar widget",
-          "label": "Along Bar"
-        },
         "panel-anchor-bar": {
           "description":
               "Bar panels attach to when opened; leave empty to follow the widget, shortcut, or dock that opened them",
@@ -3303,11 +3265,6 @@
           "description": "Choose whether the session panel attaches to the bar or floats at a chosen screen position",
           "label": "Placement"
         },
-        "placement-wallpaper": {
-          "description":
-              "Choose whether the wallpaper picker attaches to the bar or floats at a chosen screen position",
-          "label": "Placement"
-        },
         "position-clipboard": {
           "description": "Where the clipboard floats on screen; Follow Bar keeps it near the bar",
           "label": "Position"
@@ -3326,10 +3283,6 @@
         },
         "position-session": {
           "description": "Where the session panel floats on screen; Follow Bar keeps it near the bar",
-          "label": "Position"
-        },
-        "position-wallpaper": {
-          "description": "Where the wallpaper picker floats on screen; Follow Bar keeps it near the bar",
           "label": "Position"
         },
         "shadow": {
@@ -4002,15 +3955,9 @@
         }
       },
       "templates": {
-        "builtin-ids": {
-          "description": "Toggle bundled app templates to render on each theme change",
-          "empty": "No built-in templates are available.",
-          "label": "Built-In Templates"
-        },
-        "dynamic-output": "Output path is resolved when the template is applied",
-        "enable-builtins": {
-          "description": "Use the bundled catalog of theme templates for apps",
-          "label": "Enable Built-In Templates"
+        "apps": {
+          "description": "Turn on the apps that should use Rougarou's colors",
+          "label": "Apps"
         }
       },
       "wallpaper": {
@@ -4069,11 +4016,6 @@
         "monitor-directory-light": {
           "label": "Light Mode Directory",
           "placeholder": "~/Pictures/Wallpapers"
-        },
-        "panel": {
-          "button": "Open Panel",
-          "description": "Open the wallpaper picker panel",
-          "label": "Wallpaper Panel"
         },
         "per-monitor-directories": {
           "description": "Use separate wallpaper folders for each monitor",
@@ -5473,20 +5415,6 @@
         "themes": "Themes",
         "wallpapers": "Wallpapers"
       }
-    }
-  },
-  "theme": {
-    "scheme": {
-      "dysfunctional": "Dysfunctional",
-      "faithful": "Faithful",
-      "m3-content": "M3 Content",
-      "m3-fruit-salad": "M3 Fruit Salad",
-      "m3-monochrome": "M3 Monochrome",
-      "m3-rainbow": "M3 Rainbow",
-      "m3-tonal-spot": "M3 Tonal Spot",
-      "muted": "Muted",
-      "soft": "Soft",
-      "vibrant": "Vibrant"
     }
   },
   "time": {

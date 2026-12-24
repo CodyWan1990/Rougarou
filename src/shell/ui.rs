@@ -10,14 +10,14 @@ pub enum Action{
     Tray(String), TrayMenu(String,i32), TrayClick(String,i32),
     /// An extra action from an application's desktop file.
     AppAction(usize,String),
-    Shot(shot::Act), Theme(themes::Act), Wall(wallpapers::Act),
+    Shot(shot::Act),
     Commands(Vec<Value>), Clip(clipboard::Act),
     Tab(&'static str), Center(center::Act),
     Browse(&'static str,Option<usize>), LauncherToggle(&'static str), LauncherPin(usize),
     PickProvider(&'static str),
     Provider(&'static str), Invoke(u64, Option<usize>), Pin(String), Session(usize), Window(u64),
     Lock(lock::Act), Copy(String), Settings(preferences::Act),
-    Run(String, Option<[u32; 3]>), Read, Back, Page(isize),
+    Run(String), Read, Back, Page(isize),
     Toggle(Radio),Open(&'static str),Close,Choose(usize),Launch(usize),Command(Value),Message(&'static str),Dismiss(u64),
 }
 pub struct Hit{pub(super) x:i32,pub(super) y:i32,pub(super) w:i32,pub(super) h:i32,pub action:Action}
@@ -36,7 +36,7 @@ pub fn clock()->String{
     }
 }
 pub fn is_settings(panel: &str) -> bool {
-    matches!(panel, "settings" | "bar" | "themes" | "wallpapers" | "keyboard" | "media" | "power" | "notifications")
+    matches!(panel, "settings" | "bar" | "keyboard" | "media" | "power" | "notifications")
 }
 
 /// The open windows in a snapshot.
@@ -52,25 +52,6 @@ pub(super) fn window_name(w: &Value) -> String {
         .map(str::to_owned)
         .unwrap_or_else(|| format!("Window {}", w["id"]))
 }
-pub(super) fn browser_rows(panel: &str, query: &str, browser: &[appearance::Choice]) -> Vec<(String, Action)> {
-    let mut rows = Vec::new();
-    if query.is_empty() {
-        if panel == "themes" {
-            rows.push(("Switch light / dark appearance".into(), Action::Message("theme-toggle")));
-        } else if browser.is_empty() {
-            rows.push(("Restore bundled wallpaper".into(), Action::Message("wallpaper-default")));
-        } else {
-            rows.push(("Choose a random wallpaper".into(), Action::Message("wallpaper-random")));
-        }
-    }
-    for item in browser {
-        if item.label.to_lowercase().contains(&query) {
-            rows.push((item.label.clone(), Action::Run(item.command.clone(), item.swatches)));
-        }
-    }
-    rows
-}
-
 pub(super) fn rows(panel:&str,query:&str,apps:&[App],state:&Value,menu:Option<&menu::Menu>,status:&Status)->Vec<(String,Action)>{
     let query=query.to_lowercase();
     let mut rows: Vec<(String, Action)> = vec![];
@@ -112,7 +93,6 @@ pub(super) fn rows(panel:&str,query:&str,apps:&[App],state:&Value,menu:Option<&m
             ]);
             rows.retain(|(name, _)| name.to_lowercase().contains(&query));
         }
-        "themes" | "wallpapers" => return browser_rows(panel, &query, &status.browser),
         "notifications" => {
             let mode = if status.dnd { "On" } else { "Off" };
             rows.push((format!("Do Not Disturb    {mode}"), Action::Message("notification-dnd-toggle")));
@@ -178,8 +158,6 @@ impl Shell{
             Action::Commands(list) => for cmd in list { self.control.action(cmd); },
             Action::Lock(act) => self.lock_act(act),
             Action::Clip(act) => self.clip_act(act),
-            Action::Theme(act) => self.theme_act(act),
-            Action::Wall(act) => self.wall_act(act),
             Action::Tab(id) if center::tab(id).is_some() => self.switch_tab(id),
             Action::Tab(id) => self.open(id,"",output),
             Action::Center(act) => self.center_act(act),
@@ -227,7 +205,7 @@ impl Shell{
             Action::Settings(act) => self.preference_act(act),
             Action::Open(page) if self.panel.as_deref() == Some("launcher")
                 && self.status.launcher.target(&self.query).0=="/settings" => self.open_preferences(page),
-            Action::Open(page @ ("rougarou-shortcuts"|"rougarou-displays")) => self.open_preferences(page),
+            Action::Open(page @ ("rougarou-shortcuts"|"rougarou-displays"|"themes"|"wallpapers")) => self.open_preferences(page),
             Action::Open(page) if self.panel.as_deref().and_then(center::tab).is_some()
                 && center::tab(page).is_some() && self.panel.as_deref()!=Some(page) => self.switch_tab(page),
             Action::Open(name)=>if self.panel.as_deref()==Some(name){self.close()}else{self.open(name,"",output)},
@@ -253,7 +231,7 @@ impl Shell{
                 if self.launch(i) && track && let Some(app)=self.apps.get(i) { launcher::record("Applications",&app.path); }
             },
             Action::Command(cmd)=>{self.close();self.control.action(cmd)},
-            Action::Run(cmd, _) => {
+            Action::Run(cmd) => {
                 let result = self.message(&cmd);
                 if result.starts_with("error:") { self.notify("Appearance".into(), result); }
                 else if self.panel.as_deref()==Some("launcher") && let Some(path)=cmd.strip_prefix("wallpaper-set ") {
@@ -284,8 +262,6 @@ impl Shell{
         if center::tab(panel).is_some() { return self.center_key(key, text); }
         if panel == "clipboard" { return self.clip_key(key, text); }
         if panel == "session" { return self.session_key(key); }
-        if panel == "themes" { return self.themes_key(key, text); }
-        if panel == "wallpapers" { return self.walls_key(key, text); }
         if panel == "windows" { return self.switcher_key(key); }
         let choices=rows(panel,&self.query,&self.apps,&self.snapshot,self.menu.as_ref().map(|(menu,_)|menu),&self.status);
         match key{
@@ -311,7 +287,7 @@ impl Shell{
             xkb::Keysym::Return|xkb::Keysym::KP_Enter=>if let Some((_,action))=choices.get(self.selected){self.activate(action.clone(),None)},
             xkb::Keysym::BackSpace if self.query.is_empty() && is_settings(panel) => self.activate(Action::Back, None),
             xkb::Keysym::BackSpace=>{self.query.pop();self.selected=0},
-            _ if matches!(panel,"launcher"|"settings"|"dmenu"|"themes"|"wallpapers") && !text.chars().any(char::is_control) && self.query.len()<256=>{
+            _ if matches!(panel,"launcher"|"settings"|"dmenu") && !text.chars().any(char::is_control) && self.query.len()<256=>{
                 self.query.push_str(&text);self.selected=0;
                 // Searching always covers everything.
                 if panel=="launcher" { self.status.launcher.view="all".into(); self.status.launcher.category=None; }
@@ -378,7 +354,7 @@ pub(super) fn symbol(action: &Action) -> Option<char> {
     })
 }
 
-pub(super) fn current(action: &Action, label: &str, settings: &Settings, status: &Status) -> bool {
+pub(super) fn current(action: &Action, settings: &Settings, status: &Status) -> bool {
     match action {
         Action::Message("bar-layer-set overlay") => settings.bar_overlay,
         Action::Message("bar-layer-set top") => !settings.bar_overlay,
@@ -386,8 +362,7 @@ pub(super) fn current(action: &Action, label: &str, settings: &Settings, status:
         Action::Message("bar-auto-hide-set smart") => settings.bar_hide == settings::AutoHide::Smart,
         Action::Message("bar-auto-hide-set off") => settings.bar_hide == settings::AutoHide::Off,
         Action::Message("bar-reserve-toggle") => settings.bar_reserve,
-        Action::Run(cmd, _) if cmd.starts_with("color-scheme-set ") => settings.palette_name == label,
-        Action::Run(cmd, _) if cmd.starts_with("wallpaper-set ") => settings.wallpaper.as_deref()
+        Action::Run(cmd) if cmd.starts_with("wallpaper-set ") => settings.wallpaper.as_deref()
             .is_some_and(|p| p.to_str() == cmd.strip_prefix("wallpaper-set ")),
         Action::Message(cmd) if cmd.starts_with("power-set ") =>
             cmd.strip_prefix("power-set ") == Some(status.devices[devices::Panel::Power as usize].as_str()),
@@ -429,16 +404,7 @@ pub fn draw(c:&Canvas,settings:&Settings,state:&Value,apps:&[App],panel:Option<&
             }
             inset = 48;
         }
-        let mut right = 6;
-        if let Action::Run(_, Some(colors)) = &action {
-            for (i, color) in colors.iter().enumerate() {
-                let px = x + w - 70 + 20 * i as i32;
-                c.rect(px, y+h/2-9, 18, 18, 9, bg);
-                c.rect(px+2, y+h/2-7, 14, 14, 7, *color);
-            }
-            right = 78;
-        }
-        v.text(label, (style::FONT_BODY, if active { 700 } else { 500 }), (x + inset).into(), (y + h / 2).into(), (w - inset - right).into(), fg);
+        v.text(label, (style::FONT_BODY, if active { 700 } else { 500 }), (x + inset).into(), (y + h / 2).into(), (w - inset - 6).into(), fg);
         v.hits.push(Hit { x, y, w, h, action });
     };
 
@@ -446,7 +412,6 @@ pub fn draw(c:&Canvas,settings:&Settings,state:&Value,apps:&[App],panel:Option<&
     c.fill([0., 0., c.w.into(), c.h.into()], [settings.radius(12.); 4], bg);
     let per_page = page_size(panel);
     let title=match panel{
-        "themes"=>"Search themes and palettes", "wallpapers"=>"Search wallpapers",
         "bar"=>"Top bar","dmenu"=>menu.map_or("Choose",|m|m.prompt.as_str()),"settings"=>"Search desktop settings","launcher"=>"Search apps    /calc    /emo    /win    /wall    /settings","windows"=>"Windows",_=>""};
     let left = if is_settings(panel) {
         button(16, 12, 38, 34, "‹", false, Action::Back);
@@ -461,9 +426,6 @@ pub fn draw(c:&Canvas,settings:&Settings,state:&Value,apps:&[App],panel:Option<&
     }
     button(c.w-54,12,38,34,"×",false,Action::Close);
     let list=rows(panel,query,apps,state,menu,status);
-    if panel == "wallpapers" && status.browser.is_empty() && query.is_empty() {
-        c.text(26, 125, c.w - 52, "No images in the wallpaper folder", muted);
-    }
     if list.is_empty(){c.text(24,84,c.w-48,"No results",muted)}
     let pages = list.len().div_ceil(per_page);
     if pages > 1 {
@@ -473,7 +435,7 @@ pub fn draw(c:&Canvas,settings:&Settings,state:&Value,apps:&[App],panel:Option<&
         button(c.w - 49, c.h - 32, 33, 26, "›", false, Action::Page(1));
     }
     for (i, (label, action)) in list.into_iter().enumerate().skip(selected/per_page*per_page).take(per_page) {
-        let current = current(&action, &label, settings, status);
+        let current = current(&action, settings, status);
         let label = if current { format!("✓   {label}") } else { label };
         let stride = ((c.h - 92) / 7).clamp(24, 45);
         button(16, 60 + (i % per_page) as i32 * stride, c.w - 32, stride - 5, &label, i == selected, action);

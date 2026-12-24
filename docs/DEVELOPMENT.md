@@ -1,8 +1,8 @@
 # Developing Rougarou
 
-[Back to the README](../README.md) · [Using Rougarou](USING.md) · [Configuration](CONFIGURATION.md) · [Port status](PORT.md)
+[Back to the README](../README.md) · [Using Rougarou](USING.md) · [Configuration](CONFIGURATION.md) · [What works](STATUS.md)
 
-Rougarou is a staged port of paw2 and paw2-shell to Rust. One executable runs the compositor, the desktop shell and the command-line client.
+Rougarou grew out of paw2 and paw2-shell, its parent project, and is now developed on its own. One executable runs the compositor, the desktop shell and the command-line client.
 
 - [Building](#building)
 - [Trying it in a window](#trying-it-in-a-window)
@@ -65,7 +65,7 @@ The display-only `volume-osd 50%` example leaves the actual volume unchanged. So
 ## How it runs
 
 - `rougarou --session` starts a direct session. `rougarou compositor` excludes the built-in shell. Both accept `--nested [COMMAND ...]`. The desktop supervises its foreground shell child and retries three times after rapid failures. See `src/main.rs`.
-- See [port status](PORT.md) for the legacy command and test inventory. Keep the original shell for features marked pending.
+- [What works](STATUS.md) lists what is there and what isn't yet.
 
 ## Packages
 
@@ -76,7 +76,7 @@ The two recipes use the same local source archive. From the root of the reposito
 ```sh
 tar --transform='s,^,rougarou-0.1.0/,' -czf packaging/arch/rougarou-0.1.0.tar.gz \
   Cargo.toml Cargo.lock src tests assets LICENSE LICENSES THIRD_PARTY_LICENSES.html \
-  README.md EXAMPLE.toml docs tools/port-audit.py tools/names.py packaging
+  README.md EXAMPLE.toml docs packaging
 ```
 
 For Arch run `(cd packaging/arch && makepkg -s)`. For Fedora run `rpmbuild -bb --define "_sourcedir $PWD/packaging/arch" packaging/fedora/rougarou.spec` with the listed build requirements installed. Both require Cargo dependency access or a populated cache.

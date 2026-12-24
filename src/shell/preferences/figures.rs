@@ -1,5 +1,5 @@
 //! Groups that say more as a drawing than as cards.
-use super::super::{bar, draw::Rect, light, style::{self, *}, themes, view::View};
+use super::super::{bar, draw::Rect, light, style::{self, *}, view::View};
 use super::{Act, Page, cards::IDLE, catalog::{self, Control, Row, Time}, controls::{SMALL, TALL, act, set}, store::{self, number, text}};
 
 const GAP: f64 = 8.;
@@ -13,7 +13,6 @@ impl Page {
     pub fn figure_of(&self, v: &mut View, rows: &[&Row], at @ [x, y, w]: [f64; 3]) -> f64 {
         if matches!(rows[0].control, Control::App(_)) { return self.app_cards(v, rows, x, y, w); }
         match (rows[0].section.as_str(), rows[0].group.as_str()) {
-            ("appearance", "theme") => self.palettes_of(v, rows, at),
             ("appearance", "borders") => self.tiles(v, rows, at, 104., &|v, row, area, on| self.border_sample(v, name(row), area, on)),
             ("osd", "kinds") => self.tiles(v, rows, at, 96., &|v, row, [x, y, w, h], on| {
                 let ink = v.settings.role(if on { "primary" } else { "on_surface_variant" });
@@ -76,37 +75,6 @@ impl Page {
             "popup_borders" => for i in 0..4 { bar(at[0] + 10., at[1] + 9. + f64::from(i) * (high - 14.) / 4., wide * [0.6, 0.45, 0.7, 0.5][i as usize], role(if i == 1 { "primary" } else { "on_surface_variant" })); },
             _ => { v.c.fill([at[0] + 10., at[1] + 10., 18., 18.], [r; 4], role("primary")); bar(at[0] + 36., at[1] + 13., wide * 0.4, role("on_surface")); bar(at[0] + 36., at[1] + 22., wide * 0.3, role("on_surface_variant")); }
         }
-    }
-
-    /// The palettes as small windows in their own colours.
-    fn palettes_of(&self, v: &mut View, rows: &[&Row], [x, y, w]: [f64; 3]) -> f64 {
-        const HIGH: f64 = 92.;
-        let Some(row) = rows.iter().find(|r| name(r) == "builtin") else { return self.board(v, rows, [x, y, w]) };
-        let all = self.palettes.get_or_init(|| catalog::source("palettes", v.settings, &[]).into_iter().filter_map(|(id, ..)| { let colors = themes::swatches(v.settings, &id)?; Some((id, colors)) }).collect());
-        let mut top = self.rest(v, rows, |r| name(r) == "builtin", [x, y, w]) + SPACE_LG;
-        self.title(v, row, [x, top, w], 1);
-        top += v.height(FONT_CAPTION) + SPACE_SM;
-        let now = self.store.get(&row.path).map(|t| text(&t)).unwrap_or_default();
-        let across = (((w + GAP) / (150. + GAP)) as usize).clamp(2, 6);
-        let each = (w - (across - 1) as f64 * GAP) / across as f64;
-        for (i, (id, [back, colors @ ..])) in all.iter().enumerate() {
-            let rect @ [left, y, ..] = [x + (i % across) as f64 * (each + GAP), top + (i / across) as f64 * (HIGH + GAP), each, HIGH];
-            let (on, hot) = (*id == now, v.over(rect));
-            v.slab(rect, on, hot);
-            let window = [left + 8., y + 8., each - 16., HIGH - 40.];
-            let r = v.settings.radius(6.);
-            v.c.fill(window, [r; 4], *back);
-            for (n, color) in colors.iter().enumerate() {
-                v.c.fill([window[0] + 10., window[1] + 9. + n as f64 * 9., (window[2] - 60.) * [0.9, 0.6, 0.75, 0.4][n], 4.], [2.; 4], *color);
-                v.c.fill([window[0] + window[2] - 40. + (n % 2) as f64 * 16., window[1] + 10. + (n / 2) as f64 * 16., 13., 13.], [r.min(6.5); 4], *color);
-            }
-            v.text(id, (FONT_CAPTION, if on { 700 } else { 400 }), left + 10., y + HIGH - 17., each - if on { 40. } else { 20. }, v.settings.role("on_surface"));
-            if on { v.c.glyph(style::glyph("check"), FONT_BODY, left + each - 18., y + HIGH - 17., v.settings.role("primary")); }
-            v.hits.push(bar::hit(rect, act(set(&row.path, id.as_str()))));
-        }
-        let end = top + all.len().div_ceil(across) as f64 * (HIGH + GAP) - GAP;
-        self.tip([x, top, w, end - top], row);
-        end
     }
 
     /// The wallpaper across a wide strip. Its outline shows where it ends when it has the theme's colour.

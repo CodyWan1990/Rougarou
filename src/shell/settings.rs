@@ -6,6 +6,7 @@ pub struct Settings {
     pub center: super::center::Config,
     pub themes: super::appearance::Themes,
     pub palette_name: String,
+    pub theme: super::look::Theme,
     pub wall_dirs: [Option<PathBuf>; 3],
     pub bars: super::look::PerOutput<super::look::Bar>,
     pub docks: super::look::PerOutput<super::look::Dock>,
@@ -229,8 +230,13 @@ impl Settings {
             Some(Some("dark" | "auto")) | None => false,
             _ => return Err(io::Error::other("invalid theme.mode")),
         };
-        let name = get("theme.builtin").and_then(Value::as_str).unwrap_or_default();
-        let palette = palette(name).ok();
+        let theme: super::look::Theme = get("theme").map_or_else(|| Ok(Default::default()), |v| v.clone().try_into().map_err(io::Error::other))?;
+        // Colours taken from a picture come later, and a palette of the user's own can be gone.
+        let own = Some(theme.colors()).filter(|c| c.source == "custom").and_then(|c| Some((c.palette(None)?, c.name)));
+        let (palette, palette_name) = match own {
+            Some((palette, name)) => (Some(palette), name),
+            None => palette_from("builtin", &theme.builtin).map_or((None, "default".into()), |p| (Some(p), theme.builtin.clone())),
+        };
         let osd_delay_ms = match get("osd.hide_delay_ms") {
             Some(value) => value.as_integer().filter(|n| (250..=10000).contains(n))
                 .ok_or_else(|| io::Error::other("osd.hide_delay_ms must be 250 to 10000"))? as u64,
@@ -297,7 +303,7 @@ impl Settings {
             night: [flag("nightlight.enabled", false)?, flag("nightlight.force", false)?],
             kelvin: [number("nightlight.temperature_day", 6500, 1000, 10000)? as u16,
                 number("nightlight.temperature_night", 4000, 1000, 10000)? as u16],
-            palette_name: if palette.is_some() { name.into() } else { "default".into() },
+            palette_name, theme,
             wall_dirs: ["wallpaper.directory", "wallpaper.directory_light", "wallpaper.directory_dark"]
                 .map(path),
             bar_overlay: get(&format!("{bar}.layer")).and_then(Value::as_str) == Some("overlay"),
@@ -354,8 +360,7 @@ fn overrides_preserve_siblings() {
 }
 
 pub fn list_templates() -> super::Result<()> {
-    let file = fs::read_to_string(asset("templates/builtin.toml"))?;
-    let doc: Value = toml::from_str(&file)?;
+    let doc: Value = toml::from_str(super::templates::CATALOG)?;
     let catalog = doc.get("catalog").and_then(Value::as_table).ok_or("missing catalog")?;
     for (id, template) in catalog {
         let category = template.get("category").and_then(Value::as_str).unwrap_or("-");
@@ -365,12 +370,35 @@ pub fn list_templates() -> super::Result<()> {
     Ok(())
 }
 
-pub fn palette(name: &str) -> io::Result<serde_json::Value> {
-    if name.contains('/') || name.is_empty() {
-        return Err(io::Error::other("invalid palette name"));
-    }
-    let data = fs::read(asset(&format!("palettes/{name}.json")))?;
-    Ok(serde_json::from_slice(&data)?)
+/// Where the user's own palettes are.
+pub fn own_palettes() -> io::Result<PathBuf> { Ok(root("CONFIG", ".config")?.join("palettes")) }
+
+/// A bundled palette, or with the source `custom` one of the user's own.
+pub fn palette_from(source: &str, name: &str) -> io::Result<serde_json::Value> {
+    if name.contains('/') || name.is_empty() { return Err(io::Error::other("invalid palette name")); }
+    let file = if source == "custom" { own_palettes()?.join(format!("{name}.json")) } else { asset(&format!("palettes/{name}.json")) };
+    let palette: serde_json::Value = serde_json::from_slice(&fs::read(file)?)?;
+    if palette["dark"].is_object() && palette["light"].is_object() { Ok(palette) } else { Err(io::Error::other("not a palette")) }
+}
+
+/// The names of the bundled palettes or the user's own, in order.
+pub fn palettes(own: bool) -> Vec<String> {
+    let dir = if own { own_palettes().ok() } else { asset("palettes/One.json").parent().map(Path::to_owned) };
+    let mut all: Vec<String> = dir.and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|s| s == "json")).filter_map(|p| Some(p.file_stem()?.to_str()?.into())).collect();
+    all.sort_by_key(|name| name.to_lowercase());
+    all
+}
+
+/// A copy of the bar's settings as they are, and of the widgets on it that were set up, for a saved look.
+pub fn bar_copy(bar_id: &str) -> super::Result<serde_json::Value> {
+    let user = read_values(None)?;
+    let mut all = defaults(&user);
+    merge(&mut all, user.clone());
+    let bar = crate::config::editor::get(&all, bar_id).ok_or("The bar has no settings.")?;
+    let lanes = ["start", "center", "end"].into_iter().filter_map(|lane| bar.get(lane)?.as_array()).flatten().filter_map(Value::as_str);
+    let widgets: toml::Table = lanes.filter_map(|id| Some((id.to_owned(), user.get("widget")?.get(id)?.clone()))).collect();
+    Ok(serde_json::json!({"settings": bar, "widgets": widgets}))
 }
 
 #[test]
@@ -443,44 +471,4 @@ fn settings_writes_keep_unrelated_values_and_reject_invalid_changes() {
     save("dock.enabled", None).unwrap();
     save("dock.pinned", None).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap().trim(), "[custom]\nscript = \"test\"");
-}
-
-impl Settings {
-    /// Whether the command that led to `next` chose a picture for all monitors, also those with one of their own.
-    pub fn for_every_monitor(&self, next: &Self, cmd: &str) -> bool {
-        cmd.starts_with("wallpaper-") || next.wallpaper != self.wallpaper || cmd.starts_with("theme-") && next.themes.current().is_some_and(|p| !p.wallpapers.is_empty())
-    }
-
-    pub fn persist_action(&self, cmd: &str) -> super::Result<bool> {
-        let bar = |key: &str| format!("{}.{key}", self.bar_id);
-        match cmd {
-            "bar-toggle" => save(&[(&bar("enabled"), (!self.bar).into())])?,
-            "dock-toggle" => save(&[("dock.enabled", (!self.dock).into())])?,
-            "bar-reserve-toggle" => save(&[(&bar("reserve_space"), (!self.bar_reserve).into())])?,
-            "theme-toggle" => save(&[("theme.mode", if self.light { "dark" } else { "light" }.into())])?,
-            _ if cmd.starts_with("bar-layer-set ") => save(&[(&bar("layer"), cmd[14..].into())])?,
-            _ if cmd.starts_with("bar-auto-hide-set ") => save(&[
-                (&bar("auto_hide"), cmd.ends_with(" on").into()),
-                (&bar("smart_auto_hide"), cmd.ends_with(" smart").into()),
-            ])?,
-            _ if cmd.starts_with("wallpaper-") || cmd.starts_with("theme-apply ") || cmd.starts_with("theme-wallpaper-") || cmd.starts_with("color-scheme-set ") => {
-                let mut next = self.clone();
-                next.appearance(cmd)?;
-                let mut changes = vec![];
-                if cmd.starts_with("theme-apply ") || cmd.starts_with("color-scheme-set ") {
-                    changes.push(("theme.source", "builtin".into()));
-                    changes.push(("theme.builtin", next.palette_name.clone().into()));
-                }
-                let every = self.for_every_monitor(&next, cmd);
-                if every {
-                    changes.push(("wallpaper.default.path", next.wallpaper.clone().unwrap_or_default().to_string_lossy().into_owned().into()));
-                }
-                save(&changes)?;
-                if every { edit(&[(vec!["wallpaper".into(), "outputs".into()], None)])?; }
-                if cmd.starts_with("theme-") { next.themes.save()?; }
-            }
-            _ => return Ok(false),
-        }
-        Ok(true)
-    }
 }

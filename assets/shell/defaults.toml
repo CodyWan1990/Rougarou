@@ -422,15 +422,12 @@ open_near_click_clipboard = false
 open_near_click_control_center = true
 open_near_click_launcher = false
 open_near_click_session = false
-open_near_click_wallpaper = false
 polkit_placement = "floating"
 polkit_position = "center"
 session_placement = "attached"
 session_position = "auto"
 shadow = true
 transparency_mode = "solid"
-wallpaper_placement = "attached"
-wallpaper_position = "auto"
 wallpaper_show_names = true
 
 [shell.privacy]
@@ -564,17 +561,15 @@ swap_pct_activity_threshold = 20.0
 swap_pct_critical_threshold = 80.0
 
 [theme]
+apps = []
 builtin = "Tokyo-Night"
 custom_palette = ""
 mode = "dark"
 pure_black_dark = false
 source = "builtin"
-sync_color_scheme = true
-wallpaper_scheme = "m3-content"
-
-[theme.templates]
-builtin_ids = []
-enable_builtin_templates = true
+sync_color_scheme = false
+wallpaper_monitor = ""
+wallpaper_scheme = "balanced"
 
 [wallpaper]
 directory = ""
