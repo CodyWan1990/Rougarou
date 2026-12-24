@@ -454,8 +454,7 @@ pub const IDLE: &str = "accessibility.high_contrast bar.concave_edge_corners bar
     dock.launcher_custom_image_colorize lockscreen.blurred_desktop lockscreen.edge_smoothness lockscreen.fingerprint lockscreen.grace_period_seconds lockscreen.transition lockscreen.transition_duration
     lockscreen_widgets.enabled osd.kinds.privacy shell.app_icon_color shell.app_icon_colorize shell.external_ip_enabled shell.input_borders shell.keyboard_layout shell.lang
     shell.mpris shell.panel.border_color shell.panel.polkit_placement shell.panel.polkit_position shell.panel_anchor_bar
-    shell.password_style shell.polkit_agent shell.privacy shell.readline_shortcuts shell.screenshot.annotate shell.screenshot.close_on_copy shell.screenshot.close_on_save shell.screenshot.freeze_screen
-    shell.screenshot.pipe_command shell.screenshot.pipe_to_command shell.screenshot.region_modifier shell.screenshot.remember_last_region shell.screenshot.show_cursor shell.screenshot.skip_annotate_on_copy_save
+    shell.password_style shell.polkit_agent shell.privacy shell.readline_shortcuts
     system.monitor.*_threshold system.monitor.*_seconds theme.custom_palette theme.pure_black_dark theme.source theme.sync_color_scheme theme.templates theme.wallpaper_scheme weather.effects";
 
 pub fn idle(path: &Path) -> bool {

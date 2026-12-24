@@ -938,7 +938,8 @@ impl Shell{
                 self.capture.preview = Some(capture::Preview::live());
             }
             ["screenshot-annotate"] | ["screenshot-fullscreen"] | ["screenshot-fullscreen","monitor"] | ["screenshot-region"] => {
-                if let Err(err) = self.screenshot(words[0],vec![]) { return format!("error: {err}"); }
+                let begun = if words[0] == "screenshot-region" { self.screenshot_region() } else { self.screenshot(words[0],vec![]) };
+                if let Err(err) = begun { return format!("error: {err}"); }
             }
             ["brightness-list-backlight-devices"] => return devices::backlights(),
             ["status"]=>return json!({"running":true,"settings":self.preferences.is_some(),"panel":self.panel,"dock":self.settings.dock,"bar":self.settings.bar}).to_string(),

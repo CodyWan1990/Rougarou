@@ -305,15 +305,19 @@ impl PointerHandler for Shell {
                 self.preference_pointer(conn, pointer, event);
                 continue;
             }
+            let held = self.capture.preview.is_some() && self.settings.shell.screenshot.modifier().is_some_and(|m| self.held(&[m]));
             let Some(s) = self.surfaces.iter_mut().find(|s| s.layer.wl_surface() == &event.surface) else {
                 continue;
             };
             let (x, y) = event.position;
             if s.kind == Kind::Panel && let Some(preview) = &mut self.capture.preview {
-                preview.pointer((x as i32,y as i32),&event.kind);
+                if preview.modifier.is_some() { preview.modifier = Some(held); }
+                let was = preview.dragging();
+                preview.pointer((x as i32,y as i32),(s.size.0 as i32,s.size.1 as i32),&event.kind);
                 s.dirty=true;
-                let picked = matches!(event.kind, PointerEventKind::Release { button:0x110,.. }) && preview.picks();
-                if picked && !self.settings.shell.screenshot.confirm_region { self.capture_done(); }
+                if let Some(p) = &self.pointer { let _ = p.set_cursor(conn, preview.cursor((x as i32,y as i32))); }
+                let picked = was && !preview.dragging() && preview.picks();
+                if picked && !self.settings.shell.screenshot.confirm_region { self.region_done(None); }
                 continue;
             }
             if s.kind == Kind::Toast {

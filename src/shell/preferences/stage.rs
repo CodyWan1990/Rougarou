@@ -536,15 +536,15 @@ impl Page {
     fn show_shot(&self, v: &mut View, [x, y, w, h]: Rect) -> String {
         let settings = v.settings;
         let on = |key: &str| self.store.on(&format!("shell.screenshot.{key}"));
-        let steps = [("crop", "Choose an area", "Drag over the screen", ""), ("check", "Confirm it", "Adjust before taking it", "confirm_region"), ("message-circle", "Ask what to do", "Copy, save or both", "ask_action"),
+        let steps = [("crop", "Choose an area", "Drag over the screen", ""), ("check", "Confirm it", "Adjust before taking it", "confirm_region"), ("brush", "Draw on it", "In the editor", "annotate"), ("message-circle", "Ask what to do", "Copy, save or both", "ask_action"),
             ("copy", "Copy", "Ready to paste", "copy_to_clipboard"), ("device-floppy", "Save", "As a file in your folder", "save_to_file")];
         let gap = 34.;
-        let each = (w - gap * 4.) / 5.;
+        let each = (w - gap * 5.) / 6.;
         let asks = on("ask_action");
         for (i, (glyph, title, note, key)) in steps.into_iter().enumerate() {
             let card = [x + i as f64 * (each + gap), y + 6., each, h - 12.];
             // While it asks, copying and saving are up to the answer.
-            let (lit, moot) = (key.is_empty() || on(key), i > 2 && asks);
+            let (lit, moot) = (key.is_empty() || on(key), i > 3 && asks);
             let hot = !key.is_empty() && v.over(card);
             let accent = settings.role("primary");
             let ink = if moot { settings.role("tertiary") } else { accent };
@@ -562,7 +562,7 @@ impl Page {
                 let line = v.c.block(v.font(size, weight), words, each - 12., 2);
                 v.c.write(&line, centre - line.w / 2., y + down - line.h / 2., if down > 150. && shows { ink } else { settings.role(role) });
             }
-            if i > 0 { v.c.glyph(style::glyph(if i == 4 { "plus" } else { "arrow-right" }), 18., card[0] - gap / 2., y + h / 2., settings.role("on_surface_variant")); }
+            if i > 0 { v.c.glyph(style::glyph(if i == 5 { "plus" } else { "arrow-right" }), 18., card[0] - gap / 2., y + h / 2., settings.role("on_surface_variant")); }
             if !key.is_empty() { v.hits.push(bar::hit(card, act(set(&store::path(&format!("shell.screenshot.{key}")), !lit)))); }
         }
         if asks { "What happens when you take a screenshot. Click a step to switch it. Copy and Save only count when it doesn't ask.".into() } else { "What happens when you take a screenshot. Click a step to switch it on or off.".into() }

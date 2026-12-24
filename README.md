@@ -63,7 +63,7 @@ The display-only `volume-osd 50%` example leaves the actual volume unchanged. So
 
 ## Screenshots and annotation
 
-Inside the preview, run `rougarou msg screenshot-region` and drag to select a rectangle. Use `screenshot-fullscreen` for the focused output or `screenshot-annotate` to start with the pen. **A** switches between freehand drawing and cropping, **Z** undoes a stroke, **C** copies, **Enter** saves a PNG in `~/Pictures/Screenshots`, **B** does both and **Esc** cancels. A saved file goes to your real home directory even with a temporary settings profile.
+Inside the preview, run `rougarou msg screenshot-region` and drag to select a rectangle. Use `screenshot-fullscreen` for the focused output or `screenshot-annotate` to start with the pen. **A** switches between freehand drawing and cropping, **Z** undoes a stroke, **C** copies, **S** saves a PNG in `~/Pictures/Screenshots`, **B** does both, **Enter** goes on with what Settings › Screenshots says and **Esc** cancels. Drag inside a region to move it and its edges to resize it. A command set to receive the picture gets the PNG on its input, and the path in `ROUGAROU_SCREENSHOT_PATH` if it was saved. A saved file goes to your real home directory even with a temporary settings profile.
 
 Use `rougarou msg annotate` for a transparent drawing overlay. Press **F** to freeze the underlying output for export. The nested compositor exposes whole-output capture to clients within that session. As with the direct compositor, only run trusted applications in it.
 
@@ -85,7 +85,7 @@ Pages open by name: `appearance` (also `themes`), `wallpaper` (also `wallpapers`
 
 **Hooks** (Settings › System) run your commands when something happens, each for at most 10 seconds. What happened is in variables: `ROUGAROU_WALLPAPER_PATH` and `ROUGAROU_WALLPAPER_CONNECTOR`, `ROUGAROU_THEME_MODE`, `ROUGAROU_POWER_PROFILE` (both also with `_PREVIOUS`), `ROUGAROU_BATTERY_STATE` and `ROUGAROU_BATTERY_PERCENT`.
 
-**Many settings are saved but have no effect yet.** Settings marks them "Not working yet". The largest groups are online calendars and reminders, app templates, launcher prefixes, system monitor thresholds and poll intervals, desktop widgets, and palettes taken from the wallpaper or a custom source. The **In-Panel Navigation** keys in Keyboard & Shortcuts have no effect yet either, but carry no mark. **Interface scale** applies to the Settings window only.
+**Many settings are saved but have no effect yet.** Settings marks them "Not working yet". The largest groups are online calendars and reminders, app templates, system monitor thresholds and poll intervals, desktop widgets, and palettes taken from the wallpaper or a custom source. The **In-Panel Navigation** keys in Keyboard & Shortcuts have no effect yet either, but carry no mark. **Interface scale** applies to the Settings window only.
 
 Shell changes go to `$XDG_STATE_HOME/rougarou/settings.toml` (normally under `~/.local/state`). Compositor edits write the affected configuration groups to `$XDG_CONFIG_HOME/rougarou/config.d/shell.toml`. These generated files can override earlier settings in the same groups. They preserve unrelated values but rewrite formatting and comments. Keep a backup before using your daily profile.
 

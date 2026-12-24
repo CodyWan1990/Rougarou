@@ -4205,6 +4205,21 @@ impl Rougarou {
             return None;
         }
         let monitor = self.monitor_at(position)?;
+        let geometry = monitor.space.output_geometry(&monitor.output)?;
+        let local = position - geometry.loc.to_f64();
+        // Nothing reaches through an overlay, such as the one that selects a screenshot region.
+        let layers = layer_map_for_output(&monitor.output);
+        if layers
+            .layer_under(smithay::wayland::shell::wlr_layer::Layer::Overlay, local)
+            .and_then(|layer| {
+                let location = layers.layer_geometry(layer)?.loc;
+                layer.surface_under(local - location.to_f64(), WindowSurfaceType::ALL)
+            })
+            .is_some()
+        {
+            return None;
+        }
+        drop(layers);
         if let Some(window) = self.bar_window_at(position) {
             return Some(window);
         }
@@ -4214,19 +4229,6 @@ impl Rougarou {
             return Some(window.clone());
         }
         if let Some(window) = monitor.active().fullscreen.as_ref() {
-            let geometry = monitor.space.output_geometry(&monitor.output)?;
-            let local = position - geometry.loc.to_f64();
-            let layers = layer_map_for_output(&monitor.output);
-            if layers
-                .layer_under(smithay::wayland::shell::wlr_layer::Layer::Overlay, local)
-                .and_then(|layer| {
-                    let location = layers.layer_geometry(layer)?.loc;
-                    layer.surface_under(local - location.to_f64(), WindowSurfaceType::ALL)
-                })
-                .is_some()
-            {
-                return None;
-            }
             return aspect_fit(window.geometry(), geometry.size)
                 .filter(|placement| placement.target.contains(local))
                 .map(|_| window.clone());
