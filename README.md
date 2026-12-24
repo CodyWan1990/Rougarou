@@ -33,7 +33,7 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 
 [![Keyboard & Shortcuts page with the bound keys lit up](docs/images/keybinds.webp)](docs/images/keybinds.webp)
 
-**Keyboard & Shortcuts.** Blue keys move windows, purple ones switch workspaces, green ones start apps.
+**Keyboard & Shortcuts.** Blue keys move windows, purple ones switch workspaces, green ones open apps and panels.
 
 <table>
 <tr>
@@ -86,11 +86,16 @@ On Arch, or just want to try it in a window first? See [Development](docs/DEVELO
 
 ## First night out
 
-These keys work from the start. **Super** is the Windows key.
+These keys work from the start on a new install. **Super** is the Windows key.
 
 | Press | To |
 | --- | --- |
 | **Super + Enter** | Open a terminal (kitty) |
+| **Super + D** | Open the launcher |
+| **Super + I** | Open Settings |
+| **Print** | Take a screenshot: pick a window or drag an area |
+| **Shift + Print** | Take a screenshot of the window in front |
+| **Super + Print** | Take a screenshot of the whole monitor |
 | **Super + arrows** or **H J K L** | Move the focus to another window |
 | **Super + Shift + arrows** or **H J K L** | Move the window itself |
 | **Super + 1 … 9** | Go to a workspace |
@@ -98,13 +103,13 @@ These keys work from the start. **Super** is the Windows key.
 | **Super + Q** | Close the window |
 | **Super + Shift + Escape** | Leave the desktop |
 
-The launcher is the magnifier in the bar. It has no key yet, and neither do screenshots or the lock screen. Open **Settings → Keyboard & Shortcuts** and give them the ones you like.
+Change any of them in **Settings → Keyboard & Shortcuts**. The lock screen has no key yet, so that is a good first one to add. If you moved over from paw2 or already had a config, your own keys are kept and these are not added.
 
 ## Before you howl
 
 Rougarou is an early preview. **Keep another desktop installed.**
 
-- Some settings are saved but do nothing yet. The Settings window marks most of them "Not working yet".
+- Some settings are saved but do nothing yet. The Settings window marks most of them "Not active yet".
 - Fingerprint login, calendar accounts and desktop widgets are not there yet.
 - [Port status](docs/PORT.md) has the long list of what works and what doesn't.
 

@@ -16,6 +16,8 @@
 # focus and swap windows with Super+h/j/k/l, nine workspaces on Super+1..9 and
 # Super+Shift+1..9, close on Super+q, quit on Super+Shift+Escape, and a
 # terminal on Super+Return. Those stay bound unless you rebind them.
+# A first run also binds the launcher, Settings and screenshots; see
+# [bindings.commands]. Those are ordinary lines you can change or delete.
 #
 # Most settings apply within about half a second of saving. Backend,
 # monitor position, VRR, startup focus, autostart, clipboard clients, Qt
@@ -349,6 +351,13 @@ quit = ["Super+Shift+Escape"]
 # collide with the actions above.
 [bindings.commands]
 "Super+Return" = ["kitty", "--single-instance"]
+# A first run also writes these:
+# "Super+d" = ["rougarou", "msg", "panel-toggle", "launcher"]
+# "Super+i" = ["rougarou", "msg", "settings-toggle"]
+# "Print" = ["rougarou", "msg", "screenshot-region"]
+# "Shift+Print" = ["rougarou", "msg", "screenshot-window"]
+# "Super+Print" = ["rougarou", "msg", "screenshot-fullscreen"]
+# Any other program works the same way:
 # "Super+d" = ["fuzzel"]
 # "Super+b" = ["firefox", "--new-window"]
 

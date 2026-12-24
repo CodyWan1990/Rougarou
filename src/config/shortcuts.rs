@@ -164,8 +164,9 @@ fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
             if ours { keys.push(chord.clone()); }
             !ours
         });
+        let defaults: Vec<_> = FIRST_RUN_KEYS.iter().filter(|(_, m)| m == message).map(|(key, _)| key.to_string()).collect();
         rows.push(Entry { id: name.to_string(), group: format!("shell-keys-{group}"), message: Some(message),
-            own: !keys.is_empty(), keys, defaults: vec![], kind: Kind::Shell(argv) });
+            own: keys != defaults, keys, defaults, kind: Kind::Shell(argv) });
     }
     Ok(Editor { path, rows, commands, scratchpads: raw.scratchpads.into_iter().collect(), bindings })
 }

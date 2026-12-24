@@ -29,8 +29,8 @@ const OVERLAY_DIR: &str = "config.d";
 pub(crate) const NUMBERED_SCRATCHPAD_COUNT: usize = 9;
 pub(crate) const NUMBERED_SCRATCHPAD_PREFIX: &str = "__rougarou_numbered_";
 
-/// What Rougarou runs with no configuration: the base layer of every merge, the
-/// config a first run writes, and what it falls back to when the user's config
+/// What Rougarou runs with no configuration: the base layer of every merge, most
+/// of the config a first run writes (see `first_run_config`), and what it falls back to when the user's config
 /// cannot be parsed. Deliberately no more than enough to not be stuck - move
 /// between windows and workspaces, open a terminal, close a window, log out.
 ///
@@ -92,6 +92,25 @@ direct_scanout = true
 # reading the effective config over IPC can tell this Rougarou understands it.
 [colors]
 "#;
+
+/// Keys for the shell that only a first run writes. Not in `FALLBACK_CONFIG`: every existing
+/// config merges over that, and one that uses such a key for something else would be rejected.
+const FIRST_RUN_KEYS: &[(&str, &str)] = &[
+    ("Super+d", "panel-toggle launcher"),
+    ("Super+i", "settings-toggle"),
+    ("Print", "screenshot-region"),
+    ("Shift+Print", "screenshot-window"),
+    ("Super+Print", "screenshot-fullscreen"),
+];
+
+/// The `config.toml` a first run writes: the fallback and `FIRST_RUN_KEYS`.
+fn first_run_config() -> String {
+    let table = "[bindings.commands]\n";
+    let keys: String = FIRST_RUN_KEYS.iter()
+        .map(|(key, message)| format!("\"{key}\" = [\"rougarou\", \"msg\", \"{}\"]\n", message.replace(' ', "\", \"")))
+        .collect();
+    FALLBACK_CONFIG.replacen(table, &format!("{table}{keys}"), 1)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -1558,7 +1577,7 @@ fn create_default(path: &Path) -> io::Result<()> {
     }
 
     match OpenOptions::new().write(true).create_new(true).open(path) {
-        Ok(mut file) => file.write_all(FALLBACK_CONFIG.as_bytes()),
+        Ok(mut file) => file.write_all(first_run_config().as_bytes()),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
         Err(error) => Err(error),
     }
@@ -3419,7 +3438,18 @@ swap_right = ["Super+Shift+l"]
         let path = root.join("rougarou/config.toml");
 
         create_default(&path).unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), FALLBACK_CONFIG);
+        assert_eq!(fs::read_to_string(&path).unwrap(), first_run_config());
+        // Every first-run key is the default of a shortcut Settings knows, and only a first run has them.
+        let bound = |path: &Path| {
+            let rows = shortcuts::Editor::read(path.into()).unwrap().rows;
+            rows.into_iter().filter(|r| r.message.is_some() && !r.keys.is_empty()).map(|r| {
+                assert_eq!(r.keys, r.defaults);
+                (r.keys[0].clone(), r.message.unwrap())
+            }).collect::<BTreeMap<_, _>>()
+        };
+        assert_eq!(bound(&path), FIRST_RUN_KEYS.iter().map(|(key, message)| (key.to_string(), *message)).collect());
+        fs::write(&path, "[bindings]\ntoggle_overview = [\"Super+d\", \"Print\"]\n").unwrap();
+        assert!(bound(&path).is_empty());
 
         fs::write(&path, "custom = true").unwrap();
         create_default(&path).unwrap();
