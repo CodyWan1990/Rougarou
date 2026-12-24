@@ -22,7 +22,7 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 > [!NOTE]
 > **Most of the code was written by AI**: OpenAI's Codex, Anthropic's Claude and Google's Antigravity. A human, CodyWan, decided what to build, directed the work and tested it. Keep that in mind before you trust it with something important.
 
-**[Install on Fedora](#install-on-fedora)** · **[Take a look](#take-a-look)** · **[First keys](#first-night-out)** · **[Docs](#docs)**
+**[Install on Fedora](#install-on-fedora)** · **[Take a look](#take-a-look)** · **[First keys](#first-night-out)** · **[Roadmap](#roadmap)** · **[Docs](#docs)**
 
 ![The Rougarou desktop with two terminals stacked beside the wolf wallpaper](docs/images/desktop.webp)
 
@@ -134,6 +134,15 @@ This is a pre-alpha, so some of it is still missing:
 | LightDM | `~/.xsession-errors` |
 
 Read through the log before you post it, since it can mention your files and apps. If the desktop freezes, **Ctrl + Alt + F3** opens a text login where you can get at it.
+
+## Roadmap
+
+Where the wolf is headed next, in no particular order:
+
+- **More distros.** Fedora is the main one today, and Arch has a basic package recipe. Others come next.
+- **A Nix flake**, for NixOS and anyone using Nix.
+- **Refining what's here.** Fixing bugs, smoothing rough edges and finishing the settings that do nothing yet.
+- **NVIDIA testing.** Rougarou has not been tested on NVIDIA graphics cards, because I don't own one. It may work, or it may not start at all. If you have one and try it, please [tell me how it went](https://github.com/CodyWan1990/Rougarou/issues), good or bad.
 
 ## Docs
 
