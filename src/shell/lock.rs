@@ -409,8 +409,8 @@ impl Page<'_> {
             let high = 2. * SPACE_MD * scale + small + scale;
             let top = if y - SPACE_SM - high >= SPACE_LG { y - SPACE_SM - high } else { y + tall + SPACE_SM };
             panel(v, [x, top, wide, high]);
-            let line = v.c.line(v.font(small + scale, 400), message, Some(wide - 2. * SPACE_MD));
-            v.c.write(&line, x + (wide - line.w) / 2., top + (high - line.h) / 2., role(if wrong { "error" } else { "on_surface_variant" }));
+            let line = v.c.line(v.font(small + scale, if wrong { 700 } else { 500 }), message, Some(wide - 2. * SPACE_MD));
+            v.c.write(&line, x + (wide - line.w) / 2., top + (high - line.h) / 2., role(if wrong { "error" } else { "on_surface" }));
         }
 
         let (left, room) = (x + SPACE_LG, wide - 2. * SPACE_LG);

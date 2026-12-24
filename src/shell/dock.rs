@@ -193,6 +193,11 @@ impl Dock<'_> {
         let (cx, cy) = (x + cell / 2. + dx, y + cell / 2. + dy);
         let size = icon * scale;
         let ink = settings.role("on_surface");
+        let hot = self.pointer.is_some_and(|(px, py)| super::draw::inside([x, y, cell, cell], px, py));
+        if active || hot {
+            let accent = settings.role("primary");
+            c.fill([x, y, cell, cell], [settings.radius(cell * 0.24); 4], style::alpha(accent, if hot { 0.24 } else { 0.14 }));
+        }
         let Some(entry) = entry else {
             c.glyph(style::glyph(&cfg.launcher_icon), size * 0.8, cx, cy, ink);
             return;
@@ -209,13 +214,15 @@ impl Dock<'_> {
         if cfg.show_dots && count > 0 {
             let dot = (icon * 0.09).round().max(4.);
             let dots = count.min(3) as f64;
-            let start = ((cell - dots * (dot + 3.) + 3.) / 2.).round();
+            let length = if active { (dot * 1.75).min((cell - 6.) / dots).max(dot) } else { dot };
+            let start = ((cell - dots * (length + 3.) + 3.) / 2.).round();
             let far = (cell - dot - 1.).round();
             let color = settings.role(if active { "primary" } else { "secondary" });
             for i in 0..count.min(3) {
-                let main = start + i as f64 * (dot + 3.);
+                let main = start + i as f64 * (length + 3.);
                 let (px, py) = match edge { Edge::Bottom => (main, far), Edge::Top => (main, 1.), Edge::Left => (1., main), Edge::Right => (far, main) };
-                c.fill([x + px, y + py, dot, dot], [dot / 2.; 4], color);
+                let (w, h) = if matches!(edge, Edge::Top | Edge::Bottom) { (length, dot) } else { (dot, length) };
+                c.fill([x + px, y + py, w, h], [dot / 2.; 4], color);
             }
         }
         if cfg.show_instance_count && count > 1 {

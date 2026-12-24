@@ -399,19 +399,17 @@ pub(super) fn current(action: &Action, label: &str, settings: &Settings, status:
 #[allow(clippy::too_many_arguments)]
 /// One of the plain panels without a design of their own.
 pub fn draw(c:&Canvas,settings:&Settings,state:&Value,apps:&[App],panel:Option<&str>,query:&str,selected:usize,menu:Option<&menu::Menu>,status:&Status,hits:&mut Vec<Hit>){
-    let (bg,fg,muted,tile,accent)=if settings.light{(0xfaf4f6ff,0xff182039,0xff535f77,0xffe2e7f6,0xffb3ccff)}else{(0xf8191c2b,0xfff2f5ff,0xffaab3ce,0xff30354b,0xff99d9d4)};
-    let bg = settings.color("mSurface", bg);
-    let fg = settings.color("mOnSurface", fg);
-    let muted = settings.color("mOnSurfaceVariant", muted);
-    let tile = settings.color("mSurfaceVariant", tile);
-    let accent = settings.color("mPrimary", accent);
+    let (bg, fg, muted) = (settings.role("surface"), settings.role("on_surface"), settings.role("on_surface_variant"));
+    let accent = settings.role("primary");
     let windows = windows(state);
-    let mut button = |x, y, w, h, label: &str, active, action: Action| {
-        c.rect(x, y, w, h, 10, if active { accent } else { tile });
-        let text_color = if active { settings.color("mOnPrimary", 0xff14243a) } else { fg };
+    let v = view::View { c, settings, pointer: None, hits };
+    let mut button = |x: i32, y: i32, w: i32, h: i32, label: &str, active, action: Action| {
+        let rect = [x, y, w, h].map(f64::from);
+        c.fill(rect, [settings.radius(6.); 4], style::alpha(settings.role("surface_variant"), 0.55));
+        v.pick(rect, active, false);
         let mut inset = 10;
         if w >= 194 && let Some(glyph) = symbol(&action)
-            && c.symbol(glyph, x + 23, y + h / 2, if active { text_color } else { accent })
+            && c.symbol(glyph, x + 23, y + h / 2, accent)
         {
             inset = 43;
         }
@@ -441,12 +439,12 @@ pub fn draw(c:&Canvas,settings:&Settings,state:&Value,apps:&[App],panel:Option<&
             }
             right = 78;
         }
-        c.text(x + inset, y + (h-18)/2, w-inset-right, label, text_color);
-        hits.push(Hit { x, y, w, h, action });
+        v.text(label, (style::FONT_BODY, if active { 700 } else { 500 }), (x + inset).into(), (y + h / 2).into(), (w - inset - right).into(), fg);
+        v.hits.push(Hit { x, y, w, h, action });
     };
 
     let panel=panel.unwrap_or("");
-    c.rect(0,0,c.w,c.h,22,bg);
+    c.fill([0., 0., c.w.into(), c.h.into()], [settings.radius(12.); 4], bg);
     let per_page = page_size(panel);
     let title=match panel{
         "themes"=>"Search themes and palettes", "wallpapers"=>"Search wallpapers",
@@ -488,7 +486,7 @@ pub fn draw(c:&Canvas,settings:&Settings,state:&Value,apps:&[App],panel:Option<&
     } else {
         "↑ ↓   Navigate       Enter   Select       Esc   Close"
     };
-    c.text(24, c.h-29, c.w - if pages > 1 { 176 } else { 42 }, hint, muted);
+    v.text(hint, (style::FONT_CAPTION, 400), 24., f64::from(c.h - 19), f64::from(c.w - if pages > 1 { 176 } else { 42 }), muted);
 }
 
 /// Every target is on the surface and none covers another.

@@ -499,7 +499,7 @@ fn title_pixels(font: &Font, size: Size<i32, Physical>, scale: f32, look: &BarLo
     let width = size.w as usize;
     let height = size.h as usize;
     let mut pixels = vec![0_u8; width * height * 4];
-    let font_size = 13.0 * scale;
+    let font_size = (14.0 * scale).min(size.h as f32 * 0.75);
     let padding = (8.0 * scale).round() as usize;
     let focus = to_bytes(look.focus_color);
     let plain = to_bytes(look.bar_color);

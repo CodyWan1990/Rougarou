@@ -293,6 +293,23 @@ pub struct Page<'a> {
     pub edge: Option<(Edge, f64)>,
 }
 
+#[test]
+fn a_short_control_center_can_scroll_to_volume() {
+    let settings = Settings::read("control_center.sidebar='full'");
+    let mut state = Center::default();
+    let mut pixels = vec![0; 600 * 412 * 4];
+    for bottom in [false, true] {
+        let mut hits = vec![];
+        Canvas::paint(&mut pixels, 600, 412, 1, |c| Page {
+            settings: &settings, status: &Status::default(), state: &state, apps: &[], background: &Default::default(), query: "", displays: &[], edge: None,
+        }.draw(c, "control-center", [0., 0., 600., 412.], None, &mut hits, 1., 1.));
+        ui::assert_separate(&hits, 600, 412);
+        assert!(state.limit.get() > 0.);
+        state.scroll = state.limit.get();
+        if bottom { assert!(hits.iter().any(|h| matches!(h.action, Action::Message("volume-mute")) && h.h >= 24)); }
+    }
+}
+
 impl Page<'_> {
     pub fn card(&self) -> f64 { frame::card(self.settings, self.edge) }
 
@@ -341,8 +358,11 @@ impl Page<'_> {
         }
         v.badge([left, top, BUTTON], GROUPS[group].1, settings.role("primary"), true);
         let from = left + BUTTON + SPACE_SM + SPACE_XS;
-        let used = v.text(GROUPS[group].0, (FONT_TITLE, 700), from, middle, right - from, settings.role("on_surface"));
-        v.text(&self.subtitle(panel), (FONT_CAPTION, 400), from + used + SPACE_MD, middle, right - from - used - SPACE_MD, settings.role("on_surface_variant"));
+        let title = if panel == "control-center" { "Control Center" } else { GROUPS[group].0 };
+        let used = v.text(title, (style::FONT_HEADER, 700), from, middle, right - from, settings.role("on_surface"));
+        let detail = self.subtitle(panel);
+        let room = right - from - used - SPACE_MD;
+        if room > 80. { v.text(&detail, (FONT_CAPTION, 400), from + used + SPACE_MD, middle, room, settings.role("on_surface_variant")); }
 
         let mut at = top + BUTTON + SPACE_MD;
         let pages: Vec<_> = TABS.iter().filter(|t| t.3 == group && (t.0 == panel || visible(t.0, settings))).collect();
@@ -372,7 +392,6 @@ impl Page<'_> {
     fn subtitle(&self, panel: &str) -> String {
         let feed = &self.state.feed;
         match panel {
-            "control-center" => style::date(&self.settings.shell.date_format, style::now()),
             "sound" => feed.audio.as_ref().and_then(|a| a.current(false)).map(|n| n.label.clone()).unwrap_or_default(),
             "network" => feed.network.as_ref().map(|n| n.title.clone()).unwrap_or_default(),
             "bluetooth" => feed.bluetooth.as_ref().map(|b| b.devices.iter().filter(|d| d.connected).count()).filter(|n| *n > 0).map(|n| format!("{n} connected")).unwrap_or_default(),
@@ -400,21 +419,27 @@ impl Page<'_> {
                 v.rule([x + SPACE_MD, top + 2., inner, 1.]);
                 top += 5. + SPACE_XS;
             }
-            let rect = [x + SPACE_MD, top, inner, BUTTON];
-            let (on, hot) = (i == group, v.over(rect));
-            if on || hot { v.c.fill(rect, [settings.radius(6.); 4], settings.role(if on { "primary" } else { "hover" })); }
-            let ink = settings.role(if on { "on_primary" } else if hot { "on_hover" } else { "on_surface" });
-            v.c.glyph(style::glyph(glyph), 21., if full { x + SPACE_MD + SPACE_SM + 10.5 } else { x + w / 2. }, top + BUTTON / 2., ink);
-            if full { v.text(name, (FONT_BODY, 700), x + SPACE_MD + 2. * SPACE_SM + 21., top + BUTTON / 2., label, ink); }
+            let rect = [x + SPACE_SM, top, w - 2. * SPACE_SM, BUTTON + SPACE_SM];
+            let on = i == group;
+            if on || v.over(rect) {
+                v.c.fill(rect, [settings.radius(10.); 4], style::alpha(settings.role("primary"), if on { 1. } else { 0.14 }));
+            }
+            let ink = settings.role(if on { "on_primary" } else { "on_surface" });
+            v.c.glyph(style::glyph(glyph), 21., if full { x + SPACE_MD + SPACE_SM + 10.5 } else { x + w / 2. }, top + rect[3] / 2., ink);
+            if full { v.text(name, (FONT_BODY, 700), x + SPACE_MD + 2. * SPACE_SM + 21., top + rect[3] / 2., label, ink); }
             v.hits.push(bar::hit(rect, Action::Tab(id)));
-            top += BUTTON + SPACE_XS;
+            top += rect[3] + SPACE_XS;
         }
         w
     }
 
     fn page(&self, v: &mut View, panel: &str, area: Rect) {
         match panel {
-            "control-center" => self.home(v, area),
+            "control-center" => self.list(v, area, |v, x, y, w| {
+                let h = area[3].max(380.);
+                self.home(v, [x, y, w, h]);
+                y + h
+            }),
             "sound" => self.audio(v, area),
             "calendar" => self.calendar(v, area),
             "media" => self.media(v, area),
@@ -462,15 +487,12 @@ impl Page<'_> {
         let role = |name: &str| settings.role(name);
         let round = [settings.radius(12.); 4];
         let hover = |v: &View, rect: Rect| if v.over(rect) { v.c.border(rect, round, 1., role("primary")); };
-        // Square-ish shortcuts set the height of the lower cards, and the top card takes the rest.
         let tiles = shortcuts(settings, status, &self.state.feed);
-        let columns = if tiles.len() <= 2 { 1 } else { 2 };
-        let rows = tiles.len().div_ceil(columns).max(2) as f64;
-        let least = 138.4;
-        let cell = (((w - SPACE_MD) / 2.66 - SPACE_MD) / 2.).min((h - least - SPACE_MD - (rows - 1.) * SPACE_MD) / rows / 0.82);
-        let cells = if tiles.is_empty() { 0. } else { cell * columns as f64 + (columns - 1) as f64 * SPACE_MD };
-        let tile = cell * 0.82;
-        let banner = h - SPACE_MD - rows * tile - (rows - 1.) * SPACE_MD;
+        let columns = if tiles.len() > 4 && w >= 470. { 3 } else { 2 };
+        let rows = tiles.len().div_ceil(columns);
+        let tile = if rows > 2 { ((h - 235.) / 3. - SPACE_SM).clamp(44., 54.) } else { 66. };
+        let shortcuts_height = rows as f64 * (tile + SPACE_SM);
+        let banner = (h - shortcuts_height - 180.).clamp(90., 132.);
 
         // Who is logged in and the time, over the wallpaper.
         let card = [x, y, w, banner];
@@ -484,8 +506,9 @@ impl Page<'_> {
             v.c.write(line, x, y + 1., style::alpha(role("shadow"), 0.42));
             v.c.write(line, x, y, ink);
         };
-        let time = v.c.line(v.font(FONT_TITLE * 2.4, 700), &style::time(&settings.shell.time_format), None);
-        let day = v.c.line(v.font(FONT_BODY, 400), &style::date("%A %-d %B", style::now()), None);
+        let room = Some(w * 0.5 - SPACE_LG);
+        let time = v.c.line(v.font(FONT_TITLE * 2.4, 700), &style::time(&settings.shell.time_format), room);
+        let day = v.c.line(v.font(FONT_BODY, 400), &style::date(&settings.shell.date_format, style::now()), room);
         let wide = time.w.max(day.w) + 2. * SPACE_LG;
         let (clock, person) = ([x + w - wide, y, wide, banner], [x, y, w - wide, banner]);
         let top = y + (banner - time.h - day.h) / 2.;
@@ -493,7 +516,7 @@ impl Page<'_> {
         shade(v, &time, x + w - SPACE_LG - time.w, top, role(if hot { "on_surface" } else { "primary" }));
         shade(v, &day, x + w - SPACE_LG - day.w, top + time.h, role("on_surface"));
         let (name, host, picture) = user();
-        let size = 114.4_f64.min(banner - 2. * SPACE_MD);
+        let size = 68_f64.min(banner - 2. * SPACE_MD);
         let (left, top) = (x + SPACE_MD, y + (banner - size) / 2.);
         let own = Some(settings::expand(&settings.shell.avatar_path)).filter(|p| p.is_file());
         let mut text = left + SPACE_XS;
@@ -516,39 +539,53 @@ impl Page<'_> {
         v.hits.push(bar::hit(person, Action::Open("wallpapers")));
         v.hits.push(bar::hit(clock, Action::Tab("calendar")));
 
-        let y = y + banner + SPACE_MD;
-        let h = h - banner - SPACE_MD;
-        let left = w - cells - if tiles.is_empty() { 0. } else { SPACE_MD };
+        let top = y + banner + SPACE_MD;
+        let count = tiles.len();
         for (i, item) in tiles.into_iter().enumerate() {
-            let last = i % columns == 0 && i + 1 == settings.center.shortcuts.len().min(6) && columns == 2;
-            let rect = [x + w - cells + (i % columns) as f64 * (cell + SPACE_MD), y + (i / columns) as f64 * (tile + SPACE_MD), if last { cells } else { cell }, tile];
-            v.slab(rect, item.on, v.over(rect));
-            let ink = role(if item.on { "primary" } else { "on_surface_variant" });
-            let side = (tile * 0.38).clamp(20., 36.);
+            let col = i % columns;
+            let across = columns.min(count - i + col);
+            let cell = (w + SPACE_SM) / across as f64;
+            let rect = [x + col as f64 * cell, top + (i / columns) as f64 * (tile + SPACE_SM), cell - SPACE_SM, tile];
+            let hot = v.over(rect);
+            let fill = role(if item.on { "primary" } else { "surface_variant" });
+            let ink = role(if item.on { "on_primary" } else { "on_surface" });
+            v.c.fill(rect, round, style::alpha(fill, if item.on || hot { 1. } else { 0.85 }));
+            if hot { v.c.border(rect, round, 2., role(if item.on { "on_surface" } else { "primary" })); }
+            let middle = rect[1] + tile / 2.;
             if settings.center.show_shortcut_labels {
-                let (from, room) = (rect[0] + SPACE_SM + 2., rect[2] - 2. * SPACE_SM - 2.);
-                v.badge([from, rect[1] + SPACE_SM + 2., side], item.glyph, ink, item.on);
+                let cx = rect[0] + 24.;
+                v.c.fill([cx - 16., middle - 16., 32., 32.], [16.; 4], style::alpha(ink, 0.10));
+                v.c.glyph(style::glyph(item.glyph), 19., cx, middle, if item.on { ink } else { role("primary") });
+                let (from, room) = (rect[0] + 48., rect[2] - 56.);
                 let state = match &item.action {
                     Action::Message("power-cycle next") => match status.devices[devices::Panel::Power as usize].as_str() { "power-saver" => "Saver", "performance" => "Performance", _ => "Balanced" },
                     Action::Toggle(_) | Action::Message("nightlight-toggle" | "notification-dnd-toggle" | "caffeine-toggle") => if item.on { "On" } else { "Off" },
                     Action::Message("volume-mute" | "mic-mute") => if item.on { "Muted" } else { "On" },
                     _ => "",
                 };
-                v.text(&item.label, (FONT_CAPTION, 700), from, rect[1] + tile - SPACE_SM - v.height(FONT_CAPTION) / 2., room, role("on_surface"));
-                v.text(state, (FONT_MINI, 400), from + side + SPACE_SM, rect[1] + SPACE_SM + 2. + side / 2., room - side - SPACE_SM, ink);
+                let label = v.c.block(v.font(FONT_CAPTION, 700), &item.label, room, if state.is_empty() { 2 } else { 1 });
+                let detail = if state.is_empty() { 0. } else { v.height(FONT_CAPTION) };
+                let top = middle - (label.h + detail) / 2.;
+                v.c.write(&label, from, top, ink);
+                if detail > 0. {
+                    v.text(state, (FONT_CAPTION, 400), from, top + label.h + detail / 2., room, if item.on { ink } else { role("on_surface_variant") });
+                }
             } else {
-                v.badge([rect[0] + (rect[2] - side) / 2., rect[1] + (tile - side) / 2., side], item.glyph, ink, item.on);
+                v.c.glyph(style::glyph(item.glyph), 26., rect[0] + rect[2] / 2., middle, ink);
             }
             v.hits.push(bar::hit(rect, item.action));
         }
 
-        let media = ((h - SPACE_MD) * 1.4 / 2.4).round();
+        let left = w;
+        let h = h - banner - SPACE_MD - shortcuts_height;
+        let y = top + shortcuts_height;
+        let media = ((h - SPACE_MD) * 0.57).round();
         let card = [x, y, left, media];
         v.card(card, self.card());
         let track = status.media.as_ref();
         let cover = track.and_then(|t| t.art.as_ref());
         if let Some(path) = cover { self.wash(v.c, path, card); }
-        let art = (media - 2. * SPACE_MD).clamp(53.7, 114.4);
+        let art = (media - 2. * SPACE_MD).clamp(53.7, if track.is_some() { 114.4 } else { 64. });
         let (ax, middle) = (x + SPACE_MD, y + media / 2.);
         if !cover.is_some_and(|p| self.cover(v.c, p, [ax, middle - art / 2., art, art], settings.radius(9.))) {
             let side = art.min(64.);
@@ -556,7 +593,7 @@ impl Page<'_> {
         }
         let or = |text: &str, other: &str| if text.is_empty() { other.to_owned() } else { text.to_owned() };
         let lines = match track {
-            None => vec!["Nothing Playing".to_owned(), "Start something to see it here".into()],
+            None => vec!["Nothing Playing".to_owned(), "Play music or a video".into()],
             Some(t) => {
                 let state = if t.playing { "Playing" } else { "Paused" };
                 vec![or(&t.title, "Unknown track"), or(&t.artist, "Unknown artist"),
@@ -607,7 +644,7 @@ impl Page<'_> {
         let most = if settings.overdrive { 150. } else { 100. };
         let value = level.map(|l| self.state.value(Key::Output, f64::from(l.percent) / most));
         let muted = level.is_some_and(|l| l.muted);
-        let side = 32_f64.min(low - 2. * SPACE_SM);
+        let side = (if each < 160. { 26_f64 } else { 32. }).min(low - 2. * SPACE_SM);
         let roomy = low >= side + 18. + SPACE_SM + 2. * SPACE_MD;
         let middle = if roomy { top + (low - side - SPACE_SM - 18.) / 2. + side / 2. } else { top + low / 2. };
         v.press([from + SPACE_MD, middle - side / 2., side], if muted { "volume-mute" } else { "volume-high" }, role(if muted { "error" } else { "primary" }), false, Action::Message("volume-mute"));
@@ -616,7 +653,7 @@ impl Page<'_> {
         let start = from + SPACE_MD + side + SPACE_SM;
         let slide = Action::Center(Act::Slide(Key::Output));
         if roomy {
-            v.text("Volume", (FONT_CAPTION, 700), start, middle, from + each - SPACE_MD - text.w - SPACE_SM - start, role("on_surface"));
+            v.text("Volume", (FONT_CAPTION, 500), start, middle, from + each - SPACE_MD - text.w - SPACE_XS - start, role("on_surface"));
             // The thumb is 18 px high, and what can be clicked reaches 7 px further on both sides.
             v.slider([from + SPACE_MD, middle + side / 2. + 16. + 1., each - 2. * SPACE_MD], (8., 18.), value, slide);
         } else { v.slider([start, middle, from + each - SPACE_MD - text.w - SPACE_SM - start], (8., 18.), value, slide); }

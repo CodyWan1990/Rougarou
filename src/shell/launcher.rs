@@ -490,10 +490,8 @@ pub fn hint(action:&Action,settings:&Settings)->Option<&'static str> {
     })
 }
 
-const INSET:f64=22.;
-const TOOLBAR:f64=66.;
-const FIELD:f64=38.;
-const PROFILE:f64=180.;
+const FIELD:f64=44.;
+const PROFILE:f64=172.;
 const COLUMNS:usize=5;
 
 pub fn size(settings:&Settings,panel:&str)->(f64,f64) {
@@ -544,25 +542,29 @@ impl View<'_> {
                 let first=chips.len();
                 chips.extend(categories);
                 let chosen=if browser.view=="recent" {Some(1)} else {browser.category.and_then(|c|chips[first..].iter().position(|t|matches!(t.2,Action::Browse(_,Some(i)) if i==c))).map_or(Some(0),|i|Some(first+i))};
-                v.tabs([x,top,w,center::BUTTON],&chips,chosen,true,opts.category_icons_only);
-                top+=center::BUTTON+SPACE_SM;
+                top=self.categories(v,[x,top,w],&chips,chosen);
             }
             return self.results(v,[x,top,w,y+h-center::PAD-top],list);
         }
-        let (x,w)=(x+INSET,w-2.*INSET);
-        let mut top=y+INSET+if settings.search_bottom {0.} else {TOOLBAR+SPACE_SM};
-        let bottom=y+h-INSET-if settings.search_bottom {TOOLBAR+SPACE_SM} else {0.};
-        self.toolbar(v,[x,if settings.search_bottom {bottom+SPACE_SM} else {y+INSET},w,TOOLBAR]);
-
+        let rail=PROFILE.min(w*0.32);
+        let sidebar=[x+SPACE_MD,y+SPACE_MD,rail,h-2.*SPACE_MD];
+        v.card(sidebar,self.opacity);
+        let (x,w)=(x+rail+2.*SPACE_MD,w-rail-3.*SPACE_MD);
+        let mut top=y+SPACE_MD;
+        let mut bottom=y+h-SPACE_MD;
+        self.field(v,[x,if settings.search_bottom {bottom-FIELD} else {top},w,FIELD]);
+        if settings.search_bottom {bottom-=FIELD+SPACE_MD;} else {top+=FIELD+SPACE_MD;}
         let view=if overview {"providers"} else if !self.query.is_empty() {"all"} else if browser.view.is_empty() {"all"} else {&browser.view};
         let mut tabs=vec![];
         if !browser.recent.is_empty() {tabs.push(("history","Recent",Action::Browse("recent",None)));}
         if !browser.pins.is_empty() {tabs.push(("pin-filled","Pinned",Action::Browse("pinned",None)));}
-        tabs.push(("apps","All",Action::Browse("all",None)));
+        tabs.push(("apps","All Apps",Action::Browse("all",None)));
         if !categories.is_empty() {tabs.push(("tag","Categories",Action::Browse("categories",None)));}
         tabs.push(("sparkles","Providers",Action::Provider("/")));
         let chosen=tabs.iter().position(|t|match t.2 {Action::Browse(id,_)=>id==view,_=>view=="providers"});
-        v.tabs([x,top,w-2.*(center::BUTTON+SPACE_SM),center::BUTTON],&tabs,chosen,false,w+2.*INSET<680.);
+        self.sidebar(v,sidebar,&tabs,chosen);
+        let heading=if !self.query.is_empty() {"Search results"} else if view=="session" {"Session"} else {chosen.map_or("All Apps",|i|tabs[i].1)};
+        v.text(&format!("{heading}  ·  {}",list.len()),(FONT_TITLE,700),x+SPACE_SM,top+center::BUTTON/2.,w-2.*center::BUTTON-3.*SPACE_SM,settings.role("on_surface"));
         let mut right=x+w-center::BUTTON;
         v.tool([right,top,center::BUTTON,center::BUTTON],if settings.launcher_grid {"list"} else {"layout-grid"},FONT_BODY,"",Variant::Ghost,Some(Action::LauncherToggle("shell.launcher.app_grid")));
         if opts.track_usage && matches!(view,"all"|"categories") {
@@ -572,46 +574,74 @@ impl View<'_> {
         top+=center::BUTTON+SPACE_SM;
         if view=="categories" {
             let chosen=browser.category.and_then(|c|categories.iter().position(|t|matches!(t.2,Action::Browse(_,Some(i)) if i==c))).unwrap_or(0);
-            v.tabs([x,top,w,center::BUTTON],&categories,Some(chosen),true,opts.category_icons_only);
-            top+=center::BUTTON+SPACE_SM;
+            top=self.categories(v,[x,top,w],&categories,Some(chosen));
         }
         self.results(v,[x,top,w,bottom-top],list);
     }
 
+    fn categories(&self,v:&mut view::View,[x,mut y,w]:[f64;3],items:&[(&str,&str,Action)],chosen:Option<usize>)->f64 {
+        let icons=v.settings.launcher.category_icons_only;
+        let widest=items.iter().map(|(_,label,_)|v.c.line(v.font(FONT_CAPTION,700),label,None).w).fold(0.,f64::max);
+        let across=if icons {items.len().max(1)} else {((w/(widest+FONT_BODY+4.*SPACE_XS)) as usize).max(1)};
+        let across=items.len().div_ceil(items.len().div_ceil(across).max(1)).max(1);
+        for (i,row) in items.chunks(across).enumerate() {
+            v.tabs([x,y,w,center::BUTTON],row,chosen.and_then(|n|n.checked_sub(i*across)),true,icons);
+            y+=center::BUTTON+SPACE_XS;
+        }
+        y+SPACE_XS
+    }
+
     fn field(&self,v:&mut view::View,rect:draw::Rect) {
         let prompt=self.menu.map_or("Search applications…",|m|if m.prompt.is_empty() {"Search…"} else {&m.prompt});
-        v.field(rect,self.query,prompt,self.opacity,self.status.launcher.cursor);
+        let [x,y,w,h]=rect;
+        let width=if self.query.is_empty() {w} else {w-h-SPACE_XS};
+        v.c.glyph(style::glyph("search"),FONT_TITLE,x+12.,y+h/2.,v.settings.role("primary"));
+        v.field([x+30.,y,width-30.,h],self.query,prompt,self.opacity,self.status.launcher.cursor);
         if !self.query.is_empty() {
-            let side=24.;
-            v.tool([rect[0]+rect[2]-side-7.,rect[1]+(rect[3]-side)/2.,side,side],"close",FONT_CAPTION,"",Variant::Ghost,Some(Action::Provider("")));
+            v.tool([x+w-h,y,h,h],"close",FONT_BODY,"",Variant::Default,Some(Action::Provider("")));
         }
     }
 
-    fn toolbar(&self,v:&mut view::View,[x,y,w,h]:draw::Rect) {
+    fn sidebar(&self,v:&mut view::View,[x,y,w,h]:draw::Rect,tabs:&[(&str,&str,Action)],chosen:Option<usize>) {
         let settings=v.settings;
-        v.card([x,y,w,h],self.opacity);
-        let (left,middle)=(x+center::PAD,y+h/2.);
-        let (name,_,picture)=center::user();
-        let avatar=[left,middle-22.,44.,44.];
-        let icon=if picture.as_ref().is_some_and(|path|draw::with_image(path,|image| {
-            let (iw,ih)=image.size();
-            let full=44.*f64::from(iw.max(ih))/f64::from(iw.min(ih).max(1));
-            v.c.clip(avatar,[22.;4],||v.c.picture(image,left+22.-full/2.,middle-full/2.,full,1.));
-        }).is_some()) {44.} else {v.c.glyph(style::glyph("user-circle"),38.,left+19.,middle,settings.role("primary"));38.};
-        let text=left+icon+SPACE_SM;
-        let lines=[(name.as_str(),FONT_BODY,600,"on_surface"),(distro(),FONT_MINI,400,"on_surface_variant")].map(|(text,size,weight,role)|(v.c.line(v.font(size,weight),text,Some(120.)),settings.role(role)));
-        let mut at=middle-(lines[0].0.h+lines[1].0.h)/2.;
-        for (line,ink) in &lines {v.c.write(line,text,at,*ink);at+=line.h;}
-        let mut right=x+w-center::PAD;
-        let mut tool=|v:&mut view::View,glyph,action| {
-            v.tool([right-FIELD,middle-FIELD/2.,FIELD,FIELD],glyph,FONT_TITLE,"",Variant::Ghost,Some(action));
-            right-=FIELD+SPACE_SM;
+        let accent=settings.role("primary");
+        let mut at=y+SPACE_SM;
+        if h>=440. {
+            let (name,_,picture)=center::user();
+            let mid=x+w/2.;
+            let avatar=[mid-22.,y+SPACE_MD,44.,44.];
+            if !picture.as_ref().is_some_and(|path|draw::with_image(path,|image| {
+                v.c.clip(avatar,[22.;4],||v.c.fitted(image,avatar));
+            }).is_some()) {v.badge([avatar[0],avatar[1],44.],"person",accent,true);}
+            at=avatar[1]+44.+SPACE_SM;
+            for (label,size,weight,role) in [(name.as_str(),FONT_BODY,700,"on_surface"),(distro(),FONT_MINI,400,"on_surface_variant")] {
+                let line=v.c.line(v.font(size,weight),label,Some(w-2.*SPACE_SM));
+                v.c.write(&line,mid-line.w/2.,at,settings.role(role));
+                at+=line.h;
+            }
+            at+=SPACE_MD;
+            v.rule([x,at,w,1.]);
+            at+=SPACE_MD;
+        }
+        let mut row=|top:f64,glyph:&str,label:&str,on:bool,action:Action| {
+            let rect=[x+SPACE_SM,top,w-2.*SPACE_SM,38.];
+            v.pick(rect,on,v.over(rect));
+            let ink=settings.role(if on {"primary"} else {"on_surface"});
+            v.c.glyph(style::glyph(glyph),FONT_TITLE,rect[0]+19.,top+19.,if on {ink} else {settings.role("on_surface_variant")});
+            v.text(label,(FONT_CAPTION,if on {700} else {500}),rect[0]+36.,top+19.,rect[2]-40.,ink);
+            v.hits.push(bar::hit(rect,action));
         };
-        if settings.launcher.show_session_button {tool(v,"shutdown",Action::Browse(if self.status.launcher.view=="session" {"all"} else {"session"},None));}
-        if settings.launcher.show_settings_button {tool(v,"settings",Action::Open("settings"));}
-        // The separator between them is as short as in the original: a dot.
-        let from=left+PROFILE+SPACE_SM+9.+SPACE_SM;
-        self.field(v,[from,middle-FIELD/2.,right-from,FIELD]);
+        for (i,(glyph,label,action)) in tabs.iter().enumerate() {
+            row(at,glyph,label,chosen==Some(i),action.clone());
+            at+=42.;
+        }
+        let mut bottom=y+h-SPACE_SM-38.;
+        if settings.launcher.show_session_button {
+            let on=self.status.launcher.view=="session";
+            row(bottom,"shutdown","Session",on,Action::Browse(if on {"all"} else {"session"},None));
+            bottom-=42.;
+        }
+        if settings.launcher.show_settings_button {row(bottom,"settings","Settings",false,Action::Open("settings"));}
     }
 
     fn results(&self,v:&mut view::View,area:draw::Rect,list:Vec<(String,Action)>) {
@@ -622,16 +652,15 @@ impl View<'_> {
         if list.is_empty() {
             browser.limit.set(0.);
             browser.shown.set((1,1));
-            let line=v.c.line(v.font(FONT_CAPTION,400),"No results found",Some(w));
-            return v.c.write(&line,x,y,settings.role("on_surface_variant"));
+            return v.blank(area,"search","No results found","Try a different search.");
         }
         let tiles=self.menu.is_none() && grid(settings,browser,self.query,&list);
         let icon=if opts.compact {28.} else {40.};
         let caption=v.height(FONT_CAPTION);
         let text=v.c.height(v.font(FONT_BODY,600))+if opts.compact {0.} else {caption};
         let icons=opts.show_icons && self.menu.is_none();
-        let row=if tiles {2.*SPACE_SM+icon+SPACE_XS+2.*caption} else {(if icons {text.max(icon)} else {text}+if opts.compact {4.} else {8.}).ceil()};
-        let (columns,gap)=if tiles {(COLUMNS,SPACE_SM)} else {(1,SPACE_XS)};
+        let row=if tiles {2.*SPACE_SM+icon+SPACE_XS+2.*caption} else {(if icons {text.max(icon)} else {text}+if opts.compact {10.} else {14.}).ceil()};
+        let (columns,gap)=if tiles {(((w/102.) as usize).clamp(1,COLUMNS),SPACE_SM)} else {(1,SPACE_XS)};
         let total=list.len().div_ceil(columns) as f64*(row+gap)-gap;
         browser.shown.set((columns,((h+gap)/(row+gap)).floor().max(1.) as usize*columns));
         let limit=(total-h).max(0.);
@@ -661,7 +690,7 @@ impl View<'_> {
         let [x,y,w,h]=rect;
         let hot=v.over(rect);
         if settings.shell.panel.list_item_background {c.fill(rect,[settings.radius(6.);4],style::alpha(settings.role("surface_variant"),0.42*self.opacity));}
-        v.pick(rect,chosen,hot);
+        if tile {v.slab(rect,chosen,hot);} else {v.pick(rect,chosen,hot);}
         let (ink,soft,accent)=(settings.role("on_surface"),settings.role("on_surface_variant"),settings.role("primary"));
         let app=match action {
             Action::Launch(i)|Action::AppAction(i,_)=>self.apps.get(*i),
@@ -695,7 +724,7 @@ impl View<'_> {
         let packaged=settings.launcher.show_app_origin_indicator && matches!(action,Action::Launch(_)) && app.is_some_and(App::packaged);
         if tile {
             let size=icon.unwrap_or(0.);
-            let title=c.block(draw::Font{family:&settings.font_family,size:FONT_CAPTION,weight:400},label,w-2.*SPACE_SM,2);
+            let title=c.block(draw::Font{family:&settings.font_family,size:FONT_CAPTION,weight:if chosen {700} else {400}},label,w-2.*SPACE_SM,2);
             c.centred(&title,x+SPACE_SM,y+SPACE_SM+size+SPACE_XS,w-2.*SPACE_SM,ink);
             if pinned {c.glyph(style::glyph("pin-filled"),FONT_BODY,x+w-SPACE_SM-7.,y+SPACE_SM+7.,soft);}
             if packaged {c.glyph(style::glyph("package"),FONT_BODY,x+w-SPACE_SM-7.,y+h-SPACE_SM-7.,soft);}
@@ -822,7 +851,7 @@ fn toolbar_category_and_provider_targets_fit_full_and_simple_launchers() {
     status.launcher.view="categories".into();
     status.launcher.pins=vec![1,2];
     status.launcher.recent=vec![3];
-    for (w,h,simple,grid,query,shown) in [(760,620,false,true,"",9),(560,620,false,false,"",9),(560,500,true,false,"",9),(760,620,false,true,"/",0),(560,620,false,false,"education",0)] {
+    for (w,h,simple,grid,query,shown) in [(760,620,false,true,"",9),(560,420,false,true,"",9),(560,620,false,false,"",9),(560,500,true,false,"",9),(760,620,false,true,"/",0),(560,620,false,false,"education",0)] {
         (settings.launcher_simple,settings.launcher_grid)=(simple,grid);
         for bottom in [true,false] {
             settings.search_bottom=bottom;
@@ -832,6 +861,11 @@ fn toolbar_category_and_provider_targets_fit_full_and_simple_launchers() {
                 .draw(&mut view::View {c,settings:&settings,pointer:None,hits:&mut hits},[0.,0.,f64::from(w),f64::from(h)]));
             assert_eq!(hits.iter().filter(|h|matches!(h.action,Action::PickProvider(_))).count(),if query=="/" {6} else {0});
             assert_eq!(hits.iter().filter(|h|matches!(h.action,Action::Browse(_,Some(_)))).count(),shown);
+            if !simple {
+                assert!(hits.iter().any(|h|matches!(h.action,Action::Open("settings"))));
+                assert!(hits.iter().any(|h|matches!(h.action,Action::Browse("session",None))));
+            }
+            if grid && query.is_empty() {assert_eq!(status.launcher.shown.get().0,if w==560 {3} else {5});}
             // The clear button sits on the field, which is not a target itself.
             ui::assert_separate(&hits,w,h);
         }

@@ -125,7 +125,7 @@ impl Panel {
                 let name = Some(xkb::keysym_to_utf8(key)).map(|s| s.trim_end_matches('\0').to_uppercase()).filter(|s| !s.trim().is_empty() && !s.chars().any(char::is_control))
                     .unwrap_or_else(|| xkb::keysym_get_name(key));
                 let mods: String = ["Ctrl+", "Shift+", "Alt+", "Super+"].iter().zip(mods).filter(|(_, on)| *on).map(|(m, _)| *m).collect();
-                let line = v.c.line(v.font(FONT_CAPTION * 0.85, 400), &(mods + &name), None);
+                let line = v.c.line(v.font(FONT_CAPTION, 500), &(mods + &name), Some((cw - 2. * SPACE_MD).max(0.)));
                 let bh = line.h + 4.;
                 let bw = (line.w + 2. * SPACE_XS).max(bh);
                 // Like a key: darker than the button, with a lower edge.

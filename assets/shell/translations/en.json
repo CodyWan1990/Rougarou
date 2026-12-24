@@ -5288,7 +5288,7 @@
           "label": "Stat"
         },
         "style": {
-          "description": "Workspace switcher appearance",
+          "description": "Choose how this widget appears on the bar.",
           "label": "Style",
           "workspaces-description":
               "Regular shows animated pills; Minimal is text-only labels; Focus Hint uses dots for inactive workspaces and an expanded active pill with the focused app icon"

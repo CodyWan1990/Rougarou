@@ -139,14 +139,17 @@ impl Page {
             }
             y += SMALL + SPACE_SM;
         }
-        let each = (w - 2. * SPACE_SM) / 3.;
+        let stacked = w < 3. * 320. + 2. * SPACE_SM;
+        let each = if stacked { w } else { (w - 2. * SPACE_SM) / 3. };
         let rows = |lane: usize| layout.lanes[lane].iter().enumerate().map(|(index, _)| {
             SPACE_XS + match layout.group(Spot { lane, index, member: None }) { Some(g) => CARD + members(&layout.groups[g]).len() as f64 * (CARD + 2.) + 2. * SPACE_XS, None => CARD }
         }).sum::<f64>();
-        let tall = (0..3).map(rows).fold(0., f64::max) + 2. * SPACE_SM + SMALL + SPACE_XS + SMALL;
-        let tall = tall.max(2. * SPACE_SM + 2. * SMALL + CARD + 2. * SPACE_XS);
+        let heights = [0, 1, 2].map(|lane| rows(lane).max(CARD + SPACE_XS) + 2. * SPACE_SM + 2. * SMALL + SPACE_XS);
+        let tallest = heights.into_iter().fold(0., f64::max);
+        let mut bottom = y;
         for (lane, name) in LANES.iter().enumerate() {
-            let left = x + lane as f64 * (each + SPACE_SM);
+            let (left, y, tall) = if stacked { (x, bottom, heights[lane]) } else { (x + lane as f64 * (each + SPACE_SM), y, tallest) };
+            bottom = y + tall + SPACE_SM;
             let round = [settings.radius(6.); 4];
             v.c.fill([left, y, each, tall], round, style::alpha(settings.role("surface_variant"), 0.45));
             v.c.border([left, y, each, tall], round, 1., settings.role("outline"));
@@ -195,7 +198,7 @@ impl Page {
                 _ => (),
             }
         }
-        y + tall
+        bottom - SPACE_SM
     }
 
     /// Where a card let go of at this point would land.
@@ -220,9 +223,9 @@ impl Page {
         let round = [settings.radius(3.); 4];
         let picked = self.picked.contains(&spot);
         v.c.fill(rect, round, style::alpha(settings.role("surface"), 0.72));
-        if picked { v.c.border(rect, round, 1., settings.role("primary")); }
+        v.pick(rect, picked, v.over(rect));
         let on = self.store.get(&["widget".into(), id.into(), "enabled".into()]).and_then(|v| v.as_bool()).unwrap_or(true);
-        let ink = style::alpha(settings.role("on_surface"), if on { 1. } else { 0.38 });
+        let ink = style::alpha(settings.role("on_surface"), if on { 1. } else { 0.65 });
         let (name, _) = catalog::widget(&self.store, id);
         let mut left = x + SPACE_XS;
         let middle = y + h / 2.;

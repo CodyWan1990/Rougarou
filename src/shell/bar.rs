@@ -224,7 +224,8 @@ impl<'a> Bar<'a> {
             .or_else(|| settings.spec(o.str("capsule_foreground")).or(settings.spec(&cfg.capsule_foreground)).filter(|_| capsule.is_some()))
             .or(settings.spec(&cfg.color));
         let ink = foreground.unwrap_or(settings.role("on_surface"));
-        let icon_ink = settings.spec(o.str("icon_color")).or(settings.spec(&cfg.icon_color)).unwrap_or(ink);
+        let icon_ink = settings.spec(o.str("icon_color")).or(settings.spec(&cfg.icon_color)).or(foreground)
+            .unwrap_or_else(|| settings.role(match kind { "control-center" => "primary", "session" => "secondary", _ => "on_surface" }));
         let muted = settings.role("on_surface_variant");
         let family = [o.str("font_family"), &cfg.font_family].into_iter().find(|s| !s.is_empty()).unwrap_or(&settings.font_family);
         let font = |size: f64| Font { family, size: size * text_scale, weight: o.num("font_weight").map_or(cfg.font_weight, |w| w as i32) };
@@ -271,8 +272,8 @@ impl<'a> Bar<'a> {
                     let (role, opacity) = match () {
                         _ if active => (if focused { "primary" } else { "secondary" }, 1.),
                         _ if status.alerts.contains(&i) => ("error", 1.),
-                        _ if busy => ("secondary", 1.),
-                        _ => ("secondary", 0.55),
+                        _ if busy => ("secondary", if bare { 1. } else { 0.24 }),
+                        _ => ("on_surface_variant", if bare { 0.8 } else { 0.12 }),
                     };
                     let shown = o.on("show_labels", true) && (busy || active || !o.on("labels_only_when_occupied", false));
                     let text = c.line(font(if bare { FONT_BODY } else { FONT_MINI }), &if shown { (i + 1).to_string() } else { String::new() }, None);
@@ -287,7 +288,7 @@ impl<'a> Bar<'a> {
                     let fill = style::alpha(settings.role(role), opacity);
                     pieces.push(Piece {
                         w: if vertical { height } else { w }, h: if vertical { w } else { height },
-                        art: Art::Pill { text, fill: if bare { 0 } else { fill }, ink: if bare { fill } else { settings.role(&format!("on_{role}")) },
+                        art: Art::Pill { text, fill: if bare { 0 } else { fill }, ink: if bare { fill } else if opacity < 1. { settings.role(role) } else { settings.role(&format!("on_{role}")) },
                             line: if active { line } else { 0. }, key: format!("{id}/{i}") },
                         action: Some(Action::Command(json!({"cmd":"focus-workspace","index":i,"output":self.output}))),
                     });
@@ -530,7 +531,7 @@ impl<'a> Bar<'a> {
         }
         if cfg.hover_highlight && !matches!(w.kind, "workspaces" | "tray") {
             let glow = motion.ease(&format!("{}/hover/{at}", w.id), f64::from(u8::from(inside(zone))), style::ANIM_FAST);
-            c.fill(shell, [radius(shell); 4], style::alpha(w.ink, 0.1 * glow));
+            c.fill(shell, [radius(shell); 4], style::alpha(settings.role("primary"), 0.16 * glow));
         }
 
         let mut main = content;
@@ -570,7 +571,7 @@ impl<'a> Bar<'a> {
                     c.write(text, r[0] + (r[2] - text.w) / 2., r[1] + (r[3] - text.h) / 2., ink);
                     if bare {
                         let glow = motion.ease(&format!("{key}/hover"), f64::from(u8::from(hot)), style::ANIM_FAST);
-                        c.fill(r, [radius(r); 4], style::alpha(w.ink, 0.1 * glow));
+                        c.fill(r, [radius(r); 4], style::alpha(settings.role("primary"), 0.16 * glow));
                     }
                 }
             }

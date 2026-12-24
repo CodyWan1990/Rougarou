@@ -25,13 +25,19 @@ impl Page {
         let settings = v.settings;
         let focus = self.focus.as_ref().filter(|f| f.id == id);
         let round = [settings.radius(6.); 4];
-        v.c.fill([x, y, w, h], round, settings.role("surface_variant"));
+        v.c.fill([x, y, w, h], round, settings.role(if id == "search" { "surface" } else { "surface_variant" }));
         if focus.is_some() { v.c.border([x, y, w, h], round, 2., settings.role("primary")); }
         let pad = if size == FONT_BODY { 11. } else { 7. };
-        let (left, room, middle) = (x + pad, w - 2. * pad, y + h / 2.);
+        let middle = y + h / 2.;
+        let mut left = x + pad;
+        if id == "search" {
+            v.c.glyph(style::glyph("search"), FONT_TITLE, left + FONT_TITLE / 2., middle, settings.role("on_surface_variant"));
+            left += FONT_TITLE + SPACE_SM;
+        }
+        let room = (x + w - left - if id == "search" && !self.query.is_empty() { h } else { pad }).max(0.);
         let shown = focus.map_or(value, |f| &f.text);
         if shown.is_empty() {
-            v.text(hint, (size, 400), left, middle, room, style::alpha(settings.role("on_surface_variant"), 0.68));
+            v.text(hint, (size, 400), left, middle, room, settings.role("on_surface_variant"));
             if focus.is_some() { v.c.fill([left, middle - 9., 1.25, 18.], [0.; 4], settings.role("primary")); }
         } else {
             let ink = settings.role("on_surface");
@@ -65,7 +71,11 @@ impl Page {
             Control::AutoHide => (widest(&hiding()), TALL),
             Control::Inherit => (widest(&self.inherits(&row.path)), TALL),
             Control::Pick { options, joined: true } => (widest(options), TALL),
-            Control::Pick { .. } | Control::Color(_) | Control::Number { .. } => (FIELD, TALL),
+            Control::Pick { options, .. } => {
+                let label = options.iter().map(|(_, label)| v.c.line(v.font(FONT_BODY, 400), label, None).w).fold(0., f64::max);
+                ((label + 2. * SPACE_MD + FONT_BODY + SPACE_XS).max(FIELD), TALL)
+            }
+            Control::Color(_) | Control::Number { .. } => (FIELD, TALL),
             Control::Slider { suffix, .. } => (180. + 50. + SPACE_SM + if suffix.is_empty() { 0. } else { 36. + SPACE_SM }, TALL),
             Control::Range { suffix, .. } => (180. + 2. * 50. + 10. + 3. * SPACE_SM + if suffix.is_empty() { 0. } else { 36. + SPACE_SM }, TALL),
             Control::Step { min, max, suffix, .. } => (self.stepper(v, suffix, (*min, *max)), TALL),
@@ -78,7 +88,7 @@ impl Page {
             Control::Text { kind: Kind::Glyph, .. } => (FIELD + SPACE_SM + TALL, TALL),
             Control::Text { kind: Kind::Command, .. } => (320., TALL),
             Control::Text { .. } => (FIELD, TALL),
-            Control::Time(time) => (220., if self.preset(row, *time).is_none() { 2. * TALL + SPACE_XS } else { TALL }),
+            Control::Time(time) => (280., if self.preset(row, *time).is_none() { 2. * TALL + SPACE_XS } else { TALL }),
             Control::Button { label, glyph, .. } => (v.wide(glyph, label), TALL),
             Control::PadReset => (v.wide("arrow-back-up", tr("settings.schema.rougarou.scratchpads.reset.button")), TALL),
             Control::KeysFile => { let (glyph, label) = self.keys_file(); (v.wide(glyph, label), TALL) }
@@ -135,8 +145,8 @@ impl Page {
         let strip = |v: &mut View, options: &[(Value, String)], now: &Option<Value>, change: &dyn Fn(&Value) -> Act| {
             let items: Vec<_> = options.iter().map(|(value, label)| ("", label.as_str(), act(change(value)))).collect();
             // A wider place is shared out between them.
-            let spare = (w - v.strip_width(&items, SPACE_MD)).max(0.) / (2 * items.len().max(1)) as f64;
-            v.strip(rect, &items, options.iter().position(|(o, _)| same(o, now)), card, SPACE_MD + spare);
+            let pad = (w - v.strip_width(&items, 0.)).max(0.) / (2 * items.len().max(1)) as f64;
+            v.strip(rect, &items, options.iter().position(|(o, _)| same(o, now)), card, pad);
         };
         match &row.control {
             Control::Toggle => {
@@ -294,7 +304,7 @@ impl Page {
         let (settings, hot) = (v.settings, v.over([x, y, w, h]));
         v.c.fill([x, y, w, h], [settings.radius(6.); 4], settings.role(if hot { "hover" } else { "surface_variant" }));
         let ink = settings.role(if hot { "on_hover" } else { "on_surface" });
-        v.text(if label.is_empty() { hint } else { label }, (FONT_BODY, 400), x + SPACE_MD, y + h / 2., w - 2. * SPACE_MD, if label.is_empty() { style::alpha(ink, 0.68) } else { ink });
+        v.text(if label.is_empty() { hint } else { label }, (FONT_BODY, 400), x + SPACE_MD, y + h / 2., w - 2. * SPACE_MD, if label.is_empty() { settings.role("on_surface_variant") } else { ink });
         v.hits.push(super::super::bar::hit([x, y, w, h], act(ask)));
     }
 
@@ -409,7 +419,7 @@ impl Page {
         let word = |key: &str| tr(&format!("settings.widgets.actions.{key}")).to_string();
         match self.store.get(path).as_ref().map(text) {
             None if path[0] == "widget" => (word("default"), false),
-            None if path.ends_with(&["dead_zone".into(), "actions".into(), "right".into()]) => (format!("{} (panel-toggle control-center home)", word("default")), true),
+            None if path.ends_with(&["dead_zone".into(), "actions".into(), "right".into()]) => (format!("{} ({})", word("default"), word("commands.panel-toggle.label")), true),
             None => (word("unset"), false),
             Some(line) => match line.split(' ').next().unwrap_or_default() {
                 "" => (word("disabled"), false),
@@ -533,7 +543,7 @@ impl Page {
                     self.recorder(v, [x, y, wide, TALL], given.map(String::as_str), tr("settings.controls.keybind.add"), recording, Record::Command(old, argv.clone()));
                     v.text("->", (FONT_BODY, 400), x + wide + SPACE_SM, y + TALL / 2., arrow + 1., v.settings.role("on_surface_variant"));
                     let (from, chord) = (key.cloned(), given.cloned());
-                    self.input(v, &format!("command.{}", key.map_or("", String::as_str)), [left, y, wide, TALL], &store::join(&argv), "kitty --single-instance", FONT_BODY,
+                    self.input(v, &format!("command.{}", key.map_or("", String::as_str)), [left, y, wide, TALL], &store::join(&argv), if wide < 224. { "Command" } else { "kitty --single-instance" }, FONT_BODY,
                         Rc::new(move |t: &str| match &chord { Some(chord) if !t.trim().is_empty() => Act::Command(from.clone(), chord.clone(), t.into()), _ => Act::Nothing }));
                     let apps = given.map(|chord| act(Act::Apps(key.cloned(), chord.clone())));
                     v.tool([end + SPACE_SM, y, TALL, TALL], "apps", FONT_BODY, "", Variant::Ghost, apps);
@@ -546,7 +556,7 @@ impl Page {
             Control::Pads => {
                 let table = self.store.table("rougarou.scratchpads");
                 let rows: Vec<_> = table.keys().map(|name| (name.clone(), self.store.get(&[path[0].clone(), path[1].clone(), name.clone(), "command".into()]).map(|c| text(&c)).unwrap_or_default())).collect();
-                self.map(v, [x, y, w], "scratchpads", &rows, (tr("settings.schema.rougarou.scratchpads.list.name-placeholder"), "kitty --class rougarou-terminal"),
+                self.map(v, [x, y, w], "scratchpads", &rows, (tr("settings.schema.rougarou.scratchpads.list.name-placeholder"), if w < 650. { "Command" } else { "kitty --class rougarou-terminal" }),
                     Rc::new(|name, command| if name.contains('.') { Act::Fail("A scratchpad's name cannot hold a dot.".into()) } else {
                         Act::Set(vec![(vec!["rougarou".into(), "scratchpads".into(), name.into(), "command".into()], Some(command.into()))])
                     }),
@@ -554,10 +564,11 @@ impl Page {
             }
             Control::Templates => {
                 let on = self.store.strings(path);
-                let each = (w - 4. * SPACE_SM) / 5.;
+                let across = (((w + SPACE_SM) / (152. + SPACE_SM)) as usize).clamp(1, 5);
+                let each = (w - (across - 1) as f64 * SPACE_SM) / across as f64;
                 let tall = v.height(FONT_BODY) + v.height(FONT_CAPTION) + 2. * SPACE_SM;
                 for (i, (id, name, category)) in catalog::templates().iter().enumerate() {
-                    let rect = [x + (i % 5) as f64 * (each + SPACE_SM), y + SPACE_SM + (i / 5) as f64 * (tall + SPACE_SM), each, tall];
+                    let rect = [x + (i % across) as f64 * (each + SPACE_SM), y + SPACE_SM + (i / across) as f64 * (tall + SPACE_SM), each, tall];
                     let checked = on.contains(id);
                     let settings = v.settings;
                     let round = [settings.radius(6.); 4];
@@ -571,7 +582,7 @@ impl Page {
                     let next: Vec<_> = if checked { on.iter().filter(|t| *t != id).cloned().collect() } else { on.iter().chain([id]).cloned().collect() };
                     v.hits.push(super::super::bar::hit(rect, act(set(path, next))));
                 }
-                y + SPACE_SM + catalog::templates().len().div_ceil(5) as f64 * (tall + SPACE_SM) - SPACE_SM
+                y + SPACE_SM + catalog::templates().len().div_ceil(across) as f64 * (tall + SPACE_SM) - SPACE_SM
             }
             Control::Session | Control::Idle | Control::Filters => self.entries(v, row, x, y, w),
             Control::Lanes => self.lanes(v, path, x, y, w),

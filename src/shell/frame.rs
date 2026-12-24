@@ -73,7 +73,10 @@ pub fn place(settings: &Settings, output: &str, panel: &str, room: (i32, i32), s
     // The corners that curve out to the bar need room beside the body.
     let side = |a: f64, b: f64| a.max(b).ceil() + settings.radius(12.).ceil() + 2.;
     // The curves must not run into the bar's own round corners.
-    let ends = |corner: Option<f64>| bar.margin_ends + (corner.unwrap_or(bar.radius) + settings.radius(12.)).ceil();
+    let ends = |corner: Option<f64>| {
+        let radius = corner.unwrap_or(bar.radius);
+        if radius == 0. && bar.margin_ends == 0. { 0. } else { bar.margin_ends + (radius + settings.radius(12.)).ceil() }
+    };
     let (first, last) = match edge {
         Edge::Top => (bar.radius_bottom_left, bar.radius_bottom_right),
         Edge::Bottom => (bar.radius_top_left, bar.radius_top_right),
@@ -107,7 +110,7 @@ pub fn card(settings: &Settings, edge: Option<(Edge, f64)>) -> f64 {
 pub fn glow(c: &Canvas, settings: &Settings, [x, y, w, h]: Rect, round: [f64; 4]) {
     let accent = settings.role("primary");
     let end = (160. / h).min(1.);
-    c.gradient([x, y, w, h], round, true, &[(0., style::alpha(accent, 0.13)), (end, style::alpha(accent, 0.))]);
+    c.gradient([x, y, w, h], round, true, &[(0., style::alpha(accent, 0.07)), (end, style::alpha(accent, 0.))]);
 }
 
 /// The panel behind what `draw` paints, with `opened` running from 0 to 1 as it appears.

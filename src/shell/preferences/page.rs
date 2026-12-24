@@ -3,7 +3,8 @@ use super::super::{bar, draw::Rect, style::{self, *}, view::{Variant, View}};
 use super::{Act, Page, catalog::{self, Control, Row, tr}, controls::{SMALL, TALL, act}, displays, keys, store::Path};
 use std::rc::Rc;
 
-const SIDE: f64 = 216.;
+const SIDE: f64 = 236.;
+pub(super) const DIVIDER: f64 = SPACE_LG + SIDE + SPACE_MD;
 /// The most search results shown.
 const MOST: usize = 50;
 
@@ -56,29 +57,47 @@ impl Page {
 
     fn main(&self, v: &mut View, w: f64, h: f64) {
         let settings = v.settings;
-        let (left, right, mut y) = (SPACE_LG, w - SPACE_LG, SPACE_LG);
-        v.text(tr("settings.window.title"), (FONT_TITLE, 700), left, y + SMALL / 2., w / 2., settings.role("on_surface"));
-        let mut end = right;
-        if settings.shell.show_close_buttons {
-            end -= SMALL;
-            v.button([end, y, SMALL, SMALL], "close", "", Variant::Default, act(Act::Close));
-            end -= SPACE_SM;
-        }
-        v.button([end - SMALL, y, SMALL, SMALL], "more-vertical", "", Variant::Ghost, act(Act::More([end - SMALL, y, SMALL, SMALL])));
-        y += SMALL + SPACE_MD;
-
-        self.input(v, "search", [left, y, 320., TALL], &self.query, tr("settings.window.search-placeholder"), FONT_BODY, Rc::new(|_| Act::Nothing));
-        if !self.query.is_empty() {
-            let clear = [left + 320. - TALL, y, TALL, TALL];
-            v.hits.insert(0, bar::hit(clear, act(Act::Clear)));
-            v.c.glyph(style::glyph("close"), FONT_BODY, clear[0] + TALL / 2., y + TALL / 2., settings.role("on_surface_variant"));
-        }
+        let (left, right, mut y) = (SPACE_LG, w - SPACE_LG, SPACE_MD);
         let middle = y + TALL / 2.;
-        // In a narrow window these run off the edge instead of over the search field.
-        let wide = |label: &str| v.c.line(v.font(FONT_BODY, 400), tr(label), None).w + 40. + 2. * SPACE_MD;
-        let resets = !self.searching() && self.rows.iter().any(|r| r.page == self.page && !r.path.is_empty() && self.store.overridden(&r.path));
-        let mut end = right.max(left + 320. + SPACE_MD + wide("settings.badges.advanced") + wide("settings.window.filter-overridden") + if resets { v.button_width("", tr("settings.window.reset-page")) + SPACE_MD } else { 0. });
+        let split = DIVIDER;
+        let accent = settings.role("primary");
+        v.c.fill([0., 0., split, h], [0.; 4], style::alpha(settings.role("surface_variant"), 0.72));
+        v.c.gradient([0., 0., split, h], [0.; 4], true, &[(0., style::alpha(accent, 0.10)), (0.6, style::alpha(accent, 0.02))]);
+        v.c.fill([split, 0., 1., h], [0.; 4], style::alpha(settings.role("outline"), 0.65));
+        v.badge([left, middle - SMALL / 2., SMALL], "settings", accent, true);
+        v.text(tr("settings.window.title"), (FONT_HEADER, 700), left + SMALL + SPACE_MD, middle, SIDE - SMALL - SPACE_MD, settings.role("on_surface"));
+        let search = [left, y + TALL + SPACE_SM, SIDE, TALL];
+        self.input(v, "search", search, &self.query, tr("settings.window.search-placeholder"), FONT_BODY, Rc::new(|_| Act::Nothing));
+        if !self.query.is_empty() {
+            let clear = [left + SIDE - TALL, search[1], TALL, TALL];
+            v.hits.insert(0, bar::hit(clear, act(Act::Clear)));
+            v.c.glyph(style::glyph("close"), FONT_BODY, clear[0] + TALL / 2., clear[1] + TALL / 2., settings.role("on_surface_variant"));
+        }
+        let nav = search[1] + TALL + SPACE_MD;
+        self.sidebar(v, [left, nav, SIDE, h - nav - SPACE_MD]);
+        let mut end = right;
+        for (glyph, button) in [("close", Variant::Default), ("more-vertical", Variant::Ghost)] {
+            if glyph == "close" && !settings.shell.show_close_buttons { continue; }
+            let rect = [end - SMALL, middle - SMALL / 2., SMALL, SMALL];
+            v.button(rect, glyph, "", button, act(if glyph == "close" { Act::Close } else { Act::More(rect) }));
+            end -= SMALL + SPACE_SM;
+        }
+
         let mine: Vec<_> = self.rows.iter().filter(|r| r.page == self.page && !r.path.is_empty() && self.store.overridden(&r.path)).map(|r| (r.path.clone(), None)).collect();
+        let resets = !self.searching() && !mine.is_empty();
+        let wide = |label: &str| v.c.line(v.font(FONT_BODY, 400), tr(label), None).w + 40. + SPACE_SM + SPACE_MD;
+        let filters = wide("settings.badges.advanced") + wide("settings.window.filter-overridden");
+        let reset = if resets { ["settings.window.reset-page", "settings.window.reset-page-confirm"].map(|key| v.button_width("", tr(key))).into_iter().fold(0., f64::max) + SPACE_MD } else { 0. };
+        let start = split + SPACE_LG + SPACE_MD;
+        let heading = self.rows.iter().filter(|r| r.page == self.page).min_by_key(|r| self.page.split([':', '/']).next() != Some(&r.section));
+        let (name, glyph) = if self.searching() { ("Search results".to_string(), "search") }
+            else { heading.map_or_else(|| (String::new(), "settings"), |row| catalog::heading(row, &self.nav)) };
+        let title = v.c.line(v.font(22., 700), &name, None);
+        let wrap = end - start < title.w + TALL + SPACE_MD + filters + reset;
+        v.c.glyph(style::glyph(glyph), 24., start + 12., middle, accent);
+        v.text(&name, (22., 700), start + TALL, middle, end - start - TALL, settings.role("on_surface"));
+        if wrap { y += TALL + SPACE_XS; end = right; }
+        let middle = y + TALL / 2.;
         if resets {
             let sure = self.confirm.as_deref() == Some("page");
             let label = tr(if sure { "settings.window.reset-page-confirm" } else { "settings.window.reset-page" });
@@ -88,15 +107,20 @@ impl Page {
             v.button([end, middle - SMALL / 2., wide, SMALL], "", label, variant, act(Act::Confirm("page".into(), Rc::new(Act::Set(mine)))));
             end -= SPACE_MD;
         }
+        if end - start < filters { y += TALL + SPACE_XS; end = right; }
+        let middle = y + TALL / 2.;
         let advanced = self.store.on("shell.settings_show_advanced");
         for (label, on, run) in [("settings.window.filter-overridden", self.changed_only, Act::ChangedOnly), ("settings.badges.advanced", advanced, super::controls::set(&super::store::path("shell.settings_show_advanced"), !advanced))] {
-            end -= v.toggle(end, middle, false, on, Some(act(run))) + SPACE_MD;
+            end -= v.toggle(end, middle, false, on, Some(act(run))) + SPACE_SM;
             let line = v.c.line(v.font(FONT_BODY, 400), tr(label), None);
             end -= line.w;
+            if let Some(hit) = v.hits.last_mut() { hit.w += hit.x - end.round() as i32; hit.x = end.round() as i32; }
             v.c.write(&line, end, middle - line.h / 2., settings.role("on_surface_variant"));
             end -= SPACE_MD;
         }
         y += TALL + SPACE_MD;
+        v.c.fill([split, y - 1., w - split, 1.], [0.; 4], style::alpha(settings.role("outline"), 0.65));
+        let left = split + SPACE_MD;
         if let Some((good, text)) = &self.notice {
             let role = settings.role(if *good { "primary" } else { "error" });
             let note = v.c.block(v.font(FONT_CAPTION, 700), text, right - left - SMALL - 3. * SPACE_SM, 3);
@@ -108,23 +132,31 @@ impl Page {
             y += rect[3] + SPACE_MD;
         }
         let tall = h - SPACE_LG - y;
-        self.sidebar(v, [left, y, SIDE, tall]);
-        v.rule([left + SIDE + SPACE_MD, y, 1., tall]);
-        let left = left + SIDE + 2. * SPACE_MD + 1.;
         self.content(v, [left, y, right - left, tall]);
     }
 
     fn sidebar(&self, v: &mut View, area: Rect) {
         let settings = v.settings;
-        let heading = v.height(FONT_MINI) + SPACE_SM + SPACE_XS + 1.;
-        let full: f64 = 2. * 6. + self.nav.iter().map(|n| if n.level == 3 { 0. } else if n.level == 0 { heading + 2. + SPACE_SM } else { SMALL + 2. }).sum::<f64>();
-        let limit = v.scroll(area, self.side, full > area[3], |v, x, y, w| {
+        let heading = v.height(FONT_CAPTION) + 2. * SPACE_XS + 2.;
+        let family = self.page.split('/').next();
+        let visible = self.nav.iter().enumerate().filter(|(_, n)| n.level < 3 || n.page.split('/').next() == family);
+        let mut full = 6.;
+        let reveal = self.reveal_page.take();
+        for (i, item) in visible.clone() {
+            if reveal && item.page == self.page && item.level > 0 {
+                let top = (full + SMALL + 6. - area[3]).max(0.);
+                self.side.set(self.side.get().clamp(top.min(full), full));
+            }
+            full += if item.level == 0 { heading + if i > 0 { SPACE_SM + 1. } else { 0. } } else { SMALL + 2. };
+        }
+        full += 6.;
+        self.side.set(self.side.get().min((full - area[3]).max(0.)));
+        let limit = v.scroll(area, self.side.get(), full > area[3], |v, x, y, w| {
             let (x, mut y, w) = (x + 6., y + 6., w - 12.);
-            let family = |page: &str| page.split('/').next().map(String::from);
-            for (i, item) in self.nav.iter().enumerate().filter(|(_, n)| n.level < 3 || family(&n.page) == family(&self.page)) {
+            for (i, item) in visible {
                 if item.level == 0 {
                     if i > 0 { y += SPACE_SM; v.rule([x, y, w, 1.]); y += 1.; }
-                    let line = v.c.line(v.font(FONT_MINI, 700), &item.label, Some(w - 20.));
+                    let line = v.c.line(v.font(FONT_CAPTION, 700), &item.label, Some(w - 20.));
                     let top = SPACE_XS;
                     v.c.write(&line, x + 10., y + top, settings.role("on_surface_variant"));
                     y += top + line.h + SPACE_XS + 2.;
@@ -133,11 +165,13 @@ impl Page {
                 let rect = [x, y, w, SMALL];
                 let on = !self.searching() && item.page == self.page;
                 let hot = v.over(rect);
-                let round = [settings.radius(6.); 4];
-                if on || hot { v.c.fill(rect, round, settings.role(if on { "primary" } else { "hover" })); }
-                let ink = settings.role(if on { "on_primary" } else if hot { "on_hover" } else { "on_surface" });
-                let (pad, size, gap, weight) = if item.level == 1 { (10., 18., 6., 700) } else { (SPACE_LG, FONT_CAPTION, SPACE_XS, 400) };
-                v.c.glyph(style::glyph(item.glyph), size, x + pad + size / 2., y + SMALL / 2., ink);
+                if on || hot {
+                    v.c.fill(rect, [settings.radius(8.); 4], style::alpha(settings.role("primary"), if on { 0.24 } else { 0.11 }));
+                }
+                let ink = settings.role(if on { "primary" } else { "on_surface" });
+                let (pad, size, gap, weight) = if item.level == 1 { (10., 18., 6., if on { 700 } else { 500 }) } else { (SPACE_LG, FONT_CAPTION, SPACE_XS, 400) };
+                let icon = if on { ink } else { settings.role("on_surface_variant") };
+                v.c.glyph(style::glyph(item.glyph), size, x + pad + size / 2., y + SMALL / 2., icon);
                 let from = x + pad + size + gap;
                 v.text(&item.label, (FONT_CAPTION, weight), from, y + SMALL / 2., x + w - from - 6., ink);
                 v.hits.push(bar::hit(rect, act(if item.level == 3 { Act::NewMonitor(item.page.trim_end_matches('/').into()) } else { Act::Page(item.page.clone()) })));
@@ -163,7 +197,7 @@ impl Page {
             let (text, glyph) = catalog::heading(row, &self.nav);
             let (height, ink) = (v.height(FONT_HEADER), settings.role("primary"));
             v.c.glyph(style::glyph(glyph), FONT_HEADER, x + FONT_HEADER / 2., y + height / 2., ink);
-            v.text(&text, (FONT_HEADER, 700), x + FONT_HEADER + SPACE_SM, y + height / 2., w - FONT_HEADER - SPACE_SM, ink);
+            v.text(&text, (FONT_HEADER, 700), x + FONT_HEADER + SPACE_SM, y + height / 2., w - FONT_HEADER - SPACE_SM, settings.role("on_surface"));
             height
         };
         // Past some width a page only gets emptier: there its picture goes beside the cards, or it stays in the middle.
@@ -175,10 +209,6 @@ impl Page {
         // The section the page is named after goes first.
         if plain { sections.sort_by_key(|(page, section, _)| page.split([':', '/']).next() != Some(section)); }
         let open: Vec<_> = sections.iter().flat_map(|(_, _, groups)| groups.iter().map(|g| key(g[0]))).enumerate().filter(|(i, group)| self.opened(group, *i == 0)).map(|(_, group)| group).collect();
-        if !self.searching() && let Some(first) = self.rows.iter().filter(|r| r.page == self.page).min_by_key(|r| self.page.split([':', '/']).next() != Some(&r.section)) {
-            y += SPACE_MD;
-            y += title(v, first, inset, y) + SPACE_SM;
-        }
         if rows.is_empty() {
             let middle = y + (bottom - y) / 2.;
             for (key, size, weight, at) in [("settings.window.no-results", FONT_BODY, 700, -10.), ("settings.window.no-results-hint", FONT_CAPTION, 400, 12.)] {
@@ -205,7 +235,7 @@ impl Page {
                 y = self.offline(v, x, y, w);
                 y = self.management(v, x, y, w);
             }
-            y += SPACE_LG;
+            y += SPACE_SM;
             if plain {
                 let top = y;
                 let wide = if beside { (w * 0.42).floor() } else { w };
@@ -231,9 +261,9 @@ impl Page {
                     self.idle.set(group.iter().all(|r| catalog::idle(&r.path)));
                     if self.idle.get() {
                         let banner = [x, y, w, 36.];
-                        v.c.fill(banner, [settings.radius(8.); 4], style::alpha(settings.role("tertiary"), 0.14));
-                        v.c.glyph(style::glyph("info-circle"), FONT_TITLE, x + 20., y + 18., settings.role("tertiary"));
-                        v.text("Nothing here works yet, but your choices are saved.", (FONT_CAPTION, 700), x + 38., y + 18., w - 50., settings.role("on_surface"));
+                        v.c.fill(banner, [settings.radius(8.); 4], style::alpha(settings.role("on_surface_variant"), 0.1));
+                        v.c.glyph(style::glyph("info-circle"), FONT_TITLE, x + 20., y + 18., settings.role("on_surface_variant"));
+                        v.text("These settings are saved but don’t take effect yet.", (FONT_CAPTION, 700), x + 38., y + 18., w - 50., settings.role("on_surface"));
                         y += 44.;
                     }
                     y = self.figure_of(v, group, [x, y, w]) + SPACE_LG;
@@ -265,7 +295,7 @@ impl Page {
         let c = v.c;
         c.behind(|| {
             // The card's own padding and that of its header.
-            let pad = 14.;
+            let pad = SPACE_LG;
             let (left, room, mut at) = (x + pad, w - 2. * pad, y + pad);
             let line = v.height(FONT_TITLE) + 2. * SPACE_XS;
             let head = [x, y, w, line + 2. * pad];
@@ -290,6 +320,8 @@ impl Page {
             }
             at += line;
             if open {
+                at += SPACE_MD;
+                c.fill([left, at - SPACE_XS, room, 1.], [0.; 4], style::alpha(settings.role("outline"), 0.55));
                 at += SPACE_SM;
                 if rows[0].group == "screenshot-output" {
                     let note = v.c.block(v.font(FONT_BODY, 400), tr("settings.schema.shell.screenshot-output.description"), room, 5);
@@ -319,7 +351,7 @@ impl Page {
             at + pad
         }, |end| {
             let round = [settings.radius(12.); 4];
-            c.fill([x, y, w, end - y], round, style::alpha(settings.role("surface_variant"), 0.4));
+            c.fill([x, y, w, end - y], round, style::alpha(settings.role("surface_variant"), 0.62));
             if settings.shell.card_borders { c.border([x, y, w, end - y], round, 1., settings.role("outline")); }
         })
     }
@@ -366,30 +398,40 @@ impl Page {
         let sure = changed && self.confirm.as_ref() == Some(&id);
         let undo = if sure { v.button_width("arrow-back-up", tr("settings.actions.reset")) } else { SMALL };
         let tools = size.map_or(0., |s| s.0) + if changed { undo + if size.is_some() { SPACE_SM } else { 0. } } else { 0. };
-        let room = w - tools - if tools > 0. { SPACE_XS } else { 0. };
-        let title = v.height(FONT_BODY);
-        // Without room for words, a note keeps to one line.
-        let note = (!row.note.is_empty()).then(|| v.c.block(v.font(FONT_CAPTION, 400), &row.note, room.max(1.), if room < 40. { 1 } else { 5 }));
-        let copy = title + note.as_ref().map_or(0., |n| SPACE_XS + n.h);
-        let tall = copy.max(size.map_or(if changed { SMALL } else { 0. }, |s| s.1)).max(if size.is_some() { TALL } else { 0. });
-        let top = y + 2. + (tall - copy) / 2.;
-        let middle = top + title / 2.;
-        let mut left = x + v.text(&row.title, (FONT_BODY, 700), x, middle, w, settings.role("on_surface"));
         let monitor = row.path.len() > 2 && super::store::inherited(&row.path).is_some();
         let own = self.store.own(&row.path).is_some();
-        for (on, key, role, strength) in [(row.advanced, "settings.badges.advanced", "on_surface_variant", 0.12), (monitor && own, "settings.badges.monitor", "secondary", 0.15), (monitor && !own, "settings.badges.inherited", "on_surface_variant", 0.12)] {
+        let badges = [(row.advanced, "settings.badges.advanced", "on_surface_variant", 0.12), (monitor && own, "settings.badges.monitor", "secondary", 0.15), (monitor && !own, "settings.badges.inherited", "on_surface_variant", 0.12)];
+        let extra: f64 = badges.iter().filter(|b| b.0).map(|b| v.c.line(v.font(FONT_CAPTION, 700), tr(b.1), None).w + 2. * SPACE_XS + SPACE_SM).sum();
+        let beside = w - tools - SPACE_MD;
+        let stack = tools > 0. && beside < (v.c.line(v.font(FONT_BODY, 700), &row.title, None).w + extra).max(180.);
+        let room = if stack || tools == 0. { w } else { beside };
+        let title = v.c.block(v.font(FONT_BODY, 700), &row.title, (room - extra).max(1.), 3);
+        let note = match (self.marked(row), row.note.is_empty()) {
+            (true, true) => Some(v.c.line(v.font(FONT_CAPTION, 400), super::cards::IDLE, Some(room))),
+            (true, false) => Some(v.c.block(v.font(FONT_CAPTION, 400), &format!("{} · {}", super::cards::IDLE, row.note), room, 5)),
+            (false, false) => Some(v.c.block(v.font(FONT_CAPTION, 400), &row.note, room, 5)),
+            _ => None,
+        };
+        let copy = title.h + note.as_ref().map_or(0., |n| SPACE_XS + n.h);
+        let controls = size.map_or(if changed { SMALL } else { 0. }, |s| s.1.max(TALL));
+        let tall = if stack { copy + SPACE_SM + controls } else { copy.max(controls) };
+        let top = y + 2. + if stack { 0. } else { (tall - copy) / 2. };
+        let middle = top + v.height(FONT_BODY) / 2.;
+        v.c.write(&title, x, top, settings.role("on_surface"));
+        let mut left = x + title.w;
+        for (on, key, role, strength) in badges {
             if on { left += SPACE_SM; left += self.badge(v, key, role, strength, left, middle); }
         }
-        if let Some(note) = note { v.c.write(&note, x, top + title + SPACE_XS, settings.role("on_surface_variant")); }
-        // Above a control that fills the width, the tools sit at the top.
-        let centre = y + 2. + if size.is_some() { tall } else { SMALL } / 2.;
-        let at = x + (w - tools).max(SPACE_XS);
+        if let Some(note) = note { v.c.write(&note, x, top + title.h + SPACE_XS, settings.role("on_surface_variant")); }
+        let centre = y + 2. + if stack { tall - controls / 2. } else if size.is_some() { tall / 2. } else { SMALL / 2. };
+        let at = x + (w - tools).max(0.);
         if changed {
             v.c.fill([x - 9., middle - 2.5, 5., 5.], [2.5; 4], settings.role("primary"));
             self.undo(v, row, at + undo, centre - SMALL / 2., SMALL);
         }
         if let Some((wide, high)) = size {
-            self.control(v, row, [x + (w - wide).max(tools - wide + SPACE_XS), centre - high / 2., wide, high]);
+            let wide = wide.min((w - (tools - wide)).max(0.));
+            self.control(v, row, [x + w - wide, centre - high / 2., wide, high]);
             return y + tall + 4.;
         }
         self.block(v, row, x, y + tall + 2. + SPACE_XS, w) + SPACE_XS

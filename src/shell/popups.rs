@@ -2,7 +2,7 @@
 use super::*;
 use draw::{Icon, Rect};
 use std::ffi::CString;
-use style::{ANIM_NORMAL, FONT_BODY, FONT_CAPTION, FONT_MINI, FONT_TITLE, SPACE_MD, SPACE_SM, SPACE_XS};
+use style::{ANIM_NORMAL, FONT_BODY, FONT_CAPTION, FONT_TITLE, SPACE_MD, SPACE_SM, SPACE_XS};
 use ui::Action;
 use view::{Variant, View};
 
@@ -154,11 +154,11 @@ impl Toast {
             if paint { c.write(&block, left, at, color); }
             at += block.h;
         };
-        if cfg.show_app_name && !self.app.trim().is_empty() { write(&self.app, FONT_MINI, 700, if closes { room - CLOSE - SPACE_SM } else { room }, 1, color); }
+        if cfg.show_app_name && !self.app.trim().is_empty() { write(&self.app, FONT_CAPTION, 700, if closes { room - CLOSE - SPACE_SM } else { room }, 1, color); }
         write(&self.title, FONT_BODY, 700, if closes { room - CLOSE - SPACE_SM } else { room }, 2, fg);
-        if !self.body.trim().is_empty() { write(&self.body, FONT_CAPTION, 400, room, 3, soft); }
+        if !self.body.trim().is_empty() { write(&self.body, FONT_BODY, 400, room, 3, soft); }
         if cfg.show_actions && !self.buttons.is_empty() {
-            at += SPACE_XS;
+            at += SPACE_SM;
             let mut from = left;
             for (i, (_, label)) in self.buttons.iter().enumerate() {
                 let label = c.line(v.font(FONT_CAPTION, 500), if label.trim().is_empty() { "Open" } else { label }, Some(room - 2. * SPACE_MD));

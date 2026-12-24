@@ -8,14 +8,14 @@ use smithay_client_toolkit::{
     seat::pointer::{PointerEvent, PointerEventKind},
     shell::xdg::{XdgPositioner, popup::{Popup as XdgPopup, PopupConfigure, PopupHandler}},
 };
-use style::{FONT_CAPTION, SPACE_MD, SPACE_SM, SPACE_XS};
+use style::{FONT_CAPTION, SPACE_MD, SPACE_SM};
 use ui::Action;
 use wayland_client::protocol::wl_surface::WlSurface;
 
 const PAD: f64 = 6.;
 const ROW: f64 = 32.;
 const RULE: f64 = 10.;
-const MARK: f64 = 12.;
+const MARK: f64 = 16.;
 // shortcut: a menu taller than the screen is cut off at the bottom, scroll it when an app has one that long
 /// How long the pointer rests on something before its tooltip shows.
 const DELAY: Duration = Duration::from_millis(500);
@@ -96,8 +96,8 @@ impl Content {
             Self::Tip(Tip::Table(rows)) => { let (lines, k, v) = table(c, settings, rows); pad(k + SPACE_MD + v, lines.iter().map(|l| l.2).sum()) }
             Self::Menu(rows, ..) => {
                 let marks = rows.iter().any(|r| !r.glyph.is_empty());
-                let width = rows.iter().map(|r| c.line(font(settings), &r.label, None).w + if marks { MARK + SPACE_XS } else { 0. }
-                    + if r.submenu { 30. } else { 16. }).fold(0., f64::max);
+                let width = rows.iter().map(|r| c.line(Font { size: style::FONT_BODY, ..font(settings) }, &r.label, None).w
+                    + if marks { MARK + SPACE_MD } else { 0. } + if r.submenu { 44. } else { 24. }).fold(0., f64::max);
                 ((width + 2. * PAD).clamp(least, 420.), rows.iter().map(Row::height).sum::<f64>() + 2. * PAD)
             }
         })
@@ -132,10 +132,13 @@ impl Content {
                     c.shadow(body, [radius; 4], shadow.size, shadow.offset(), style::alpha(0xff000000, shadow.alpha.clamp(0., 1.)));
                 }
                 c.fill(body, [radius; 4], settings.role("surface"));
-                c.fill(body, [radius; 4], style::alpha(settings.role("surface_variant"), 0.5));
+                c.fill(body, [radius; 4], style::alpha(settings.role("surface_variant"), 0.28));
                 super::frame::glow(c, settings, body, [radius; 4]);
                 if settings.shell.popup_borders { c.border(body, [radius; 4], 1., settings.role("outline")); }
                 let marks = rows.iter().any(|r| !r.glyph.is_empty());
+                if marks {
+                    c.fill([x + PAD, y + PAD, MARK + 2. * SPACE_MD, h - 2. * PAD], [settings.radius(8.); 4], style::alpha(settings.role("primary"), 0.07));
+                }
                 let mut top = y + PAD;
                 for (i, row) in rows.iter().enumerate() {
                     let height = row.height();
@@ -148,18 +151,16 @@ impl Content {
                     }
                     let hot = *over == Some(i) && row.action.is_some();
                     if hot {
-                        let (round, accent) = ([(radius - PAD).max(0.); 4], settings.role("primary"));
-                        c.fill(line, round, style::alpha(accent, 0.24));
-                        c.clip(line, round, || c.fill([line[0], line[1], 3., line[3]], [0.; 4], accent));
+                        c.fill(line, [settings.radius(8.); 4], settings.role("primary"));
                     }
-                    let ink = if row.action.is_some() { settings.role("on_surface") } else { style::alpha(settings.role("on_surface"), 0.55) };
+                    let ink = if hot { settings.role("on_primary") } else if row.action.is_some() { settings.role("on_surface") } else { style::alpha(settings.role("on_surface"), 0.55) };
                     let middle = line[1] + height / 2.;
-                    let mut left = line[0] + 8.;
-                    if !row.glyph.is_empty() { c.glyph(style::glyph(row.glyph), MARK, left + MARK / 2., middle, if row.action.is_some() { settings.role("primary") } else { ink }); }
-                    if marks { left += MARK + SPACE_XS; }
-                    let right = if row.submenu { 22. } else { 8. };
+                    let mut left = line[0] + SPACE_MD;
+                    if !row.glyph.is_empty() { c.glyph(style::glyph(row.glyph), MARK, left + MARK / 2., middle, if !hot && row.action.is_some() { settings.role("primary") } else { ink }); }
+                    if marks { left += MARK + SPACE_MD; }
+                    let right = if row.submenu { 28. } else { 8. };
                     if row.submenu { c.glyph(style::glyph("chevron-right"), MARK, line[0] + line[2] - 8. - MARK / 2., middle, ink); }
-                    let text = c.line(font(settings), &row.label, Some(line[0] + line[2] - right - left));
+                    let text = c.line(Font { size: style::FONT_BODY, ..font(settings) }, &row.label, Some(line[0] + line[2] - right - left));
                     c.write(&text, left, middle - text.h / 2., ink);
                 }
             }

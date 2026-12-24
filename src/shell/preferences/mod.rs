@@ -180,7 +180,8 @@ pub struct Page {
     focus: Option<Field>,
     asks: Vec<Open>,
     scroll: f64,
-    side: f64,
+    side: Cell<f64>,
+    reveal_page: Cell<bool>,
     /// How far the page, the sidebar and the popup can scroll.
     limits: RefCell<[f64; 3]>,
     /// Where the choices below the keyboard map are, and how many are side by side.
@@ -255,6 +256,7 @@ impl Page {
 
     fn go(&mut self, page: &str) {
         self.page = page.into();
+        self.reveal_page.set(true);
         (self.scroll, self.confirm, self.custom, self.ring, self.lit) = (0., None, None, None, None);
         self.query.clear();
         self.focus = None;
@@ -311,7 +313,7 @@ impl Page {
             Act::Page(page) => self.go(&page),
             Act::Group(id) => self.flip(&id),
             Act::Tab(id) => {
-                if self.everything() { self.jump = Some(id.clone()); }
+                self.jump = Some(if self.everything() { id.clone() } else { page::TABS.into() });
                 self.tabs.insert(self.page.clone(), id);
             }
             Act::Layer(mods) => self.layer = Some(mods),
@@ -553,7 +555,7 @@ impl Page {
         let limits = *self.limits.borrow();
         let own = self.covered() || limits[2] > 0. && super::draw::inside(self.list.get().0, x, y);
         let (offset, limit) = if let Some(open) = self.asks.last_mut().filter(|_| own) { (&mut open.scroll, limits[2]) }
-            else if x < 244. { (&mut self.side, limits[1]) } else { (&mut self.scroll, limits[0]) };
+            else if x < page::DIVIDER { (self.side.get_mut(), limits[1]) } else { (&mut self.scroll, limits[0]) };
         *offset = (*offset + pixels).clamp(0., limit);
     }
 
@@ -632,12 +634,12 @@ impl Page {
                 return Some(None);
             }
         }
-        let row = if open.searches() { 42. } else { 32. };
+        let row = open.pitch();
         match key {
             K::Up | K::Down => {
                 open.selected = if key == K::Up { open.selected.saturating_sub(1) } else { (open.selected + 1).min(items.len().saturating_sub(1)) };
                 let at = open.selected as f64 * row;
-                open.scroll = open.scroll.clamp((at - 4. * row).max(0.), at).min(limit);
+                open.scroll = open.scroll.clamp((at - 3. * row).max(0.), at).min(limit);
             }
             K::Return | K::KP_Enter => { let value = items.get(open.selected)?.value.clone(); return Some(self.run(Act::Pick(value))); }
             K::BackSpace => { open.query.pop(); (open.selected, open.scroll) = (0, 0.); }
@@ -716,7 +718,7 @@ impl Preferences {
         let limits = *self.page.limits.borrow();
         let mut again = self.page.long.get() != long;
         if let Some(top) = self.page.jump.take().and_then(|id| Some(self.page.top(&id)?).map(|top| if id == keys::END { top.max(self.page.scroll) } else { top })) { self.page.scroll = top; again = true; }
-        for (offset, limit) in [(&mut self.page.scroll, limits[0]), (&mut self.page.side, limits[1])] {
+        for (offset, limit) in [(&mut self.page.scroll, limits[0]), (self.page.side.get_mut(), limits[1])] {
             if *offset > limit { *offset = limit; again = true; }
         }
         if let Some(open) = self.page.asks.last_mut() && open.scroll > limits[2] { open.scroll = limits[2]; again = true; }
@@ -1067,6 +1069,31 @@ mod tests {
     }
 
     #[test]
+    fn settings_navigation_fits_small_windows_and_scaled_displays() {
+        let (mut page, mut settings) = page();
+        for (w, h, scale) in [(800, 480, 1.), (1020, 500, 1.25), (1366, 768, 1.5), (1920, 1080, 2.), (2560, 1080, 1.)] {
+            settings.light = scale > 1.;
+            for name in ["appearance", keys::PAGE] {
+                page.go(name);
+                page.confirm = Some("page".into());
+                let (pw, ph) = ((w as f64 * scale) as i32, (h as f64 * scale) as i32);
+                let mut data = vec![0; (pw * ph * 4) as usize];
+                let mut hits = vec![];
+                Canvas::paint(&mut data, pw, ph, scale, |c| page.draw(&mut View { c, settings: &settings, pointer: None, hits: &mut hits }, w.into(), h.into()));
+                assert!(hits.iter().any(|hit| matches!(&hit.action, Action::Settings(Act::Page(p)) if p == name) && hit.h == 32));
+                assert!(hits.iter().any(|hit| matches!(hit.action, Action::Settings(Act::ChangedOnly))));
+                if name == keys::PAGE {
+                    assert!(hits.iter().any(|hit| matches!(hit.action, Action::Settings(Act::MapKey(..)))));
+                }
+                hits.retain(|hit| matches!(hit.action, Action::Settings(Act::Page(_) | Act::Layer(_) | Act::MapKey(..) | Act::More(_) | Act::Close | Act::ChangedOnly | Act::Focus(_)))
+                    || matches!(&hit.action, Action::Settings(Act::Confirm(id, _)) if id == "page")
+                    || matches!(&hit.action, Action::Settings(Act::Set(changes)) if changes.iter().any(|(path, _)| path.last().is_some_and(|key| key == "settings_show_advanced"))));
+                ui::assert_separate(&hits, w, h);
+            }
+        }
+    }
+
+    #[test]
     fn every_page_and_popup_draws_with_its_controls_in_the_window() {
         let (mut page, settings) = page();
         let mut saved = page.store.saved_with("shell.settings_show_advanced", true.into());
@@ -1102,6 +1129,35 @@ mod tests {
         page.query = "gap".into();
         assert!(page.shown().iter().any(|r| r.path.join(".") == "rougarou.appearance.gaps"));
         draw(&page, &settings, (1538, 950));
+    }
+
+    #[test]
+    fn widget_lanes_keep_all_three_add_buttons_in_reach() {
+        let (mut page, settings) = page();
+        page.go("bar:default");
+        for w in [460, 1020] {
+            let mut hits = vec![];
+            let mut data = vec![0; (w * 1200 * 4) as usize];
+            Canvas::paint(&mut data, w, 1200, 1., |c| {
+                let end = page.lanes(&mut View { c, settings: &settings, pointer: None, hits: &mut hits }, &vec![], 0., 0., w.into());
+                assert!(end <= 1200.);
+            });
+            hits.retain(|h| matches!(h.action, Action::Settings(Act::AddWidget(_))));
+            assert_eq!(hits.len(), 3);
+            ui::assert_separate(&hits, w, 1200);
+            assert!(hits.windows(2).all(|pair| if w == 460 { pair[0].y < pair[1].y } else { pair[0].x < pair[1].x }));
+        }
+    }
+
+    #[test]
+    fn search_keeps_the_selected_action_and_its_description_visible() {
+        let (mut page, settings) = page();
+        let items = (0..20).map(|i| popups::Item { note: "A description".into(), ..popups::Item::new(&i.to_string(), "Action") }).collect();
+        page.ask(Ask::search("Actions", items, "0", Rc::new(|_| Act::Nothing)));
+        draw(&page, &settings, (800, 480));
+        for _ in 0..12 { page.popup_key(xkb::Keysym::Down, ""); }
+        let hits = draw(&page, &settings, (800, 480));
+        assert!(hits.iter().any(|h| matches!(&h.action, Action::Settings(Act::Pick(value)) if value == "12") && h.h >= 60));
     }
 
     #[test]
@@ -1222,6 +1278,22 @@ mod tests {
         page.run(Act::Layer(String::new()));
         let plain = chords(&page);
         assert!(page.asks.is_empty() && plain.contains(&"F7".to_string()) && !plain.contains(&"a".to_string()));
+    }
+
+    #[test]
+    fn a_switch_row_keeps_its_reset_button_and_one_toggle_target() {
+        let (mut page, settings) = page();
+        let key = "shell.settings_show_advanced";
+        page.store = page.store.saved_with(key, (!page.store.on(key)).into());
+        let row = Row::new(store::path(key), "Advanced", Control::Toggle, "");
+        let mut hits = vec![];
+        Canvas::paint(&mut vec![0; 600 * 100 * 4], 600, 100, 1., |c| {
+            page.board(&mut View { c, settings: &settings, pointer: None, hits: &mut hits }, &[&row], [0., 0., 600.]);
+        });
+        assert_eq!(hits.len(), 2);
+        assert!(matches!(hits[0].action, Action::Settings(Act::Confirm(..))));
+        assert!(matches!(hits[1].action, Action::Settings(Act::Set(_))));
+        assert!(hits[1].contains(24, 30));
     }
 
     #[test]

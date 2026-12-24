@@ -142,10 +142,7 @@ impl Page<'_> {
     fn row(&self, v: &View, rect: Rect) {
         let round = [self.settings.radius(6.); 4];
         v.c.fill(rect, round, style::alpha(self.role("surface"), 0.8));
-        if v.over(rect) {
-            v.c.fill(rect, round, style::alpha(self.role("primary"), 0.1));
-            v.c.border(rect, round, 1., style::alpha(self.role("primary"), 0.6));
-        }
+        v.pick(rect, false, v.over(rect));
     }
 
     /// The name of a card behind its glyph.
@@ -508,7 +505,7 @@ impl Page<'_> {
             at -= SPACE_SM;
         }
         at -= body;
-        v.text(&track.map_or("Start something and it shows here".into(), |t| text(&t.artist, &t.player)), (FONT_BODY, 400), left, at + body / 2., inner, soft);
+        v.text(&track.map_or("Play music or a video".into(), |t| text(&t.artist, &t.player)), (FONT_BODY, 400), left, at + body / 2., inner, soft);
         at -= SPACE_SM + title;
         v.text(&track.map_or("Nothing Playing".into(), |t| text(&t.title, "Unknown track")), (FONT_TITLE, 700), left, at + title / 2., inner, self.role("primary"));
         let top = y + SPACE_MD + BUTTON + SPACE_MD;
@@ -815,8 +812,11 @@ impl Page<'_> {
         v.c.fill([x, y, w * value.clamp(0., 1.), 8.], [4.; 4], color);
     }
 
-    pub fn power(&self, v: &mut View, [x, mut y, w, _]: Rect) -> f64 {
-        let Some(p) = &self.state.feed.power else { return y };
+    pub fn power(&self, v: &mut View, [x, mut y, w, h]: Rect) -> f64 {
+        let Some(p) = &self.state.feed.power else {
+            v.blank([x, y, w, h], "battery-charging-2", "Checking power status…", "Looking for batteries and power profiles.");
+            return y + h;
+        };
         let (left, right, inner) = (x + SPACE_MD, x + w - SPACE_MD, w - 2. * SPACE_MD);
         let (fg, soft) = (self.role("on_surface"), self.role("on_surface_variant"));
         let (title, small) = (height(v, FONT_TITLE), height(v, FONT_CAPTION));
@@ -893,7 +893,9 @@ impl Page<'_> {
             }
             y += BUTTON + SPACE_SM + content + 3. * SPACE_MD;
         }
-        if y > top { y - SPACE_MD } else { y }
+        if y > top { return y - SPACE_MD; }
+        v.blank([x, y, w, h], "battery-charging-2", "No power information", "No batteries or power profiles were detected.");
+        y + h
     }
 
     // ---- Weather ----

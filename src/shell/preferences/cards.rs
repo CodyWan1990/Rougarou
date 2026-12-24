@@ -1,16 +1,13 @@
-//! A page's settings as a board of cards, one group at a time.
+//! Grouped settings, navigation and contextual help.
 use super::super::{bar, draw::Rect, style::{self, *}, view::{Variant, View}};
-use super::{Act, Page, catalog::{self, Control, Kind, Row, tr}, controls::{SMALL, TALL, act}, page::key};
+use super::{Act, Page, catalog::{self, Control, Row, tr}, controls::{SMALL, TALL, act}, page::key};
 use std::rc::Rc;
 
 const PAD: f64 = 12.;
 const GAP: f64 = 8.;
-/// The narrowest a column gets.
-const COLUMN: f64 = 185.;
-const HIGH: f64 = 86.;
-/// What "Not working yet" takes.
+/// What "Not active yet" takes.
 const NOTE: f64 = 16.;
-pub const IDLE: &str = "Not working yet";
+pub const IDLE: &str = "Not active yet";
 
 /// What pointing at a part of the page explains.
 pub struct Tip { pub at: Rect, pub title: String, pub text: String }
@@ -46,17 +43,14 @@ impl Page {
             for group in list {
                 let id = key(group[0]);
                 let line = v.c.line(v.font(FONT_CAPTION, 700), &self.named(&group[0].group), None);
-                let wide = line.w + FONT_BODY + SPACE_XS + 2. * SPACE_MD;
+                let wide = line.w + FONT_BODY + SPACE_SM + 2. * SPACE_MD;
                 if left > start && left + wide > x + w { (left, y) = (start, y + SMALL + SPACE_XS); }
                 let rect = [left, y, wide, SMALL];
-                let (on, hot, round) = (!all && id == now, v.over(rect), [settings.radius(SMALL / 2.); 4]);
-                let ink = settings.role(if on { "on_primary" } else { "on_surface" });
-                if on { v.c.fill(rect, round, accent); } else {
-                    v.c.fill(rect, round, if hot { style::alpha(accent, 0.16) } else { style::alpha(settings.role("surface_variant"), 0.4) });
-                    if hot { v.c.border(rect, round, 1., style::alpha(accent, 0.6)); }
-                }
-                v.c.glyph(style::glyph(super::keys::emblem(&group[0].group).unwrap_or("settings")), FONT_BODY, left + SPACE_MD + FONT_BODY / 2., y + SMALL / 2., if on { ink } else { accent });
-                v.c.write(&line, left + SPACE_MD + FONT_BODY + SPACE_XS, y + (SMALL - line.h) / 2., ink);
+                let on = !all && id == now;
+                let ink = settings.role(if on { "primary" } else { "on_surface" });
+                v.tab(rect, on);
+                v.c.glyph(style::glyph(super::keys::emblem(&group[0].group).unwrap_or("settings")), FONT_BODY, left + SPACE_MD + FONT_BODY / 2., y + SMALL / 2., if on { accent } else { settings.role("on_surface_variant") });
+                v.c.write(&line, left + SPACE_MD + FONT_BODY + SPACE_SM, y + (SMALL - line.h) / 2., ink);
                 v.hits.push(bar::hit(rect, act(Act::Tab(id))));
                 left += wide + SPACE_XS;
             }
@@ -108,54 +102,49 @@ impl Page {
         self.tips.borrow_mut().push(Tip { at, title: row.title.clone(), text });
     }
 
-    /// How wide a card's control has to be at least. `None` takes a line of its own.
-    fn needs(&self, v: &View, row: &Row) -> Option<f64> {
-        let own = self.size(v, row)?.0;
-        Some(match &row.control {
-            Control::Toggle | Control::Number { .. } | Control::Color(_) => 0.,
-            Control::Slider { .. } => 240.,
-            Control::Search { .. } | Control::Time(_) | Control::Gesture => 200.,
-            Control::Text { kind: Kind::Plain, .. } => 200.,
-            Control::Text { .. } => 260.,
-            Control::Pick { options, joined: false } => options.iter().map(|(_, label)| v.c.line(v.font(FONT_BODY, 400), label, None).w).fold(0., f64::max) + 2. * SPACE_MD + FONT_BODY + SPACE_XS,
-            _ => own,
-        })
-    }
-
-    /// Cards for `rows`. Returns where they end.
-    pub fn board(&self, v: &mut View, rows: &[&Row], [x, mut y, w]: [f64; 3]) -> f64 {
-        let across = (((w + GAP) / (COLUMN + GAP)) as usize).clamp(1, 4);
-        let each = (w - (across - 1) as f64 * GAP) / across as f64;
-        let wide = |span: usize| span as f64 * (each + GAP) - GAP;
-        let spans: Vec<Option<usize>> = rows.iter().map(|row| {
-            let needs = self.needs(v, row)?;
-            Some((1..across).find(|n| wide(*n) - 2. * PAD >= needs).unwrap_or(across))
-        }).collect();
-        let mut left: Vec<usize> = (0..rows.len()).collect();
-        while !left.is_empty() {
-            let first = left.remove(0);
-            let Some(span) = spans[first] else { y = self.broad(v, rows[first], [x, y, w]) + GAP; continue };
-            let (mut line, mut free) = (vec![(first, span)], across - span);
-            // What still fits comes up, though not past a card that takes a line of its own.
-            while let Some(at) = left.iter().take_while(|i| spans[**i].is_some()).position(|i| spans[*i].is_some_and(|s| s <= free)) {
-                let i = left.remove(at);
-                line.push((i, spans[i].unwrap_or(1)));
-                free -= spans[i].unwrap_or(1);
+    /// Shared rows keep the visible order identical to the keyboard order.
+    pub fn board(&self, v: &mut View, rows: &[&Row], [x, y, w]: [f64; 3]) -> f64 {
+        let mut at = y;
+        let mut rest = rows;
+        while let Some((row, tail)) = rest.split_first() {
+            let count = rest.iter().take_while(|r| self.size(v, r).is_some()).count();
+            if count == 0 {
+                at = self.broad(v, row, [x, at, w]) + GAP;
+                rest = tail;
+                continue;
             }
-            if let Some(card) = line.iter_mut().rev().find(|(_, span)| *span > 1) { card.1 += free; }
-            let high = line.iter().map(|(i, _)| self.high(v, rows[*i])).fold(0., f64::max);
-            let mut from = x;
-            for (i, span) in line {
-                self.small(v, rows[i], [from, y, wide(span), high]);
-                from += wide(span) + GAP;
-            }
-            y += high + GAP;
+            let (run, tail) = rest.split_at(count);
+            rest = tail;
+            let c = v.c;
+            let settings = v.settings;
+            let start = at;
+            at = c.behind(|| {
+                let mut top = start + SPACE_XS;
+                for row in run {
+                    if top > start + SPACE_XS {
+                        c.fill([x + SPACE_LG, top, w - 2. * SPACE_LG, 1.], [0.; 4], style::alpha(settings.role("outline"), 0.6));
+                    }
+                    let first = v.hits.len();
+                    let end = self.row(v, row, x + SPACE_LG, top + SPACE_SM, w - 2. * SPACE_LG) + SPACE_SM;
+                    let rect = [x + SPACE_XS, top, w - 2. * SPACE_XS, end - top];
+                    self.tip(rect, row);
+                    let hot = v.over(rect);
+                    if row.control == Control::Toggle && let Some(hit) = v.hits[first..].last_mut()
+                        && matches!(hit.action, super::ui::Action::Settings(Act::Set(_))) {
+                        if hot { c.fill(rect, [settings.radius(8.); 4], style::alpha(settings.role("primary"), 0.07)); }
+                        *hit = bar::hit(rect, hit.action.clone());
+                    }
+                    top = end;
+                }
+                top + SPACE_XS
+            }, |end| {
+                let rect = [x, start, w, end - start];
+                let round = [settings.radius(14.); 4];
+                c.fill(rect, round, style::alpha(settings.role("surface_variant"), 0.58));
+                if settings.shell.card_borders { c.border(rect, round, 1., settings.role("outline")); }
+            }) + GAP;
         }
-        y - if rows.is_empty() { 0. } else { GAP }
-    }
-
-    fn high(&self, v: &View, row: &Row) -> f64 {
-        HIGH + self.tall(v, row) - TALL + if self.marked(row) { NOTE } else { 0. }
+        if rows.is_empty() { y } else { at - GAP }
     }
 
     /// How high a card's control is.
@@ -202,33 +191,6 @@ impl Page {
             end += NOTE;
         }
         end
-    }
-
-    fn small(&self, v: &mut View, row: &Row, rect @ [x, y, w, h]: Rect) {
-        let (settings, hot) = (v.settings, v.over(rect));
-        let accent = settings.role("primary");
-        let on = row.control == Control::Toggle && !catalog::idle(&row.path) && self.store.get(&row.path).and_then(|v| v.as_bool()) == Some(true);
-        let round = [settings.radius(10.); 4];
-        v.c.fill(rect, round, if on { style::alpha(accent, if hot { 0.28 } else { 0.18 }) } else { style::alpha(settings.role("surface_variant"), if hot { 0.7 } else { 0.42 }) });
-        if on || hot { v.c.border(rect, round, 1., style::alpha(accent, if hot { 0.8 } else { 0.45 })); }
-        else if settings.shell.card_borders { v.c.border(rect, round, 1., settings.role("outline")); }
-        if let Control::Color(_) = row.control {
-            // An edge in the colour itself.
-            let now = self.store.get(&row.path).map(|c| super::store::text(&c)).unwrap_or_default();
-            if let Some(color) = settings.spec(&now) { v.c.clip(rect, round, || v.c.fill([x, y, 5., h], [0.; 4], color)); }
-        }
-        self.tip(rect, row);
-        let inner = [x + PAD, y + 11., w - 2. * PAD];
-        self.title(v, row, inner, if row.control == Control::Toggle { 2 } else { 1 });
-        let tall = self.tall(v, row);
-        if row.control != Control::Toggle { return self.control(v, row, [inner[0], y + h - 11. - tall, inner[2], tall]); }
-        let middle = y + h - 11. - 12.;
-        let set = self.store.get(&row.path).and_then(|v| v.as_bool()) == Some(true);
-        v.text(tr(if set { "common.states.on" } else { "common.states.off" }), (FONT_CAPTION, 400), inner[0], middle, inner[2] - 48., if on { accent } else { settings.role("on_surface_variant") });
-        let before = v.hits.len();
-        self.control(v, row, [inner[0], middle - TALL / 2., inner[2], TALL]);
-        // All of the card is the switch, unless it is locked.
-        if let Some(hit) = v.hits.get(before) { let run = hit.action.clone(); v.hits.push(bar::hit(rect, run)); }
     }
 
     /// A card as wide as the page, for lists and the like. Returns where it ends.

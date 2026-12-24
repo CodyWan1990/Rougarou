@@ -61,7 +61,8 @@ impl Page {
                 right -= SPACE_XS;
             }
         }
-        v.text(&text(if several { "hint" } else { "hint-single" }), (FONT_CAPTION, 400), left, bottom + foot / 2., right - left, settings.role("on_surface_variant"));
+        let hint = v.c.block(v.font(FONT_CAPTION, 400), &text(if several { "hint" } else { "hint-single" }), right - left, 2);
+        v.c.write(&hint, left, bottom + (foot - hint.h) / 2., settings.role("on_surface_variant"));
         // Everything fits, with some air to drag into.
         let edge = |i: usize, far: bool| { let all = areas.iter().map(|a| a[i] + if far { a[i + 2] } else { 0 }); if far { all.max() } else { all.min() }.unwrap_or(0) as f64 };
         let (wide, high) = ((edge(0, true) - edge(0, false)).max(640.), (edge(1, true) - edge(1, false)).max(640.));
@@ -96,14 +97,14 @@ impl Page {
             let mut mode = format!("{mw} × {mh}");
             if hz > 0. { mode += &format!(" · {} Hz", trimmed(hz.round())); }
             let mut lines = vec![((FONT_TITLE, 700), output.title().to_string(), "on_surface")];
-            if at[3] >= 76. && !output.model.is_empty() { lines.push(((FONT_MINI, 700), output.name.clone(), "primary")); }
-            if at[3] >= 96. { lines.push(((FONT_MINI, 400), mode, "on_surface_variant")); }
+            if at[3] >= 76. && !output.model.is_empty() { lines.push(((FONT_CAPTION, 700), output.name.clone(), "primary")); }
+            if at[3] >= 96. { lines.push(((FONT_CAPTION, 400), mode, "on_surface_variant")); }
             let lines: Vec<_> = lines.into_iter().map(|((size, weight), text, ink)| (v.c.line(v.font(size, weight), &text, Some(at[2] - 2. * SPACE_LG)), ink)).collect();
             let high = lines.iter().map(|(l, _)| l.h).sum::<f64>() + 2. * (lines.len() - 1) as f64;
             let across = lines.iter().map(|(l, _)| l.w).fold(0., f64::max) + 2. * SPACE_MD;
             let mut top = at[1] + (at[3] - high) / 2.;
             // Words stay readable on any wallpaper.
-            v.c.fill([at[0] + (at[2] - across) / 2., top - SPACE_XS, across, high + 2. * SPACE_XS], [settings.radius(8.); 4], role("surface", 0.86));
+            v.c.fill([at[0] + (at[2] - across) / 2., top - SPACE_XS, across, high + 2. * SPACE_XS], [settings.radius(8.); 4], role("surface", 0.94));
             for (line, ink) in lines {
                 v.c.write(&line, at[0] + (at[2] - line.w) / 2., top, settings.role(ink));
                 top += line.h + 2.;

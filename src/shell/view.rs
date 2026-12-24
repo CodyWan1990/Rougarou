@@ -67,7 +67,7 @@ impl View<'_> {
         let (fill, ink) = self.colors(variant, hot, false);
         let dim = if action.is_some() { 1. } else { 0.55 };
         let (fill, ink) = (style::alpha(fill, dim), style::alpha(ink, dim));
-        let round = [settings.radius(if label.is_empty() { 6. } else { 3. }); 4];
+        let round = [settings.radius(6.); 4];
         self.c.fill(rect, round, fill);
         if settings.shell.button_borders { self.c.border(rect, round, 1., style::alpha(settings.role("outline"), dim)); }
         let [x, y, w, h] = rect;
@@ -75,7 +75,7 @@ impl View<'_> {
         if label.is_empty() {
             self.c.glyph(style::glyph(glyph), size, x + w / 2., middle, ink);
         } else {
-            let mut left = x + SPACE_SM;
+            let mut left = x + SPACE_SM + ((w - self.button_width(glyph, label)) / 2.).max(0.);
             if !glyph.is_empty() {
                 self.c.glyph(style::glyph(glyph), FONT_CAPTION, left + FONT_CAPTION / 2., middle, ink);
                 left += FONT_CAPTION + SPACE_XS;
@@ -89,14 +89,14 @@ impl View<'_> {
     pub fn card(&self, rect: Rect, opacity: f64) {
         let rect = self.snap(rect);
         let round = [self.settings.radius(12.); 4];
-        self.c.fill(rect, round, style::alpha(self.settings.role("surface_variant"), 0.5 * opacity));
+        self.c.fill(rect, round, style::alpha(self.settings.role("surface_variant"), 0.84 * opacity));
         if self.settings.shell.card_borders { self.c.border(rect, round, 1., self.settings.role("outline")); }
     }
 
     /// The back of something to click, in its own colour while it is on.
     pub fn lit(&self, rect: Rect, color: u32, on: bool, hot: bool) {
         let round = [self.settings.radius(10.); 4];
-        self.c.fill(rect, round, if on { style::alpha(color, if hot { 0.28 } else { 0.18 }) } else { style::alpha(self.settings.role("surface_variant"), if hot { 0.7 } else { 0.42 }) });
+        self.c.fill(rect, round, if on { style::alpha(color, if hot { 0.28 } else { 0.18 }) } else { style::alpha(self.settings.role("surface_variant"), if hot { 0.98 } else { 0.75 }) });
         if on || hot { self.c.border(rect, round, 1., style::alpha(color, if hot { 0.8 } else { 0.45 })); }
         else if self.settings.shell.card_borders { self.c.border(rect, round, 1., self.settings.role("outline")); }
     }
@@ -106,8 +106,12 @@ impl View<'_> {
     /// A row of a list: marked at its start when it is the chosen one.
     pub fn pick(&self, rect: Rect, chosen: bool, hot: bool) {
         let (accent, round) = (self.settings.role("primary"), [self.settings.radius(6.); 4]);
-        if chosen || hot { self.c.fill(rect, round, style::alpha(accent, if chosen { 0.24 } else { 0.12 })); }
-        if chosen { self.c.clip(rect, round, || self.c.fill([rect[0], rect[1], 3., rect[3]], [0.; 4], accent)); }
+        if chosen || hot { self.c.fill(rect, round, style::alpha(accent, if chosen { 0.18 } else { 0.09 })); }
+        if chosen {
+            let [x, y, _, h] = rect;
+            let length = (h - 2. * SPACE_SM).clamp(4., 28.);
+            self.c.fill([x, y + (h - length) / 2., 3., length], [1.5; 4], accent);
+        }
     }
 
     /// A glyph on a square of its colour, which `solid` fills.
@@ -137,6 +141,14 @@ impl View<'_> {
         self.c.centred(&text, x + SPACE_MD, top + title.h + SPACE_XS, room, ink);
     }
 
+    pub fn tab(&self, rect @ [x, y, w, h]: Rect, on: bool) {
+        let accent = self.settings.role("primary");
+        if on || self.over(rect) {
+            self.c.fill(rect, [self.settings.radius(8.); 4], style::alpha(accent, if on { 0.16 } else { 0.08 }));
+        }
+        if on { self.c.fill([x + SPACE_SM, y + h - 3., w - 2. * SPACE_SM, 3.], [1.5; 4], accent); }
+    }
+
     /// Separate buttons, one of them chosen, as wide as their contents or, with `fill`, sharing the whole width.
     pub fn tabs(&mut self, [x, y, w, h]: Rect, items: &[(&str, &str, Action)], chosen: Option<usize>, fill: bool, icons: bool) {
         let count = items.len().max(1) as f64;
@@ -150,12 +162,11 @@ impl View<'_> {
             let content = icon + row.as_ref().map_or(0., |l| gap + l.w);
             let wide = if fill { each } else { 2. * SPACE_MD + content };
             let rect = [left, y, wide, h];
-            let (on, hot, round) = (chosen == Some(i), self.over(rect), [settings.radius(h / 2.); 4]);
-            self.c.fill(rect, round, if on { accent } else if hot { style::alpha(accent, 0.16) } else { style::alpha(settings.role("surface_variant"), 0.42) });
-            if hot && !on { self.c.border(rect, round, 1., style::alpha(accent, 0.6)); }
-            let ink = settings.role(if on { "on_primary" } else { "on_surface" });
+            let on = chosen == Some(i);
+            self.tab(rect, on);
+            let ink = settings.role(if on { "primary" } else { "on_surface" });
             let at = left + (wide - content) / 2.;
-            if icon > 0. { self.c.glyph(style::glyph(glyph), FONT_BODY, at + icon / 2., y + h / 2., if on { ink } else { accent }); }
+            if icon > 0. { self.c.glyph(style::glyph(glyph), FONT_BODY, at + icon / 2., y + h / 2., if on { accent } else { settings.role("on_surface_variant") }); }
             if let Some(line) = &row { self.c.write(line, at + icon + gap, y + (h - line.h) / 2., ink); }
             self.hits.push(bar::hit(rect, action.clone()));
             left += wide + SPACE_XS;
@@ -184,7 +195,7 @@ impl View<'_> {
             if on || hot { self.c.fill(rect, [start, end, end, start], settings.role(if on { "primary" } else { "hover" })); }
             if i > 0 { self.rule([left - 1., y, 1., h]); }
             let ink = settings.role(if on { "on_primary" } else if hot { "on_hover" } else { "on_surface" });
-            self.label([left + pad, y, rect[2] - 2. * pad, h], glyph, label, ink);
+            self.label(rect, glyph, label, ink);
             self.hits.push(bar::hit(rect, action.clone()));
             left += rect[2] + 1.;
         }
@@ -192,8 +203,8 @@ impl View<'_> {
 
     /// A glyph and text, centred.
     fn label(&self, [x, y, w, h]: Rect, glyph: &str, text: &str, ink: u32) {
-        let line = self.c.line(self.font(FONT_BODY, 400), text, None);
         let icon = if glyph.is_empty() { 0. } else { FONT_BODY + SPACE_XS };
+        let line = self.c.line(self.font(FONT_BODY, 400), text, Some((w - icon).max(0.)));
         let left = x + (w - icon - line.w) / 2.;
         if icon > 0. { self.c.glyph(style::glyph(glyph), FONT_BODY, left + FONT_BODY / 2., y + h / 2., ink); }
         self.c.write(&line, left + icon, y + (h - line.h) / 2., ink);
@@ -224,7 +235,7 @@ impl View<'_> {
         let ink = settings.role(if hot { "on_hover" } else { "on_surface" });
         self.c.glyph(style::glyph("chevron-down"), size, x + w - pad - size / 2., y + h / 2., ink);
         let empty = text == super::preferences::catalog::tr("ui.controls.select.placeholder");
-        self.text(text, (size, 400), x + pad, y + h / 2., w - 2. * pad - size - SPACE_XS, if empty && !hot { style::alpha(settings.role("on_surface_variant"), 0.68) } else { ink });
+        self.text(text, (size, 400), x + pad, y + h / 2., w - 2. * pad - size - SPACE_XS, if empty && !hot { settings.role("on_surface_variant") } else { ink });
         self.hits.push(bar::hit(rect, action));
     }
 
@@ -244,8 +255,8 @@ impl View<'_> {
         self.c.fill(bar(room), round, settings.role("outline"));
         self.c.fill(bar(room * value), round, settings.role("primary"));
         let at = [(left + room * value - thumb / 2.).clamp(left, (left + room - thumb).max(left)), middle - thumb / 2., thumb, thumb];
-        self.c.fill(at, [thumb / 2.; 4], settings.role("on_primary"));
-        self.c.border(at, [thumb / 2.; 4], 1., settings.role("outline"));
+        self.c.fill(at, [thumb / 2.; 4], settings.role("primary"));
+        self.c.border(at, [thumb / 2.; 4], 2., settings.role("surface"));
         self.hits.push(bar::hit([left, middle - 16., room, 32.], action));
     }
 
@@ -257,9 +268,10 @@ impl View<'_> {
         let rect = [right - w, middle - h / 2., w, h];
         let dim = if action.is_some() { 1. } else { 0.55 };
         self.c.fill(rect, [h / 2.; 4], style::alpha(settings.role(if on { "primary" } else { "outline" }), dim));
-        if action.is_some() && self.over(rect) { self.c.border(rect, [h / 2.; 4], 1., settings.role("hover")); }
+        if !on { self.c.border(rect, [h / 2.; 4], 1., style::alpha(settings.role("on_surface_variant"), 0.55 * dim)); }
+        if action.is_some() && self.over(rect) { self.c.border(rect, [h / 2.; 4], 1., settings.role("on_surface")); }
         let at = rect[0] + inset + if on { travel } else { 0. };
-        self.c.fill([at, middle - thumb / 2., thumb, thumb], [thumb / 2.; 4], style::alpha(settings.role("on_primary"), dim));
+        self.c.fill([at, middle - thumb / 2., thumb, thumb], [thumb / 2.; 4], style::alpha(settings.role(if on { "on_primary" } else { "on_surface" }), dim));
         if let Some(action) = action { self.hits.push(bar::hit(rect, action)); }
         w
     }
@@ -291,11 +303,11 @@ impl View<'_> {
         let (settings, [x, y, w, h]) = (self.settings, rect);
         let round = [settings.radius(6.); 4];
         self.c.fill(rect, round, style::alpha(settings.role("surface"), opacity));
-        self.c.border(rect, round, 2., settings.role("secondary"));
+        self.c.border(rect, round, 2., settings.role("primary"));
         let (left, room, middle) = (x + SPACE_MD + 3., w - 2. * SPACE_MD - 3., y + h / 2.);
         let mut end = left;
         if text.is_empty() {
-            self.text(placeholder, (FONT_BODY, 400), left, middle, room, style::alpha(settings.role("on_surface_variant"), 0.68));
+            self.text(placeholder, (FONT_BODY, 400), left, middle, room, settings.role("on_surface_variant"));
         } else {
             let line = self.c.line(self.font(FONT_BODY, 400), text, None);
             // Long text shows its end, where typing happens.

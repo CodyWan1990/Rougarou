@@ -186,6 +186,7 @@ impl Page {
         let page = self.page.split([':', '/']).next().unwrap_or_default().to_string();
         let tall = match page.as_str() {
             "power" => 2. * TALL,
+            "screenshot" if w - 2. * SPACE_LG < 740. => 2. * TALL,
             "rougarou" | "screenshot" => TALL,
             "appearance" | "wallpaper" | "effects" | "bar" | "dock" | "launcher" | "panels" | "notifications" | "security" | "calendar" => TALL + 28.,
             _ => return (y, String::new()),
@@ -193,7 +194,7 @@ impl Page {
         // The pictures of a screen grow with the window. Notifications have two: next to each other, or stacked beside the cards.
         let two = page == "notifications";
         let tall = if beside { (w * if two { 1.16 } else { 0.62 }).min(most) }
-            else if self.pictured() { (w * if two { 0.34 } else { 0.5 }).min(most * 0.42).max(tall) }
+            else if self.pictured() { (w * if two { 0.30 } else { 0.38 }).min(most * 0.36).clamp(160., 300.) }
             else { tall };
         let area = [x + SPACE_LG, y + SPACE_LG, w - 2. * SPACE_LG, tall];
         let (settings, c) = (v.settings, v.c);
@@ -220,7 +221,7 @@ impl Page {
     fn show_theme(&self, v: &mut View, [x, y, w, h]: Rect) -> String {
         const CHIPS: [&str; 7] = ["primary", "secondary", "tertiary", "error", "surface_variant", "outline", "on_surface"];
         let settings = v.settings;
-        let chip = 28.;
+        let chip = ((h + SPACE_XS) / CHIPS.len() as f64 - SPACE_XS).min(28.);
         // The colours stay beside the screen in a wide window.
         let (x, w) = (x + (w - w.min(h * 2.4)) / 2., w.min(h * 2.4));
         let screen = self.monitor(v, [x, y, w - chip - SPACE_LG, h], self.outputs.first());
@@ -474,7 +475,7 @@ impl Page {
             let round = [settings.radius(10.); 4];
             c.fill(card, round, style::alpha(if on { accent } else { settings.role("surface") }, if on { 0.16 } else { 0.7 }));
             c.border(card, round, if on { 2. } else { 1. }, if on || hot { accent } else { style::alpha(settings.role("outline"), 0.6) });
-            let screen = [card[0] + 10., y + 10., each - 20., h - 56.];
+            let screen = [card[0] + 10., y + 10., each - 20., h - 80.];
             self.scenery(v, screen, 5.);
             let [sx, sy, sw, sh] = shrink(screen, 6.);
             let gap = 5.;
@@ -519,11 +520,13 @@ impl Page {
             }
             // Columns run on past the screen's edge.
             c.clip(screen, [5.; 4], || for (n, rect) in windows.iter().enumerate().rev() { self.window(v, *rect, n == 0, 0.92); });
-            let middle = y + h - 23.;
+            let middle = y + h - 15.;
             let badge = match cycle.iter().position(|l| l == name) { _ if on => "Start".to_string(), Some(n) => format!("{}", n + 1), None => tr("common.states.off").into() };
             let line = c.line(v.font(FONT_MINI, 700), &badge, None);
-            c.write(&line, card[0] + each - 12. - line.w, middle - line.h / 2., if on { accent } else { settings.role("on_surface_variant") });
-            v.text(tr(&format!("settings.schema.rougarou.layout.names.{}", name.replace('_', "-"))), (FONT_BODY, 700), card[0] + 12., middle, each - line.w - 30., settings.role("on_surface"));
+            c.write(&line, card[0] + (each - line.w) / 2., middle - line.h / 2., if on { accent } else { settings.role("on_surface_variant") });
+            let key = format!("settings.schema.rougarou.layout.names.{}", name.replace('_', "-"));
+            let title = c.block(v.font(FONT_CAPTION, 700), tr(&key), each - SPACE_SM, 2);
+            c.centred(&title, card[0] + SPACE_XS, middle - 30. - title.h / 2., each - SPACE_SM, settings.role("on_surface"));
             let mut changes = vec![(paths[1].clone(), Some(name.into()))];
             // The first layout has to be one of those in use.
             if !cycle.iter().any(|l| l == name) { changes.insert(0, (paths[0].clone(), Some(cycle.iter().cloned().chain([name.to_string()]).collect::<Vec<_>>().into()))); }
@@ -539,10 +542,12 @@ impl Page {
         let steps = [("crop", "Choose an area", "Drag over the screen", ""), ("check", "Confirm it", "Adjust before taking it", "confirm_region"), ("brush", "Draw on it", "In the editor", "annotate"), ("message-circle", "Ask what to do", "Copy, save or both", "ask_action"),
             ("copy", "Copy", "Ready to paste", "copy_to_clipboard"), ("device-floppy", "Save", "As a file in your folder", "save_to_file")];
         let gap = 34.;
-        let each = (w - gap * 5.) / 6.;
+        let across = if h > TALL { 3 } else { 6 };
+        let each = (w - gap * (across - 1) as f64) / across as f64;
         let asks = on("ask_action");
         for (i, (glyph, title, note, key)) in steps.into_iter().enumerate() {
-            let card = [x + i as f64 * (each + gap), y + 6., each, h - 12.];
+            let y = y + (i / across) as f64 * TALL;
+            let card = [x + (i % across) as f64 * (each + gap), y + 6., each, TALL - 12.];
             // While it asks, copying and saving are up to the answer.
             let (lit, moot) = (key.is_empty() || on(key), i > 3 && asks);
             let hot = !key.is_empty() && v.over(card);
@@ -560,9 +565,9 @@ impl Page {
                 // In a narrow window the note gives way to a longer title.
                 if role == "on_surface_variant" && size == FONT_MINI && each < 140. { continue; }
                 let line = v.c.block(v.font(size, weight), words, each - 12., 2);
-                v.c.write(&line, centre - line.w / 2., y + down - line.h / 2., if down > 150. && shows { ink } else { settings.role(role) });
+                v.c.centred(&line, card[0] + 6., y + down - line.h / 2., each - 12., if down > 150. && shows { ink } else { settings.role(role) });
             }
-            if i > 0 { v.c.glyph(style::glyph(if i == 5 { "plus" } else { "arrow-right" }), 18., card[0] - gap / 2., y + h / 2., settings.role("on_surface_variant")); }
+            if i % across > 0 { v.c.glyph(style::glyph(if i == 5 { "plus" } else { "arrow-right" }), 18., card[0] - gap / 2., y + TALL / 2., settings.role("on_surface_variant")); }
             if !key.is_empty() { v.hits.push(bar::hit(card, act(set(&store::path(&format!("shell.screenshot.{key}")), !lit)))); }
         }
         if asks { "What happens when you take a screenshot. Click a step to switch it. Copy and Save only count when it doesn't ask.".into() } else { "What happens when you take a screenshot. Click a step to switch it on or off.".into() }
@@ -662,8 +667,8 @@ impl Page {
             let glyph = Some(word("glyph")).filter(|g| !g.is_empty()).unwrap_or_else(|| super::super::session::about(&word("action")).map_or("terminal-2", |a| a.1).into());
             v.c.glyph(style::glyph(&glyph), 40., card[0] + each / 2., card[1] + card[3] * 0.4, if on { ink } else { settings.role("on_surface_variant") });
             let title = summary(&Control::Session, entry);
-            let line = v.c.line(v.font(FONT_BODY, 700), &title, Some(each - 12.));
-            v.c.write(&line, card[0] + (each - line.w) / 2., card[1] + card[3] * 0.74 - line.h / 2., settings.role(if on { "on_surface" } else { "on_surface_variant" }));
+            let line = v.c.block(v.font(FONT_CAPTION, 700), &title, each - 12., 3);
+            v.c.centred(&line, card[0] + 6., card[1] + card[3] * 0.74 - line.h / 2., each - 12., settings.role(if on { "on_surface" } else { "on_surface_variant" }));
             if hot { said = format!("{title}: click to {} it.", if on { "hide" } else { "show" }); }
             v.hits.push(bar::hit(card, act(Act::Entry(path.clone(), i, "enabled".into(), (!on).into()))));
         }

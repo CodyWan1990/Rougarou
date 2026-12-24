@@ -112,7 +112,7 @@ impl Settings {
         self.color(&format!("m{key}"), fallback)
     }
 
-    /// A corner radius from the design scale; the original's default is square corners.
+    /// A configured scale of zero keeps the shell square.
     pub fn radius(&self, base: f64) -> f64 { base * self.shell.corner_radius_scale.clamp(0., 2.) }
 
     /// A configured colour: a role token, `#RRGGBB` or `#RRGGBBAA`. Empty or unknown means unset.

@@ -239,9 +239,9 @@ impl Panel {
             }
             c.border(frame, round, width, settings.role(role));
             if entry.folder { return; }
-            let (glyph, ink) = if kept.is_some() { ("star-filled", settings.role("primary")) } else { ("star", if v.over(star) { settings.role("primary") } else { 0xf0ffffff }) };
+            let (glyph, ink) = if kept.is_some() { ("star-filled", settings.role("primary")) } else { ("star", if v.over(star) { settings.role("primary") } else { settings.role("on_surface") }) };
             let (cx, cy) = (star[0] + BUTTON / 2., star[1] + BUTTON / 2.);
-            c.glyph(style::glyph(glyph), FONT_BODY, cx, cy + 1., style::alpha(settings.role("shadow"), 0.58));
+            c.fill([cx - 12., cy - 12., 24., 24.], [settings.radius(6.); 4], style::alpha(settings.role("surface"), 0.88));
             c.glyph(style::glyph(glyph), FONT_BODY, cx, cy, ink);
             if let Some(mode) = kept.and_then(|f| f.get("theme_mode")).and_then(toml::Value::as_str).filter(|m| *m != "auto") {
                 let side = FONT_CAPTION + 2. * SPACE_XS;
@@ -251,7 +251,7 @@ impl Panel {
             }
         });
         if names {
-            let line = c.line(v.font(FONT_CAPTION, 400), &entry.name, Some(fw));
+            let line = c.line(v.font(FONT_CAPTION, if current || chosen { 700 } else { 400 }), &entry.name, Some(fw));
             c.write(&line, fx + (fw - line.w) / 2., fy + fh + SPACE_XS, settings.role(if current { "secondary" } else { "on_surface_variant" }));
         }
         if !entry.folder { v.hits.push(bar::hit(star, Action::Wall(Act::Star(i)))); }

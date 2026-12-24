@@ -222,7 +222,7 @@ impl Panel {
         let hint = v.c.block(v.font(FONT_CAPTION, 400), hint, SIDE, 4);
         v.c.write(&hint, left, at, role("on_surface_variant"));
         let keys = v.c.line(v.font(FONT_MINI, 400), "Arrows choose · Enter uses · Tab switches", Some(SIDE));
-        if at + hint.h + SPACE_SM + keys.h < y + h - pad { v.c.write(&keys, left, y + h - pad - keys.h, style::alpha(role("on_surface_variant"), 0.7)); }
+        if at + hint.h + SPACE_SM + keys.h < y + h - pad { v.c.write(&keys, left, y + h - pad - keys.h, role("on_surface_variant")); }
     }
 
     fn tile(&self, v: &mut View, i: usize, card: &Card, rect @ [x, y, w, h]: Rect, pictures: &pictures::Pictures) {

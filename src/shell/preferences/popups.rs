@@ -74,12 +74,20 @@ impl Ask {
 impl Open {
     pub fn new(ask: Ask) -> Self {
         let selected = match &ask { Ask::Menu { items, chosen, .. } | Ask::Search { items, chosen, .. } => items.iter().position(|i| i.value == *chosen).unwrap_or(0), _ => 0 };
-        let row = if let Ask::Menu { .. } = ask { SMALL } else { TALL + SPACE_XS };
-        let mut open = Self { ask, query: String::new(), selected, scroll: (selected as f64 - 3.).max(0.) * row };
+        let mut open = Self { ask, query: String::new(), selected, scroll: 0. };
+        open.scroll = (selected as f64 - 3.).max(0.) * open.pitch();
         if let Ask::Glyphs { chosen, .. } = &open.ask {
             open.scroll = open.glyphs().iter().position(|n| n == chosen).map_or(0., |i| ((i / ACROSS) as f64 - 2.).max(0.) * PITCH);
         }
         open
+    }
+
+    pub fn pitch(&self) -> f64 {
+        match &self.ask {
+            Ask::Menu { .. } => SMALL,
+            Ask::Search { items, .. } if items.iter().any(|i| !i.note.is_empty()) => 64.,
+            _ => TALL + SPACE_XS,
+        }
     }
 
     /// The glyphs left after searching.
@@ -154,10 +162,11 @@ impl Page {
     pub fn popup(&self, v: &mut View, open: &Open, w: f64, h: f64) {
         let settings = v.settings;
         let frame = |v: &View, rect: Rect| {
-            let round = [settings.radius(6.); 4];
-            v.c.shadow(rect, round, 16., (0., 4.), 0x60000000);
+            let round = [settings.radius(14.); 4];
+            if settings.shell.popup_shadows { v.c.shadow(rect, round, 20., (0., 6.), 0x78000000); }
             v.c.fill(rect, round, settings.role("surface") | 0xff00_0000);
-            v.c.border(rect, round, 1., settings.role("outline"));
+            super::super::frame::glow(v.c, settings, rect, round);
+            if settings.shell.popup_borders { v.c.border(rect, round, 1., settings.role("outline")); }
         };
         let card;
         match &open.ask {
@@ -167,7 +176,9 @@ impl Page {
                 let below = at[1] + at[3] + SPACE_XS;
                 let top = if below + tall <= h { below } else { (at[1] - SPACE_XS - tall).max(SPACE_XS) };
                 let widest = items.iter().map(|i| v.c.line(v.font(FONT_BODY, 400), &i.label, None).w).fold(0., f64::max);
-                let wide = (widest + 2. * SPACE_SM + 2. * SPACE_XS + if items.iter().any(|i| !i.swatches.is_empty()) { 24. } else { 0. } + if items.len() > 6 { 14. } else { 0. }).clamp(at[2], w - 2. * SPACE_SM);
+                let check = if items.iter().any(|i| i.value == *chosen) { FONT_BODY + SPACE_SM } else { 0. };
+                let extra = if items.iter().any(|i| !i.swatches.is_empty()) { 24. } else { 0. };
+                let wide = (widest + check + extra + 2. * SPACE_SM + 2. * SPACE_XS + if items.len() > 6 { 14. } else { 0. }).max(at[2]).min(w - 2. * SPACE_SM);
                 card = [at[0].min(w - wide - SPACE_SM), top, wide, tall];
                 frame(v, card);
                 let area = [card[0] + SPACE_XS, top + SPACE_XS, wide - 2. * SPACE_XS, tall - 2. * SPACE_XS];
@@ -190,12 +201,12 @@ impl Page {
                 y += TALL + SPACE_SM;
                 let items = open.items();
                 let area = [left, y, room, card[1] + tall - SPACE_SM - y];
-                let each = |item: &Item| if item.note.is_empty() { TALL } else { 44. };
-                let full: f64 = items.iter().map(|i| each(i) + SPACE_XS).sum();
+                let pitch = open.pitch();
+                let full = items.len() as f64 * pitch;
                 if items.is_empty() { v.text(tr("ui.controls.search-picker.empty"), (FONT_BODY, 400), left + SPACE_SM, y + TALL / 2., room, settings.role("on_surface_variant")); }
                 let limit = v.scroll(area, open.scroll, full > area[3], |v, x, mut y, w| {
                     for (i, item) in items.iter().enumerate() {
-                        let tall = each(item);
+                        let tall = pitch - SPACE_XS;
                         // Long lists, such as the glyphs, are only laid out where they show.
                         if y + tall > area[1] && y < area[1] + area[3] {
                             self.choice(v, [x, y, w, tall], item, i == open.selected, item.value == *chosen, act(Act::Pick(item.value.clone())));
@@ -287,14 +298,8 @@ impl Page {
     }
 
     /// Where to type what to look for. It has the keyboard while its popup is open.
-    pub fn query_box(&self, v: &mut View, rect @ [x, y, w, h]: Rect, query: &str, hint: &str) {
-        let settings = v.settings;
-        let (round, ink, middle) = ([settings.radius(6.); 4], settings.role("on_surface"), y + h / 2.);
-        v.c.fill(rect, round, settings.role("surface_variant"));
-        v.c.border(rect, round, 2., settings.role("primary"));
-        let used = if query.is_empty() { v.text(hint, (FONT_BODY, 400), x + 11., middle, w - 22., style::alpha(settings.role("on_surface_variant"), 0.68)); 0. }
-            else { v.text(query, (FONT_BODY, 400), x + 11., middle, w - 22., ink) };
-        v.c.fill([x + 11. + used, middle - 9., 1.25, 18.], [0.; 4], settings.role("primary"));
+    pub fn query_box(&self, v: &View, rect: Rect, query: &str, hint: &str) {
+        v.field(rect, query, hint, 1., true);
     }
 
     /// The title of a dialog. Returns where its contents start.
@@ -423,20 +428,15 @@ impl Page {
             let sure = self.confirm.as_deref() == Some("trash");
             v.button([x + room + SPACE_SM, y, SMALL, SMALL], if sure { "check" } else { "trash" }, "", Variant::Destructive, act(Act::Confirm("trash".into(), Rc::new(trash))));
         }
-        v.text(title, (FONT_BODY, 700), x, y + SMALL / 2., room, v.settings.role("on_surface"));
+        v.text(title, (FONT_TITLE, 700), x, y + SMALL / 2., room, v.settings.role("on_surface"));
         y + SMALL + SPACE_SM
     }
 
     fn choice(&self, v: &mut View, rect @ [x, y, w, h]: Rect, item: &Item, selected: bool, chosen: bool, action: Action) {
         let settings = v.settings;
         let hot = v.over(rect);
-        // Search results are taller and rounder, and keep the highlight under the pointer.
-        let search = h >= TALL;
-        let hot = hot && !(search && selected);
-        let round = [settings.radius(if search { 6. } else { 3. }); 4];
-        if hot || selected { v.c.fill(rect, round, settings.role(if hot { "hover" } else { "primary" })); }
-        else if chosen { v.c.fill(rect, round, style::alpha(settings.role("primary"), 0.16)); }
-        let ink = settings.role(if hot { "on_hover" } else if selected { "on_primary" } else { "on_surface" });
+        v.pick(rect, selected, hot);
+        let ink = settings.role("on_surface");
         let mut left = x + SPACE_SM;
         if !item.glyph.is_empty() {
             v.c.glyph(style::glyph(&item.glyph), 16., left + 8., y + h / 2., ink);
@@ -452,6 +452,10 @@ impl Page {
             left += 14. + SPACE_SM;
         }
         let mut right = x + w - SPACE_SM;
+        if chosen {
+            v.c.glyph(style::glyph("check"), FONT_BODY, right - FONT_BODY / 2., y + h / 2., settings.role("primary"));
+            right -= FONT_BODY + SPACE_SM;
+        }
         if item.swatches.len() > 1 {
             for color in item.swatches.iter().rev() {
                 right -= 18.;
@@ -462,19 +466,21 @@ impl Page {
         if item.note.is_empty() {
             v.text(&item.label, (FONT_BODY, 400), left, y + h / 2., right - left, ink);
         } else {
-            v.text(&item.label, (FONT_BODY, 700), left, y + h / 2. - 9., right - left, ink);
-            v.text(&item.note, (FONT_CAPTION, 400), left, y + h / 2. + 10., right - left, if hot || selected { ink } else { settings.role("on_surface_variant") });
+            let note = v.c.block(v.font(FONT_CAPTION, 400), &item.note, right - left, 2);
+            let middle = y + (h - note.h) / 2.;
+            v.text(&item.label, (FONT_BODY, 700), left, middle, right - left, ink);
+            v.c.write(&note, left, middle + v.height(FONT_BODY) / 2., if hot || selected { ink } else { settings.role("on_surface_variant") });
         }
         v.hits.push(super::super::bar::hit(rect, action));
     }
 
     fn sheet(&self, v: &mut View, sheet: &Sheet, open: &Open, w: f64, h: f64, frame: &dyn Fn(&View, Rect)) -> Rect {
         let draft = self.store.draft.as_ref();
-        let (title, trash) = match sheet {
-            Sheet::Widget(id) => (catalog::widget(&self.store, id).0, None),
-            Sheet::Group => (tr("settings.entities.widget.group.title").into(), None),
-            Sheet::Export => (tr("settings.export-config.title").into(), None),
-            Sheet::Entry(control) => (draft.map(|d| self.about(control, d)).unwrap_or_default(),
+        let ((title, glyph), trash) = match sheet {
+            Sheet::Widget(id) => (catalog::widget(&self.store, id), None),
+            Sheet::Group => ((tr("settings.entities.widget.group.title").into(), "stack-2".into()), None),
+            Sheet::Export => ((tr("settings.export-config.title").into(), "download".into()), None),
+            Sheet::Entry(control) => ((draft.map(|d| self.about(control, d)).unwrap_or_default(), "adjustments".into()),
                 draft.filter(|d| d.index.is_some()).map(|_| Act::Remove)),
         };
         let rows = match sheet {
@@ -499,23 +505,20 @@ impl Page {
             }
             if let Sheet::Widget(id) = sheet { y = self.widget_tools(v, id, x, y, w); }
             let widget = matches!(sheet, Sheet::Widget(_));
-            let (mut last, mut open) = ("", true);
-            for row in rows.iter().filter(|r| r.visible(&self.store) && (!r.advanced || self.store.on("shell.settings_show_advanced")) && !(widget && self.changed_only && !self.changed(r))) {
-                if row.group != last && !row.group.is_empty() {
-                    y += SPACE_SM;
-                    if !last.is_empty() { v.rule([x, y, w, 1.]); y += 1. + SPACE_XS; }
-                    let height = v.height(FONT_CAPTION);
-                    v.text(tr(&format!("settings.entities.widget.settings.groups.{}", row.group)), (FONT_CAPTION, 700), x, y + height / 2., w, v.settings.role("secondary"));
-                    // One row for each gesture, and seldom needed.
-                    open = row.group != "actions" || self.flipped.contains(&format!("{}|actions", self.page));
-                    if row.group == "actions" {
-                        v.c.glyph(style::glyph(if open { "chevron-up" } else { "chevron-down" }), FONT_BODY, x + w - FONT_BODY / 2., y + height / 2., v.settings.role("on_surface_variant"));
-                        v.hits.push(super::super::bar::hit([x, y - SPACE_XS, w, height + 2. * SPACE_XS], act(Act::Group("actions".into()))));
+            let visible: Vec<_> = rows.iter().filter(|r| r.visible(&self.store) && (!r.advanced || self.store.on("shell.settings_show_advanced")) && !(widget && self.changed_only && !self.changed(r))).collect();
+            for group in visible.chunk_by(|a, b| a.group == b.group) {
+                let name = &group[0].group;
+                let open = name != "actions" || self.flipped.contains(&format!("{}|actions", self.page));
+                if !name.is_empty() {
+                    let middle = y + SMALL / 2.;
+                    v.text(tr(&format!("settings.entities.widget.settings.groups.{name}")), (FONT_BODY, 700), x + SPACE_XS, middle, w - SMALL, v.settings.role("primary"));
+                    if name == "actions" {
+                        v.c.glyph(style::glyph(if open { "chevron-up" } else { "chevron-down" }), FONT_BODY, x + w - FONT_BODY, middle, v.settings.role("on_surface_variant"));
+                        v.hits.push(super::super::bar::hit([x, y, w, SMALL], act(Act::Group("actions".into()))));
                     }
-                    y += height + SPACE_XS;
-                    last = &row.group;
+                    y += SMALL + SPACE_XS;
                 }
-                if open { y = self.row(v, row, x, y, w) + if widget { SPACE_XS } else { SPACE_SM }; }
+                if open { y = self.board(v, group, [x, y, w]) + SPACE_SM; }
             }
             if let Sheet::Widget(id) = sheet { y = self.widget_reset(v, id, x, y, w); }
             y
@@ -531,7 +534,8 @@ impl Page {
         v.c.fill([0., 0., w, h], [0.; 4], style::alpha(v.settings.role("shadow"), 0.38));
         frame(v, card);
         let left = card[0] + pad;
-        let y = self.header(v, [left, card[1] + pad, room], &title, trash);
+        v.badge([left, card[1] + pad, SMALL], &glyph, v.settings.role("primary"), true);
+        let y = self.header(v, [left + SMALL + SPACE_MD, card[1] + pad, room - SMALL - SPACE_MD], &title, trash);
         let area = [left, y, room, tall - around];
         let limit = v.scroll(area, open.scroll, natural > area[3] + 0.5, body);
         self.limits.borrow_mut()[2] = limit;

@@ -37,7 +37,7 @@ impl Page {
 
     /// Switches with a picture each, the name below it. Other rows follow as cards.
     fn tiles(&self, v: &mut View, rows: &[&Row], [x, y, w]: [f64; 3], high: f64, picture: &dyn Fn(&View, &Row, Rect, bool)) -> f64 {
-        let across = (((w + GAP) / (if high > 100. { 180. } else { 130. } + GAP)) as usize).clamp(2, 6);
+        let across = (((w + GAP) / (if high > 100. { 180. } else { 164. } + GAP)) as usize).clamp(2, 6);
         let each = (w - (across - 1) as f64 * GAP) / across as f64;
         let count = rows.iter().filter(|r| r.control == Control::Toggle).count();
         for (i, row) in rows.iter().filter(|r| r.control == Control::Toggle).enumerate() {
@@ -288,13 +288,17 @@ impl Page {
     fn hooks(&self, v: &mut View, rows: &[&Row], [x, mut y, w]: [f64; 3]) -> f64 {
         let (c, settings, pointer) = (v.c, v.settings, v.pointer);
         for row in rows {
-            let part = (w * 0.34).min(260.);
             let end = c.behind(|| {
+                let stacked = w < 560.;
+                let part = if stacked { w } else { (w * 0.34).clamp(204., 260.) };
                 let middle = y + PAD + TALL / 2.;
                 v.c.glyph(style::glyph("bolt"), FONT_TITLE, x + PAD + 8., middle, v.settings.role("primary"));
                 self.title(v, row, [x + PAD + 26., middle - v.height(FONT_CAPTION) / 2., part - PAD - 30.], 2);
-                v.c.glyph(style::glyph("arrow-right"), FONT_TITLE, x + part + 12., middle, v.settings.role("on_surface_variant"));
-                self.block(v, row, x + part + 34., y + PAD, w - part - 34. - PAD).max(y + PAD + TALL) + PAD
+                let (left, top) = if stacked { (PAD, y + PAD + TALL) } else {
+                    v.c.glyph(style::glyph("arrow-right"), FONT_TITLE, x + part + 12., middle, v.settings.role("on_surface_variant"));
+                    (part + 34., y + PAD)
+                };
+                self.block(v, row, x + left, top, w - left - PAD).max(top + TALL) + PAD
             }, |end| { let rect = [x, y, w, end - y]; let back = View { c, settings, pointer, hits: &mut vec![] }; back.slab(rect, false, back.over(rect)); });
             self.tip([x, y, w, end - y], row);
             y = end + GAP;

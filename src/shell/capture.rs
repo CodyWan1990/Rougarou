@@ -149,7 +149,7 @@ impl Prompt {
         let (left, wide, mut top) = (x + INSET, w - 2. * INSET, y + INSET);
         let title = v.c.room(v.font(FONT_TITLE, 700)).max(23.);
         v.c.glyph(style::glyph("camera"), FONT_TITLE, left + FONT_TITLE / 2., top + title / 2., settings.role("primary"));
-        v.text(tr("bar.screenshot.prompt-title"), (FONT_TITLE, 700), left + FONT_TITLE + SPACE_SM, top + title / 2., wide, settings.role("on_surface"));
+        v.text(tr("bar.screenshot.prompt-title"), (FONT_TITLE, 700), left + FONT_TITLE + SPACE_SM, top + title / 2., wide - FONT_TITLE - SPACE_SM, settings.role("on_surface"));
         top += title + SPACE_MD;
         if let Some(small) = &self.small { v.c.fitted(small, [left, top, wide, PICTURE]); }
         top += PICTURE + SPACE_MD;

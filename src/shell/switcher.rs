@@ -13,7 +13,7 @@ use smithay_client_toolkit::{reexports::protocols::ext::{
         ext_image_copy_capture_frame_v1::{self as frame, ExtImageCopyCaptureFrameV1 as Frame},
     },
 }, shm::slot::Buffer};
-use style::{ANIM_NORMAL, FONT_CAPTION, FONT_MINI, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use style::{ANIM_NORMAL, FONT_BODY, FONT_CAPTION, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use ui::{Action, Hit};
 use view::{Variant, View};
 use wayland_client::{Dispatch, Proxy, WEnum, globals::GlobalList};
@@ -251,11 +251,11 @@ impl Panel {
             c.fill(badge, [round; 4], role("surface"));
             c.border(badge, [round; 4], 1., style::alpha(role("outline"), 0.5));
             let room = Some((badge[2] - 2. * SPACE_LG).max(0.));
-            let title = c.line(v.font(FONT_CAPTION, 700), &ui::window_name(window), room);
-            let label = c.line(v.font(FONT_MINI, 400), app.map_or(name, |a| &a.name), room);
-            let top = badge[1] + (CAPTION - title.h - label.h + SPACE_XS) / 2.;
+            let title = c.line(v.font(FONT_BODY, 700), &ui::window_name(window), room);
+            let label = c.line(v.font(FONT_CAPTION, 400), app.map_or(name, |a| &a.name), room);
+            let top = badge[1] + (CAPTION - title.h - label.h) / 2.;
             c.write(&title, badge[0] + (badge[2] - title.w) / 2., top, role("on_surface"));
-            c.write(&label, badge[0] + (badge[2] - label.w) / 2., top + title.h - SPACE_XS, role("on_surface_variant"));
+            c.write(&label, badge[0] + (badge[2] - label.w) / 2., top + title.h, role("on_surface_variant"));
         }
     }
 }

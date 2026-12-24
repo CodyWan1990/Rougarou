@@ -348,7 +348,7 @@ impl Shell {
 impl Default for Shell {
     fn default() -> Self {
         Self {
-            corner_radius_scale: 0., popup_shadows: true, popup_borders: false, button_borders: false, show_close_buttons: true,
+            corner_radius_scale: 1., popup_shadows: true, popup_borders: false, button_borders: false, show_close_buttons: true,
             offline_mode: false, launch_apps_as_systemd_services: false, launch_apps_custom_command: String::new(), clipboard_auto_paste: "auto".into(),
             clipboard_enabled: true, clipboard_keep_from_closed_apps: true, clipboard_history_max_entries: 100,
             clipboard_confirm_clear_history: true, clipboard_image_action_command: String::new(),

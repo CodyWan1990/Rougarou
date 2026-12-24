@@ -17,6 +17,7 @@ pub const ROWS: f64 = 5.;
 /// Where the page shows all of the keyboard's card.
 pub const END: &str = "keyboard-end";
 const CAP: f64 = 24.;
+const DROP: f64 = 22.;
 /// How far the front of a keycap reaches below its top.
 const DEPTH: f64 = 2.;
 const MODS: [&str; 4] = ["Super", "Ctrl", "Alt", "Shift"];
@@ -255,10 +256,8 @@ impl Page {
                 let room = label.w + count.w + SPACE_SM + 2. * SPACE_MD;
                 if from > left && from + room > left + wide { (from, at) = (left, at + SMALL + SPACE_XS); }
                 let rect = [from, at, room, SMALL];
-                let round = [settings.radius(SMALL / 2.); 4];
+                v.tab(rect, on);
                 let accent = settings.role("primary");
-                if on || v.over(rect) { c.fill(rect, round, style::alpha(accent, if on { 0.2 } else { 0.08 })); }
-                if on { c.border(rect, round, 1., style::alpha(accent, 0.7)); }
                 c.write(&label, from + SPACE_MD, at + (SMALL - label.h) / 2., if on { accent } else { text });
                 c.write(&count, from + SPACE_MD + label.w + SPACE_SM, at + (SMALL - count.h) / 2., quiet);
                 v.hits.push(bar::hit(rect, act(Act::Layer((*mods).into()))));
@@ -297,12 +296,18 @@ impl Page {
                     let look = match used {
                         Some(item) => { let accent = settings.role(FAMILIES[family(&item.group)].0); Look { accent, tint: if hot { 0.5 } else { 0.26 }, ink: accent, down: hot } }
                         None if held => Look { accent: text, tint: 0.85, ink: settings.role("surface"), down: true },
-                        None => Look { accent: settings.role("outline"), tint: if hot { 0.3 } else { 0. }, ink: style::alpha(quiet, if modifier { 0.9 } else { 0.5 }), down: false },
+                        None => Look { accent: settings.role("outline"), tint: if hot { 0.3 } else { 0. }, ink: if modifier || hot { text } else { quiet }, down: false },
                     };
                     let [fx, fy, fw, fh] = key_shape(v, rect, &look);
                     let glyph = if label.is_empty() { ICONS.iter().find(|i| i.0 == *name).map_or("", |i| i.1) } else { "" };
                     let long = label.chars().count() > 1;
-                    let size = if long { (unit * 0.24).clamp(7., 12.) } else { (unit * 0.32).clamp(9., 17.) };
+                    let size = if long { (unit * 0.24).clamp(9., 13.) } else { (unit * 0.32).clamp(11., 17.) };
+                    let room = if roomy { fw - unit * 0.1 } else { fw };
+                    let label = match *label {
+                        "Home" if c.line(v.font(size, 700), label, None).w > room => "Hm",
+                        "Super" if c.line(v.font(size, 700), label, None).w > room => "Sup",
+                        label => label,
+                    };
                     if roomy {
                         // The legend in the corner leaves room for what the key does.
                         let edge = unit * 0.1;
@@ -330,24 +335,31 @@ impl Page {
             if let Some((open, chord)) = editing { return self.key_editor(v, open, uses.iter().find(|u| same(&u.chord, chord)), [left, at, wide]); }
 
             let middle = at + (CAP + DEPTH) / 2.;
+            let mut from = left;
+            let mut row = middle;
+            let legend = FAMILIES.map(|(role, name)| {
+                let line = c.line(v.font(FONT_CAPTION, 500), name, None);
+                let width = 10. + SPACE_SM + line.w;
+                if from > left && from + width > left + wide { from = left; row += CAP; }
+                let pos = (from, row);
+                from += width + SPACE_LG;
+                (pos, role, line)
+            });
+            let hint = c.line(v.font(FONT_CAPTION, 400), "Click a key to set what it does", Some(wide));
+            if from + hint.w > left + wide { row += CAP; from = left; } else { from = left + wide - hint.w; }
             if self.recording.is_some() && self.moving {
                 v.text("Press the new keys, or Esc to leave it as it is", (FONT_BODY, 700), left, middle, wide, settings.role("primary"));
             } else if let Some((chord, title)) = told {
                 let end = draw_caps(v, &chord, left, middle, false) + SPACE_MD;
                 v.text(title, (FONT_BODY, 700), end, middle, left + wide - end, text);
             } else {
-                let mut from = left;
-                for (role, name) in FAMILIES {
-                    c.fill([from, middle - 5., 10., 10.], [3.; 4], settings.role(role));
-                    from += 10. + SPACE_SM;
-                    let line = c.line(v.font(FONT_CAPTION, 400), name, None);
-                    c.write(&line, from, middle - line.h / 2., quiet);
-                    from += line.w + SPACE_LG;
+                for ((x, y), role, line) in legend {
+                    c.fill([x, y - 5., 10., 10.], [3.; 4], settings.role(role));
+                    c.write(&line, x + 10. + SPACE_SM, y - line.h / 2., text);
                 }
-                let hint = c.line(v.font(FONT_CAPTION, 400), "Click a key to set what it does", None);
-                if from + hint.w <= left + wide { c.write(&hint, left + wide - hint.w, middle - hint.h / 2., style::alpha(quiet, 0.7)); }
+                c.write(&hint, from, row - hint.h / 2., quiet);
             }
-            at + CAP + DEPTH + SPACE_MD
+            row + (CAP + DEPTH) / 2. + SPACE_MD
         }, |end| c.fill([x, y, w, end - y], [settings.radius(12.); 4], style::alpha(settings.role("surface_variant"), 0.4)))
     }
 
@@ -397,28 +409,32 @@ impl Page {
         let middle = y + SMALL / 2.;
         let mut end = x + w - SMALL;
         v.button([end, y, SMALL, SMALL], "close", "", Variant::Ghost, act(Act::Dismiss));
+        let stacked = now.is_some() && w < 720.;
+        let tools = if stacked { y + SMALL + SPACE_XS } else { y };
         if let Some(now) = now {
             let list = (now.group != PADS).then(|| ("list-check", "Show in list", Act::Reveal(now.group.clone(), now.row)));
             for (glyph, label, run) in [Some(("trash", "Remove", Act::MapTo(chord.clone(), None))), list, Some(("keyboard", "Change keys", Act::MapMove(now.record.clone())))].into_iter().flatten() {
-                let label = if w < 640. { "" } else { label };
+                let label = if w < 420. { "" } else { label };
                 let wide = if label.is_empty() { SMALL } else { v.button_width(glyph, label) };
                 end -= wide + SPACE_XS;
-                v.button([end, y, wide, SMALL], glyph, label, Variant::Default, act(run));
+                v.button([end, tools, wide, SMALL], glyph, label, Variant::Default, act(run));
             }
         }
+        if stacked { end = x + w - SMALL; }
         let from = draw_caps(v, chord, x, middle, false) + SPACE_MD;
         v.text(now.map_or("Not used yet", |n| &n.title), (FONT_BODY, 700), from, middle, end - SPACE_SM - from, if now.is_some() { text } else { quiet });
 
-        let y = y + SMALL + SPACE_MD;
+        let y = tools + SMALL + SPACE_MD;
         let tabs = [("keyboard", "Action"), ("apps", "App"), ("terminal-2", "Command")];
         let tabs: Vec<_> = tabs.iter().enumerate().map(|(i, (glyph, label))| (*glyph, *label, act(if i == *tab { Act::Nothing } else { Act::MapKey(chord.clone(), i) }))).collect();
         let wide = v.strip_width(&tabs, SPACE_MD);
         v.strip([x, y, wide, TALL], &tabs, Some(*tab), settings.role("surface"), SPACE_MD);
         let hint = ["Search actions…", "Search apps…", "Type a command, then press Enter"][*tab];
-        self.query_box(v, [x + wide + SPACE_SM, y, w - wide - SPACE_SM, TALL], &open.query, hint);
+        let (start, y) = if w - wide - SPACE_SM < 290. { (x, y + TALL + SPACE_SM) } else { (x + wide + SPACE_SM, y) };
+        self.query_box(v, [start, y, x + w - start, TALL], &open.query, hint);
 
         let y = y + TALL + SPACE_SM;
-        let across = ((w / 230.) as usize).clamp(1, 4);
+        let across = ((w / if *tab == 0 { 320. } else { 250. }) as usize).clamp(1, 4);
         // As tall as all the choices need, so that it stays the same while searching.
         let area = [x, y, w, (all.len().div_ceil(across) as f64).clamp(1., ROWS) * PITCH - SPACE_XS];
         self.list.set((area, across));
@@ -503,7 +519,11 @@ impl Page {
         let line = v.height(FONT_BODY);
         v.text(title, (FONT_BODY, 700), x, y + SPACE_XS + line / 2., w, settings.role("on_surface"));
         y += line + SPACE_SM;
-        let across = ((w / 205.) as usize).clamp(1, 3);
+        let longest = rows.iter().filter_map(|row| match row.control {
+            Control::Shortcut(i) => self.keys.as_ref()?.rows.get(i),
+            _ => None,
+        }).flat_map(|entry| &entry.keys).map(|key| caps_width(v, key)).fold(0., f64::max);
+        let across = ((w / (longest + DROP + 18. + CAP + SPACE_SM).max(205.)) as usize).clamp(1, 3);
         let each = w / across as f64;
         for part in rows.chunks(across) {
             let mut bottom = y;
@@ -523,14 +543,13 @@ impl Page {
     /// Shortcuts side by side, each with a way to remove it. To the right of them is a button to add one. Returns where they end.
     #[allow(clippy::too_many_arguments)]
     pub fn chords(&self, v: &mut View, [x, mut y, w]: [f64; 3], keys: &[String], max: Option<usize>, record: &dyn Fn(String) -> Record, take: &dyn Fn(&str) -> Act) -> f64 {
-        const DROP: f64 = 18.;
         let settings = v.settings;
         let mut at = x;
         if max.is_none_or(|max| keys.len() < max) {
-            v.tool([x + w, y + (SMALL - CAP) / 2., CAP, CAP], "add", FONT_CAPTION, "", Variant::Ghost, Some(act(Act::Record(record(String::new())))));
+            v.tool([x + w, y + (SMALL - CAP) / 2., CAP, CAP], "add", FONT_BODY, "", Variant::Default, Some(act(Act::Record(record(String::new())))));
         }
         let adding = self.recording.as_ref().is_some_and(|(r, _)| *r == record(String::new()));
-        if keys.is_empty() && !adding { v.text("Not set", (FONT_CAPTION, 400), x, y + SMALL / 2., w, style::alpha(settings.role("on_surface_variant"), 0.6)); }
+        if keys.is_empty() && !adding { v.text("Not set", (FONT_CAPTION, 400), x, y + SMALL / 2., w, settings.role("on_surface_variant")); }
         for chord in keys.iter().map(String::as_str).chain(adding.then_some("")) {
             let target = record(chord.into());
             let recording = self.recording.as_ref().is_some_and(|(r, _)| *r == target);
@@ -553,8 +572,8 @@ impl Page {
                 draw_caps(v, chord, at, middle, v.over(rect));
                 v.hits.push(bar::hit(rect, act(Act::Record(target))));
                 let drop = [at + wide, middle - CAP / 2., DROP, CAP];
-                let ink = if v.over(drop) { settings.role("error") } else { style::alpha(settings.role("on_surface_variant"), 0.45) };
-                v.c.glyph(style::glyph("close"), 11., drop[0] + DROP / 2., middle, ink);
+                let ink = if v.over(drop) { settings.role("error") } else { settings.role("on_surface_variant") };
+                v.c.glyph(style::glyph("close"), FONT_CAPTION, drop[0] + DROP / 2., middle, ink);
                 v.hits.push(bar::hit(drop, act(take(chord))));
             }
             at += full + SPACE_XS;
