@@ -16,6 +16,12 @@
 
 Rougarou is a whole desktop in one Rust program: the part that manages your windows, plus the bar, dock, launcher, settings and lock screen around them.
 
+> [!WARNING]
+> **Rougarou is pre-alpha.** Expect bugs, missing pieces and changes that break your settings. Keep another desktop installed, and see [what doesn't work yet](#before-you-howl).
+
+> [!NOTE]
+> **Most of the code was written by AI**: OpenAI's Codex, Anthropic's Claude and Google's Antigravity. A human, CodyWan, decided what to build, directed the work and tested it. Keep that in mind before you trust it with something important.
+
 **[Install on Fedora](#install-on-fedora)** · **[Take a look](#take-a-look)** · **[First keys](#first-night-out)** · **[Docs](#docs)**
 
 ![The Rougarou desktop with two terminals stacked beside the wolf wallpaper](docs/images/desktop.webp)
@@ -107,11 +113,13 @@ Change any of them in **Settings → Keyboard & Shortcuts**. The lock screen has
 
 ## Before you howl
 
-Rougarou is an early preview. **Keep another desktop installed.**
+This is a pre-alpha, so some of it is still missing:
 
 - Some settings are saved but do nothing yet. The Settings window marks most of them "Not active yet".
 - Fingerprint login, calendar accounts and desktop widgets are not there yet.
 - [Port status](docs/PORT.md) has the long list of what works and what doesn't.
+
+If something breaks, please report it.
 
 ## Docs
 
@@ -122,12 +130,6 @@ Rougarou is an early preview. **Keep another desktop installed.**
 | [EXAMPLE.toml](EXAMPLE.toml) | Every window manager option, with its default |
 | [Development](docs/DEVELOPMENT.md) | Building, testing, running it in a window, and packaging |
 | [Port status](docs/PORT.md) | What has been ported from paw2 and what is pending |
-
-## How it was made
-
-**Most of the code in Rougarou was written by AI**: OpenAI's Codex, Anthropic's Claude and Google's Antigravity. A human, CodyWan, decided what to build, directed the work and tested it.
-
-Keep that in mind before you trust it with something important, and please report what breaks.
 
 ## Thanks
 
