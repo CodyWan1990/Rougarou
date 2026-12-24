@@ -25,6 +25,8 @@ BuildRequires:  wayland-devel
 BuildRequires:  cairo-devel
 BuildRequires:  librsvg2-devel
 BuildRequires:  gdk-pixbuf2-devel
+# The tests sign in through real PAM modules.
+BuildRequires:  pam
 BuildRequires:  pam-devel
 BuildRequires:  pango-devel
 BuildRequires:  harfbuzz-devel

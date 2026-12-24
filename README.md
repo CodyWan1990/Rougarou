@@ -119,7 +119,17 @@ This is a pre-alpha, so some of it is still missing:
 - Fingerprint login, calendar accounts and desktop widgets are not there yet.
 - [Port status](docs/PORT.md) has the long list of what works and what doesn't.
 
-If something breaks, please report it.
+### Found a bug?
+
+[Open an issue](https://github.com/CodyWan1990/Rougarou/issues) and say what you did, what happened, and what you have: Fedora version, graphics card and number of monitors. Right after it happens, save the log too. Where it is depends on your login screen:
+
+| Login screen | Log |
+| --- | --- |
+| GDM (GNOME) | `journalctl -b \| grep -i rougarou` |
+| SDDM (KDE) | `~/.local/share/sddm/wayland-session.log` |
+| LightDM | `~/.xsession-errors` |
+
+Read through the log before you post it, since it can mention your files and apps. If the desktop freezes, **Ctrl + Alt + F3** opens a text login where you can get at it.
 
 ## Docs
 
