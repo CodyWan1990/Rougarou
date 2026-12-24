@@ -24,6 +24,8 @@ pub enum Ask {
     /// Hue, saturation and value, 0–1.
     Color { hsv: [f64; 3], pick: Pick },
     Sheet(Sheet),
+    /// What a key on the keyboard map should do. The map draws it below its keys, so it covers nothing.
+    Key { chord: String, tab: usize, items: Vec<Item>, chosen: String, pick: Pick },
 }
 
 #[derive(Clone)]
@@ -92,11 +94,18 @@ impl Open {
         match &self.ask {
             Ask::Menu { items, .. } => items.clone(),
             Ask::Search { items, free, .. } => {
-                let query = self.query.trim().to_lowercase();
-                let mut left: Vec<_> = items.iter().filter(|i| query.split_whitespace().all(|word| [&i.label, &i.value, &i.note].iter().any(|t| t.to_lowercase().contains(word)))).cloned().collect();
-                // Names that start with what was typed are the likeliest.
-                if !query.is_empty() { left.sort_by_key(|i| !i.label.to_lowercase().starts_with(&query)); }
-                if *free && !query.is_empty() && !left.iter().any(|i| i.value == self.query.trim()) { left.push(Item::new(self.query.trim(), self.query.trim())); }
+                let mut left = matching(items, &self.query);
+                if *free && !self.query.trim().is_empty() && !left.iter().any(|i| i.value == self.query.trim()) { left.push(Item::new(self.query.trim(), self.query.trim())); }
+                left
+            }
+            Ask::Key { items, tab, .. } => {
+                let mut left = matching(items, &self.query);
+                // A command that was typed comes before the ones that look like it.
+                let line = self.query.trim();
+                if *tab == super::keys::COMMAND && !line.is_empty() {
+                    left.retain(|i| i.value != line);
+                    left.insert(0, Item { glyph: "terminal-2".into(), note: "Run this".into(), ..Item::new(line, line) });
+                }
                 left
             }
             _ => vec![],
@@ -104,12 +113,21 @@ impl Open {
     }
 
     pub fn pick(&self, value: &str) -> Act {
-        match &self.ask { Ask::Menu { pick, .. } | Ask::Search { pick, .. } | Ask::Glyphs { pick, .. } => pick(value),
+        match &self.ask { Ask::Menu { pick, .. } | Ask::Search { pick, .. } | Ask::Glyphs { pick, .. } | Ask::Key { pick, .. } => pick(value),
             // What was typed last counts, although the button was drawn before.
             Ask::Color { pick, hsv } => pick(&hex(rgb(*hsv))), Ask::Sheet(_) => Act::Nothing }
     }
 
-    pub fn searches(&self) -> bool { matches!(self.ask, Ask::Search { .. } | Ask::Glyphs { .. }) }
+    pub fn searches(&self) -> bool { matches!(self.ask, Ask::Search { .. } | Ask::Glyphs { .. } | Ask::Key { .. }) }
+}
+
+/// The items with every word of `query`.
+fn matching(items: &[Item], query: &str) -> Vec<Item> {
+    let query = query.trim().to_lowercase();
+    let mut left: Vec<_> = items.iter().filter(|i| query.split_whitespace().all(|word| [&i.label, &i.value, &i.note].iter().any(|t| t.to_lowercase().contains(word)))).cloned().collect();
+    // Names that start with what was typed are the likeliest.
+    if !query.is_empty() { left.sort_by_key(|i| !i.label.to_lowercase().starts_with(&query)); }
+    left
 }
 
 pub fn hsv(color: u32) -> [f64; 3] {
@@ -261,6 +279,7 @@ impl Page {
                 }
                 self.answers(v, left + room, line + fields + SPACE_MD, Some(Act::Pick(String::new())));
             }
+            Ask::Key { .. } => return,
             Ask::Sheet(sheet) => card = self.sheet(v, sheet, open, w, h, &frame),
         }
         v.hits.push(super::super::bar::hit(card, act(Act::Nothing)));
@@ -268,7 +287,7 @@ impl Page {
     }
 
     /// Where to type what to look for. It has the keyboard while its popup is open.
-    fn query_box(&self, v: &mut View, rect @ [x, y, w, h]: Rect, query: &str, hint: &str) {
+    pub fn query_box(&self, v: &mut View, rect @ [x, y, w, h]: Rect, query: &str, hint: &str) {
         let settings = v.settings;
         let (round, ink, middle) = ([settings.radius(6.); 4], settings.role("on_surface"), y + h / 2.);
         v.c.fill(rect, round, settings.role("surface_variant"));

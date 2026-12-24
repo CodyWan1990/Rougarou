@@ -178,6 +178,28 @@ fn claim(map: &mut toml::Table, key: &str, value: Value) -> Result<()> {
     Ok(())
 }
 
+fn put(next: &mut Value, entry: &Entry, keys: Vec<String>) -> Result<()> {
+    match &entry.kind {
+        Kind::Action(name) => {
+            let (table, field) = match name.split_once('.') {
+                Some((group, field)) => (&mut next[group], field),
+                None => (next, *name),
+            };
+            table.as_table_mut().ok_or("Missing bindings")?.insert(field.into(), Value::try_from(&keys)?);
+        }
+        Kind::Numbered(group, field, i) => next[*group][*field][*i] = Value::try_from(&keys)?,
+        Kind::Shell(argv) => {
+            let map = map(next, "commands")?;
+            for old in &entry.keys { map.remove(old); }
+            for key in &keys { claim(map, key, Value::try_from(argv)?)?; }
+        }
+    }
+    Ok(())
+}
+
+/// What a key is given to do: an action from the list, or a program.
+pub enum Job { Row(usize), Run(Vec<String>) }
+
 impl Editor {
     pub fn open() -> Result<Self> { Self::read(config_path()?) }
 
@@ -216,22 +238,22 @@ impl Editor {
 
     pub fn save(&mut self, index: usize, keys: Vec<String>) -> Result<()> {
         let entry = self.rows[index].clone();
+        self.update(|next| put(next, &entry, keys))
+    }
+
+    /// Makes `key` do one thing, or nothing, whatever it did before. `same` tells which chords are that key.
+    pub fn assign(&mut self, key: &str, same: impl Fn(&str) -> bool, job: Option<Job>) -> Result<()> {
+        if let Some(Job::Run(argv)) = &job { executable("Command", argv)?; }
+        let row = match &job { Some(Job::Row(i)) => Some(self.rows.get(*i).ok_or("This action no longer exists")?.clone()), _ => None };
+        // From the rows, since the bindings leave out what is still at its default.
+        let held: Vec<_> = self.rows.iter().filter(|e| e.keys.iter().any(|k| same(k))).cloned().collect();
         self.update(|next| {
-            match &entry.kind {
-                Kind::Action(name) => {
-                    let (table, field) = match name.split_once('.') {
-                        Some((group, field)) => (&mut next[group], field),
-                        None => (next, *name),
-                    };
-                    table.as_table_mut().ok_or("Missing bindings")?.insert(field.into(), Value::try_from(&keys)?);
-                }
-                Kind::Numbered(group, field, i) => next[*group][*field][*i] = Value::try_from(&keys)?,
-                Kind::Shell(argv) => {
-                    let map = map(next, "commands")?;
-                    for old in &entry.keys { map.remove(old); }
-                    for key in &keys { claim(map, key, Value::try_from(argv)?)?; }
-                }
-            }
+            for entry in &held { put(next, entry, entry.keys.iter().filter(|k| !same(k)).cloned().collect())?; }
+            for field in ["commands", "scratchpads"] { map(next, field)?.retain(|chord, _| !same(chord)); }
+            if let Some(entry) = row {
+                let keys = entry.keys.iter().filter(|k| !same(k)).cloned().chain([key.to_string()]).collect();
+                put(next, &entry, keys)?;
+            } else if let Some(Job::Run(argv)) = job { claim(map(next, "commands")?, key, Value::try_from(argv)?)?; }
             Ok(())
         })
     }

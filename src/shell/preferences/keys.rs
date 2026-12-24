@@ -1,9 +1,21 @@
 //! Keyboard & Shortcuts: a map of the keyboard, and shortcuts drawn as keycaps.
 use super::super::{bar, draw::{Rect, inside}, style::{self, *}, view::{Variant, View}};
-use super::{Act, Page, Record, catalog::{Control, Row, tr}, controls::{SMALL, act, key_label}, page::key};
+use super::super::apps::App;
+use super::{Act, Ask, Effect, Open, Page, Record, popups::Item, store, catalog::{Control, Row, tr}, controls::{SMALL, TALL, act, key_label}, page::key};
+use std::rc::Rc;
 
 pub const PAGE: &str = "rougarou-shortcuts";
 const COMMANDS: &str = "rougarou-shortcuts|rougarou-keys-commands";
+/// Their keys are set where the scratchpads are.
+const PADS: &str = "rougarou|rougarou-scratchpad";
+/// What a key can be given: an action, which comes first, an app or a command.
+const APP: usize = 1;
+pub const COMMAND: usize = 2;
+/// The choices for a key: from one row to the next, and how many rows show.
+pub const PITCH: f64 = 44. + SPACE_XS;
+pub const ROWS: f64 = 5.;
+/// Where the page shows all of the keyboard's card.
+pub const END: &str = "keyboard-end";
 const CAP: f64 = 24.;
 /// How far the front of a keycap reaches below its top.
 const DEPTH: f64 = 2.;
@@ -58,6 +70,34 @@ fn family(group: &str) -> usize {
 
 /// The name a key has on the map; some keys have two.
 fn place(name: &str) -> &str { match name { "Prior" => "Page_Up", "Next" => "Page_Down", "ISO_Left_Tab" => "Tab", name => name } }
+
+/// Whether two chords are the same keys, however they are written.
+pub fn same(a: &str, b: &str) -> bool {
+    let ((a, x), (b, y)) = (split(a), split(b));
+    a == b && place(x).eq_ignore_ascii_case(place(y))
+}
+
+/// The command that starts an app.
+pub fn launch(id: &str) -> String {
+    let exe = std::env::current_exe().map_or("rougarou".into(), |p| p.to_string_lossy().into_owned());
+    store::join(&[exe, "msg".into(), "launch-app".into(), id.into()])
+}
+
+/// The app that a command starts, when `launch` made it.
+fn launched(argv: &[String]) -> Option<&str> {
+    match argv { [_, msg, launch, id] if msg == "msg" && launch == "launch-app" => Some(id.strip_suffix(".desktop").unwrap_or(id)), _ => None }
+}
+
+/// A shortcut in words.
+fn spelled(chord: &str) -> String {
+    let (mods, name) = split(chord);
+    if mods.is_empty() { key_label(name) } else { format!("{mods}+{}", key_label(name)) }
+}
+
+/// Whether a shortcut would take away a key that is needed for typing or moving about.
+fn needed(mods: &str, key: &str) -> bool {
+    matches!(mods, "" | "Shift") && !matches!(key, "Print" | "Scroll_Lock" | "Pause" | "Menu") && !key.strip_prefix('F').is_some_and(|n| n.parse::<u8>().is_ok())
+}
 
 /// `mods` with one of them added or taken out.
 fn toggled(mods: &str, wanted: &str) -> String {
@@ -175,22 +215,23 @@ fn inscribe(v: &View, glyph: &str, label: &str, [x, y, w, h]: Rect, (size, weigh
 }
 
 /// Something a key does.
-struct Use { mods: String, key: String, chord: String, title: String, group: String, row: Option<usize> }
+struct Use { mods: String, key: String, chord: String, title: String, group: String, row: Option<usize>, record: Record }
 
 impl Page {
     fn uses(&self) -> Vec<Use> {
         let Some(editor) = &self.keys else { return vec![] };
         let mut all = vec![];
-        let mut add = |chord: &str, title: &str, group: String, row| {
+        let mut add = |chord: &str, title: &str, group: String, row, record| {
             let (mods, key) = split(chord);
-            all.push(Use { mods, key: key.into(), chord: chord.into(), title: title.into(), group, row });
+            all.push(Use { mods, key: key.into(), chord: chord.into(), title: title.into(), group, row, record });
         };
         for row in self.rows.iter().filter(|r| r.page == PAGE) {
             if let Control::Shortcut(i) = row.control && let Some(entry) = editor.rows.get(i) {
-                for chord in &entry.keys { add(chord, &row.title, key(row), Some(i)); }
+                for chord in &entry.keys { add(chord, &row.title, key(row), Some(i), Record::Shortcut(i, chord.clone())); }
             }
         }
-        for (chord, argv) in &editor.commands { add(chord, &argv.join(" "), COMMANDS.into(), None); }
+        for (chord, argv) in &editor.commands { add(chord, &launched(argv).map_or_else(|| argv.join(" "), |app| format!("Open {app}")), COMMANDS.into(), None, Record::Command(chord.clone(), argv.clone())); }
+        for (chord, name) in &editor.scratchpads { add(chord, &format!("Scratchpad: {name}"), PADS.into(), None, Record::Pad(name.clone(), chord.clone())); }
         all
     }
 
@@ -237,7 +278,8 @@ impl Page {
             c.fill(body, round, settings.role("surface"));
             c.border(body, round, 1., settings.role("outline"));
             let roomy = unit >= 40.;
-            let mut told: Option<&Use> = None;
+            let mut told: Option<(String, &str)> = None;
+            let editing = self.asks.last().and_then(|open| if let Ask::Key { chord, .. } = &open.ask { Some((open, chord)) } else { None });
             let mut top = at + pad;
             for (n, keys) in KEYBOARD.iter().enumerate() {
                 let mut from = start + pad;
@@ -248,7 +290,10 @@ impl Page {
                     let modifier = MODS.contains(name);
                     let held = modifier && layer.split('+').any(|m| m == *name);
                     let used = uses.iter().find(|u| u.mods == layer && place(&u.key).eq_ignore_ascii_case(name));
-                    let hot = (modifier || used.is_some()) && v.over(rect);
+                    let locked = !modifier && used.is_none() && needed(&layer, name);
+                    let over = v.over(rect);
+                    let hot = over && !locked;
+                    let chord = used.map_or_else(|| if layer.is_empty() { name.to_string() } else { format!("{layer}+{name}") }, |u| u.chord.clone());
                     let look = match used {
                         Some(item) => { let accent = settings.role(FAMILIES[family(&item.group)].0); Look { accent, tint: if hot { 0.5 } else { 0.26 }, ink: accent, down: hot } }
                         None if held => Look { accent: text, tint: 0.85, ink: settings.role("surface"), down: true },
@@ -270,18 +315,26 @@ impl Page {
                             c.glyph(style::glyph(icon), size, fx + fw - edge - size / 2., fy + fh - edge - size / 2., style::alpha(text, if hot { 1. } else { 0.7 }));
                         }
                     } else { inscribe(v, glyph, label, [fx, fy, fw, fh], (size, 700), look.ink); }
-                    if hot && used.is_some() { told = used; }
-                    if let Some(item) = used { v.hits.push(bar::hit(rect, act(Act::Reveal(item.group.clone(), item.row)))); }
-                    else if modifier { v.hits.push(bar::hit(rect, act(Act::Layer(toggled(&layer, name))))); }
+                    if modifier && used.is_none() { v.hits.push(bar::hit(rect, act(Act::Layer(toggled(&layer, name))))); continue; }
+                    if over { told = Some((chord.clone(), used.map_or(if locked { "Needed for typing. Click Super, Ctrl or Alt first." } else { "Free. Click to use it." }, |u| &u.title))); }
+                    if locked { continue; }
+                    let mine = editing.is_some_and(|(_, now)| same(now, &chord));
+                    if mine { c.border([rect[0] - 1., rect[1] - 1., rect[2] + 2., rect[3] + 2.], [settings.radius(7.).max(4.); 4], 2., settings.role("primary")); }
+                    // A key that has a command opens where that was chosen.
+                    let tab = match used.map(|u| &u.record) { Some(Record::Command(_, argv)) => if launched(argv).is_some() { APP } else { COMMAND }, _ => 0 };
+                    v.hits.push(bar::hit(rect, act(if mine { Act::Dismiss } else { Act::MapKey(chord, tab) })));
                 }
                 top += if n == 0 { tall * 1.25 } else { tall };
             }
             at += high + SPACE_MD;
+            if let Some((open, chord)) = editing { return self.key_editor(v, open, uses.iter().find(|u| same(&u.chord, chord)), [left, at, wide]); }
 
             let middle = at + (CAP + DEPTH) / 2.;
-            if let Some(item) = told {
-                let end = draw_caps(v, &item.chord, left, middle, false) + SPACE_MD;
-                v.text(&item.title, (FONT_BODY, 700), end, middle, left + wide - end, text);
+            if self.recording.is_some() && self.moving {
+                v.text("Press the new keys, or Esc to leave it as it is", (FONT_BODY, 700), left, middle, wide, settings.role("primary"));
+            } else if let Some((chord, title)) = told {
+                let end = draw_caps(v, &chord, left, middle, false) + SPACE_MD;
+                v.text(title, (FONT_BODY, 700), end, middle, left + wide - end, text);
             } else {
                 let mut from = left;
                 for (role, name) in FAMILIES {
@@ -291,11 +344,111 @@ impl Page {
                     c.write(&line, from, middle - line.h / 2., quiet);
                     from += line.w + SPACE_LG;
                 }
-                let hint = c.line(v.font(FONT_CAPTION, 400), if uses.iter().any(|u| u.mods == layer) { "Point at a lit key, or click Shift, Ctrl, Alt" } else { "Nothing uses these keys yet" }, None);
+                let hint = c.line(v.font(FONT_CAPTION, 400), "Click a key to set what it does", None);
                 if from + hint.w <= left + wide { c.write(&hint, left + wide - hint.w, middle - hint.h / 2., style::alpha(quiet, 0.7)); }
             }
             at + CAP + DEPTH + SPACE_MD
         }, |end| c.fill([x, y, w, end - y], [settings.radius(12.); 4], style::alpha(settings.role("surface_variant"), 0.4)))
+    }
+
+    /// Asks what a key on the map should do.
+    pub(super) fn map_key(&mut self, chord: String, tab: usize) -> Option<Effect> {
+        let now = self.uses().into_iter().find(|u| same(&u.chord, &chord));
+        let editor = self.keys.as_ref()?;
+        let mut chosen = String::new();
+        let items = match tab {
+            APP => {
+                if let Some(Use { record: Record::Command(_, argv), .. }) = &now { chosen = argv.last().cloned().unwrap_or_default(); }
+                App::all().into_iter().map(|a| { let (id, name) = (a.id.clone(), a.name.clone()); Item { icon: a.take_icon().map(Rc::new), glyph: String::new(), ..Item::new(&id, &name) } }).collect()
+            }
+            COMMAND => {
+                if let Some(Use { record: Record::Command(_, argv), .. }) = &now { chosen = store::join(argv); }
+                let lines: std::collections::BTreeSet<_> = editor.commands.iter().filter(|(_, argv)| launched(argv).is_none()).map(|(_, argv)| store::join(argv)).collect();
+                lines.iter().map(|line| Item { glyph: "terminal-2".into(), ..Item::new(line, line) }).collect()
+            }
+            _ => {
+                chosen = now.as_ref().and_then(|n| n.row).map(|i| i.to_string()).unwrap_or_default();
+                self.rows.iter().filter(|r| r.page == PAGE).filter_map(|row| {
+                    let Control::Shortcut(i) = row.control else { return None };
+                    let keys = editor.rows.get(i)?.keys.iter().map(|k| spelled(k)).collect::<Vec<_>>().join(", ");
+                    let note = if keys.is_empty() { super::catalog::group(&row.group) } else { keys };
+                    Some(Item { glyph: emblem(&row.group).unwrap_or("settings").into(), note, ..Item::new(&i.to_string(), &row.title) })
+                }).collect()
+            }
+        };
+        let key = chord.clone();
+        let pick = move |value: &str| match tab {
+            APP => Act::Command(Some(key.clone()), key.clone(), launch(value)),
+            COMMAND => Act::Command(Some(key.clone()), key.clone(), value.into()),
+            _ => value.parse().map_or(Act::Nothing, |i| Act::MapTo(key.clone(), Some(i))),
+        };
+        self.ask(Ask::Key { chord, tab, items, chosen, pick: Rc::new(pick) });
+        self.jump = Some(END.into());
+        None
+    }
+
+    /// What the chosen key does and could do, below the keyboard. Returns where it ended.
+    fn key_editor(&self, v: &mut View, open: &Open, now: Option<&Use>, [x, y, w]: [f64; 3]) -> f64 {
+        let Ask::Key { chord, tab, items: all, chosen, .. } = &open.ask else { return y };
+        let settings = v.settings;
+        let (text, quiet, accent) = (settings.role("on_surface"), settings.role("on_surface_variant"), settings.role("primary"));
+        v.rule([x, y, w, 1.]);
+        let y = y + SPACE_MD;
+        let middle = y + SMALL / 2.;
+        let mut end = x + w - SMALL;
+        v.button([end, y, SMALL, SMALL], "close", "", Variant::Ghost, act(Act::Dismiss));
+        if let Some(now) = now {
+            let list = (now.group != PADS).then(|| ("list-check", "Show in list", Act::Reveal(now.group.clone(), now.row)));
+            for (glyph, label, run) in [Some(("trash", "Remove", Act::MapTo(chord.clone(), None))), list, Some(("keyboard", "Change keys", Act::MapMove(now.record.clone())))].into_iter().flatten() {
+                let label = if w < 640. { "" } else { label };
+                let wide = if label.is_empty() { SMALL } else { v.button_width(glyph, label) };
+                end -= wide + SPACE_XS;
+                v.button([end, y, wide, SMALL], glyph, label, Variant::Default, act(run));
+            }
+        }
+        let from = draw_caps(v, chord, x, middle, false) + SPACE_MD;
+        v.text(now.map_or("Not used yet", |n| &n.title), (FONT_BODY, 700), from, middle, end - SPACE_SM - from, if now.is_some() { text } else { quiet });
+
+        let y = y + SMALL + SPACE_MD;
+        let tabs = [("keyboard", "Action"), ("apps", "App"), ("terminal-2", "Command")];
+        let tabs: Vec<_> = tabs.iter().enumerate().map(|(i, (glyph, label))| (*glyph, *label, act(if i == *tab { Act::Nothing } else { Act::MapKey(chord.clone(), i) }))).collect();
+        let wide = v.strip_width(&tabs, SPACE_MD);
+        v.strip([x, y, wide, TALL], &tabs, Some(*tab), settings.role("surface"), SPACE_MD);
+        let hint = ["Search actions…", "Search apps…", "Type a command, then press Enter"][*tab];
+        self.query_box(v, [x + wide + SPACE_SM, y, w - wide - SPACE_SM, TALL], &open.query, hint);
+
+        let y = y + TALL + SPACE_SM;
+        let across = ((w / 230.) as usize).clamp(1, 4);
+        // As tall as all the choices need, so that it stays the same while searching.
+        let area = [x, y, w, (all.len().div_ceil(across) as f64).clamp(1., ROWS) * PITCH - SPACE_XS];
+        self.list.set((area, across));
+        let items = open.items();
+        let rows = items.len().div_ceil(across) as f64;
+        if items.is_empty() { v.text(if *tab == COMMAND { "For example: kitty --single-instance" } else { "Nothing found" }, (FONT_BODY, 400), x + SPACE_SM, y + PITCH / 2., w, quiet); }
+        let limit = v.scroll(area, open.scroll, rows * PITCH - SPACE_XS > area[3], |v, x, y, w| {
+            let each = (w - (across - 1) as f64 * SPACE_XS) / across as f64;
+            for (i, item) in items.iter().enumerate() {
+                let cell = [x + (i % across) as f64 * (each + SPACE_XS), y + (i / across) as f64 * PITCH, each, PITCH - SPACE_XS];
+                if cell[1] + PITCH < area[1] || cell[1] > area[1] + area[3] { continue; }
+                let (hot, on, round) = (v.over(cell), item.value == *chosen, [settings.radius(8.); 4]);
+                v.c.fill(cell, round, if hot || on { style::alpha(accent, if hot { 0.2 } else { 0.14 }) } else { style::alpha(settings.role("surface"), 0.6) });
+                if i == open.selected { v.c.border(cell, round, 1., style::alpha(accent, 0.8)); }
+                let middle = cell[1] + cell[3] / 2.;
+                let ink = if on || hot { accent } else { quiet };
+                match &item.icon {
+                    Some(icon) => v.c.picture(icon, cell[0] + SPACE_SM, middle - 12., 24., 1.),
+                    None => { v.c.glyph(style::glyph(if item.glyph.is_empty() { "apps" } else { &item.glyph }), 16., cell[0] + SPACE_SM + 12., middle, ink); }
+                }
+                let (from, room) = (cell[0] + 2. * SPACE_SM + 24., each - 3. * SPACE_SM - 24.);
+                let lift = if item.note.is_empty() { 0. } else { 8. };
+                v.text(&item.label, (FONT_CAPTION, 700), from, middle - lift, room, text);
+                if lift > 0. { v.text(&item.note, (FONT_CAPTION, 400), from, middle + lift, room, quiet); }
+                v.hits.push(bar::hit(cell, act(Act::Pick(item.value.clone()))));
+            }
+            y + (rows * PITCH - SPACE_XS).max(0.)
+        });
+        self.limits.borrow_mut()[2] = limit;
+        area[1] + area[3] + SPACE_MD
     }
 
     /// How many of a group's actions have a key.
@@ -429,5 +582,7 @@ fn keys_and_groups_have_their_icons_and_modifiers_one_order() {
     }
     assert_eq!((split("Shift+Super+h"), split("Control+Mod4+plus"), split("Print")), (("Super+Shift".into(), "h"), ("Super+Ctrl".into(), "plus"), (String::new(), "Print")));
     assert!(KEYBOARD.iter().all(|row| row.iter().map(|k| k.2).sum::<f64>() == UNITS));
+    assert!(same("Shift+Super+h", "Super+Shift+H") && same("Super+Prior", "Mod4+Page_Up") && !same("Super+h", "Super+Shift+h"));
+    assert!(needed("", "a") && needed("Shift", "Left") && !needed("Super", "a") && !needed("", "F5") && !needed("", "Print") && needed("Shift", "f"));
     assert_eq!((toggled("Super", "Shift"), toggled("Super+Shift", "Super"), toggled("", "Alt")), ("Super+Shift".into(), "Shift".into(), "Alt".into()));
 }

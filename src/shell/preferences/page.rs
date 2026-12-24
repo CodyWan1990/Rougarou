@@ -31,11 +31,11 @@ impl Page {
         let settings = v.settings;
         let fade = if self.store.on("shell.settings_window_translucent") { 0.8 } else { 1. };
         v.c.fill([0., 0., w, h], [0.; 4], style::alpha(settings.role("surface"), fade));
-        let covered = !self.asks.is_empty();
+        let covered = self.covered();
         let mut under = vec![];
         let pointer = v.pointer.filter(|_| !covered);
         self.main(&mut View { c: v.c, settings, pointer, hits: &mut under }, w, h);
-        match self.asks.split_last() {
+        match self.asks.split_last().filter(|_| covered) {
             Some((open, below)) => {
                 for open in below { self.popup(&mut View { c: v.c, settings, pointer: None, hits: &mut under }, open, w, h); }
                 self.popup(v, open, w, h);
@@ -215,7 +215,7 @@ impl Page {
             y += SPACE_LG;
             if !self.searching() && self.page == "rougarou-displays" && !self.outputs.is_empty() { y = self.arrangement(v, x, y, w) + SPACE_SM; }
             if !self.searching() { y = self.stage(v, x, y, w); }
-            if !self.searching() && self.page == keys::PAGE { y = self.keyboard(v, x, y, w) + SPACE_LG; }
+            if !self.searching() && self.page == keys::PAGE { y = self.keyboard(v, x, y, w) + SPACE_LG; self.tops.borrow_mut().push((keys::END.into(), y - start - area[3])); }
             for (i, (_, _, groups)) in sections.iter().enumerate() {
                 if i > 0 || self.searching() {
                     y += if i > 0 { SPACE_LG + SPACE_XS + SPACE_LG } else { 0. };

@@ -10,6 +10,7 @@ mod popups;
 mod store;
 
 use super::*;
+use crate::config::shortcuts::Job;
 use catalog::{Control, Output, Row, tr};
 use lanes::{Layout, Spot};
 use popups::{Ask, Open, Sheet};
@@ -134,7 +135,7 @@ pub enum Act {
     Slide(Slide), Step { path: Path, from: i64, by: i64, min: i64, max: i64 },
     Ask(Ask), Open(Rc<dyn Fn() -> Ask>), Source { source: String, title: String, chosen: String, path: Path }, Apps(Option<String>, String), DefaultApp(usize, Option<String>), Pick(String), Dismiss,
     Tint([f64; 4], bool), Hex(String), Category(String), Choose(String), Inspect, Copy(String),
-    Record(Record), StopRecording, Keys(usize, Vec<String>), PadKeys(String, Vec<String>), Command(Option<String>, String, String), Unbind(String), Release, OpenFolder,
+    Record(Record), StopRecording, Keys(usize, Vec<String>), MapKey(String, usize), MapMove(Record), MapTo(String, Option<usize>), PadKeys(String, Vec<String>), Command(Option<String>, String, String), Unbind(String), Release, OpenFolder,
     ResetPad(String), DropPad(String), ResetUsage, Run(String), Export(bool), SaveExport(bool, String),
     /// The entries of a list: change one key, open one or a new one, move, remove, add the new one.
     Entry(Path, usize, String, Toml), Edit(Path, Option<usize>), EditGroup(Path, usize), Swap(Path, usize, usize), Remove, Add,
@@ -172,6 +173,8 @@ pub struct Page {
     side: f64,
     /// How far the page, the sidebar and the popup can scroll.
     limits: RefCell<[f64; 3]>,
+    /// Where the choices below the keyboard map are, and how many are side by side.
+    list: std::cell::Cell<([f64; 4], usize)>,
     tops: RefCell<Vec<(String, f64)>>,
     /// Whether the page is longer than its area and shows a scrollbar.
     long: std::cell::Cell<bool>,
@@ -179,6 +182,8 @@ pub struct Page {
     /// The modifiers the keyboard map shows, and the shortcut it led to.
     layer: Option<String>,
     lit: Option<usize>,
+    /// The keys being recorded were asked for on the map.
+    moving: bool,
     recording: Option<(Record, Option<Recording>)>,
     /// A time format being written by hand, although it matches a usual one.
     custom: Option<Path>,
@@ -246,6 +251,9 @@ impl Page {
         self.picked.clear();
     }
 
+    /// Whether a popup is over the page.
+    fn covered(&self) -> bool { self.asks.last().is_some_and(|open| !matches!(open.ask, Ask::Key { .. })) }
+
     fn ask(&mut self, ask: Ask) { self.asks.push(Open::new(ask)); self.ring = None; }
 
     /// Saves changes, if they are any, and tells the shell when its own settings are among them.
@@ -286,6 +294,8 @@ impl Page {
 
     fn run(&mut self, act: Act) -> Option<Effect> {
         if !matches!(act, Act::Confirm(..)) { self.confirm = None; }
+        // The keys of the map stay in reach while one of them is being set, and anything else ends that.
+        if !self.asks.is_empty() && !self.covered() && !matches!(act, Act::Pick(_) | Act::Nothing | Act::Quiet) { self.asks.pop(); }
         match act {
             Act::Nothing => (),
             Act::Page(page) => self.go(&page),
@@ -334,8 +344,12 @@ impl Page {
                 self.notice = defaults::KINDS[i].choose(&id).err().map(|error| (false, error.to_string()));
                 self.apps = defaults::KINDS.iter().map(defaults::Kind::current).collect();
             }
+            Act::Apps(old, chord) => {
+                let items = App::all().iter().map(|a| popups::Item::new(&a.id, &a.name)).collect();
+                self.ask(Ask::search(tr("settings.controls.app-picker.title"), items, "", Rc::new(move |id| Act::Command(old.clone(), chord.clone(), keys::launch(id)))));
+            }
             // These need the shell.
-            Act::Source { .. } | Act::Apps(..) | Act::DefaultApp(_, None) | Act::Inspect => (),
+            Act::Source { .. } | Act::DefaultApp(_, None) | Act::Inspect => (),
             Act::Pick(value) => {
                 let open = self.asks.pop()?;
                 return self.run(open.pick(&value));
@@ -351,11 +365,19 @@ impl Page {
             Act::Category(name) => if let Some(open) = self.asks.last_mut() && let Ask::Glyphs { category, .. } = &mut open.ask { (*category, open.scroll) = (name, 0.); },
             Act::Choose(name) => if let Some(Open { ask: Ask::Glyphs { chosen, .. }, .. }) = self.asks.last_mut() { *chosen = name; },
             Act::Copy(text) => return Some(Effect::Copy(text)),
-            Act::Record(record) => return Some(Effect::Record(record)),
+            Act::Record(record) => { self.moving = false; return Some(Effect::Record(record)); }
+            Act::MapMove(record) => { self.moving = true; return Some(Effect::Record(record)); }
             Act::StopRecording => self.recording = None,
             Act::Keys(index, keys) => return self.bind(|e| e.save(index, keys)),
             Act::PadKeys(name, keys) => return self.bind(|e| e.toggle_scratchpad(&name, &keys)),
-            Act::Command(old, key, line) => return self.bind(|e| { let argv = apps::parse_command(&line)?; e.bind(old.as_deref(), Some((&key, &argv))) }),
+            Act::Command(old, key, line) => return self.bind(|e| {
+                let argv = apps::parse_command(&line)?;
+                // The same key gets something else to do, also if that was no command before.
+                if old.as_ref() == Some(&key) { return e.assign(&key, |k| keys::same(k, &key), Some(Job::Run(argv))); }
+                e.bind(old.as_deref(), Some((&key, &argv)))
+            }),
+            Act::MapKey(chord, tab) => return self.map_key(chord, tab),
+            Act::MapTo(chord, row) => return self.bind(|e| e.assign(&chord, |k| keys::same(k, &chord), row.map(Job::Row))),
             Act::Unbind(key) => return self.bind(|e| e.bind(Some(&key), None)),
             Act::OpenFolder => {
                 let folder = self.keys.as_ref()?.folder();
@@ -516,9 +538,10 @@ impl Page {
         true
     }
 
-    fn wheel(&mut self, x: f64, pixels: f64) {
+    fn wheel(&mut self, (x, y): (f64, f64), pixels: f64) {
         let limits = *self.limits.borrow();
-        let (offset, limit) = if let Some(open) = self.asks.last_mut() { (&mut open.scroll, limits[2]) }
+        let own = self.covered() || limits[2] > 0. && super::draw::inside(self.list.get().0, x, y);
+        let (offset, limit) = if let Some(open) = self.asks.last_mut().filter(|_| own) { (&mut open.scroll, limits[2]) }
             else if x < 244. { (&mut self.side, limits[1]) } else { (&mut self.scroll, limits[0]) };
         *offset = (*offset + pixels).clamp(0., limit);
     }
@@ -588,6 +611,16 @@ impl Page {
         }
         let items = open.items();
         if items.is_empty() && !open.searches() { return None; }
+        if let Ask::Key { .. } = open.ask {
+            let across = self.list.get().1.max(1);
+            let by = match key { K::Left => -1, K::Right => 1, K::Up => -(across as isize), K::Down => across as isize, _ => 0 };
+            if by != 0 {
+                open.selected = open.selected.saturating_add_signed(by).min(items.len().saturating_sub(1));
+                let at = (open.selected / across) as f64 * keys::PITCH;
+                open.scroll = open.scroll.clamp((at - (keys::ROWS - 1.) * keys::PITCH).max(0.), at).min(limit);
+                return Some(None);
+            }
+        }
         let row = if open.searches() { 42. } else { 32. };
         match key {
             K::Up | K::Down => {
@@ -671,7 +704,7 @@ impl Preferences {
         // Where a group is, and how far a page scrolls, is only known once it is drawn.
         let limits = *self.page.limits.borrow();
         let mut again = self.page.long.get() != long;
-        if let Some(top) = self.page.jump.take().and_then(|id| self.page.top(&id)) { self.page.scroll = top; again = true; }
+        if let Some(top) = self.page.jump.take().and_then(|id| Some(self.page.top(&id)?).map(|top| if id == keys::END { top.max(self.page.scroll) } else { top })) { self.page.scroll = top; again = true; }
         for (offset, limit) in [(&mut self.page.scroll, limits[0]), (&mut self.page.side, limits[1])] {
             if *offset > limit { *offset = limit; again = true; }
         }
@@ -793,14 +826,6 @@ impl Shell {
                 let items = catalog::source(&source, &self.settings, &w.page.outputs).into_iter().map(|(id, label, swatches)| popups::Item { swatches, ..popups::Item::new(&id, &label) }).collect();
                 Act::Ask(Ask::search(&title, items, &chosen, Rc::new(move |value| controls::set(&path, value))))
             }
-            Act::Apps(old, chord) => {
-                if self.apps.is_empty() { self.apps = App::all(); }
-                let items = self.apps.iter().filter(|a| !a.is_shell()).map(|a| popups::Item::new(&a.id, &a.name)).collect();
-                let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or("rougarou".into());
-                Act::Ask(Ask::search(tr("settings.controls.app-picker.title"), items, "", Rc::new(move |id| {
-                    Act::Command(old.clone(), chord.clone(), store::join(&[exe.clone(), "msg".into(), "launch-app".into(), id.into()]))
-                })))
-            }
             Act::DefaultApp(i, None) => {
                 let kind = &defaults::KINDS[i];
                 let items = kind.choices().into_iter().map(|a| { let (id, name) = (a.id.clone(), a.name.clone()); popups::Item { icon: a.take_icon().map(Rc::new), ..popups::Item::new(&id, &name) } }).collect();
@@ -880,10 +905,10 @@ impl Shell {
             K::Escape if w.page.ring.is_some() => w.page.ring = None,
             K::Escape if !w.page.query.is_empty() => self.preference_act(Act::Clear),
             K::Escape => self.preferences = None,
-            K::Page_Up => w.page.wheel(f64::MAX, -page),
-            K::Page_Down => w.page.wheel(f64::MAX, page),
-            K::Up => w.page.wheel(f64::MAX, -56.),
-            K::Down => w.page.wheel(f64::MAX, 56.),
+            K::Page_Up => w.page.wheel((f64::MAX, 0.), -page),
+            K::Page_Down => w.page.wheel((f64::MAX, 0.), page),
+            K::Up => w.page.wheel((f64::MAX, 0.), -56.),
+            K::Down => w.page.wheel((f64::MAX, 0.), 56.),
             _ if !text.is_empty() && !text.chars().any(char::is_control) && w.page.asks.is_empty() => {
                 // Typing anywhere searches.
                 let query = w.page.query.clone();
@@ -962,7 +987,7 @@ impl Shell {
             }
             PointerEventKind::Axis { vertical, .. } => {
                 let pixels = if vertical.value120 != 0 { f64::from(vertical.value120) / 120. * 56. } else { vertical.absolute };
-                if pixels != 0. { w.page.wheel(at.0, pixels); w.dirty = true; }
+                if pixels != 0. { w.page.wheel(at, pixels); w.dirty = true; }
             }
             _ => (),
         }
@@ -1153,19 +1178,38 @@ mod tests {
     fn the_keyboard_map_leads_to_the_shortcut() {
         let (mut page, settings) = page();
         page.go(keys::PAGE);
-        let find = |page: &Page, wanted: Option<usize>| draw(page, &settings, (1020, 900)).into_iter().find_map(|h| match h.action {
-            Action::Settings(Act::Reveal(group, row)) if wanted.is_none() || row == wanted => Some((group, row)), _ => None
-        });
-        let close = page.keys.as_ref().unwrap().rows.iter().position(|e| e.id == "close-window").unwrap();
-        let (group, row) = find(&page, Some(close)).unwrap();
-        assert!(group.ends_with("rougarou-keys-windows"));
+        let chords = |page: &Page| draw(page, &settings, (1020, 900)).into_iter().filter_map(|h| match h.action { Action::Settings(Act::MapKey(chord, _)) => Some(chord), _ => None }).collect::<Vec<_>>();
+        let editor = page.keys.as_ref().unwrap();
+        let close = editor.rows.iter().position(|e| e.id == "close-window").unwrap();
+        let chord = editor.rows[close].keys[0].clone();
+        assert!(chords(&page).contains(&chord));
+        // A key in use shows its shortcut below the keyboard, which stays in reach, and leads to it in the list.
+        page.run(Act::MapKey(chord.clone(), 0));
+        assert!(!page.covered() && chords(&page).contains(&chord));
+        let hits: Vec<_> = draw(&page, &settings, (1020, 900)).into_iter().filter_map(|h| match h.action { Action::Settings(act) => Some(act), _ => None }).collect();
+        assert!(hits.iter().any(|a| matches!(a, Act::MapTo(c, None) if *c == chord)));
+        assert!(hits.iter().any(|a| matches!(a, Act::MapMove(Record::Shortcut(i, old)) if *i == close && *old == chord)));
+        assert!(matches!(page.asks[0].pick(&close.to_string()), Act::MapTo(c, Some(i)) if c == chord && i == close));
+        let Some(Act::Reveal(group, row)) = hits.iter().find(|a| matches!(a, Act::Reveal(..))).cloned() else { panic!() };
         page.run(Act::Reveal(group.clone(), row));
-        page.run(Act::Reveal(group.clone(), row));
+        assert!(page.asks.is_empty() && group.ends_with("rougarou-keys-windows"));
         draw(&page, &settings, (1020, 900));
         assert!(page.top(&format!("shortcut.{close}")) > page.top(&group));
-        page.run(Act::Layer("Super+Shift".into()));
-        let (_, other) = find(&page, None).unwrap();
-        assert!(page.keys.as_ref().unwrap().rows[other.unwrap()].keys.iter().any(|k| k.contains("Shift")));
+        // A free key can be set too, with the arrows and what was typed.
+        page.run(Act::Layer("Ctrl+Alt".into()));
+        page.run(Act::MapKey("Ctrl+Alt+F7".into(), keys::COMMAND));
+        for c in ["f", "o", "o"] { page.popup_key(xkb::Keysym::f, c); }
+        assert_eq!(page.asks[0].items()[0].value, "foo");
+        page.run(Act::MapKey("Ctrl+Alt+F7".into(), 0));
+        draw(&page, &settings, (1020, 900));
+        page.popup_key(xkb::Keysym::Down, "");
+        page.popup_key(xkb::Keysym::Right, "");
+        assert_eq!((page.asks.len(), page.asks[0].selected), (1, page.list.get().1 + 1));
+        // The same key again closes it, and keys that are needed for typing cannot be set.
+        page.run(Act::Dismiss);
+        page.run(Act::Layer(String::new()));
+        let plain = chords(&page);
+        assert!(page.asks.is_empty() && plain.contains(&"F7".to_string()) && !plain.contains(&"a".to_string()));
     }
 
     #[test]

@@ -3130,6 +3130,17 @@ swap_right = ["Super+Shift+l"]
         let doc: toml::Value = toml::from_str(&fs::read_to_string(&target).unwrap()).unwrap();
         assert_eq!(doc["bindings"]["commands"]["Alt+F2"][1].as_str(), Some("--flag"));
         assert_eq!(fs::read_to_string(&path).unwrap(), base);
+        // One key, one job: whatever had it lets go of it, and keeps its other keys.
+        let left = |k: &str| k == "Super+Left";
+        editor.assign("Super+Left", left, Some(shortcuts::Job::Row(first))).unwrap();
+        assert_eq!((&editor.rows[focus].keys[..], &editor.rows[first].keys[..]), (&["Super+h".to_string()][..], &["Super+Left".to_string()][..]));
+        editor.assign("Super+Left", left, Some(shortcuts::Job::Run(sample.to_vec()))).unwrap();
+        assert!(editor.rows[first].keys.is_empty() && editor.commands.iter().any(|(key, _)| key == "Super+Left"));
+        editor.assign("Super+n", |k| k == "Super+n", Some(shortcuts::Job::Row(shell))).unwrap();
+        assert!(editor.scratchpads.is_empty());
+        assert_eq!(editor.rows[shell].keys, ["Super+n", "Super+space"]);
+        editor.assign("Super+Left", left, None).unwrap();
+        assert!(!editor.commands.iter().any(|(key, _)| key == "Super+Left"));
         fs::write(root.join("config.d/z.toml"), "[bindings]\n").unwrap();
         assert!(shortcuts::Editor::read(path.clone()).is_err());
         fs::remove_file(root.join("config.d/z.toml")).unwrap();
