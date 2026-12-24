@@ -37,31 +37,6 @@ enum KeyAction {
     Compositor(Action),
     Console(i32),
     Overview(OverviewKey),
-    ScratchpadOverview(ScratchpadOverviewKey),
-}
-
-enum ScratchpadOverviewKey {
-    Move(i32),
-    Confirm,
-    Cancel,
-}
-
-/// The strip is one line whichever way it runs, so both axes step it and the
-/// user never has to remember which way the cards are laid out.
-fn scratchpad_overview_key(keysym: Keysym) -> Option<ScratchpadOverviewKey> {
-    match keysym.raw() {
-        keysyms::KEY_Left | keysyms::KEY_h | keysyms::KEY_Up | keysyms::KEY_k => {
-            Some(ScratchpadOverviewKey::Move(-1))
-        }
-        keysyms::KEY_Right
-        | keysyms::KEY_l
-        | keysyms::KEY_Tab
-        | keysyms::KEY_Down
-        | keysyms::KEY_j => Some(ScratchpadOverviewKey::Move(1)),
-        keysyms::KEY_Return | keysyms::KEY_KP_Enter => Some(ScratchpadOverviewKey::Confirm),
-        keysyms::KEY_Escape => Some(ScratchpadOverviewKey::Cancel),
-        _ => None,
-    }
 }
 
 enum OverviewKey {
@@ -90,6 +65,8 @@ fn consoles_need_ctrl_and_alt_alone() {
     assert_eq!(console_key(&ModifiersState { shift: true, ..held }, Keysym::F3), None);
 }
 
+/// The keys that move through the workspaces. Letters without Ctrl are left
+/// alone, they search.
 fn overview_key(modifiers: &ModifiersState, keysym: Keysym) -> Option<OverviewKey> {
     if modifiers.alt {
         return None;
@@ -99,8 +76,12 @@ fn overview_key(modifiers: &ModifiersState, keysym: Keysym) -> Option<OverviewKe
             return None;
         }
         return match keysym.raw() {
-            keysyms::KEY_Left | keysyms::KEY_h => Some(OverviewKey::Monitor(-1)),
-            keysyms::KEY_Right | keysyms::KEY_l => Some(OverviewKey::Monitor(1)),
+            keysyms::KEY_Left => Some(OverviewKey::Monitor(-1)),
+            keysyms::KEY_Right => Some(OverviewKey::Monitor(1)),
+            keysyms::KEY_h => Some(OverviewKey::Column(-1)),
+            keysyms::KEY_l => Some(OverviewKey::Column(1)),
+            keysyms::KEY_k => Some(OverviewKey::Workspace(-1)),
+            keysyms::KEY_j => Some(OverviewKey::Workspace(1)),
             _ => None,
         };
     }
@@ -109,15 +90,23 @@ fn overview_key(modifiers: &ModifiersState, keysym: Keysym) -> Option<OverviewKe
             .then_some(OverviewKey::Row(-1));
     }
     match keysym.raw() {
-        keysyms::KEY_Left | keysyms::KEY_h => Some(OverviewKey::Column(-1)),
-        keysyms::KEY_Right | keysyms::KEY_l => Some(OverviewKey::Column(1)),
-        keysyms::KEY_Up | keysyms::KEY_k => Some(OverviewKey::Workspace(-1)),
-        keysyms::KEY_Down | keysyms::KEY_j => Some(OverviewKey::Workspace(1)),
+        keysyms::KEY_Left => Some(OverviewKey::Column(-1)),
+        keysyms::KEY_Right => Some(OverviewKey::Column(1)),
+        keysyms::KEY_Up => Some(OverviewKey::Workspace(-1)),
+        keysyms::KEY_Down => Some(OverviewKey::Workspace(1)),
         keysyms::KEY_Tab => Some(OverviewKey::Row(1)),
         keysyms::KEY_Return | keysyms::KEY_KP_Enter => Some(OverviewKey::Confirm),
         keysyms::KEY_Escape => Some(OverviewKey::Cancel),
         _ => None,
     }
+}
+
+/// Whether a key writes something, as opposed to a shortcut or a bare modifier.
+fn types(modifiers: &ModifiersState, keysym: Keysym) -> bool {
+    !modifiers.ctrl
+        && !modifiers.alt
+        && !modifiers.logo
+        && keysym.key_char().is_some_and(|c| !c.is_control())
 }
 
 struct MouseGrab {
@@ -514,13 +503,11 @@ impl Rougarou {
                             }
                             let locked = state.session_locked();
                             let overview = !locked && state.overview_active();
-                            let scratchpad_overview = !locked && state.scratchpad_overview_active();
                             // An open overview claims its navigation keys first,
                             // then everything else falls through to the normal
                             // bindings - so the key that opened it closes it.
-                            let action = if scratchpad_overview {
-                                scratchpad_overview_key(keysym).map(KeyAction::ScratchpadOverview)
-                            } else if overview {
+                            // The shelf has them once it is picked or searched.
+                            let action = if overview && !state.shelf_has_keys() {
                                 overview_key(modifiers, keysym).map(KeyAction::Overview)
                             } else {
                                 None
@@ -532,7 +519,10 @@ impl Rougarou {
                                     .filter(|action| binding_allowed(inhibited, *action))
                                     .map(KeyAction::Compositor)
                             });
-                            if overview || scratchpad_overview || action.is_some() {
+                            let shelf = overview
+                                && action.is_none()
+                                && state.type_on_shelf(types(modifiers, keysym));
+                            if overview && !shelf || action.is_some() {
                                 if !state.suppressed_keys.contains(&keysym) {
                                     state.suppressed_keys.push(keysym);
                                 }
@@ -576,15 +566,6 @@ impl Rougarou {
                         }
                         KeyAction::Overview(OverviewKey::Confirm) => self.confirm_overview(),
                         KeyAction::Overview(OverviewKey::Cancel) => self.close_overview(),
-                        KeyAction::ScratchpadOverview(ScratchpadOverviewKey::Move(delta)) => {
-                            self.move_scratchpad_overview(delta)
-                        }
-                        KeyAction::ScratchpadOverview(ScratchpadOverviewKey::Confirm) => {
-                            self.confirm_scratchpad_overview()
-                        }
-                        KeyAction::ScratchpadOverview(ScratchpadOverviewKey::Cancel) => {
-                            self.close_scratchpad_overview()
-                        }
                     }
                 }
             }
@@ -594,7 +575,7 @@ impl Rougarou {
                 }
                 let pointer = self.pointer();
                 let current = pointer.current_location();
-                if self.overview_active() || self.scratchpad_overview_active() {
+                if self.overview_active() {
                     let location = constrain_pointer(current + event.delta(), self.output_rects());
                     pointer.relative_motion(
                         self,
@@ -605,7 +586,8 @@ impl Rougarou {
                             utime: event.time(),
                         },
                     );
-                    self.send_motion(&pointer, location, None, event.time_msec());
+                    let under = if self.overview_motion(location) { None } else { self.shelf_surface_under(location) };
+                    self.send_motion(&pointer, location, under, event.time_msec());
                     return;
                 }
                 let under = self.surface_under(current);
@@ -675,8 +657,9 @@ impl Rougarou {
                 };
                 let location = event.position_transformed(geometry.size) + geometry.loc.to_f64();
                 let pointer = self.pointer();
-                if self.overview_active() || self.scratchpad_overview_active() {
-                    self.send_motion(&pointer, location, None, event.time_msec());
+                if self.overview_active() {
+                    let under = if self.overview_motion(location) { None } else { self.shelf_surface_under(location) };
+                    self.send_motion(&pointer, location, under, event.time_msec());
                     return;
                 }
                 self.focus_output_at(location);
@@ -689,27 +672,10 @@ impl Rougarou {
                 let serial = SERIAL_COUNTER.next_serial();
                 let location = pointer.current_location();
 
-                if self.scratchpad_overview_active() {
-                    if event.state() == ButtonState::Pressed
-                        && event.button_code() == BTN_LEFT
-                        && let Some(index) = self.scratchpad_overview_hit(location)
-                    {
-                        self.select_scratchpad_overview(index);
-                    }
-                    return;
-                }
-
                 if self.overview_active() {
-                    if event.state() == ButtonState::Pressed
-                        && event.button_code() == BTN_LEFT
-                        && let Some((output, workspace, window)) = self.overview_hit(location)
-                    {
-                        self.focus_output_by_name(&output);
-                        self.activate_workspace(&output, workspace);
-                        if let Some(window) = window {
-                            self.focus_window_by_id(window);
-                        }
-                        self.close_overview();
+                    let pressed = event.state() == ButtonState::Pressed;
+                    if self.overview_button(location, event.button_code() == BTN_LEFT, pressed) {
+                        self.forward_button::<I>(&pointer, &event, serial);
                     }
                     return;
                 }
@@ -787,16 +753,12 @@ impl Rougarou {
             }
             InputEvent::PointerAxis { event, .. } => {
                 let source = event.source();
-                if self.overview_active() || self.scratchpad_overview_active() {
+                let location = self.pointer().current_location();
+                if self.overview_active() && self.shelf_surface_under(location).is_none() {
                     let amount = event.amount_v120(Axis::Vertical).unwrap_or_default();
                     if source == AxisSource::Wheel && amount != 0.0 {
                         let delta = if amount < 0.0 { -1 } else { 1 };
-                        if self.scratchpad_overview_active() {
-                            self.move_scratchpad_overview(delta);
-                        } else {
-                            let location = self.pointer().current_location();
-                            self.scroll_overview_at(location, delta);
-                        }
+                        self.scroll_overview_at(location, delta);
                     }
                     return;
                 }
@@ -804,6 +766,7 @@ impl Rougarou {
                 // recorder, a VM) gets the wheel the same way it gets keys.
                 if source == AxisSource::Wheel
                     && !self.session_locked()
+                    && !self.overview_active()
                     && !self.keyboard_inhibited()
                     && let Some(amount) = event.amount_v120(Axis::Vertical)
                     && amount != 0.0
@@ -912,62 +875,25 @@ mod tests {
     #[test]
     fn overview_maps_navigation_keys_and_modifiers() {
         let none = ModifiersState::default();
-        assert!(matches!(
-            overview_key(&none, keysyms::KEY_j.into()),
-            Some(OverviewKey::Workspace(1))
-        ));
-        assert!(matches!(
-            overview_key(&none, keysyms::KEY_Left.into()),
-            Some(OverviewKey::Column(-1))
-        ));
-        assert!(matches!(
-            overview_key(&none, keysyms::KEY_Tab.into()),
-            Some(OverviewKey::Row(1))
-        ));
-        assert!(matches!(
-            overview_key(
-                &ModifiersState {
-                    shift: true,
-                    ..Default::default()
-                },
-                keysyms::KEY_ISO_Left_Tab.into()
-            ),
-            Some(OverviewKey::Row(-1))
-        ));
-        assert!(matches!(
-            overview_key(
-                &ModifiersState {
-                    ctrl: true,
-                    ..Default::default()
-                },
-                keysyms::KEY_l.into()
-            ),
-            Some(OverviewKey::Monitor(1))
-        ));
-        assert!(matches!(
-            overview_key(&none, keysyms::KEY_Return.into()),
-            Some(OverviewKey::Confirm)
-        ));
-        assert!(matches!(
-            overview_key(
-                &ModifiersState {
-                    logo: true,
-                    ..Default::default()
-                },
-                keysyms::KEY_j.into()
-            ),
-            Some(OverviewKey::Workspace(1))
-        ));
-        assert!(
-            overview_key(
-                &ModifiersState {
-                    alt: true,
-                    ..Default::default()
-                },
-                keysyms::KEY_j.into()
-            )
-            .is_none()
-        );
+        let ctrl = ModifiersState { ctrl: true, ..none };
+        let shift = ModifiersState { shift: true, ..none };
+        let logo = ModifiersState { logo: true, ..none };
+        let alt = ModifiersState { alt: true, ..none };
+        let key = |held: &ModifiersState, key: u32| overview_key(held, key.into());
+        assert!(matches!(key(&none, keysyms::KEY_Left), Some(OverviewKey::Column(-1))));
+        assert!(matches!(key(&none, keysyms::KEY_Tab), Some(OverviewKey::Row(1))));
+        assert!(matches!(key(&shift, keysyms::KEY_ISO_Left_Tab), Some(OverviewKey::Row(-1))));
+        assert!(matches!(key(&none, keysyms::KEY_Return), Some(OverviewKey::Confirm)));
+        assert!(matches!(key(&logo, keysyms::KEY_Down), Some(OverviewKey::Workspace(1))));
+        assert!(matches!(key(&ctrl, keysyms::KEY_Right), Some(OverviewKey::Monitor(1))));
+        assert!(matches!(key(&ctrl, keysyms::KEY_l), Some(OverviewKey::Column(1))));
+        assert!(matches!(key(&ctrl, keysyms::KEY_j), Some(OverviewKey::Workspace(1))));
+        assert!(key(&alt, keysyms::KEY_Left).is_none());
+        // A letter searches, a shortcut does not.
+        assert!(key(&none, keysyms::KEY_j).is_none());
+        assert!(types(&none, keysyms::KEY_j.into()) && types(&shift, keysyms::KEY_J.into()));
+        assert!(!types(&ctrl, keysyms::KEY_j.into()) && !types(&logo, keysyms::KEY_j.into()));
+        assert!(!types(&none, keysyms::KEY_F5.into()) && !types(&none, keysyms::KEY_BackSpace.into()));
     }
 
     #[test]

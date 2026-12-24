@@ -198,6 +198,8 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    state.start_scratchpads();
+
     if let Mode::Nested(command) = &mode
         && !command.is_empty()
     {
@@ -353,9 +355,10 @@ fn reload_config(state: &mut Rougarou, config_watcher: &mut config::ConfigWatche
             if !desktop_theme_changes.is_empty() {
                 apply_gsettings_updates_in_background(desktop_theme_changes);
             }
+            let scratchpads = state.config.scratchpads.clone();
             let restart_required = state.config.apply_runtime(config);
             state.set_middle_click_paste(state.config.input.middle_click_paste);
-            state.reconcile_scratchpads();
+            state.reconcile_scratchpads(&scratchpads);
             state.reconcile_tab_grouping();
             state.relayout(true);
             drm::redraw(state);

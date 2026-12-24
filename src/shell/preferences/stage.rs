@@ -178,7 +178,7 @@ impl Page {
     /// The picture of this page, if it has one. Returns where it ended.
     /// Whether a page's picture gains from being large, so that it goes beside the cards in a wide window.
     pub fn pictured(&self) -> bool {
-        ["effects", "bar", "dock", "launcher", "panels", "notifications", "security", "calendar", "rougarou-displays"].contains(&self.page.split([':', '/']).next().unwrap_or_default())
+        ["effects", "bar", "dock", "launcher", "panels", "notifications", "security", "calendar", "rougarou-displays", "scratchpads"].contains(&self.page.split([':', '/']).next().unwrap_or_default())
     }
 
     /// The picture at the top of a page, or `beside` its cards, with `most` height to spare. Returns where it ends and a hint about it.
@@ -188,7 +188,7 @@ impl Page {
             "power" => 2. * TALL,
             "screenshot" if w - 2. * SPACE_LG < 740. => 2. * TALL,
             "rougarou" | "screenshot" => TALL,
-            "effects" | "bar" | "dock" | "launcher" | "panels" | "notifications" | "security" | "calendar" => TALL + 28.,
+            "effects" | "bar" | "dock" | "launcher" | "panels" | "notifications" | "security" | "calendar" | "scratchpads" => TALL + 28.,
             _ => return (y, String::new()),
         };
         // The pictures of a screen grow with the window. Notifications have two: next to each other, or stacked beside the cards.
@@ -206,6 +206,7 @@ impl Page {
             "notifications" => self.show_popups(v, area),
             "security" => self.show_lock(v, area),
             "calendar" => self.show_sun(v, area),
+            "scratchpads" => self.show_pads(v, area),
             "rougarou" => self.show_layouts(v, area),
             "screenshot" => self.show_shot(v, area),
             _ => {

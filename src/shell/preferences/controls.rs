@@ -552,6 +552,7 @@ impl Page {
                 y - SPACE_XS
             }
             Control::Pads => {
+                let y = self.add_pad(v, [x, y, w]) + SPACE_MD;
                 let table = self.store.table("rougarou.scratchpads");
                 let rows: Vec<_> = table.keys().map(|name| (name.clone(), self.store.get(&[path[0].clone(), path[1].clone(), name.clone(), "command".into()]).map(|c| text(&c)).unwrap_or_default())).collect();
                 self.map(v, [x, y, w], "scratchpads", &rows, (tr("settings.schema.rougarou.scratchpads.list.name-placeholder"), if w < 650. { "Command" } else { "kitty --class rougarou-terminal" }),

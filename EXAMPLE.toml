@@ -148,9 +148,8 @@ slowdown = 1.0
 zoom = 0.5
 # Shown behind the workspace cards, where the desktop no longer reaches.
 backdrop_color = "#1c1c1c"
-# Where the scratchpad overview strip sits: centered, top, bottom, left or
-# right. centered, top and bottom scroll sideways; left and right scroll up and
-# down.
+# The side of the overview the shelf with your scratchpads is on: right, left,
+# top or bottom. centered, the default, means right.
 scratchpad_position = "centered"
 
 # Optional palette overrides. Each key, when set, replaces the colour key it
@@ -260,12 +259,14 @@ commands = [
   # ["waybar"],
 ]
 
-# Named application scratchpads launch on first use. `app_id` matches a
-# Wayland app_id or X11 WM_CLASS exactly, and may be configured once. The
-# edge is top, bottom, left or right. The size, and the optional position,
-# are percentages of the monitor and must fit inside 100 together; without a
-# position Rougarou centres the window against its edge. The margin is at most
-# 256 logical pixels.
+# Named application scratchpads launch on first use. The overview's shelf and
+# the Scratchpads page in Settings make these for you. `app_id` matches a
+# Wayland app_id or X11 WM_CLASS, ignoring upper and lower case, and may be
+# configured once. A window that is already open is used before a new one is
+# started. The edge is top, bottom, left or right. The size, and the optional
+# position, are percentages of the monitor and must fit inside 100 together;
+# without a position Rougarou centres the window against its edge. The margin
+# is at most 256 logical pixels.
 #[scratchpads.terminal]
 #command = ["kitty", "--class", "rougarou-terminal"]
 #app_id = "rougarou-terminal"
@@ -273,6 +274,10 @@ commands = [
 #size = [75, 60]
 #position = [12.5, 5]
 #margin = 24
+# Start it hidden when you log in, so it opens right away the first time.
+#autostart = false
+# Slide it away as soon as another window is used.
+#hide_on_focus_loss = false
 
 # Each action takes a list of trigger strings, and an empty list disables
 # it. Modifiers are Ctrl (or Control), Alt, Shift and Super (or logo),

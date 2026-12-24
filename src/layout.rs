@@ -46,7 +46,7 @@ use crate::{
     config::{
         Action, Config, DwindleConfig, DwindleSplit, LayoutConfig, LayoutMode, MasterPosition,
         MasterStackConfig, NUMBERED_SCRATCHPAD_COUNT, NUMBERED_SCRATCHPAD_PREFIX, ScratchpadConfig,
-        ScratchpadEdge, ScratchpadOverviewPosition,
+        ScratchpadEdge,
     },
     handlers::KeyboardFocus,
     state::Rougarou,
@@ -90,10 +90,30 @@ struct OverviewSelection {
     pan: i32,
 }
 
+/// What the overview knows about the shelf the shell draws beside it.
+#[derive(Default)]
+struct Shelf {
+    /// The monitor the overview was opened on, where the shelf stays.
+    home: Option<String>,
+    /// The arrow keys move on the shelf instead of between the workspaces.
+    focused: bool,
+    /// Something is typed into its search.
+    searching: bool,
+    /// The search is on a window, not on something on the shelf.
+    on_window: bool,
+    /// The windows the search found. The others are dimmed.
+    matches: Option<HashSet<usize>>,
+    /// The window held by the pointer.
+    drag: Option<OverviewDrag>,
+}
+
 #[derive(Clone)]
-struct ScratchpadOverviewSelection {
-    names: Vec<String>,
-    selected: usize,
+struct OverviewDrag {
+    window: usize,
+    start: Point<f64, Logical>,
+    at: Point<f64, Logical>,
+    /// It moved far enough to not be a click.
+    moving: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -111,21 +131,6 @@ struct ScratchpadRuntime {
     output: Option<String>,
     previous_focus: Option<usize>,
     launching: Option<Duration>,
-}
-
-pub(crate) struct ScratchpadPreview {
-    pub window: Window,
-    pub card: Rectangle<i32, Logical>,
-    pub selected: bool,
-    /// Position in the overview's name list. Cards scrolled out of the panel
-    /// are never built, so this is not the position in `previews`.
-    pub index: usize,
-}
-
-/// The scratchpad overview: a bordered panel and the cards currently inside it.
-pub(crate) struct ScratchpadStrip {
-    pub panel: Rectangle<i32, Logical>,
-    pub previews: Vec<ScratchpadPreview>,
 }
 
 /// A window as the overview shows it. `geometry` is where the window really
@@ -206,7 +211,6 @@ pub(crate) struct WindowRenderState {
     pub client: Rectangle<i32, Logical>,
     pub frame: Rectangle<i32, Logical>,
     pub opacity: f32,
-    pub scratchpad: bool,
     /// Keyed by one of the window's subsurfaces rather than its root. These
     /// only share the root's clip; blur, shadow and rings belong to the root.
     pub subsurface: bool,
@@ -1699,7 +1703,7 @@ pub struct Scrollers {
     /// The selected workspace's preview offset, so moving along the columns
     /// slides the card rather than jumping it.
     overview_pan: Tween,
-    scratchpad_overview: Option<ScratchpadOverviewSelection>,
+    shelf: Shelf,
     parked: [Workspace; WORKSPACE_COUNT],
     animations: HashMap<usize, WindowAnimation>,
     manual_floating: HashMap<usize, ManualFloating>,
@@ -1723,6 +1727,8 @@ pub struct Scrollers {
     scratchpad_geometry: HashMap<String, HashMap<String, SavedScratchpadGeometry>>,
     scratchpad_state_path: Option<PathBuf>,
     scratchpad_order: Vec<String>,
+    /// Windows promised to a scratchpad the config does not have yet.
+    scratchpad_promises: HashMap<String, usize>,
     focused_scratchpad: Option<String>,
 }
 
@@ -1880,7 +1886,7 @@ fn configured_scratchpad_rectangle(
     )
 }
 
-fn scratchpad_rectangle_from_options(
+pub(crate) fn scratchpad_rectangle_from_options(
     percent: [f64; 2],
     position: Option<[f64; 2]>,
     edge: ScratchpadEdge,
@@ -2494,6 +2500,7 @@ impl Rougarou {
             self.scroller.focused_output = Some(output.clone());
             self.scroller.focused_scratchpad = Some(name.clone());
             if reveal_and_raise {
+                self.hide_unfocused_scratchpads(window);
                 if let Some(monitor) = self.scroller.monitor_mut(&output) {
                     monitor.space.raise_element(window, false);
                 }
@@ -2504,6 +2511,9 @@ impl Rougarou {
             return;
         }
         self.scroller.focused_scratchpad = None;
+        if reveal_and_raise {
+            self.hide_unfocused_scratchpads(window);
+        }
         let Some(monitor_index) = self.scroller.monitor_index_holding(window) else {
             return;
         };
@@ -3427,7 +3437,7 @@ impl Rougarou {
         let Some(output_geometry) = monitor.space.output_geometry(output) else {
             return Vec::new();
         };
-        let visible = visible_workspaces(&monitor.workspaces, monitor.active_workspace);
+        let visible = self.overview_list(monitor);
         let selection = self
             .scroller
             .overview
@@ -3467,6 +3477,7 @@ impl Rougarou {
             center,
             progress,
             self.config.overview.zoom,
+            self.shelf_shift(output),
         )
         .into_iter()
         .map(|(index, card)| {
@@ -3539,39 +3550,6 @@ impl Rougarou {
             })
             .flat_map(|(_, workspace)| workspace.windows.iter().cloned())
             .collect()
-    }
-
-    pub(crate) fn scratchpad_strip(&self, output: &Output) -> Option<ScratchpadStrip> {
-        let selection = self.scroller.scratchpad_overview.as_ref()?;
-        if self.scroller.focused_output.as_deref() != Some(output.name().as_str()) {
-            return None;
-        }
-        // The strip lives in the space bars and docks leave behind, held off
-        // that edge by the same gap a window keeps.
-        let area = inset_rectangle(
-            layer_map_for_output(output).non_exclusive_zone(),
-            self.config.appearance.gaps,
-        );
-        let (panel, cards) = scratchpad_strip_layout(
-            area,
-            selection.names.len(),
-            self.config.overview.scratchpad_position,
-            selection.selected,
-        );
-        let previews = cards
-            .into_iter()
-            .filter_map(|(index, card)| {
-                let name = selection.names.get(index)?;
-                let window = self.scroller.scratchpads.get(name)?.window.clone()?;
-                Some(ScratchpadPreview {
-                    window,
-                    card,
-                    selected: index == selection.selected,
-                    index,
-                })
-            })
-            .collect();
-        Some(ScratchpadStrip { panel, previews })
     }
 
     /// Whether `output`'s focused window is its workspace's only tiled window
@@ -3657,9 +3635,6 @@ impl Rougarou {
             let Some(screen) = monitor.space.output_geometry(&monitor.output) else {
                 continue;
             };
-            if self.scratchpad_overview_visible_on(&monitor.output) {
-                continue;
-            }
             let focused = self
                 .focused_window_on(monitor)
                 .filter(|_| self.scroller.focused_output.as_deref() == Some(&monitor.name));
@@ -3700,7 +3675,7 @@ impl Rougarou {
     /// Every bar on `output`'s active workspace: one per tab group, and one per
     /// other window with a titlebar.
     pub(crate) fn title_bars(&self, output: &Output) -> Vec<TitleBar> {
-        if self.overview_visible() || self.scratchpad_overview_visible_on(output) {
+        if self.overview_visible() {
             return Vec::new();
         }
         let Some(monitor) = self.scroller.monitor_for(output) else {
@@ -3896,7 +3871,6 @@ impl Rougarou {
 
     pub(crate) fn renders_fullscreen(&self, output: &Output) -> bool {
         !self.overview_visible()
-            && !self.scratchpad_overview_visible_on(output)
             && !self.scroller.scratchpads.values().any(|runtime| {
                 runtime.visible && runtime.output.as_deref() == Some(output.name().as_str())
             })
@@ -3971,12 +3945,12 @@ impl Rougarou {
         let dragged = self.dragged_from_elsewhere(monitor);
 
         let mut states = HashMap::with_capacity(workspace.windows.len() * 2 + 4);
-        for (window, home, scratchpad) in workspace
+        for (window, home) in workspace
             .windows
             .iter()
-            .map(|window| (window, workspace, false))
-            .chain(scratchpads.map(|window| (window, workspace, true)))
-            .chain(dragged.map(|(window, home)| (window, home, false)))
+            .map(|window| (window, workspace))
+            .chain(scratchpads.map(|window| (window, workspace)))
+            .chain(dragged)
         {
             let Some(root) = window_surface(window) else {
                 continue;
@@ -4000,7 +3974,6 @@ impl Rougarou {
                 client,
                 frame,
                 opacity: opacity * fade,
-                scratchpad,
                 subsurface: false,
             };
             states.insert(element, state);
@@ -4203,6 +4176,10 @@ impl Rougarou {
             .map(|monitor| monitor.output.clone())
         {
             return Some(output);
+        }
+        if self.is_scratchpad_window(window) {
+            // Hidden, or never shown yet.
+            return self.scroller.monitors.first().map(|monitor| monitor.output.clone());
         }
         self.scroller.monitors.iter().find_map(|monitor| {
             monitor
@@ -4860,16 +4837,13 @@ impl Rougarou {
         }
         let active_output = self.scroller.focused_output.clone();
         let exclusive = self.exclusive_keyboard_surface();
-        if exclusive.is_some() && self.scroller.overview.take().is_some() {
+        if exclusive.is_some() && self.leave_overview().is_some() {
             self.retarget_overview(true);
         }
-        if exclusive.is_some() {
-            self.scroller.scratchpad_overview = None;
-        }
-        let overview = self.overview_active() || self.scroller.scratchpad_overview.is_some();
+        let overview = self.overview_active();
         let focused_surface = exclusive.map(KeyboardFocus::Surface).or_else(|| {
             if overview {
-                return None;
+                return self.shelf_surface().map(KeyboardFocus::Surface);
             }
             if let Some(name) = &self.scroller.focused_scratchpad
                 && let Some(focus) = self
@@ -5457,13 +5431,14 @@ fn wrapped_selection(workspaces: &[usize], current: usize, delta: i32) -> Option
 /// `progress` runs 0.0 (closed) to 1.0 (open) and drives both the shrink and
 /// the gap, so at 0.0 the centred card is exactly the output rectangle and the
 /// overview and the plain desktop line up pixel for pixel. That is what lets
-/// the transition animate without a seam.
+/// the transition animate without a seam. `shift` makes room for the shelf.
 fn overview_cards(
     output: Size<i32, Logical>,
     workspaces: &[usize],
     center: f64,
     progress: f64,
     zoom: f64,
+    shift: Point<i32, Logical>,
 ) -> Vec<(usize, Rectangle<i32, Logical>)> {
     let scale = overview_zoom(progress, zoom);
     let size: Size<i32, Logical> = (
@@ -5473,8 +5448,9 @@ fn overview_cards(
         .into();
     let gap = (f64::from(OVERVIEW_GAP) * progress).round() as i32;
     let step = size.h + gap;
-    let x = (output.w - size.w) / 2;
-    let start_y = (output.h - size.h) / 2 - (center * f64::from(step)).round() as i32;
+    let aside = |shift: i32| (f64::from(shift) * progress).round() as i32;
+    let x = (output.w - size.w) / 2 + aside(shift.x);
+    let start_y = (output.h - size.h) / 2 + aside(shift.y) - (center * f64::from(step)).round() as i32;
     workspaces
         .iter()
         .enumerate()
@@ -5485,94 +5461,6 @@ fn overview_cards(
             )
         })
         .collect()
-}
-
-/// A card in the strip, paired with the scratchpad it shows.
-type ScratchpadCard = (usize, Rectangle<i32, Logical>);
-
-/// The scratchpad strip: a panel inside `area` holding one line of cards.
-///
-/// The panel hugs exactly the cards it can show, so it never draws a card that
-/// would be cut off and never leaves a bordered box half empty. `area` is the
-/// output's usable space already inset by the window gap, so the panel clears
-/// bars and docks and stands off the screen edge like a window does.
-fn scratchpad_strip_layout(
-    area: Rectangle<i32, Logical>,
-    count: usize,
-    position: ScratchpadOverviewPosition,
-    selected: usize,
-) -> (Rectangle<i32, Logical>, Vec<ScratchpadCard>) {
-    let gap = OVERVIEW_GAP;
-    let horizontal = position.horizontal();
-    // Cards keep the usable area's aspect ratio, so a preview reads as a
-    // shrunken screen rather than a stretched one.
-    let card: Size<i32, Logical> = if horizontal {
-        let height = (area.size.h / 3 - gap * 2).max(1);
-        ((height * area.size.w / area.size.h).max(1), height).into()
-    } else {
-        let width = (area.size.w / 3 - gap * 2).max(1);
-        (width, (width * area.size.h / area.size.w).max(1)).into()
-    };
-    let (along, across) = if horizontal {
-        (card.w, card.h)
-    } else {
-        (card.h, card.w)
-    };
-    let available = if horizontal { area.size.w } else { area.size.h };
-
-    let step = along + gap;
-    let visible = ((available - gap) / step).clamp(1, count as i32);
-    // One gap between every pair of cards plus one at each end.
-    let panel_along = visible * step + gap;
-    let panel_across = across + gap * 2;
-    let panel = if horizontal {
-        Rectangle::new(
-            (
-                area.loc.x + (area.size.w - panel_along) / 2,
-                area.loc.y + cross_offset(position, area.size.h, panel_across),
-            )
-                .into(),
-            (panel_along, panel_across).into(),
-        )
-    } else {
-        Rectangle::new(
-            (
-                area.loc.x + cross_offset(position, area.size.w, panel_across),
-                area.loc.y + (area.size.h - panel_along) / 2,
-            )
-                .into(),
-            (panel_across, panel_along).into(),
-        )
-    };
-
-    // Centre the selection, but stop at either end so the panel never shows
-    // empty space where the list has run out.
-    let first = (selected as i32 - visible / 2).clamp(0, count as i32 - visible);
-    let cards = (0..visible)
-        .map(|slot| {
-            let offset = gap + slot * step;
-            let location = if horizontal {
-                (panel.loc.x + offset, panel.loc.y + gap)
-            } else {
-                (panel.loc.x + gap, panel.loc.y + offset)
-            };
-            (
-                (first + slot) as usize,
-                Rectangle::new(location.into(), card),
-            )
-        })
-        .collect();
-    (panel, cards)
-}
-
-/// Where the panel sits across its scroll axis: against the near edge, the far
-/// edge, or in the middle.
-fn cross_offset(position: ScratchpadOverviewPosition, available: i32, panel: i32) -> i32 {
-    match position {
-        ScratchpadOverviewPosition::Top | ScratchpadOverviewPosition::Left => 0,
-        ScratchpadOverviewPosition::Bottom | ScratchpadOverviewPosition::Right => available - panel,
-        ScratchpadOverviewPosition::Centered => (available - panel) / 2,
-    }
 }
 
 /// How far workspace contents shrink at this point in the transition: 1.0 while
@@ -6546,13 +6434,13 @@ mod tests {
         // Closed, the centred card is exactly the output: that seam is what
         // lets the overview animate out of the live desktop without a jump.
         let output: Size<i32, Logical> = (1920, 1080).into();
-        let closed = overview_cards(output, &visible, 1.0, 0.0, 0.5);
+        let closed = overview_cards(output, &visible, 1.0, 0.0, 0.5, Point::default());
         assert_eq!(closed[1].0, 3);
         assert_eq!(closed[1].1, Rectangle::from_size(output));
         assert_eq!(overview_zoom(0.0, 0.5), 1.0);
 
         // Open, cards keep the output's proportions and sit centred.
-        let cards = overview_cards(output, &visible, 1.0, 1.0, 0.5);
+        let cards = overview_cards(output, &visible, 1.0, 1.0, 0.5, Point::default());
         assert_eq!(
             cards[1].1,
             Rectangle::new((480, 270).into(), (960, 540).into())
@@ -6563,9 +6451,9 @@ mod tests {
         assert_eq!(overview_zoom(1.0, 0.5), 0.5);
 
         // Centring follows the fractional scroll position.
-        let scrolled = overview_cards(output, &visible, 2.0, 1.0, 0.5);
+        let scrolled = overview_cards(output, &visible, 2.0, 1.0, 0.5, Point::default());
         assert_eq!(scrolled[2].1.loc.y, 270);
-        let halfway = overview_cards(output, &visible, 1.5, 1.0, 0.5);
+        let halfway = overview_cards(output, &visible, 1.5, 1.0, 0.5, Point::default());
         assert!(halfway[1].1.loc.y < 270 && halfway[2].1.loc.y > 270);
 
         // A window lands inside its card at the card's own zoom.
@@ -7689,6 +7577,8 @@ mod tests {
             size: [50.0, 50.0],
             position: None,
             margin: 20,
+            autostart: false,
+            hide_on_focus_loss: false,
         };
         let rectangle = configured_scratchpad_rectangle(&config, area);
         assert_eq!(
@@ -7706,82 +7596,5 @@ mod tests {
             hidden_scratchpad_location(config.edge, area, rectangle),
             (1100, 250).into()
         );
-    }
-
-    #[test]
-    fn scratchpad_strip_is_one_line_that_hugs_its_cards() {
-        let area = Rectangle::new((15, 15).into(), (970, 770).into());
-        let position = ScratchpadOverviewPosition::Centered;
-        let (panel, cards) = scratchpad_strip_layout(area, 3, position, 1);
-
-        assert_eq!(cards.len(), 3);
-        assert!(cards.iter().all(|(_, card)| panel.contains_rect(*card)));
-        // One row: same size, same y, marching right, no overlap.
-        assert!(cards.windows(2).all(|pair| pair[0].1.size == pair[1].1.size
-            && pair[0].1.loc.y == pair[1].1.loc.y
-            && pair[1].1.loc.x > pair[0].1.loc.x
-            && !pair[0].1.overlaps(pair[1].1)));
-        // The panel is exactly wide enough for the cards plus the gaps around
-        // them, and sits centred in the usable area.
-        let step = cards[0].1.size.w + OVERVIEW_GAP;
-        assert_eq!(panel.size.w, 3 * step + OVERVIEW_GAP);
-        assert_eq!(panel.size.h, cards[0].1.size.h + OVERVIEW_GAP * 2);
-        assert_eq!(panel.loc.x, area.loc.x + (area.size.w - panel.size.w) / 2);
-        assert_eq!(panel.loc.y, area.loc.y + (area.size.h - panel.size.h) / 2);
-    }
-
-    #[test]
-    fn scratchpad_strip_stays_inside_the_usable_area() {
-        // A 40px bar at the top, then the window gap.
-        let zone = Rectangle::new((0, 40).into(), (1000, 760).into());
-        let area = inset_rectangle(zone, 15);
-        for position in [
-            ScratchpadOverviewPosition::Top,
-            ScratchpadOverviewPosition::Bottom,
-            ScratchpadOverviewPosition::Centered,
-            ScratchpadOverviewPosition::Left,
-            ScratchpadOverviewPosition::Right,
-        ] {
-            let (panel, cards) = scratchpad_strip_layout(area, 4, position, 0);
-            assert!(area.contains_rect(panel), "{position:?} escaped the area");
-            // The border is drawn outside the panel, and the gap we inset by is
-            // never smaller than focus_ring_width, so it clears the bar too.
-            assert!(zone.contains_rect(inset_rectangle(panel, -15)));
-            assert!(cards.iter().all(|(_, card)| panel.contains_rect(*card)));
-        }
-
-        let (top, _) = scratchpad_strip_layout(area, 4, ScratchpadOverviewPosition::Top, 0);
-        assert_eq!(top.loc.y, area.loc.y);
-        let (bottom, _) = scratchpad_strip_layout(area, 4, ScratchpadOverviewPosition::Bottom, 0);
-        assert_eq!(bottom.loc.y + bottom.size.h, area.loc.y + area.size.h);
-        let (left, cards) = scratchpad_strip_layout(area, 3, ScratchpadOverviewPosition::Left, 0);
-        assert_eq!(left.loc.x, area.loc.x);
-        // Left stacks the cards down the screen instead of across it.
-        assert!(
-            cards
-                .windows(2)
-                .all(|pair| pair[0].1.loc.x == pair[1].1.loc.x && pair[1].1.loc.y > pair[0].1.loc.y)
-        );
-    }
-
-    #[test]
-    fn scratchpad_strip_shows_whole_cards_and_stops_at_both_ends() {
-        let area = Rectangle::new((15, 15).into(), (970, 770).into());
-        let position = ScratchpadOverviewPosition::Centered;
-        let count = 20;
-        let (panel, cards) = scratchpad_strip_layout(area, count, position, 0);
-        // Too many to fit, so the panel caps and only whole cards are built.
-        assert!(cards.len() < count);
-        assert!(panel.size.w <= area.size.w);
-        assert!(cards.iter().all(|(_, card)| panel.contains_rect(*card)));
-
-        // Clamped at the near end: the first card is index 0, not a blank slot.
-        assert_eq!(cards[0].0, 0);
-        // Clamped at the far end: the last card is the last scratchpad.
-        let (_, cards) = scratchpad_strip_layout(area, count, position, count - 1);
-        assert_eq!(cards.last().unwrap().0, count - 1);
-        // In the middle the selection is centred.
-        let (_, cards) = scratchpad_strip_layout(area, count, position, 10);
-        assert_eq!(cards[cards.len() / 2].0, 10);
     }
 }

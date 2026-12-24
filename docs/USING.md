@@ -8,6 +8,7 @@ Commands such as `rougarou msg settings-open` run in a terminal inside the deskt
 - [Bar, dock and calendar](#bar-dock-and-calendar)
 - [Control Center](#control-center)
 - [Screenshots and drawing](#screenshots-and-drawing)
+- [Overview and scratchpads](#overview-and-scratchpads)
 - [Themes and wallpaper](#themes-and-wallpaper)
 - [Settings window](#settings-window)
 - [Notifications](#notifications)
@@ -67,6 +68,43 @@ The toolbar beside the selection has move (**V**), pen (**P**), arrow (**A**), r
 
 Use `rougarou msg annotate` for a transparent drawing overlay. Press **F** to freeze the screens and copy or save the result. Every program in the session can capture whole screens, so only run applications you trust.
 
+## Overview and scratchpads
+
+![The overview: a workspace in the middle and the scratchpad shelf at the right](images/overview.webp)
+
+The overview shows all your workspaces at once, with your scratchpads on a shelf beside them. A **scratchpad** is an app that slides in over whatever you're doing, and hides again when you press its key.
+
+Open it with `rougarou msg overview-toggle`, or give **Toggle overview** a key in Settings › Keyboard & Shortcuts.
+
+| Do this | To |
+|---|---|
+| Arrow keys, then **Enter** | Pick a window and go to it. Move past the last one to step onto the shelf. |
+| Type | Search windows and scratchpads. **Enter** opens the best match. |
+| **Ctrl** + **H J K L** | Move like the arrow keys, because plain letters search |
+| Drag a window to another workspace | Move it there. **New workspace** appears while you drag. |
+| Drag a window onto the shelf | Put it away for now |
+| **Escape** | Clear the search, then close the overview |
+
+### Make an app a scratchpad
+
+1. Open the overview and click **Add an app** on the shelf.
+2. Pick an open window or an installed app.
+3. Click **Set a key** and press the keys you want.
+
+Click a card to open the scratchpad. Point at it for the pencil (its settings), the cross (close the window) and the bin (stop it being a scratchpad, asks twice).
+
+**Windows you dragged there** are marked **Temporary** and are gone from the shelf once closed. The pin keeps one as a real scratchpad without restarting it. The arrow puts it back on your workspace. There is room for nine.
+
+**If a card says "Its window has another ID"**, the app started but Rougarou didn't recognize its window. Click that line and pick the right window.
+
+### Size, place and the rest
+
+**Settings › Scratchpads** shows the scratchpad on a small copy of your monitor. Drag it to move it, drag its corner to resize it, or click a side of the screen to have it slide in from there. Below are its keys, **Start at login** and **Hide when unfocused**.
+
+If you move or resize the real window with the mouse, it stays that way until you change its size or place in Settings, or press **Reset** there.
+
+The shelf can also go along the left, top or bottom: Settings › Windows & Workspaces › **Scratchpad shelf**.
+
 ## Themes and wallpaper
 
 ![Themes & Wallpaper: your desktop on top, and palettes to try on below](images/themes.webp)
@@ -119,7 +157,7 @@ Pictures come from the folder in `[wallpaper]`: `directory_light` or `directory_
 
 Use the gear in the bar or Control Center or run `rougarou msg settings-open` inside the desktop. Settings opens as an ordinary managed window, so a scrolling or tiling layout places it like any other. Drag its header to move it when it floats.
 
-The sidebar lists the pages: Themes & Wallpaper, Effects, the bar, Dock, Desktop, Launcher, Panels, Windows & Workspaces, Displays, Keyboard & Shortcuts, Notifications, Power & Session, Lock & Privacy, Screenshots, Calendar & Location and System. Type anywhere to search all of them. **Advanced** shows the less common settings and **Overridden** only those you changed. A changed setting has an **Override** badge and a **Reset** button. Escape closes a popup or clears the search before it closes the window. Hardware changes can outlast the session.
+The sidebar lists the pages: Themes & Wallpaper, Effects, the bar, Dock, Desktop, Launcher, Panels, Windows & Workspaces, Scratchpads, Displays, Keyboard & Shortcuts, Notifications, Power & Session, Lock & Privacy, Screenshots, Calendar & Location and System. Type anywhere to search all of them. **Advanced** shows the less common settings and **Overridden** only those you changed. A changed setting has an **Override** badge and a **Reset** button. Escape closes a popup or clears the search before it closes the window. Hardware changes can outlast the session.
 
 **Settings are cards, a tab for each group.** Point at one, or move to it with Tab, to read what it does. `rougarou msg settings-open "dock shape"` opens a page at a group.
 

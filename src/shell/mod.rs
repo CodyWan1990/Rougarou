@@ -38,6 +38,8 @@ mod session;
 mod lock;
 mod listen;
 mod switcher;
+mod pads;
+mod shelf;
 mod notifications;
 mod wallpaper;
 mod capture;
@@ -103,7 +105,7 @@ pub fn cli(args:Vec<OsString>)->Result<()>{
 }
 
 #[derive(Clone,Copy,PartialEq,Debug)]
-enum Kind{Background,Bar,Dock,Panel,Toast,Osd,Fade,
+enum Kind{Background,Bar,Dock,Panel,Shelf,Toast,Osd,Fade,
     /// A rounded screen corner and one that reacts to the pointer, clockwise from the top left.
     Corner(u8),Hot(u8)}
 struct Surface{
@@ -158,6 +160,7 @@ struct Shell{
     lock: Option<lock::Lock>,
     guard: lock::Guard,
     switcher: switcher::Panel,
+    shelf: shelf::Shelf,
     pictures: pictures::Pictures,
     /// How to take back the last change of the look, and what the colours were taken from.
     look_undo: Option<themes::Undo>,
@@ -235,6 +238,7 @@ fn run()->Result<()>{
         lock: None,
         guard: if status.direct { lock::Guard::start() } else { Default::default() },
         switcher: Default::default(),
+        shelf: Default::default(),
         thumbs: switcher::Thumbs::new(&globals, &qh),
         recent: vec![],
         center: Default::default(),
@@ -254,6 +258,7 @@ fn run()->Result<()>{
         selected:0,clock:String::new(),menu:None,toasts:vec![],status,logout:false,osd_enabled:true,jobs:vec![],radios:vec![],devices:vec![],rates:Default::default(),
     };
     state.go_offline();
+    state.control.action(json!({"cmd":"offer-shelf"}));
     let mut event_loop=EventLoop::try_new()?;
     WaylandSource::new(conn,queue).insert(event_loop.handle())?;
     let (ping, pinged) = make_ping()?;
@@ -276,6 +281,7 @@ fn run()->Result<()>{
             state.snapshot=snapshot;
             state.update_bars();
             state.switcher_update();
+            state.shelf_update();
             state.redraw_surfaces();
         }
         if let Some(answer)=state.control.geometry.take() { state.capture_windows(answer); }
@@ -469,6 +475,8 @@ impl Shell{
             Kind::Panel if matches!(self.panel.as_deref(), Some("capture" | "windows")) => (Layer::Overlay,Anchor::all(),0,0,-1),
             Kind::Panel=>(Layer::Overlay,Anchor::empty(),480,408,0),
             Kind::Fade => (Layer::Overlay,Anchor::all(),0,0,-1),
+            // Placed by whoever adds it, from the corner of the screen.
+            Kind::Shelf => (Layer::Overlay,Anchor::TOP|Anchor::LEFT,1,1,-1),
             Kind::Corner(i) | Kind::Hot(i) => {
                 let anchor = [Anchor::TOP|Anchor::LEFT,Anchor::TOP|Anchor::RIGHT,Anchor::BOTTOM|Anchor::RIGHT,Anchor::BOTTOM|Anchor::LEFT][usize::from(i)];
                 let side = if kind == Kind::Hot(i) { 2 } else { self.settings.shell.screen_corners.size.clamp(1,100) as u32 };
@@ -484,6 +492,7 @@ impl Shell{
             Kind::Dock => "rougarou-dock".into(),
             Kind::Panel if self.panel.as_deref() == Some("windows") => "rougarou-window-switcher".into(),
             Kind::Panel => "rougarou-panel".into(),
+            Kind::Shelf => "rougarou-shelf".into(),
             Kind::Toast => "rougarou-notification".into(),
             Kind::Osd => "rougarou-osd".into(),
             Kind::Fade => "rougarou-idle".into(),
@@ -653,7 +662,7 @@ impl Shell{
             } else { 1. };
             let framed = s.kind == Kind::Panel && s.place.is_some();
             let switcher = s.kind == Kind::Panel && self.panel.as_deref() == Some("windows");
-            let opacity = eased(if framed || switcher || s.kind == Kind::Osd { style::ANIM_NORMAL as f64 } else { 160. });
+            let opacity = eased(if framed || switcher || s.kind == Kind::Shelf || s.kind == Kind::Osd { style::ANIM_NORMAL as f64 } else { 160. });
             // Blur waits until the panel has slid out.
             if framed { self.surfaces[i].hidden = opacity < 1. && !self.center.switching(); }
             let regions = self.surfaces[i].region;
@@ -726,6 +735,10 @@ impl Shell{
                 if switcher {
                     let v = &mut view::View { c, settings: &self.settings, pointer: s.pointer, hits: &mut hits };
                     return self.switcher.draw(v, (f64::from(s.size.0), f64::from(s.size.1)), opacity, &self.apps, &self.thumbs.done);
+                }
+                if s.kind == Kind::Shelf {
+                    let v = &mut view::View { c, settings: &self.settings, pointer: s.pointer, hits: &mut hits };
+                    return self.shelf.draw(v, (f64::from(s.size.0), f64::from(s.size.1)), opacity, &self.snapshot, &self.apps, &self.thumbs.done);
                 }
                 if let Kind::Corner(i) = s.kind { return c.corner(i, s.size.0.into()); }
                 if s.kind == Kind::Background {

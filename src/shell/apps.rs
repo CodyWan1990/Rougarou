@@ -252,6 +252,50 @@ impl App {
 
     pub fn is_terminal(&self) -> bool { self.key(c"Categories").is_some_and(|c| c.split(';').any(|c| c == "TerminalEmulator")) }
 
+    /// The id its windows most likely have.
+    pub fn window_id(&self) -> String { self.key(c"StartupWMClass").filter(|id| !id.trim().is_empty()).unwrap_or_else(|| self.id.clone()) }
+
+    /// Whether `program` is what it starts.
+    pub fn runs(&self, program: &str) -> bool {
+        if self.info.is_null() { return false; }
+        // SAFETY: the string belongs to the app info.
+        let own = unsafe { let p = g_app_info_get_executable(self.info); if p.is_null() { return false; } CStr::from_ptr(p).to_string_lossy() };
+        own.rsplit('/').next() == Some(program)
+    }
+
+    /// The application a window with this id is from.
+    pub fn for_window(apps: &[Self], id: &str) -> Option<usize> {
+        Self::find(apps, id).or_else(|| if id.is_empty() { None } else { apps.iter().position(|a| a.key(c"StartupWMClass").is_some_and(|class| class.eq_ignore_ascii_case(id))) })
+    }
+
+    /// The command that starts it. In a terminal its windows would be like those of any other terminal, so there they
+    /// get an id of their own, made from `slug`, which is returned too.
+    pub fn command_as(&self, slug: &str) -> super::Result<(Vec<String>, Option<String>)> {
+        let exec = |app: &Self| command(&app.key(c"Exec").ok_or_else(|| format!("{} has no command to start it with.", app.name))?);
+        let mut line = exec(self)?;
+        let inside = self.key(c"Terminal").as_deref() == Some("true");
+        if !inside && !self.is_terminal() { return Ok((line, None)); }
+        let other = if inside { Some(super::defaults::terminal().ok_or("No terminal is installed.")?) } else { None };
+        let terminal = other.as_ref().unwrap_or(self);
+        let mut outer = if inside { exec(terminal)? } else { std::mem::take(&mut line) };
+        let program = outer.first().and_then(|p| p.rsplit('/').next()).unwrap_or_default().to_string();
+        let own = terminal.key(c"X-TerminalArgAppId").filter(|arg| !arg.is_empty()).or_else(|| Some(match program.as_str() {
+            "kitty" | "alacritty" => "--class", "foot" | "footclient" => "--app-id", "ghostty" => "--class=", _ => return None,
+        }.into())).map(|flag| {
+            // GTK only takes ids with a dot in them.
+            let id = if program == "ghostty" { format!("com.rougarou.{slug}") } else { format!("rougarou-{slug}") };
+            if flag.ends_with('=') { outer.push(flag + &id); } else { outer.extend([flag, id.clone()]); }
+            id
+        });
+        if inside {
+            outer.push(terminal.key(c"X-TerminalArgExec").unwrap_or("-e".into()));
+            outer.retain(|word| !word.is_empty());
+            outer.append(&mut line);
+        }
+        let id = own.unwrap_or_else(|| terminal.window_id());
+        Ok((outer, Some(id)))
+    }
+
     /// Runs a command of the application the way the settings say, in the chosen terminal if it needs one. GIO only knows a few of them.
     fn start(&self, exec: &str, how: &super::look::Shell) -> bool {
         let run = || -> super::Result<()> {

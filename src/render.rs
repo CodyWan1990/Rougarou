@@ -105,6 +105,8 @@ void main() {
 
 /// Painted behind each workspace card so a desktop with no wallpaper client
 /// still shows a card rather than a hole onto the backdrop.
+/// How much of the backdrop lies over a window a search did not find.
+const OVERVIEW_DIM: f32 = 0.7;
 const OVERVIEW_CARD: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
 /// The card shadow, as fractions of a card's height. Keeping them relative is
 /// what makes the shadow shrink with the card instead of swamping it.
@@ -797,9 +799,13 @@ pub struct Effects {
     /// is open.
     overview_shadows: [Option<(i32, PixelShaderElement)>; crate::layout::WORKSPACE_COUNT],
     overview_ring: Option<((i32, i32), PixelShaderElement)>,
-    /// The scratchpad panel's border needs its own slot: sharing one with
-    /// `overview_ring` would make the two evict each other every frame.
-    panel_ring: Option<((i32, i32), PixelShaderElement)>,
+    /// Of its own, for sharing one with `overview_ring` would make the two
+    /// evict each other every frame.
+    drop_ring: Option<((i32, i32), PixelShaderElement)>,
+    /// The card for a new workspace, with the size its label was drawn for.
+    new_workspace: Option<(Size<i32, Physical>, MemoryRenderBuffer)>,
+    /// One stable id per dimmed window.
+    overview_dims: HashMap<usize, Id>,
     /// Marks where a dragged window would snap.
     snap_id: Id,
     snap_commit: CommitCounter,
@@ -848,7 +854,9 @@ impl Effects {
             overview_cards: std::array::from_fn(|_| Id::new()),
             overview_shadows: std::array::from_fn(|_| None),
             overview_ring: None,
-            panel_ring: None,
+            drop_ring: None,
+            new_workspace: None,
+            overview_dims: HashMap::new(),
             snap_id: Id::new(),
             snap_commit: CommitCounter::default(),
             tab_font: bundled_font(),
@@ -903,7 +911,8 @@ impl Effects {
             }
             self.generation = self.generation.wrapping_add(1);
             self.overview_ring = None;
-            self.panel_ring = None;
+            self.drop_ring = None;
+            self.new_workspace = None;
             self.overview_shadows = std::array::from_fn(|_| None);
             if let Some(ring) = &mut self.ring {
                 ring.update_uniforms(ring_uniforms(&appearance));
@@ -987,11 +996,7 @@ impl Effects {
                 )
                 .map(PawRenderElements::Constrained),
             );
-            // The scratchpad strip reads this same layer map to find the usable
-            // area, and smithay's guard is a mutex: holding it across the call
-            // would deadlock.
-            drop(layers);
-            return self.with_scratchpad_overview(renderer, state, output, elements);
+            return Ok(elements);
         }
 
         let Some(space) = state.space_for_output(output) else {
@@ -1026,12 +1031,8 @@ impl Effects {
         // See `Rougarou::window_render_states`: an `Id` hashes by identity.
         #[allow(clippy::mutable_key_type)]
         let window_states = state.window_render_states(output);
-        let scratchpad_overview = state.scratchpad_overview_visible_on(output);
         for element in space_elements {
             let window_state = window_states.get(element.id()).copied();
-            if scratchpad_overview && window_state.is_some_and(|window| window.scratchpad) {
-                continue;
-            }
             let root_state = window_state.filter(|window| !window.subsurface);
             let blur = self.blur_elements(state, &element, scale, output_bounds, root_state);
             let shadow = self.shadow_element(&output_name, element.id(), root_state);
@@ -1067,22 +1068,7 @@ impl Effects {
         if let Some(per_output) = self.unfocused_rings.get_mut(&output_name) {
             per_output.retain(|id, _| window_states.contains_key(id));
         }
-        self.with_scratchpad_overview(renderer, state, output, elements)
-    }
-
-    fn with_scratchpad_overview(
-        &mut self,
-        renderer: &mut GlesRenderer,
-        state: &Rougarou,
-        output: &Output,
-        mut desktop: Vec<PawRenderElements>,
-    ) -> Result<Vec<PawRenderElements>, OutputNoMode> {
-        if !state.scratchpad_overview_visible_on(output) {
-            return Ok(desktop);
-        }
-        let mut overview = self.scratchpad_overview_elements(renderer, state, output);
-        overview.append(&mut desktop);
-        Ok(overview)
+        Ok(elements)
     }
 
     /// The titlebars and tab bars on `output`, each paired with the window it sits on.
@@ -1170,54 +1156,6 @@ impl Effects {
             .collect()
     }
 
-    fn scratchpad_overview_elements(
-        &mut self,
-        renderer: &mut GlesRenderer,
-        state: &Rougarou,
-        output: &Output,
-    ) -> Vec<PawRenderElements> {
-        let scale = Scale::from(output.current_scale().fractional_scale());
-        let Some(strip) = state.scratchpad_strip(output) else {
-            return Vec::new();
-        };
-        let mut elements = Vec::new();
-        for preview in strip.previews {
-            if preview.selected {
-                elements.extend(
-                    self.overview_ring(preview.card, 1.0)
-                        .map(PawRenderElements::Shader),
-                );
-            }
-            elements.extend(
-                constrain_space_element::<_, _, ConstrainedWindowElement, _, _>(
-                    renderer,
-                    &preview.window,
-                    preview.card.loc,
-                    1.0,
-                    scale,
-                    preview.card,
-                    ConstrainBehavior {
-                        reference: ConstrainReference::BoundingBox,
-                        behavior: ConstrainScaleBehavior::Fit,
-                        align: ConstrainAlign::CENTER,
-                    },
-                )
-                .map(PawRenderElements::Constrained),
-            );
-        }
-        // Border first: earlier elements draw on top, and the ring band overlaps
-        // the panel it outlines.
-        elements.extend(self.panel_ring(strip.panel).map(PawRenderElements::Shader));
-        elements.push(PawRenderElements::Solid(SolidColorRenderElement::new(
-            self.overview_cards[0].clone(),
-            strip.panel.to_f64().to_physical(scale).to_i32_round(),
-            CommitCounter::default(),
-            OVERVIEW_CARD,
-            Kind::Unspecified,
-        )));
-        elements
-    }
-
     /// The overview: every visible workspace drawn as a shrunken copy of the
     /// real output - its wallpaper, its windows, its layout - floating on the
     /// backdrop. There is one transform per card and everything inside goes
@@ -1261,6 +1199,28 @@ impl Effects {
             .map(PawRenderElements::Cursor)
             .collect::<Vec<_>>();
 
+        if let Some((window, area)) = state.overview_dragged(output) {
+            let dragged = constrain_space_element::<_, _, ConstrainedWindowElement, _, _>(
+                renderer,
+                &window,
+                area.loc,
+                1.0,
+                scale,
+                area,
+                ConstrainBehavior {
+                    reference: ConstrainReference::Geometry,
+                    behavior: ConstrainScaleBehavior::Fit,
+                    align: ConstrainAlign::CENTER,
+                },
+            )
+            .map(PawRenderElements::Constrained)
+            .collect::<Vec<_>>();
+            elements.splice(0..0, dragged);
+        }
+        let shelf_picked = state.shelf_picked();
+        let drop_on = state.overview_drop_card(output);
+        let backdrop = state.config.overview.backdrop_color;
+
         let mut shadowed = Vec::new();
         let mut shadows = Vec::new();
         for workspace in state.overview_workspaces(output) {
@@ -1277,15 +1237,37 @@ impl Effects {
                     .into(),
             );
 
-            if let Some(selected) = workspace.windows.iter().find(|preview| preview.selected) {
+            if !shelf_picked && let Some(selected) = workspace.windows.iter().find(|preview| preview.selected) {
                 let ring = self.overview_ring(
                     overview_screen_rect(selected.geometry, workspace.card, workspace.zoom),
                     workspace.zoom,
                 );
                 elements.extend(ring.map(PawRenderElements::Shader));
             }
+            if drop_on == Some(workspace.workspace) {
+                elements.extend(self.drop_ring(workspace.card).map(PawRenderElements::Shader));
+            }
+            if state.is_new_workspace(output, workspace.workspace) {
+                elements.extend(self.new_workspace_label(renderer, workspace.card, scale));
+            }
 
             for preview in &workspace.windows {
+                let id = preview.window.id();
+                if state.overview_dims(id) {
+                    let area = overview_screen_rect(preview.geometry, workspace.card, workspace.zoom)
+                        .to_f64()
+                        .to_physical(scale)
+                        .to_i32_round();
+                    if let Some(area) = area.intersection(band) {
+                        elements.push(PawRenderElements::Solid(SolidColorRenderElement::new(
+                            self.overview_dims.entry(id).or_insert_with(Id::new).clone(),
+                            area,
+                            CommitCounter::default(),
+                            backdrop.map(|channel| channel * OVERVIEW_DIM),
+                            Kind::Unspecified,
+                        )));
+                    }
+                }
                 // A window's surface can reach past its geometry - client-side
                 // shadows do exactly that - so it renders from the bounding box
                 // origin, the same correction `Space` makes when it maps one.
@@ -1341,6 +1323,9 @@ impl Effects {
             );
             shadowed.push(workspace.workspace);
         }
+        if !state.overview_dimming() {
+            self.overview_dims.clear();
+        }
         // ponytail: linear lookup, bounded by the workspaces one output shows.
         for (workspace, shadow) in self.overview_shadows.iter_mut().enumerate() {
             if !shadowed.contains(&workspace) {
@@ -1373,27 +1358,48 @@ impl Effects {
         ))
     }
 
-    /// The border around the scratchpad panel, the same one the focused window
-    /// wears.
-    ///
-    /// ponytail: square corners, because the panel behind it is a plain solid
-    /// and a rounded ring would leave a nub poking out at each corner. Give the
-    /// panel the window shader if it ever needs real rounding.
-    fn panel_ring(&mut self, panel: Rectangle<i32, Logical>) -> Option<PixelShaderElement> {
-        let width = self.appearance.focus_ring_width;
-        if width <= 0 {
-            return None;
-        }
-        let program = self.ring_program.clone()?;
-        let color = self.appearance.focus_ring_color;
+    /// The ring around the workspace a dragged window would land on.
+    fn drop_ring(&mut self, card: Rectangle<i32, Logical>) -> Option<PixelShaderElement> {
         Some(cached_ring(
-            program,
-            &mut self.panel_ring,
-            panel,
-            width,
+            self.ring_program.clone()?,
+            &mut self.drop_ring,
+            card,
+            OVERVIEW_RING_WIDTH,
             0,
-            color,
+            self.appearance.focus_ring_color,
         ))
+    }
+
+    /// What it says on the empty card that shows while a window is dragged.
+    fn new_workspace_label(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        card: Rectangle<i32, Logical>,
+        scale: Scale<f64>,
+    ) -> Option<PawRenderElements> {
+        let width = 160.min(card.size.w);
+        let area = Rectangle::new(
+            card.loc + Point::from(((card.size.w - width) / 2, card.size.h / 2 - 16)),
+            (width, 32).into(),
+        );
+        let size = area.size.to_f64().to_physical(scale).to_i32_round();
+        if self.new_workspace.as_ref().is_none_or(|(cached, _)| *cached != size) {
+            let look = BarLook {
+                titles: &["New workspace".into()],
+                active: 0,
+                focused: false,
+                buttons: false,
+                hovered: None,
+                focus_color: self.appearance.focus_ring_color,
+                bar_color: self.appearance.titlebar_color,
+            };
+            self.new_workspace = Some((size, title_buffer(&self.tab_font, size, scale.x as f32, &look)));
+        }
+        let (_, buffer) = self.new_workspace.as_ref()?;
+        let at = area.loc.to_f64().to_physical(scale);
+        MemoryRenderBufferRenderElement::from_buffer(renderer, at, buffer, None, None, None, Kind::Unspecified)
+            .ok()
+            .map(PawRenderElements::Memory)
     }
 
     /// The shadow that lifts one workspace card off the backdrop. Its spread is

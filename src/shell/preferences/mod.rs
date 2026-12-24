@@ -8,6 +8,7 @@ mod stage;
 mod displays;
 mod lanes;
 mod looks;
+pub mod pads;
 mod page;
 mod popups;
 mod store;
@@ -40,9 +41,18 @@ use wayland_client::{Proxy, protocol::wl_pointer::WlPointer};
 pub(super) type Manager = ZwpKeyboardShortcutsInhibitManagerV1;
 wayland_client::delegate_noop!(Shell: ignore Manager);
 
+pub use catalog::on_path;
+pub use keys::{caps_width, draw_caps};
+
 pub struct Recording {
     proxy: Inhibitor,
-    active: bool,
+    pub active: bool,
+}
+
+impl Recording {
+    pub fn start(manager: &Manager, surface: &wayland_client::protocol::wl_surface::WlSurface, seat: &wayland_client::protocol::wl_seat::WlSeat, qh: &QueueHandle<Shell>) -> Self {
+        Self { proxy: manager.inhibit_shortcuts(surface, seat, qh, ()), active: false }
+    }
 }
 
 impl std::ops::Drop for Recording {
@@ -51,6 +61,10 @@ impl std::ops::Drop for Recording {
 
 impl wayland_client::Dispatch<Inhibitor, ()> for Shell {
     fn event(state: &mut Self, proxy: &Inhibitor, event: Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let Some((_, record)) = &mut state.shelf.recording && record.proxy == *proxy {
+            if matches!(event, Event::Active) { record.active = true; } else { state.shelf.recording = None; }
+            return;
+        }
         if let Some(w) = &mut state.preferences && let Some((_, Some(record))) = &mut w.page.recording && record.proxy == *proxy {
             if matches!(event, Event::Active) { record.active = true; }
             else {
@@ -62,7 +76,7 @@ impl wayland_client::Dispatch<Inhibitor, ()> for Shell {
     }
 }
 
-fn chord(state: &xkb::State, code: xkb::Keycode) -> Option<String> {
+pub fn chord(state: &xkb::State, code: xkb::Keycode) -> Option<String> {
     let map = state.get_keymap();
     let base = |layout| map.key_get_syms_by_level(code, layout, 0).first().copied();
     let mut sym = base(state.key_get_layout(code))?;
@@ -123,7 +137,7 @@ impl Slide {
 
 /// Something picked up with the pointer: a widget, or a display with where it was, its scale and the canvas centre.
 #[derive(Clone, Default)]
-pub struct Grab { pub spot: Option<Spot>, pub display: Option<(String, [i64; 2], f64, (f64, f64))>, pub from: (f64, f64) }
+pub struct Grab { pub pad: Option<pads::Held>, pub spot: Option<Spot>, pub display: Option<(String, [i64; 2], f64, (f64, f64))>, pub from: (f64, f64) }
 
 pub struct Drag { pub grab: Grab, pub at: (f64, f64) }
 
@@ -139,7 +153,7 @@ pub enum Act {
     Ask(Ask), Open(Rc<dyn Fn() -> Ask>), Source { source: String, title: String, chosen: String, path: Path }, Apps(Option<String>, String), DefaultApp(usize, Option<String>), Pick(String), Dismiss,
     Tint([f64; 4], bool), Hex(String), Category(String), Choose(String), Inspect, Copy(String),
     Record(Record), StopRecording, Keys(usize, Vec<String>), MapKey(String, usize), MapMove(Record), MapTo(String, Option<usize>), PadKeys(String, Vec<String>), Command(Option<String>, String, String), Unbind(String), Release, OpenFolder,
-    ResetPad(String), DropPad(String), ResetUsage, Export(bool), SaveExport(bool, String),
+    ResetPad(String), DropPad(String), NewPad(String), ResetUsage, Export(bool), SaveExport(bool, String),
     /// The entries of a list: change one key, open one or a new one, move, remove, add the new one.
     Entry(Path, usize, String, Toml), Edit(Path, Option<usize>), EditGroup(Path, usize), Swap(Path, usize, usize), Remove, Add,
     Look(looks::Act),
@@ -212,6 +226,7 @@ pub struct Page {
     picked: Vec<Spot>,
     chosen: Option<String>,
     moved: Vec<(String, [i64; 2])>,
+    placing: Option<pads::Placing>,
     /// The control the keyboard is on.
     ring: Option<usize>,
 }
@@ -404,6 +419,7 @@ impl Page {
                 return Some(Effect::Run(format!("exec {}", store::join(&["xdg-open".into(), folder]))));
             }
             Act::Release => return self.bind(crate::config::shortcuts::Editor::release),
+            Act::NewPad(id) => return self.new_pad(&id),
             Act::ResetPad(name) => return Some(Effect::Control(json!({"cmd":"reset-scratchpad","name":name}))),
             Act::DropPad(name) => {
                 if let Some(effect) = self.bind(|e| e.toggle_scratchpad(&name, &[])) { return Some(effect); }
@@ -529,6 +545,7 @@ impl Page {
     fn release(&mut self) -> Option<Effect> {
         (self.slide, self.hold, self.tint) = (None, None, None);
         if let Some(drag) = self.drag.take() {
+            if let Some(held) = drag.grab.pad { return self.drop_pad(held.part); }
             if let Some(from) = drag.grab.spot {
                 if !drag.grab.moved(drag.at) { return None; }
                 let (_, to) = self.drop(drag.at)?;
@@ -836,7 +853,9 @@ impl Shell {
         w.page.go(&page);
         w.page.asks.clear();
         let own = w.page.rows.iter().find(|r| r.page == page && r.group == own).map(page::key);
-        if let Some(group) = own.or(group.map(String::from)) { w.page.reveal(group, None); }
+        // There the picture above the settings is of what they are about.
+        if page == pads::PAGE { if let Some(group) = own { w.page.tabs.insert(page, group); } }
+        else if let Some(group) = own.or(group.map(String::from)) { w.page.reveal(group, None); }
     }
 
     pub(super) fn poll_preferences(&mut self) {
@@ -889,8 +908,7 @@ impl Shell {
             Some(Effect::ClearUsage) => launcher::clear_usage().err().map(|err| err.to_string()),
             Some(Effect::Record(record)) => {
                 let (Some(manager), Some(seat), Some(w)) = (&self.inhibit, self.seats.seats().next(), &mut self.preferences) else { return };
-                let proxy = manager.inhibit_shortcuts(w.window.wl_surface(), &seat, &self.qh, ());
-                w.page.recording = Some((record, Some(Recording { proxy, active: false })));
+                w.page.recording = Some((record, Some(Recording::start(manager, w.window.wl_surface(), &seat, &self.qh))));
                 None
             }
         };
@@ -1001,6 +1019,7 @@ impl Shell {
                 if let Some(drag) = &mut w.page.drag {
                     drag.at = at;
                     let grab = drag.grab.clone();
+                    if let Some(held) = grab.pad.as_ref().filter(|_| grab.moved(at)) { w.page.slide_pad((at.0 - grab.from.0, at.1 - grab.from.1), held); }
                     if grab.display.is_some() && grab.moved(at) { w.page.slide_display((at.0 - grab.from.0, at.1 - grab.from.1), &grab); }
                     w.dirty = true;
                 }
@@ -1259,10 +1278,35 @@ mod tests {
     #[test]
     fn names_from_outside_open_their_page() {
         let (page, _) = page();
-        for name in ["bar", "dock", "themes", "wallpapers", "shortcuts", "shell-shortcuts", "templates", "control-center", "osd", "location", "services", "hooks", "rougarou", "rougarou-displays", "media", "keyboard", "power", "launcher"] {
+        for name in ["bar", "dock", "themes", "wallpapers", "shortcuts", "shell-shortcuts", "templates", "control-center", "osd", "location", "services", "hooks", "rougarou", "rougarou-displays", "scratchpads", "media", "keyboard", "power", "launcher"] {
             let (to, group) = target(name, "default").unwrap();
             assert!(page.nav.iter().any(|n| n.page == to), "{name}");
             if let Some(group) = group { assert!(looks::TABS.iter().any(|t| t.0 == group) || page.rows.iter().any(|r| page::key(r) == group), "{name} {group}"); }
+        }
+    }
+
+    #[test]
+    fn scratchpads_draw_whether_there_are_none_or_many() {
+        let (mut page, settings) = page();
+        let many: String = (0..12).map(|i| format!("[scratchpads.\"Pad {i}\"]\ncommand=['a{i}']\napp_id='a{i}'\nedge='{}'\n", ["top", "bottom", "left", "right"][i % 4])).collect();
+        for (text, count) in [("", 0), ("[scratchpads.one]\ncommand=['a']\napp_id='a'\nsize=[100,100]\nposition=[0,0]", 1), (many.as_str(), 12)] {
+            page.store = Store::new(toml::from_str("").unwrap(), toml::from_str("").unwrap(), Some(crate::config::editor::Editor::sample(toml::from_str(text).unwrap())));
+            page.rebuild();
+            page.go(pads::PAGE);
+            let mut groups: Vec<_> = page.rows.iter().filter(|r| r.page == pads::PAGE).map(page::key).collect();
+            groups.dedup();
+            assert_eq!(groups.len(), count + 1);
+            for (group, size) in groups.iter().flat_map(|g| [(700, 500), (1152, 900), (2200, 1200)].map(|size| (g, size))) {
+                page.run(Act::Tab(group.clone()));
+                page.scroll = 0.;
+                let hits = draw(&page, &settings, size);
+                for hit in &hits {
+                    let [x, y, w, h] = hit.rect();
+                    assert!(x >= 0. && y >= 0. && x + w <= size.0.into() && y + h <= size.1.into(), "{group} {size:?} {:?}", hit.rect());
+                }
+                let grabs = hits.iter().filter(|h| matches!(&h.action, Action::Settings(Act::Grab(g)) if g.pad.is_some())).count();
+                assert_eq!(grabs, if count == 0 { 0 } else { 2 }, "{group} {size:?}");
+            }
         }
     }
 

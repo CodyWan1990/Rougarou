@@ -178,7 +178,7 @@ pub enum LayoutMode {
     Floating,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ScratchpadEdge {
     #[default]
@@ -188,7 +188,7 @@ pub enum ScratchpadEdge {
     Right,
 }
 
-/// Where the scratchpad overview strip sits, and which way it scrolls.
+/// The side of the overview the shelf with the scratchpads is on.
 #[derive(serde::Serialize, Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ScratchpadOverviewPosition {
@@ -201,9 +201,15 @@ pub enum ScratchpadOverviewPosition {
 }
 
 impl ScratchpadOverviewPosition {
-    /// Left and right stack the cards down the screen; the rest run across it.
-    pub fn horizontal(self) -> bool {
-        !matches!(self, Self::Left | Self::Right)
+    /// Centred is what a strip of its own could be; the shelf beside the
+    /// workspaces then goes to the right.
+    pub fn edge(self) -> ScratchpadEdge {
+        match self {
+            Self::Top => ScratchpadEdge::Top,
+            Self::Bottom => ScratchpadEdge::Bottom,
+            Self::Left => ScratchpadEdge::Left,
+            Self::Right | Self::Centered => ScratchpadEdge::Right,
+        }
     }
 }
 
@@ -216,6 +222,17 @@ pub struct ScratchpadConfig {
     pub size: [f64; 2],
     pub position: Option<[f64; 2]>,
     pub margin: i32,
+    /// Starts hidden with the session, so the first time it is asked for it is there.
+    pub autostart: bool,
+    /// Slides away once another window is focused.
+    pub hide_on_focus_loss: bool,
+}
+
+impl ScratchpadConfig {
+    /// Applications spell their id in more than one way.
+    pub fn is(&self, app_id: &str) -> bool {
+        self.app_id.eq_ignore_ascii_case(app_id)
+    }
 }
 
 impl LayoutMode {
@@ -1181,6 +1198,8 @@ struct RawScratchpad {
     size: [f64; 2],
     position: Option<[f64; 2]>,
     margin: u16,
+    autostart: bool,
+    hide_on_focus_loss: bool,
 }
 
 impl Default for RawScratchpad {
@@ -1192,6 +1211,8 @@ impl Default for RawScratchpad {
             size: [75.0, 60.0],
             position: None,
             margin: 24,
+            autostart: false,
+            hide_on_focus_loss: false,
         }
     }
 }
@@ -1911,7 +1932,7 @@ fn parse_value(document: toml::Value) -> Result<Config, String> {
         }
         if scratchpads
             .iter()
-            .any(|item: &ScratchpadConfig| item.app_id == scratchpad.app_id)
+            .any(|item: &ScratchpadConfig| item.is(&scratchpad.app_id))
         {
             return Err(format!(
                 "scratchpad app_id `{}` is configured more than once",
@@ -1951,6 +1972,8 @@ fn parse_value(document: toml::Value) -> Result<Config, String> {
             size: scratchpad.size,
             position: scratchpad.position,
             margin: scratchpad.margin.into(),
+            autostart: scratchpad.autostart,
+            hide_on_focus_loss: scratchpad.hide_on_focus_loss,
         });
     }
 
@@ -3607,6 +3630,14 @@ swap_right = ["Super+Shift+l"]
         .unwrap();
         assert!(active.apply_runtime(updated));
         assert_eq!(active.monitors[0].vrr, VrrPolicy::Automatic);
+    }
+
+    #[test]
+    fn scratchpads_cannot_share_a_window_id_in_another_spelling() {
+        let pads = |id: &str| format!("[scratchpads.a]\ncommand=['a']\napp_id='Discord'\nautostart=true\n[scratchpads.b]\ncommand=['b']\napp_id='{id}'\n");
+        let config = parse(&pads("steam")).unwrap();
+        assert!(config.scratchpads[0].autostart && !config.scratchpads[1].autostart && !config.scratchpads[0].hide_on_focus_loss);
+        assert!(parse(&pads("discord")).unwrap_err().contains("more than once"));
     }
 
     #[test]

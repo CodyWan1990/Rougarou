@@ -7,7 +7,7 @@ use std::rc::Rc;
 pub const PAGE: &str = "rougarou-shortcuts";
 const COMMANDS: &str = "rougarou-shortcuts|rougarou-keys-commands";
 /// Their keys are set where the scratchpads are.
-const PADS: &str = "rougarou|rougarou-scratchpad";
+const PADS: &str = "scratchpads|rougarou-scratchpad";
 /// What a key can be given: an action, which comes first, an app or a command.
 const APP: usize = 1;
 pub const COMMAND: usize = 2;

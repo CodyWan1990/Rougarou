@@ -31,7 +31,7 @@ pub fn trimmed(n: f64) -> String {
 }
 
 /// Two numbers, like "1920, 0".
-fn pair(text: &str) -> Option<[f64; 2]> {
+pub fn pair(text: &str) -> Option<[f64; 2]> {
     let (x, y) = text.split_once(',')?;
     let pair = [x.trim().parse::<f64>().ok()?, y.trim().parse().ok()?];
     pair.iter().all(|n| n.is_finite()).then_some(pair)
@@ -261,6 +261,7 @@ impl Store {
                     "position" => text(pad.get("position")?).into(),
                     "margin" => pad.get(key).cloned().unwrap_or(24.into()),
                     "edge" => pad.get(key).cloned().unwrap_or("top".into()),
+                    "autostart" | "hide_on_focus_loss" => pad.get(key).cloned().unwrap_or(false.into()),
                     _ => pad.get(key).cloned()?,
                 })
             }

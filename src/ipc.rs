@@ -56,7 +56,7 @@ use serde::{Deserialize, Serialize};
 use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic};
 
 use crate::{
-    config::{Action, LayoutMode},
+    config::{Action, LayoutMode, ScratchpadEdge},
     state::{self, Rougarou},
 };
 
@@ -103,9 +103,37 @@ struct Geometry {
 pub struct ScratchpadState {
     pub name: String,
     pub app_id: String,
+    /// The numbered slot, for a window put away without a scratchpad of its own.
+    pub slot: Option<usize>,
     pub loaded: bool,
     pub visible: bool,
     pub output: Option<String>,
+    /// Its window, as in [`WindowState`].
+    pub id: Option<usize>,
+    pub identifier: String,
+    pub title: String,
+    /// Its application was started and the window is still to come.
+    pub starting: bool,
+    /// It was started, but no window with the scratchpad's app ID came.
+    pub unmatched: bool,
+}
+
+/// The open overview, for the shell to draw its shelf on. The area is relative
+/// to the monitor.
+#[derive(Serialize)]
+pub struct OverviewState {
+    pub output: String,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    /// The side of the screen it is on.
+    pub edge: ScratchpadEdge,
+    /// The arrow keys are for the shelf.
+    pub focused: bool,
+    /// The window being dragged, and whether it is over the shelf.
+    pub dragging: Option<usize>,
+    pub over: bool,
 }
 
 /// One entry in a monitor's mode list.
@@ -158,6 +186,7 @@ struct Snapshot<'a> {
     /// The layouts `cycle_layout` steps through, in order.
     layouts: &'a [&'static str],
     keyboard: &'a KeyboardState,
+    overview: &'a Option<OverviewState>,
 }
 
 #[derive(Serialize)]
@@ -188,6 +217,8 @@ struct Client {
     /// Resolved once, at accept time, exactly as `state::listen` resolves it
     /// for a Wayland client. See this module's header for what it gates.
     privileged: bool,
+    /// Draws the overview's shelf.
+    shelf: bool,
     /// Newly connected client, owed an initial snapshot/config even if nothing changed.
     needs_greeting: bool,
 }
@@ -220,6 +251,11 @@ impl IpcState {
     /// Note that a panel's view of the world is out of date.
     pub fn touch(&mut self) {
         self.dirty = true;
+    }
+
+    /// Whether a shell is there to draw the overview's shelf.
+    pub fn has_shelf(&self) -> bool {
+        self.clients.iter().any(|client| client.shelf)
     }
 
     /// Publish the merged config and any load or mode-application error. A load
@@ -344,6 +380,7 @@ fn accept(state: &mut Rougarou, stream: UnixStream) {
         stream,
         pending: Vec::new(),
         privileged,
+        shelf: false,
         needs_greeting: true,
     });
 }
@@ -450,6 +487,32 @@ enum Command {
     ResetScratchpad {
         name: String,
     },
+    /// Makes a window the window of a configured scratchpad, or of one that is
+    /// about to be written to the config.
+    GiveScratchpad {
+        name: String,
+        id: usize,
+    },
+    /// Shows or hides the window in a numbered slot.
+    ToggleSlot {
+        slot: usize,
+    },
+    /// Puts the window in a numbered slot back on the workspace.
+    ReleaseSlot {
+        slot: usize,
+    },
+    /// This client draws the shelf of the overview.
+    OfferShelf,
+    /// What the shelf's search found, or no windows at all when it is over.
+    OverviewMatches {
+        windows: Option<Vec<usize>>,
+        selected: Option<usize>,
+    },
+    /// Moves the arrow keys to the shelf, or back to the workspaces.
+    OverviewFocus {
+        shelf: bool,
+    },
+    CloseOverview,
     ToggleScratchpadOverview,
     ToggleOverview,
     /// Where the windows are right now, for a screenshot tool.
@@ -502,7 +565,7 @@ fn run(state: &mut Rougarou, line: &str, privileged: bool, client: u64) {
         Command::FocusWorkspace { index, .. } => state.run_action(Action::SwitchWorkspace(index)),
         Command::FocusSettings => state.focus_settings(),
         Command::SetScreens { on } => crate::drm::power_screens(state, on),
-        Command::FocusWindow { id } => state.focus_window_by_id(id),
+        Command::FocusWindow { id } => state.go_to_window(id),
         Command::CloseWindow { id } => state.close_window_by_id(id),
         Command::MinimizeWindow { id } => {
             if let Some(window) = state.toplevel_window(id) {
@@ -516,6 +579,17 @@ fn run(state: &mut Rougarou, line: &str, privileged: bool, client: u64) {
         Command::ShowScratchpad { name } => state.show_scratchpad_by_name(&name),
         Command::HideScratchpad { name } => state.hide_scratchpad(&name),
         Command::ResetScratchpad { name } => state.reset_scratchpad(&name),
+        Command::GiveScratchpad { name, id } => state.give_scratchpad(&name, id),
+        Command::ToggleSlot { slot } => state.run_action(Action::ToggleNumberedScratchpad(slot)),
+        Command::ReleaseSlot { slot } => state.release_slot(slot),
+        Command::OfferShelf => {
+            if let Some(client) = state.ipc.clients.iter_mut().find(|c| c.id == client) {
+                client.shelf = privileged;
+            }
+        }
+        Command::OverviewMatches { windows, selected } => state.match_overview(windows, selected),
+        Command::OverviewFocus { shelf } => state.focus_shelf(shelf),
+        Command::CloseOverview => state.close_overview(),
         Command::ToggleScratchpadOverview => state.toggle_scratchpad_overview(),
         Command::ToggleOverview => state.run_action(Action::ToggleOverview),
         Command::WindowGeometry => {
@@ -553,8 +627,12 @@ pub fn flush(state: &mut Rougarou) {
     for window in &mut windows {
         window.identifier = state.toplevel_identifier(window.id).unwrap_or_default();
     }
-    let scratchpads = state.scratchpad_ipc_state();
+    let mut scratchpads = state.scratchpad_ipc_state();
+    for pad in &mut scratchpads {
+        pad.identifier = pad.id.and_then(|id| state.toplevel_identifier(id)).unwrap_or_default();
+    }
     let keyboard = state.keyboard_ipc_state();
+    let overview = state.overview_ipc_state();
     let layouts: Vec<&'static str> = state
         .config
         .layout
@@ -575,6 +653,7 @@ pub fn flush(state: &mut Rougarou) {
             outputs: &outputs,
             windows,
             scratchpads,
+            overview: &overview,
             layouts: &layouts,
             keyboard: &keyboard,
         })
@@ -661,17 +740,17 @@ fn redacted_windows(windows: &[WindowState]) -> Vec<WindowState> {
 }
 
 /// Scratchpads keep their name - it is a label out of the user's own config and
-/// the handle every scratchpad command takes - but not the app ID, which says
-/// what is running.
+/// the handle every scratchpad command takes - but not the app ID or the
+/// title, which say what is running.
 fn redacted_scratchpads(scratchpads: &[ScratchpadState]) -> Vec<ScratchpadState> {
     scratchpads
         .iter()
         .map(|scratchpad| ScratchpadState {
             name: scratchpad.name.clone(),
             app_id: String::new(),
-            loaded: scratchpad.loaded,
-            visible: scratchpad.visible,
-            output: scratchpad.output.clone(),
+            identifier: String::new(),
+            title: String::new(),
+            ..scratchpad.clone()
         })
         .collect()
 }
@@ -759,12 +838,18 @@ mod tests {
         let scratchpads = [ScratchpadState {
             name: "terminal".into(),
             app_id: "rougarou-terminal".into(),
+            slot: None,
             loaded: true,
             visible: false,
             output: Some("DP-1".into()),
+            id: Some(7),
+            identifier: "a1b2c3".into(),
+            title: "vim secrets.txt".into(),
+            starting: false,
+            unmatched: false,
         }];
         let [redacted] = redacted_scratchpads(&scratchpads).try_into().ok().unwrap();
-        assert_eq!(redacted.app_id, "");
+        assert_eq!([redacted.app_id, redacted.identifier, redacted.title], ["", "", ""]);
         // The name is the handle every scratchpad command takes, and it came
         // out of the user's own config rather than off a window.
         assert_eq!(redacted.name, "terminal");

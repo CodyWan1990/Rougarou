@@ -284,9 +284,6 @@ impl SessionLockHandler for Rougarou {
         if self.overview_active() {
             self.close_overview();
         }
-        if self.scratchpad_overview_active() {
-            self.close_scratchpad_overview();
-        }
         self.sync_focus();
         if self.outputs().is_empty() {
             self.confirm_lock();

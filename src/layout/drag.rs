@@ -15,7 +15,7 @@ use super::*;
 
 /// How far the pointer travels before a press on a titlebar becomes a move,
 /// in logical pixels. Below it the press is a click.
-const TITLE_DRAG_THRESHOLD: f64 = 6.0;
+pub(super) const TITLE_DRAG_THRESHOLD: f64 = 6.0;
 /// The most time between two presses on a titlebar that still makes a
 /// double-click, in milliseconds.
 const DOUBLE_CLICK_MS: u32 = 400;

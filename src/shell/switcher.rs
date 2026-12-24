@@ -388,11 +388,17 @@ pub fn shrink(pixels: &[u8], w: usize, h: usize, stride: usize, by: usize) -> wa
 }
 
 impl Shell {
+    /// Takes pictures of these windows too.
+    pub fn want_thumbs(&mut self, windows: &[u64]) {
+        self.thumbs.queue.extend(windows);
+        if !self.thumbs.busy() { self.next_thumb(); }
+    }
+
     fn next_thumb(&mut self) {
         self.thumbs.shot = None;
         let Some((sources, manager, _)) = &self.thumbs.managers else { return };
         while let Some(window) = self.thumbs.queue.pop_front() {
-            let Some(name) = self.switcher.windows.iter().find(|w| id(w) == window && w["minimized"] != true).and_then(|w| w["identifier"].as_str()) else { continue };
+            let Some(name) = self.switcher.windows.iter().chain(self.snapshot["scratchpads"].as_array().into_iter().flatten()).find(|w| id(w) == window && w["minimized"] != true).and_then(|w| w["identifier"].as_str()) else { continue };
             let Some((handle, _)) = self.thumbs.handles.iter().find(|h| h.1 == name) else { continue };
             let source = sources.create_source(handle, &self.qh, ());
             let session = manager.create_session(&source, Options::empty(), &self.qh, window);

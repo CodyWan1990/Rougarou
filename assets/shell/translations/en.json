@@ -1379,8 +1379,8 @@
         "rougarou-input": "Mouse & Pointer",
         "panel-surfaces": "Panels",
         "rougarou-overview": "Overview",
-        "rougarou-scratchpad": "Scratchpad: {name}",
-        "rougarou-scratchpads": "Scratchpads",
+        "rougarou-scratchpad": "{name}",
+        "rougarou-scratchpads": "All scratchpads",
         "rougarou-status": "Rougarou",
         "rougarou-tiling": "Tiling",
         "rougarou-tiling-scrolling": "Scrolling",
@@ -1470,6 +1470,7 @@
         "launcher": "Launcher",
         "location": "Location & Weather",
         "rougarou": "Windows & Workspaces",
+        "scratchpads": "Scratchpads",
         "rougarou-displays": "Displays",
         "rougarou-shortcuts": "Keyboard & Shortcuts",
         "shell-shortcuts": "Shell Shortcuts",
@@ -2136,10 +2137,10 @@
             "description": "How far the workspaces shrink when the overview opens."
           },
           "scratchpad-position": {
-            "label": "Scratchpad strip",
-            "description": "Where scratchpads sit in the overview.",
+            "label": "Scratchpad shelf",
+            "description": "The side of the overview your scratchpads are on. The default is the right.",
             "options": {
-              "centered": "Centered",
+              "centered": "Default",
               "top": "Top",
               "bottom": "Bottom",
               "left": "Left",
@@ -2151,7 +2152,7 @@
           "list": {
             "label": "Scratchpads",
             "description":
-                "Apps that slide in from an edge of the screen and hide again, each started by its command. Add one by name, then set its keys below.",
+                "Apps that slide in from an edge of the screen and hide again, each started by its command. Pick an app, or add one by name with a command of your own. Its keys and size are in its own tab.",
             "name-placeholder": "terminal"
           },
           "keys": {
@@ -2191,6 +2192,14 @@
           "margin": {
             "label": "Margin",
             "description": "Space between the scratchpad and its edge, in pixels."
+          },
+          "autostart": {
+            "label": "Start at login",
+            "description": "Starts it hidden when you log in, so it opens right away the first time."
+          },
+          "hide-on-focus-loss": {
+            "label": "Hide when unfocused",
+            "description": "Slides it away as soon as you use another window. Its own dialogs don't count."
           },
           "reset": {
             "label": "Placement",

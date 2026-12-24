@@ -29,6 +29,7 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 ## What's in the den
 
 - **Five ways to arrange windows.** Scrolling, dwindle, master-stack, monocle or plain floating windows that snap to the edges.
+- **Apps that come when called.** Turn any app into a scratchpad that slides in when you press a key. They sit on a shelf in the overview, next to all your workspaces. Drag a window there to put it away.
 - **A keyboard you can see.** The shortcuts page draws your keyboard and lights up every key that does something. Click a key to change it.
 - **A launcher that does more than launch.** Type `/calc`, `/emo`, `/win` or `/wall` for sums, emoji, open windows and wallpapers. It converts currencies too.
 - **Screenshots without a second app.** Freeze the screen, pick a window or drag an area, scribble on it, then copy or save.
@@ -49,6 +50,9 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 <tr>
 <td width="50%" valign="top"><a href="docs/images/launcher.webp"><img src="docs/images/launcher.webp" alt="Launcher listing its search providers"></a><br><b>Launcher.</b> Type <code>/</code> to see what else it can search.</td>
 <td width="50%" valign="top"><a href="docs/images/control-center.webp"><img src="docs/images/control-center.webp" alt="Control Center home page"></a><br><b>Control Center.</b> Network, sound, media, notifications and the calendar in one panel.</td>
+</tr>
+<tr>
+<td colspan="2" valign="top"><a href="docs/images/overview.webp"><img src="docs/images/overview.webp" alt="Overview with a workspace in the middle and a shelf of scratchpads at the right"></a><br><b>Overview.</b> Every workspace, and a shelf for the apps you want on call.</td>
 </tr>
 </table>
 
@@ -135,7 +139,7 @@ Read through the log before you post it, since it can mention your files and app
 
 | Read this | For |
 | --- | --- |
-| [Using Rougarou](docs/USING.md) | The launcher, panels, screenshots, themes, locking, and what to do if you're locked out |
+| [Using Rougarou](docs/USING.md) | The launcher, panels, screenshots, scratchpads, themes, locking, and what to do if you're locked out |
 | [Configuration](docs/CONFIGURATION.md) | Config files, monitors, hooks and moving over from paw2 |
 | [EXAMPLE.toml](EXAMPLE.toml) | Every window manager option, with its default |
 | [Development](docs/DEVELOPMENT.md) | Building, testing, running it in a window, and packaging |

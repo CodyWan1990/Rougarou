@@ -1448,7 +1448,7 @@ impl DirectBackend {
         &mut self,
         state: &mut Rougarou,
         target: &CaptureTarget,
-        draw_cursor: bool,
+        mut draw_cursor: bool,
     ) -> Result<CaptureScene, Box<dyn std::error::Error>> {
         let (target_output, scale, crop, mut elements, clear) = match target {
             CaptureTarget::Output(target) => {
@@ -1480,9 +1480,11 @@ impl DirectBackend {
                 let output_geometry = state
                     .output_geometry(&output)
                     .ok_or("capture output disappeared")?;
-                let window_location = state
-                    .capture_window_location(&window)
-                    .ok_or("capture window is not mapped")?;
+                // A hidden window is nowhere on the output. Where it would be
+                // cancels out of the picture, so any place does.
+                let mapped = state.capture_window_location(&window);
+                draw_cursor &= mapped.is_some();
+                let window_location = mapped.unwrap_or(output_geometry.loc);
                 let scale = Scale::from(output.current_scale().fractional_scale());
                 let bbox = window.bbox_with_popups();
                 let crop =

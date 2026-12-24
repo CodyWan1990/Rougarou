@@ -133,7 +133,7 @@ impl Rougarou {
 }
 
 /// Tell the app it is out of sight, or back.
-fn set_suspended(window: &Window, suspended: bool) {
+pub(super) fn set_suspended(window: &Window, suspended: bool) {
     if let Some(toplevel) = window.toplevel() {
         toplevel.with_pending_state(|state| {
             if suspended {

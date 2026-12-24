@@ -65,7 +65,7 @@ Saving validates the configuration and rewrites the bindings section in `$XDG_CO
 
 ## Settings pages by name
 
-Pages open by name: `appearance` (also `themes`, and `wallpaper` or `templates` for those tabs of it), `effects`, `bar`, `dock`, `desktop`, `launcher`, `panels`, `rougarou`, `rougarou-displays`, `rougarou-shortcuts` (also `shortcuts`), `notifications`, `power`, `security`, `screenshot`, `calendar` and `system`. Names of sections such as `control-center`, `osd`, `location`, `services` and `hooks` open the page they are on. `settings-open-widget [bar] <widget>` opens the settings of one bar widget, for example `settings-open-widget clock`. The commands `settings-toggle` and `settings-close` apply to this window. The `status` response reports its presence in `settings` and the active quick panel in `panel`.
+Pages open by name: `appearance` (also `themes`, and `wallpaper` or `templates` for those tabs of it), `effects`, `bar`, `dock`, `desktop`, `launcher`, `panels`, `rougarou`, `scratchpads`, `rougarou-displays`, `rougarou-shortcuts` (also `shortcuts`), `notifications`, `power`, `security`, `screenshot`, `calendar` and `system`. Names of sections such as `control-center`, `osd`, `location`, `services` and `hooks` open the page they are on. `settings-open-widget [bar] <widget>` opens the settings of one bar widget, for example `settings-open-widget clock`. The commands `settings-toggle` and `settings-close` apply to this window. The `status` response reports its presence in `settings` and the active quick panel in `panel`.
 
 ## Themes and looks
 

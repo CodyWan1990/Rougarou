@@ -136,7 +136,7 @@ impl LayerShellHandler for Shell{
     }
     fn configure(&mut self,_:&Connection,_:&QueueHandle<Self>,l:&LayerSurface,c:LayerSurfaceConfigure,_:u32){
         if let Some(s)=self.surfaces.iter_mut().find(|s|&s.layer==l){
-            if matches!(s.kind,Kind::Panel|Kind::Toast|Kind::Osd) { s.entered.get_or_insert_with(Instant::now); }
+            if matches!(s.kind,Kind::Panel|Kind::Shelf|Kind::Toast|Kind::Osd) { s.entered.get_or_insert_with(Instant::now); }
             s.size=c.new_size;s.dirty=true;s.shown=None;
         }
     }
@@ -198,6 +198,7 @@ impl Dispatch<WlKeyboard,()> for Shell{
                 else if state.preferences.as_ref().is_some_and(|w| w.focused) {
                     state.preference_key(key, text, code);
                 } else if state.panel.is_some() { state.key(key, text); }
+                else if state.shelf_open() { state.shelf_key(key, &text, code); }
             }
             _=>()
         }
@@ -295,7 +296,7 @@ impl PointerHandler for Shell {
                 if let (PointerEventKind::Enter { .. }, Some(p)) = (&event.kind, &self.pointer) { let _ = p.set_cursor(conn, CursorIcon::Default); }
                 continue;
             }
-            if self.sheet_pointer(event) || self.center_pointer(event) {
+            if self.shelf_pointer(event) || self.sheet_pointer(event) || self.center_pointer(event) {
                 if let (PointerEventKind::Enter { .. }, Some(p)) = (&event.kind, &self.pointer) { let _ = p.set_cursor(conn, CursorIcon::Default); }
                 continue;
             }

@@ -215,7 +215,7 @@ pub fn navigation(store: &Store) -> Vec<Nav> {
     for (category, pages) in [
         ("look-and-feel", &[("appearance", "palette"), ("effects", "sparkles")][..]),
         ("desktop-shell", &[("bar", "crop-3-2"), ("dock", "layout-bottombar-inactive"), ("desktop", "layout-board"), ("launcher", "rocket"), ("panels", "layout-bottombar")]),
-        ("compositor-input", &[("rougarou", "paw"), ("rougarou-displays", "device-desktop"), ("rougarou-shortcuts", "keyboard")]),
+        ("compositor-input", &[("rougarou", "paw"), ("scratchpads", "stack-2"), ("rougarou-displays", "device-desktop"), ("rougarou-shortcuts", "keyboard")]),
         ("system-services", &[("apps", "apps"), ("notifications", "bell"), ("power", "bolt"), ("security", "shield-lock"), ("screenshot", "screenshot"), ("calendar", "calendar"), ("system", "activity-heartbeat")]),
     ] {
         add(category, tr(&format!("settings.navigation.categories.{category}")).into(), "", 0);
@@ -289,10 +289,10 @@ pub fn rows(store: &Store, outputs: &[Output], keys: Option<&shortcuts::Editor>)
                 if *section == "shell-shortcuts" && let Some(keys) = keys { shortcut_rows(keys, &mut rows); }
                 if *section == "rougarou-displays" && !std::mem::replace(&mut displays, true) { display_rows(outputs, &mut rows); }
                 rows.extend(lines.iter().map(|line| row(line, host(section), section, group, &[], "")));
-                if (*section, *group) == ("rougarou", "window-switcher") { pad_rows(store, &mut rows); }
             }
         }
     }
+    pad_rows(store, &mut rows);
     for (i, kind) in super::super::defaults::KINDS.iter().enumerate() {
         rows.push(Row { tags: format!("default open with {}", kind.words), ..made("apps", "apps", "default-apps", vec![], (kind.title.into(), String::new()), Control::App(i)) });
     }
@@ -416,15 +416,15 @@ fn display_rows(outputs: &[Output], rows: &mut Vec<Row>) {
 
 fn pad_rows(store: &Store, rows: &mut Vec<Row>) {
     let text = |key: &str| words(&format!("rougarou.scratchpads.{key}"), "");
-    rows.push(made("rougarou", "rougarou", "rougarou-scratchpads", path("rougarou.scratchpads"), text("list"), Control::Pads));
+    rows.push(made("scratchpads", "scratchpads", "rougarou-scratchpads", path("rougarou.scratchpads"), text("list"), Control::Pads));
     for name in store.table("rougarou.scratchpads").keys() {
         let slider = |min: f64, max: f64, int: bool| Control::Slider { min, max, step: 1., int, suffix: if int { "px" } else { "%" }.into() };
         let hint = |key: &str| Control::Text { hint: tr(&format!("settings.schema.rougarou.scratchpads.{key}.placeholder")).into(), kind: Kind::Plain };
         let edges = ["top", "bottom", "left", "right"].map(|e| (e.into(), tr(&format!("settings.schema.rougarou.scratchpads.edge.options.{e}")).into()));
         for (key, control) in [("keys", Control::PadKeys), ("app-id", hint("app-id")), ("edge", Control::Pick { options: edges.into(), joined: false }),
-            ("width", slider(1., 100., false)), ("height", slider(1., 100., false)), ("position", hint("position")), ("margin", slider(0., 256., true)), ("reset", Control::PadReset)] {
+            ("width", slider(1., 100., false)), ("height", slider(1., 100., false)), ("position", hint("position")), ("margin", slider(0., 256., true)), ("autostart", Control::Toggle), ("hide-on-focus-loss", Control::Toggle), ("reset", Control::PadReset)] {
             let at = vec!["rougarou".into(), "scratchpads".into(), name.clone(), key.replace('-', "_")];
-            rows.push(made("rougarou", "rougarou", &format!("rougarou-scratchpad:{name}"), at, text(key), control));
+            rows.push(made("scratchpads", "scratchpads", &format!("rougarou-scratchpad:{name}"), at, text(key), control));
         }
     }
 }

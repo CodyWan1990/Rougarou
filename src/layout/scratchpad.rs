@@ -5,6 +5,27 @@
 //! hide and toggle paths.
 
 use super::*;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+
+/// How long an application gets to open the window of its scratchpad before
+/// a panel says that none came.
+const SCRATCHPAD_PATIENCE: Duration = Duration::from_secs(10);
+
+/// Whether two versions of a scratchpad are shown at the same place.
+fn same_place(a: &ScratchpadConfig, b: &ScratchpadConfig) -> bool {
+    (a.edge, a.size, a.position, a.margin) == (b.edge, b.size, b.position, b.margin)
+}
+
+/// Whether `window` is a dialog of `owner`.
+fn belongs_to(window: &Window, owner: &Window) -> bool {
+    if let Some(parent) = window.toplevel().and_then(|surface| surface.parent()) {
+        return window_surface(owner).as_ref() == Some(&parent);
+    }
+    window
+        .x11_surface()
+        .and_then(|surface| surface.is_transient_for())
+        .is_some_and(|id| owner.x11_surface().is_some_and(|owner| owner.window_id() == id))
+}
 
 impl Rougarou {
     pub fn initialize_scratchpads(&mut self) {
@@ -23,7 +44,67 @@ impl Rougarou {
         self.scroller.scratchpad_state_path = path;
     }
 
-    pub fn reconcile_scratchpads(&mut self) {
+    /// Starts the scratchpads that are to be ready before they are asked for.
+    pub fn start_scratchpads(&mut self) {
+        let configs = self.config.scratchpads.clone();
+        for config in configs.iter().filter(|config| config.autostart) {
+            self.launch_scratchpad(config, false);
+        }
+    }
+
+    /// Follows the configured scratchpads; `old` are those before the change.
+    pub fn reconcile_scratchpads(&mut self, old: &[ScratchpadConfig]) {
+        // What was set last counts, not where the mouse left it before.
+        let moved = self
+            .config
+            .scratchpads
+            .iter()
+            .filter(|new| {
+                old.iter()
+                    .any(|old| old.name == new.name && !same_place(old, new))
+            })
+            .map(|new| new.name.clone())
+            .collect::<Vec<_>>();
+        let mut forgotten = false;
+        for name in &moved {
+            forgotten |= self.scroller.scratchpad_geometry.remove(name).is_some();
+        }
+        if forgotten {
+            self.save_scratchpad_geometry();
+        }
+        self.release_removed_scratchpads();
+        for (name, id) in std::mem::take(&mut self.scroller.scratchpad_promises) {
+            // One that did not come with this change is not coming.
+            if self.config.scratchpads.iter().any(|pad| pad.name == name) {
+                self.give_scratchpad(&name, id);
+            }
+        }
+        self.ipc.touch();
+    }
+
+    /// Makes window `id` the window of the scratchpad `name`, which may still
+    /// be on its way through the config.
+    pub fn give_scratchpad(&mut self, name: &str, id: usize) {
+        if !self.config.scratchpads.iter().any(|pad| pad.name == name) {
+            self.scroller.scratchpad_promises.insert(name.into(), id);
+            return;
+        }
+        if self.scratchpad_loaded(name) {
+            return;
+        }
+        if let Some(window) = self.toplevel_window(id) {
+            self.stash_window(&window, name);
+        }
+    }
+
+    fn scratchpad_loaded(&self, name: &str) -> bool {
+        self.scroller
+            .scratchpads
+            .get(name)
+            .is_some_and(|runtime| runtime.window.is_some())
+    }
+
+    fn release_removed_scratchpads(&mut self) {
         let removed = self
             .scroller
             .scratchpads
@@ -199,7 +280,7 @@ impl Rougarou {
         self.config
             .scratchpads
             .iter()
-            .find(|scratchpad| scratchpad.app_id == app_id)
+            .find(|scratchpad| scratchpad.is(&app_id))
             .map(|scratchpad| scratchpad.name.clone())
     }
 
@@ -295,13 +376,46 @@ impl Rougarou {
             return;
         }
 
+        // Many applications only run once and would raise the window they have.
+        if let Some(window) = self.open_window_of(&config) {
+            self.stash_window(&window, &config.name);
+            self.show_scratchpad(&config.name);
+            return;
+        }
+        self.launch_scratchpad(&config, true);
+    }
+
+    /// The open window `config` is about, the one used last first.
+    fn open_window_of(&self, config: &ScratchpadConfig) -> Option<Window> {
+        let scrollers = &self.scroller;
+        let focused = scrollers.focused_output.as_deref();
+        let mut monitors = scrollers.monitors.iter().collect::<Vec<_>>();
+        monitors.sort_by_key(|monitor| Some(monitor.name.as_str()) != focused);
+        let windows = |workspace: &Workspace| {
+            let first = workspace.focused.and_then(|index| workspace.windows.get(index));
+            first.into_iter().chain(&workspace.windows).cloned().collect::<Vec<_>>()
+        };
+        monitors
+            .iter()
+            .flat_map(|monitor| windows(monitor.active()))
+            .chain(monitors.iter().flat_map(|monitor| monitor.workspaces.iter().flat_map(windows)))
+            .chain(scrollers.minimized.iter().rev().map(|minimized| minimized.window.clone()))
+            .find(|window| {
+                config.is(&crate::screencopy::window_metadata(window).1)
+                    && !self.is_scratchpad_window(window)
+                    // A dialog goes where its window goes.
+                    && window.toplevel().is_none_or(|surface| surface.parent().is_none())
+            })
+    }
+
+    fn launch_scratchpad(&mut self, config: &ScratchpadConfig, show: bool) {
         let now = self.start_time.elapsed();
         let runtime = self
             .scroller
             .scratchpads
             .entry(config.name.clone())
             .or_default();
-        runtime.show_on_map = true;
+        runtime.show_on_map = show;
         if runtime
             .launching
             .is_some_and(|started| now.saturating_sub(started) < Duration::from_secs(5))
@@ -316,8 +430,41 @@ impl Rougarou {
                 self.config.theme.cursor_size,
             ),
         ) {
-            runtime.launching = None;
+            if let Some(runtime) = self.scroller.scratchpads.get_mut(&config.name) {
+                runtime.launching = None;
+            }
             tracing::error!(?error, scratchpad = %config.name, "failed to launch scratchpad");
+            return;
+        }
+        self.ipc.touch();
+        // A panel hears once more when the window should have been there.
+        let timer = Timer::from_duration(SCRATCHPAD_PATIENCE);
+        let _ = self.loop_handle.insert_source(timer, |_, _, state| {
+            state.ipc.touch();
+            TimeoutAction::Drop
+        });
+    }
+
+    /// Slides away the scratchpads that only stay while they are used, now
+    /// that `window` is. One of its own dialogs does not count as leaving.
+    pub(super) fn hide_unfocused_scratchpads(&mut self, window: &Window) {
+        let names = self
+            .config
+            .scratchpads
+            .iter()
+            .filter(|config| config.hide_on_focus_loss)
+            .filter(|config| {
+                self.scroller
+                    .scratchpads
+                    .get(&config.name)
+                    .filter(|runtime| runtime.visible && !runtime.hiding)
+                    .and_then(|runtime| runtime.window.as_ref())
+                    .is_some_and(|pad| pad != window && !belongs_to(window, pad))
+            })
+            .map(|config| config.name.clone())
+            .collect::<Vec<_>>();
+        for name in names {
+            self.hide_scratchpad(&name);
         }
     }
 
@@ -354,12 +501,9 @@ impl Rougarou {
         {
             return;
         }
-        let Some(output) = self.scroller.focused_output.clone() else {
-            return;
-        };
         let Some(window) = self
             .scroller
-            .monitor(&output)
+            .focused_mut()
             .and_then(|monitor| {
                 monitor
                     .active()
@@ -370,33 +514,72 @@ impl Rougarou {
         else {
             return;
         };
-        let fullscreen = self
-            .scroller
-            .monitor(&output)
-            .is_some_and(|monitor| monitor.active().fullscreen.as_ref() == Some(&window));
-        let Some(window) = self
-            .scroller
-            .monitor_mut(&output)
-            .and_then(|monitor| monitor.remove_where(|candidate| candidate == &window))
-        else {
-            return;
+        self.stash_window(&window, &name);
+    }
+
+    /// Puts window `id` in the first slot that is free. False when none is.
+    pub fn stash_in_free_slot(&mut self, id: usize) -> bool {
+        let name = (0..NUMBERED_SCRATCHPAD_COUNT)
+            .map(numbered_scratchpad_name)
+            .find(|name| !self.scratchpad_loaded(name));
+        let (Some(name), Some(window)) = (name, self.toplevel_window(id)) else {
+            return false;
         };
-        if fullscreen {
-            self.set_window_fullscreen(&window, None);
+        if self.is_scratchpad_window(&window) {
+            return false;
         }
+        self.stash_window(&window, &name);
+        true
+    }
+
+    /// Takes a window from wherever it is and makes it the hidden window of
+    /// the scratchpad `name`.
+    fn stash_window(&mut self, window: &Window, name: &str) {
+        if let Some(old) = self.scratchpad_name_for_window(window) {
+            self.scroller.scratchpads.remove(&old);
+            self.scroller.scratchpad_order.retain(|item| *item != old);
+            if self.scroller.focused_scratchpad.as_deref() == Some(&old) {
+                self.scroller.focused_scratchpad = None;
+            }
+            for monitor in &mut self.scroller.monitors {
+                monitor.space.unmap_elem(window);
+            }
+        } else if self.scroller.minimized.iter().any(|item| item.window == *window) {
+            self.scroller.minimized.retain(|item| item.window != *window);
+            super::minimize::set_suspended(window, false);
+        } else {
+            let fullscreen = self.scroller.monitors.iter().flat_map(|monitor| &monitor.workspaces)
+                .any(|workspace| workspace.fullscreen.as_ref() == Some(window));
+            for monitor in &mut self.scroller.monitors {
+                monitor.remove_where(|candidate| candidate == window);
+            }
+            for workspace in &mut self.scroller.parked {
+                workspace.remove_where(|candidate| candidate == window);
+            }
+            if fullscreen {
+                self.set_window_fullscreen(window, None);
+            }
+        }
+        self.scroller.animations.remove(&window.id());
+        let output = self.scroller.focused_output.clone();
         self.scroller.scratchpads.insert(
-            name.clone(),
+            name.into(),
             ScratchpadRuntime {
-                window: Some(window),
-                output: Some(output),
+                window: Some(window.clone()),
+                output,
                 ..Default::default()
             },
         );
-        self.scroller.scratchpad_order.retain(|item| item != &name);
-        self.scroller.scratchpad_order.push(name);
+        self.scroller.scratchpad_order.retain(|item| item != name);
+        self.scroller.scratchpad_order.push(name.into());
         self.relayout(true);
         self.sync_focus();
         self.ipc.touch();
+        crate::drm::redraw(self);
+    }
+
+    pub fn release_slot(&mut self, index: usize) {
+        self.release_numbered_scratchpad(&numbered_scratchpad_name(index));
     }
 
     fn release_numbered_scratchpad(&mut self, name: &str) {
@@ -411,7 +594,9 @@ impl Rougarou {
             monitor.space.unmap_elem(&window);
         }
         self.scroller.scratchpad_order.retain(|item| item != name);
-        self.scroller.focused_scratchpad = None;
+        if self.scroller.focused_scratchpad.as_deref() == Some(name) {
+            self.scroller.focused_scratchpad = None;
+        }
         if let Some(monitor) = self.scroller.focused_mut() {
             monitor.active_mut().add(window, true);
         } else {
@@ -455,38 +640,40 @@ impl Rougarou {
         }
     }
 
+    /// Every scratchpad a panel may list. The identifiers are filled in by the
+    /// IPC flush, which owns the toplevel list.
     pub fn scratchpad_ipc_state(&self) -> Vec<crate::ipc::ScratchpadState> {
-        let mut scratchpads = self
-            .config
+        let now = self.start_time.elapsed();
+        let state = |name: String, app_id: String, slot, runtime: Option<&ScratchpadRuntime>| {
+            let window = runtime.and_then(|runtime| runtime.window.as_ref());
+            let launched = runtime
+                .and_then(|runtime| runtime.launching)
+                .map(|started| now.saturating_sub(started));
+            crate::ipc::ScratchpadState {
+                name,
+                app_id,
+                slot,
+                loaded: window.is_some(),
+                visible: runtime.is_some_and(|runtime| runtime.visible && !runtime.hiding),
+                output: runtime.and_then(|runtime| runtime.output.clone()),
+                id: window.map(Window::id),
+                identifier: String::new(),
+                title: window.map(|window| crate::screencopy::window_metadata(window).0).unwrap_or_default(),
+                starting: launched.is_some_and(|since| since < SCRATCHPAD_PATIENCE),
+                unmatched: launched.is_some_and(|since| since >= SCRATCHPAD_PATIENCE),
+            }
+        };
+        let runtime = |name: &str| self.scroller.scratchpads.get(name);
+        self.config
             .scratchpads
             .iter()
-            .map(|config| {
-                let runtime = self.scroller.scratchpads.get(&config.name);
-                crate::ipc::ScratchpadState {
-                    name: config.name.clone(),
-                    app_id: config.app_id.clone(),
-                    loaded: runtime
-                        .and_then(|runtime| runtime.window.as_ref())
-                        .is_some(),
-                    visible: runtime.is_some_and(|runtime| runtime.visible),
-                    output: runtime.and_then(|runtime| runtime.output.clone()),
-                }
-            })
-            .collect::<Vec<_>>();
-        scratchpads.extend((0..NUMBERED_SCRATCHPAD_COUNT).filter_map(|index| {
-            let name = numbered_scratchpad_name(index);
-            let runtime = self.scroller.scratchpads.get(&name)?;
-            let window = runtime.window.as_ref()?;
-            let (_, app_id) = crate::screencopy::window_metadata(window);
-            Some(crate::ipc::ScratchpadState {
-                name: (index + 1).to_string(),
-                app_id,
-                loaded: true,
-                visible: runtime.visible,
-                output: runtime.output.clone(),
-            })
-        }));
-        scratchpads
+            .map(|config| state(config.name.clone(), config.app_id.clone(), None, runtime(&config.name)))
+            .chain((0..NUMBERED_SCRATCHPAD_COUNT).filter_map(|index| {
+                let runtime = runtime(&numbered_scratchpad_name(index))?;
+                let (_, app_id) = crate::screencopy::window_metadata(runtime.window.as_ref()?);
+                Some(state((index + 1).to_string(), app_id, Some(index), Some(runtime)))
+            }))
+            .collect()
     }
 
     pub(super) fn show_scratchpad(&mut self, name: &str) {
@@ -552,6 +739,7 @@ impl Rougarou {
         runtime.output = Some(output);
         runtime.previous_focus = previous_focus;
         self.scroller.focused_scratchpad = Some(name.into());
+        self.hide_unfocused_scratchpads(&window);
         self.scroller.scratchpad_order.retain(|item| item != name);
         self.scroller.scratchpad_order.push(name.into());
         self.sync_focus();
@@ -631,4 +819,24 @@ impl Rougarou {
             self.show_scratchpad(name);
         }
     }
+}
+
+#[test]
+fn only_a_new_place_forgets_where_the_mouse_left_it() {
+    let old = ScratchpadConfig {
+        name: "notes".into(),
+        command: vec!["notes".into()],
+        app_id: "Notes".into(),
+        edge: ScratchpadEdge::Top,
+        size: [50.0, 50.0],
+        position: None,
+        margin: 20,
+        autostart: false,
+        hide_on_focus_loss: false,
+    };
+    assert!(old.is("notes") && !old.is("notes2"));
+    let renamed = ScratchpadConfig { command: vec!["other".into()], autostart: true, ..old.clone() };
+    assert!(same_place(&old, &renamed));
+    assert!(!same_place(&old, &ScratchpadConfig { size: [50.0, 60.0], ..old.clone() }));
+    assert!(!same_place(&old, &ScratchpadConfig { edge: ScratchpadEdge::Left, ..old.clone() }));
 }

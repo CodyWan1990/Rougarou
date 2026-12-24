@@ -11,6 +11,7 @@ pub enum Action{
     /// An extra action from an application's desktop file.
     AppAction(usize,String),
     Shot(shot::Act),
+    Shelf(shelf::Act),
     Commands(Vec<Value>), Clip(clipboard::Act),
     Tab(&'static str), Center(center::Act),
     Browse(&'static str,Option<usize>), LauncherToggle(&'static str), LauncherPin(usize),
@@ -194,6 +195,7 @@ impl Shell{
             }
             Action::Session(i) => self.session_act(i),
             Action::Shot(act) => self.shot_act(act),
+            Action::Shelf(act) => self.shelf_act(act),
             Action::Window(id) => self.switcher_pick(Some(id)),
             Action::Copy(text) => match self.copy_selection(text) {
                 Ok(()) => {
