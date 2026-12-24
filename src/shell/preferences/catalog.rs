@@ -452,9 +452,8 @@ pub fn heading(row: &Row, nav: &[Nav]) -> (String, &'static str) {
 /// Settings that are saved but that nothing uses so far. A name also stands for what is below it.
 pub const IDLE: &str = "accessibility.high_contrast bar.concave_edge_corners bar.contact_shadow brightness.enable_ddcutil brightness.sync_all_monitors calendar desktop_widgets dock.concave_edge_corners dock.launcher_custom_image
     dock.launcher_custom_image_colorize lockscreen.blurred_desktop lockscreen.edge_smoothness lockscreen.fingerprint lockscreen.grace_period_seconds lockscreen.transition lockscreen.transition_duration
-    lockscreen_widgets.enabled osd.kinds.privacy shell.app_icon_color shell.app_icon_colorize shell.clipboard_auto_paste shell.external_ip_enabled shell.input_borders shell.keyboard_layout shell.lang
-    shell.launch_apps_as_systemd_services shell.launch_apps_custom_command shell.launcher.auto_paste shell.launcher.fetch_exchange_rates shell.launcher.panels shell.launcher.provider_prefix
-    shell.launcher.providers shell.launcher.show_app_actions shell.mpris shell.offline_mode shell.panel.border_color shell.panel.polkit_placement shell.panel.polkit_position shell.panel_anchor_bar
+    lockscreen_widgets.enabled osd.kinds.privacy shell.app_icon_color shell.app_icon_colorize shell.external_ip_enabled shell.input_borders shell.keyboard_layout shell.lang
+    shell.mpris shell.panel.border_color shell.panel.polkit_placement shell.panel.polkit_position shell.panel_anchor_bar
     shell.password_style shell.polkit_agent shell.privacy shell.readline_shortcuts shell.screenshot.annotate shell.screenshot.close_on_copy shell.screenshot.close_on_save shell.screenshot.freeze_screen
     shell.screenshot.pipe_command shell.screenshot.pipe_to_command shell.screenshot.region_modifier shell.screenshot.remember_last_region shell.screenshot.show_cursor shell.screenshot.skip_annotate_on_copy_save
     system.monitor.*_threshold system.monitor.*_seconds theme.custom_palette theme.pure_black_dark theme.source theme.sync_color_scheme theme.templates theme.wallpaper_scheme weather.effects";
@@ -604,7 +603,7 @@ pub fn source(name: &str, settings: &settings::Settings, outputs: &[Output]) -> 
         }
         "tabs" => [("network", "Network"), ("bluetooth", "Bluetooth"), ("audio", "Audio"), ("monitor", "Display"), ("media", "Media"), ("notifications", "Notifications"),
             ("calendar", "Calendar"), ("weather", "Weather"), ("system", "Resources"), ("power", "Power"), ("screen-time", "Screen Time")].map(|(id, label)| (id.into(), label.into(), vec![])).into(),
-        "panels" => known("launcher.providers.panel.builtin", &["clipboard", "control-center", "launcher", "polkit", "session", "setup-wizard", "tray-drawer", "wallpaper"]),
+        "panels" => [("clipboard", "Clipboard"), ("control-center", "Control Center"), ("session", "Session"), ("themes", "Themes"), ("wallpaper", "Wallpaper")].map(|(id, label)| (id.into(), label.into(), vec![])).into(),
         _ => vec![],
     }
 }

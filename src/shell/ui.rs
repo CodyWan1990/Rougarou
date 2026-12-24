@@ -167,7 +167,14 @@ impl Shell{
             Action::Widget(_) | Action::Tray(_) | Action::Read => (),
             Action::TrayMenu(id,entry) => self.tray.open(&id,entry),
             Action::TrayClick(id,entry) => self.tray.click(&id,entry),
-            Action::AppAction(i,name) => if let Some(app)=self.apps.get(i) { app.launch_action(&name); },
+            Action::AppAction(i,name) => {
+                let Some(app)=self.apps.get(i) else {return};
+                app.launch_action(&name,&self.settings.shell);
+                if self.panel.as_deref()==Some("launcher") {
+                    if self.settings.launcher.track_usage {launcher::record("Applications",&app.path);}
+                    self.close();
+                }
+            }
             Action::Commands(list) => for cmd in list { self.control.action(cmd); },
             Action::Lock(act) => self.lock_act(act),
             Action::Clip(act) => self.clip_act(act),
@@ -194,9 +201,9 @@ impl Shell{
                 self.save_launcher(key,(!old).into());
             }
             Action::PickProvider(prefix) | Action::Provider(prefix) => {
-                self.query = prefix.into();
+                self.query = self.status.launcher.typed(prefix);
                 self.selected = 0;
-                if prefix.starts_with("/wall") { self.status.browser = self.settings.browse("wallpapers"); }
+                self.launcher_typed();
                 self.redraw();
             }
             Action::Pin(id) => {
@@ -211,12 +218,15 @@ impl Shell{
             Action::Shot(how) => self.prompt_answer(how),
             Action::Window(id) => self.switcher_pick(Some(id)),
             Action::Copy(text) => match self.copy_selection(text) {
-                Ok(()) => self.close(),
+                Ok(()) => {
+                    self.close();
+                    self.paste(&self.settings.launcher.auto_paste.clone(),false);
+                }
                 Err(err) => self.notify("Clipboard".into(),err.to_string()),
             },
             Action::Settings(act) => self.preference_act(act),
             Action::Open(page) if self.panel.as_deref() == Some("launcher")
-                && self.query.split_whitespace().next().is_some_and(|p|p.eq_ignore_ascii_case("/settings")) => self.open_preferences(page),
+                && self.status.launcher.target(&self.query).0=="/settings" => self.open_preferences(page),
             Action::Open(page @ ("rougarou-shortcuts"|"rougarou-displays")) => self.open_preferences(page),
             Action::Open(page) if self.panel.as_deref().and_then(center::tab).is_some()
                 && center::tab(page).is_some() && self.panel.as_deref()!=Some(page) => self.switch_tab(page),
@@ -306,10 +316,10 @@ impl Shell{
                 self.query.push_str(&text);self.selected=0;
                 // Searching always covers everything.
                 if panel=="launcher" { self.status.launcher.view="all".into(); self.status.launcher.category=None; }
-                if panel=="launcher" && self.query.eq_ignore_ascii_case("/wall") { self.status.browser=self.settings.browse("wallpapers"); }
             }
             _=>()
         }
+        if self.panel.as_deref()==Some("launcher") { self.launcher_typed(); }
         self.redraw();
     }
 }

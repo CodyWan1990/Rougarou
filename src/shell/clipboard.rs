@@ -304,10 +304,12 @@ impl Shell {
             Act::Row(i) if i != self.clip.selected => return self.clip_select(i),
             Act::Row(_) | Act::Copy => {
                 let Some(i) = entry else { return };
-                let (mime, data) = (self.history.store.entries[i].mime, self.history.store.entries[i].data.clone());
-                // shortcut: no automatic paste, the compositor has no virtual keyboard protocol to send it with
-                if self.history.copy(mime, data, &self.qh) { self.history.store.promote(i); } else { self.notify("Clipboard".into(), "Could not copy this entry".into()); }
-                return self.close();
+                let (mime, data, image) = (self.history.store.entries[i].mime, self.history.store.entries[i].data.clone(), self.history.store.entries[i].is_image());
+                let copied = self.history.copy(mime, data, &self.qh);
+                if copied { self.history.store.promote(i); } else { self.notify("Clipboard".into(), "Could not copy this entry".into()); }
+                self.close();
+                if copied { self.paste(&self.settings.shell.clipboard_auto_paste.clone(), image); }
+                return;
             }
             Act::Edit => {
                 let Some(i) = entry else { return };

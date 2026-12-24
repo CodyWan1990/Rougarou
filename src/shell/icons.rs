@@ -43,12 +43,15 @@ fn desktop_theme() -> Option<String> {
 }
 
 /// `key` in `[section]` of an ini-style file.
-fn value<'a>(text: &'a str, section: &str, key: &str) -> Option<&'a str> {
+fn value<'a>(text: &'a str, section: &str, key: &str) -> Option<&'a str> { raw(text, section, key).map(|v| v.trim_matches(['"', '\''])) }
+
+/// The same with the quotation marks around it, which matter in a command.
+pub fn raw<'a>(text: &'a str, section: &str, key: &str) -> Option<&'a str> {
     let mut inside = false;
     text.lines().map(str::trim).find_map(|line| {
         if let Some(name) = line.strip_prefix('[') { inside = name.strip_suffix(']') == Some(section); return None; }
         let (name, value) = line.split_once('=')?;
-        (inside && name.trim() == key).then(|| value.trim().trim_matches(['"', '\'']))
+        (inside && name.trim() == key).then(|| value.trim())
     })
 }
 

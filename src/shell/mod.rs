@@ -29,6 +29,7 @@ mod preferences;
 mod light;
 mod idle;
 mod launcher;
+mod rates;
 mod completions;
 mod selection;
 mod session;
@@ -186,6 +187,7 @@ struct Shell{
     jobs: Vec<services::Job>,
     radios: Vec<radio::Job>,
     devices: Vec<devices::Job>,
+    rates:rates::Fetch,
 }
 
 fn run()->Result<()>{
@@ -241,8 +243,9 @@ fn run()->Result<()>{
         layers:LayerShell::bind(&globals,&qh)?,pool:SlotPool::new(4096,&shm)?,shm,backdrop:None,
         pointer:None,keyboard:None,keys:None,surfaces:vec![],qh,
         control,snapshot:Value::Null,settings,apps:App::all(),panel:None,query:String::new(),
-        selected:0,clock:String::new(),menu:None,toasts:vec![],status,logout:false,osd_enabled:true,jobs:vec![],radios:vec![],devices:vec![],
+        selected:0,clock:String::new(),menu:None,toasts:vec![],status,logout:false,osd_enabled:true,jobs:vec![],radios:vec![],devices:vec![],rates:Default::default(),
     };
+    state.go_offline();
     let mut event_loop=EventLoop::try_new()?;
     WaylandSource::new(conn,queue).insert(event_loop.handle())?;
     let (ping, pinged) = make_ping()?;
@@ -794,7 +797,7 @@ impl Shell{
         if panel=="launcher"{
             self.apps=App::reload(std::mem::take(&mut self.apps));
             self.status.launcher=launcher::Browser::open(&self.settings,&self.apps);
-            if query.starts_with("/wall") {self.status.browser=self.settings.browse("wallpapers");}
+            self.launcher_typed();
         }
         if panel == "windows" { self.switcher_open(&out); }
         self.redraw();
@@ -897,10 +900,12 @@ impl Shell{
         if result.starts_with("error:") { self.notify("Settings".into(), result); }
     }
 
+    fn go_offline(&self) { feed::OFFLINE.store(self.settings.shell.offline_mode, std::sync::atomic::Ordering::Relaxed); }
+
     fn launch(&mut self, index: usize) -> bool {
         let Some(app) = self.apps.get(index) else { return false };
         if app.is_shell() { self.open_preferences(""); return true; }
-        app.launch()
+        app.launch(&self.settings.shell)
     }
 
     fn message(&mut self,line:&str)->String{
@@ -914,7 +919,7 @@ impl Shell{
             }
             ["launch-default", kind] => {
                 let Some(app) = defaults::Kind::find(kind).and_then(defaults::Kind::current) else { return "error: no application is chosen for this".into() };
-                if !app.launch() { return "error: the application could not be started".into(); }
+                if !app.launch(&self.settings.shell) { return "error: the application could not be started".into(); }
             }
             [name @ ("caffeine-enable" | "caffeine-disable" | "caffeine-toggle")] => return self.caffeine(name),
             [name @ ("nightlight-enable" | "nightlight-disable" | "nightlight-toggle" | "nightlight-force-toggle")] => {
@@ -974,6 +979,7 @@ impl Shell{
                 let old_daemon = self.settings.daemon;
                 let shown = (self.settings.wallpaper.clone(), self.settings.walls.clone());
                 self.settings=match Settings::load(None){Ok(s)=>s,Err(e)=>return format!("error: {e}")};
+                self.go_offline();
                 if self.panel.as_deref()==Some("launcher") {
                     self.status.launcher.configure(&self.settings,&self.apps);
                     self.selected=0;

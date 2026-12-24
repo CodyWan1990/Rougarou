@@ -318,6 +318,10 @@ pub struct Shell {
     pub popup_borders: bool,
     pub button_borders: bool,
     pub show_close_buttons: bool,
+    pub offline_mode: bool,
+    pub launch_apps_as_systemd_services: bool,
+    pub launch_apps_custom_command: String,
+    pub clipboard_auto_paste: String,
     pub clipboard_enabled: bool,
     pub clipboard_keep_from_closed_apps: bool,
     pub clipboard_history_max_entries: usize,
@@ -336,10 +340,16 @@ pub struct Shell {
     pub screen_corners: ScreenCorners,
 }
 
+impl Shell {
+    /// Whether applications start in another way than the usual one.
+    pub fn launches_differently(&self) -> bool { self.launch_apps_as_systemd_services || !self.launch_apps_custom_command.trim().is_empty() }
+}
+
 impl Default for Shell {
     fn default() -> Self {
         Self {
             corner_radius_scale: 0., popup_shadows: true, popup_borders: false, button_borders: false, show_close_buttons: true,
+            offline_mode: false, launch_apps_as_systemd_services: false, launch_apps_custom_command: String::new(), clipboard_auto_paste: "auto".into(),
             clipboard_enabled: true, clipboard_keep_from_closed_apps: true, clipboard_history_max_entries: 100,
             clipboard_confirm_clear_history: true, clipboard_image_action_command: String::new(),
             card_borders: false, time_format: "{:%H:%M}".into(), date_format: "%A, %x".into(), avatar_path: String::new(),

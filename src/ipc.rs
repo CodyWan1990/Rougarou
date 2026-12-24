@@ -429,6 +429,10 @@ enum Command {
     /// A bar or lock screen has no other way to switch layouts: it rarely holds
     /// the keyboard focus, and the keymap is the compositor's.
     CycleKeyboardLayout,
+    /// Presses the paste keys for the window that has the keyboard.
+    Paste {
+        keys: crate::input::PasteKeys,
+    },
     Quit,
     // No set-config: settings are changed by writing config.d/, which the
     // config watcher picks up within half a second.
@@ -446,11 +450,11 @@ fn run(state: &mut Rougarou, line: &str, privileged: bool) {
             return;
         }
     };
-    // The one command that is not just steering. Everything else moves focus
+    // The two commands that are not just steering. Everything else moves focus
     // or a scratchpad around and reads nothing back, so it stays open to any
-    // peer; ending the session on request does not.
-    if matches!(command, Command::Quit) && !privileged {
-        tracing::warn!("refused quit from an unprivileged control client");
+    // peer; ending the session or typing into a window does not.
+    if matches!(command, Command::Quit | Command::Paste { .. }) && !privileged {
+        tracing::warn!("refused a command from an unprivileged control client");
         return;
     }
     // Follow the click before acting: the actions below only ever reach the
@@ -491,6 +495,7 @@ fn run(state: &mut Rougarou, line: &str, privileged: bool) {
             keyboard.with_xkb_state(state, |mut context| context.cycle_next_layout());
             state.note_keyboard_layout();
         }
+        Command::Paste { keys } => state.paste_soon(keys),
         Command::Quit => state.run_action(Action::Quit),
     }
 }

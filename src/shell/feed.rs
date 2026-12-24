@@ -25,6 +25,15 @@ pub fn exec(args: &[String], input: Option<&str>, seconds: u64) -> Result<String
     })
 }
 
+/// Set by the Offline Mode setting. Nothing here goes online while it is.
+pub static OFFLINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Runs curl, over HTTPS unless the words say otherwise.
+pub fn download(words: &[&str], seconds: u64) -> Result<String> {
+    if OFFLINE.load(std::sync::atomic::Ordering::Relaxed) { return Err("Offline Mode is on".into()); }
+    exec(&args(&[&["curl", "-sSfL", "--proto", "=https"], words].concat()), None, seconds)
+}
+
 fn run(words: &[&str]) -> Result<String> { exec(&args(words), None, 8) }
 
 fn json(words: &[&str]) -> Option<Value> { serde_json::from_str(&run(words).ok()?).ok() }
@@ -255,9 +264,9 @@ pub struct Weather { pub place: String, pub doc: Value }
 
 impl Weather {
     fn get(url: &str, query: &[String]) -> Result<Value> {
-        let mut words = args(&["curl", "-sSfL", "--proto", "=https", "--max-filesize", "2000000", "-G", url]);
-        for pair in query { words.extend(["--data-urlencode".into(), pair.clone()]); }
-        serde_json::from_str(&exec(&words, None, 20)?).map_err(|_| "Could not parse weather response".into())
+        let mut words = vec!["--max-filesize", "2000000", "-G", url];
+        for pair in query { words.extend(["--data-urlencode", pair]); }
+        serde_json::from_str(&download(&words, 20)?).map_err(|_| "Could not parse weather response".into())
     }
 
     fn read((auto, address, point): (bool, String, Option<(f64, f64)>)) -> Result<Self> {
@@ -388,7 +397,7 @@ impl Feed {
     pub fn update_weather(&mut self, settings: &Settings) {
         if !settings.weather.enabled || !located(settings) { (self.weather, self.next) = (None, None); return; }
         let place = (settings.auto_locate, settings.address.clone(), settings.coordinates[0].zip(settings.coordinates[1]));
-        let key = format!("{place:?}");
+        let key = format!("{place:?}{}", settings.shell.offline_mode);
         if self.loading(Kind::Weather) || self.next.as_ref().is_some_and(|(at, old)| *old == key && *at > Instant::now()) { return; }
         self.next = Some((Instant::now() + std::time::Duration::from_secs(settings.weather.refresh_minutes.clamp(5, 1440) as u64 * 60), key));
         self.reading.push(Kind::Weather);

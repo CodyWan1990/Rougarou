@@ -12,7 +12,10 @@ use smithay::{
             MotionEvent, PointerGrab, PointerInnerHandle, RelativeMotionEvent,
         },
     },
-    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    reexports::{
+        calloop::timer::{TimeoutAction, Timer},
+        wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    },
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
     wayland::{
         keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat,
@@ -287,6 +290,25 @@ fn binding_allowed(inhibited: bool, action: Action) -> bool {
     !inhibited || action == Action::Quit
 }
 
+/// The shortcuts programs paste with.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PasteKeys {
+    CtrlV,
+    CtrlShiftV,
+    ShiftInsert,
+}
+
+impl PasteKeys {
+    fn syms(self) -> &'static [Keysym] {
+        match self {
+            Self::CtrlV => &[Keysym::Control_L, Keysym::v],
+            Self::CtrlShiftV => &[Keysym::Control_L, Keysym::Shift_L, Keysym::v],
+            Self::ShiftInsert => &[Keysym::Shift_L, Keysym::Insert],
+        }
+    }
+}
+
 impl Rougarou {
     /// Whether the focused client asked for the keyboard to itself, either
     /// through `zwp_keyboard_shortcuts_inhibit_v1` or an XWayland grab.
@@ -407,6 +429,58 @@ impl Rougarou {
             serial,
             Focus::Clear,
         );
+    }
+
+    /// Presses paste keys once the panel that asked for it has given the
+    /// keyboard back to a window. Gives up after a second.
+    pub fn paste_soon(&mut self, keys: PasteKeys) {
+        const STEP: std::time::Duration = std::time::Duration::from_millis(50);
+        let mut left = 20;
+        let timer = Timer::from_duration(STEP);
+        let scheduled = self.loop_handle.insert_source(timer, move |_, _, state| {
+            left -= 1;
+            if left == 0 || state.session_locked() {
+                return TimeoutAction::Drop;
+            }
+            let window = match state.keyboard().current_focus() {
+                Some(KeyboardFocus::X11 { .. }) => true,
+                Some(KeyboardFocus::Surface(surface)) => {
+                    smithay::wayland::compositor::get_role(&surface)
+                        == Some(smithay::wayland::shell::xdg::XDG_TOPLEVEL_ROLE)
+                }
+                None => false,
+            };
+            if !window {
+                return TimeoutAction::ToDuration(STEP);
+            }
+            state.press_together(keys.syms());
+            TimeoutAction::Drop
+        });
+        if let Err(error) = scheduled {
+            tracing::warn!(%error, "could not schedule a paste");
+        }
+    }
+
+    /// Holds keys down in order and lets them go again, past every binding.
+    fn press_together(&mut self, syms: &[Keysym]) {
+        let keyboard = self.keyboard();
+        let codes: Option<Vec<_>> = syms
+            .iter()
+            .map(|sym| keyboard.keycode_for_keysym(*sym))
+            .collect();
+        let Some(codes) = codes else {
+            tracing::warn!("the keyboard layout has no keys to paste with");
+            return;
+        };
+        let time = self.start_time.elapsed().as_millis() as u32;
+        let down = codes.iter().map(|code| (*code, KeyState::Pressed));
+        let up = codes.iter().rev().map(|code| (*code, KeyState::Released));
+        for (code, key_state) in down.chain(up) {
+            let serial = SERIAL_COUNTER.next_serial();
+            keyboard.input::<(), _>(self, code, key_state, serial, time, |_, _, _| {
+                FilterResult::Forward
+            });
+        }
     }
 
     pub fn process_input<I: InputBackend>(&mut self, event: InputEvent<I>) {

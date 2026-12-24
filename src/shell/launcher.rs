@@ -48,11 +48,14 @@ impl Expression<'_> {
     }
 }
 
-fn calculate(text: &str) -> Option<String> {
+pub fn calculate(text: &str) -> Option<String> {
     let mut expr = Expression(text.as_bytes());
     let answer = expr.parse(0,0)?;
     expr.0.is_empty().then(|| answer.to_string())
 }
+
+/// From here on the letters are all there, but not next to each other.
+const LOOSE:usize=1000;
 
 fn score(text: &str, query: &str) -> Option<usize> {
     let text = text.to_lowercase();
@@ -65,23 +68,15 @@ fn score(text: &str, query: &str) -> Option<usize> {
         skipped += i;
         rest = &rest[i+ch.len_utf8()..];
     }
-    Some(1000+skipped)
+    Some(LOOSE+skipped)
 }
 
 #[derive(serde::Deserialize)]
 struct Emoji { emoji: String, name: String, keywords: Vec<String>, category: String }
 
-pub fn results(query: &str, apps: &[App], state: &Value, status: &Status) -> Vec<(String, Action)> {
-    let q = query.trim();
-    let (provider, arg) = q.split_once(' ').unwrap_or((q, ""));
-    let arg = arg.trim();
+/// The results of one kind.
+fn provided(provider:&str,arg:&str,state:&Value,status:&Status)->Vec<(String,Action)> {
     let browser=&status.launcher;
-    let provider=if q.is_empty() && browser.view=="session" {"/session"} else {provider};
-    if (q.is_empty() && matches!(browser.view.as_str(),"recent"|"pinned")) || matches!(provider,"/recent"|"/pinned") {
-        let ids=if provider=="/recent" || q.is_empty() && browser.view=="recent" {&browser.recent} else {&browser.pins};
-        return ids.iter().copied().filter(|&i|score(&apps[i].name,arg).is_some())
-            .map(|i|(apps[i].name.clone(),Action::Launch(i))).collect();
-    }
     match provider {
         "/session" => return browser.session.iter().enumerate().filter(|(_,e)|e.words().contains(arg)).map(|(i,e)|(e.label().into(),Action::Session(i))).collect(),
         "/win" => {
@@ -109,7 +104,7 @@ pub fn results(query: &str, apps: &[App], state: &Value, status: &Status) -> Vec
             let all = EMOJI.get_or_init(|| serde_json::from_slice(include_bytes!("../../assets/shell/emoji.json")).unwrap_or_default());
             let mut found:Vec<_>=all.iter().filter_map(|e| {
                 let rank=if e.emoji==arg {0} else {
-                    score(&e.name,arg).filter(|n|*n<1000).or_else(||e.keywords.iter().any(|w|w.contains(arg)).then_some(1000))
+                    score(&e.name,arg).filter(|n|*n<LOOSE).or_else(||e.keywords.iter().any(|w|w.contains(arg)).then_some(1000))
                         .or_else(||e.category.contains(arg).then_some(2000))?
                 };
                 Some((rank,e))
@@ -117,20 +112,32 @@ pub fn results(query: &str, apps: &[App], state: &Value, status: &Status) -> Vec
             found.sort_by_key(|(rank,_)|*rank);
             return found.into_iter().map(|(_,e)|(e.name.clone(),Action::Copy(e.emoji.clone()))).collect();
         }
+        _ => return calculation(arg,browser).into_iter().collect(),
+    }
+}
+
+fn calculation(text:&str,browser:&Browser)->Option<(String,Action)> {
+    let (label,number)=calculate(text).map(|n|(format!("= {n}"),n)).or_else(||browser.rates.convert(text))?;
+    Some((label,Action::Copy(number)))
+}
+
+pub fn results(query: &str, apps: &[App], state: &Value, status: &Status) -> Vec<(String, Action)> {
+    let q = query.trim();
+    let browser=&status.launcher;
+    let (provider,arg)=if q.is_empty() && !browser.view.is_empty() {(match browser.view.as_str() {"session"=>"/session","recent"=>"/recent","pinned"=>"/pinned",_=>""},"")} else {browser.target(q)};
+    match provider {
+        "/recent"|"/pinned" => return if provider=="/recent" {&browser.recent} else {&browser.pins}.iter().copied()
+            .filter(|&i|score(&apps[i].name,arg).is_some()).map(|i|(apps[i].name.clone(),Action::Launch(i))).collect(),
         "/settings" => return ui::rows("settings",arg,&[],state,None,status),
-        "/calc" => {}
         // Not one of them yet: those it could become.
-        _ if provider.starts_with('/') => return PROVIDERS.iter().filter(|(name,prefix,_)|score(&format!("{name} {prefix}"),provider.trim_start_matches('/')).is_some())
-            .map(|&(name,prefix,_)|(name.into(),Action::PickProvider(prefix))).collect(),
-        _ => {}
+        "/" => return PROVIDERS.iter().enumerate().filter(|(i,p)|score(&format!("{} {}",p.name,browser.word(*i)),arg).is_some())
+            .map(|(_,p)|(p.name.into(),Action::PickProvider(p.id))).collect(),
+        "" => {}
+        _ => return provided(provider,arg,state,status),
     }
     let mut rows = vec![];
-    let explicit = provider == "/calc" || q.starts_with('=');
-    let math = if provider == "/calc" { arg } else { q.trim_start_matches('=') };
-    if (explicit || math.contains(['+', '-', '*', '/', '%', '^'])) && let Some(answer) = calculate(math) {
-        rows.push((format!("= {answer}"),Action::Copy(answer)));
-    }
-    if explicit { return rows; }
+    if let Some(math)=q.strip_prefix('=') {return calculation(math,browser).into_iter().collect();}
+    if browser.always("/calc") && (q.contains(['+', '-', '*', '/', '%', '^']) || rates::wanted(q)) {rows.extend(calculation(q,browser));}
     let mut matches = apps.iter().enumerate().filter_map(|(i,a)| {
         if q.is_empty() && browser.category.is_some() && browser.category!=a.category {return None;}
         let rank = if q.is_empty() { 0 } else {
@@ -143,7 +150,19 @@ pub fn results(query: &str, apps: &[App], state: &Value, status: &Status) -> Vec
         Some((pin,rank,std::cmp::Reverse(usage),i))
     }).collect::<Vec<_>>();
     matches.sort_unstable();
-    rows.extend(matches.into_iter().map(|(_,_,_,i)| (apps[i].name.clone(),Action::Launch(i))));
+    // Whatever else has these very letters comes before applications that only have them scattered about.
+    let near=matches.iter().position(|m|m.1>=LOOSE).unwrap_or(matches.len());
+    let app=|&(_,_,_,i):&(usize,usize,std::cmp::Reverse<u64>,usize)|(apps[i].name.clone(),Action::Launch(i));
+    rows.extend(matches[..near].iter().map(app));
+    if !q.is_empty() {
+        let close=|text:&str|score(text,q).is_some_and(|n|n<LOOSE);
+        rows.extend(browser.actions.iter().filter(|(i,_,name)|close(name) || !close(&apps[*i].name) && close(&format!("{} {name}",apps[*i].name)))
+            .map(|(i,id,name)|(format!("{name} · {}",apps[*i].name),Action::AppAction(*i,id.clone()))));
+        for p in PROVIDERS.iter().filter(|p|p.id!="/calc" && browser.always(p.id)) {
+            rows.extend(provided(p.id,q,state,status).into_iter().filter(|(label,_)|close(label)).take(8));
+        }
+    }
+    rows.extend(matches[near..].iter().map(app));
     rows
 }
 
@@ -171,12 +190,27 @@ pub struct Options {
     pub compact:bool,
     pub track_usage:bool,
     pub sort_by_usage:bool,
+    pub provider_prefix:String,
+    pub providers:std::collections::BTreeMap<String,ProviderOptions>,
+    pub panels:PanelOptions,
+    pub show_app_actions:bool,
+    pub fetch_exchange_rates:bool,
+    pub auto_paste:String,
 }
+
+#[derive(Clone,Debug,Default,PartialEq,serde::Deserialize)]
+#[serde(default)]
+pub struct ProviderOptions {prefix:String,global:Option<bool>}
+
+#[derive(Clone,Debug,Default,PartialEq,serde::Deserialize)]
+#[serde(default)]
+pub struct PanelOptions {ignored:Vec<String>}
 
 impl Default for Options {
     fn default()->Self {
         Self {default_view:"all".into(),categories:true,category_icons_only:false,
-            show_settings_button:true,show_session_button:true,show_icons:true,show_app_origin_indicator:true,compact:true,track_usage:true,sort_by_usage:true}
+            show_settings_button:true,show_session_button:true,show_icons:true,show_app_origin_indicator:true,compact:true,track_usage:true,sort_by_usage:true,
+            provider_prefix:"/".into(),providers:Default::default(),panels:Default::default(),show_app_actions:false,fetch_exchange_rates:true,auto_paste:"auto".into()}
     }
 }
 
@@ -203,9 +237,13 @@ pub fn category(tokens:&str)->Option<usize> {
     tokens.split(';').find_map(|token|CATEGORIES.iter().position(|(_,keys,_)|keys.split(';').any(|k|k==token)))
 }
 
-const PROVIDERS:&[(&str,&str,&str)]=&[
-    ("Wallpaper","/wall ","wallpaper-selector"),("Windows","/win ","app-window"),("Panels","/pan ","rectangle"),
-    ("Session","/session ","power"),("Calculator","/calc ","calculator"),("Emoji","/emo ","mood-smile-beam"),
+/// A kind of result: what it is called here and in the settings, and how it is shown.
+struct Provider {id:&'static str,key:&'static str,name:&'static str,glyph:&'static str}
+
+const PROVIDERS:&[Provider]=&[
+    Provider {id:"/wall",key:"wallpaper",name:"Wallpaper",glyph:"wallpaper-selector"},Provider {id:"/win",key:"windows",name:"Windows",glyph:"app-window"},
+    Provider {id:"/pan",key:"panels",name:"Panels",glyph:"rectangle"},Provider {id:"/session",key:"session",name:"Session",glyph:"power"},
+    Provider {id:"/calc",key:"calculator",name:"Calculator",glyph:"calculator"},Provider {id:"/emo",key:"emoji",name:"Emoji",glyph:"mood-smile-beam"},
 ];
 
 #[derive(Default)]
@@ -219,6 +257,15 @@ pub struct Browser {
     simple:bool,
     sort:bool,
     session:Vec<super::session::Entry>,
+    /// What to type before the word of a provider, the words, and whether they show without. Empty means the usual.
+    start:String,
+    words:Vec<String>,
+    always:Vec<bool>,
+    /// Extra actions of applications: which one, the id and the name.
+    actions:Vec<(usize,String,String)>,
+    rates:rates::Rates,
+    /// The wallpapers have been looked up.
+    walls:bool,
     /// Name, glyph and id of the panels that can be opened.
     panels:Vec<(&'static str,&'static str,&'static str)>,
     pub cursor:bool,
@@ -272,6 +319,27 @@ pub fn record(provider:&str,id:&str) {
 }
 
 impl Browser {
+    fn start(&self)->&str {if self.start.is_empty() {"/"} else {&self.start}}
+    fn word(&self,i:usize)->&str {self.words.get(i).map_or(&PROVIDERS[i].id[1..],String::as_str)}
+    fn always(&self,id:&str)->bool {PROVIDERS.iter().position(|p|p.id==id).and_then(|i|self.always.get(i)).copied().unwrap_or(id=="/calc")}
+
+    /// The kind of result a search asks for and the rest of it. "/" is the list of them, nothing means a plain search.
+    pub fn target<'a>(&self,query:&'a str)->(&'static str,&'a str) {
+        let q=query.trim();
+        // Compared in lower case, but the text itself is handed on.
+        let Some(rest)=q.get(self.start().len()..).filter(|_|q.to_lowercase().starts_with(&self.start().to_lowercase())) else {return ("",q)};
+        let (word,arg)=rest.split_once(' ').unwrap_or((rest,""));
+        let word=word.to_lowercase();
+        let id=(0..PROVIDERS.len()).find(|i|self.word(*i).to_lowercase()==word).map(|i|PROVIDERS[i].id)
+            .or_else(||["/recent","/pinned","/settings"].into_iter().find(|id|id[1..]==word));
+        id.map_or(("/",rest),|id|(id,arg.trim()))
+    }
+
+    /// What to type for a provider, or for the list of them.
+    pub fn typed(&self,id:&str)->String {
+        match PROVIDERS.iter().position(|p|p.id==id) {Some(i)=>format!("{}{} ",self.start(),self.word(i)),None if id=="/"=>self.start().into(),None=>id.into()}
+    }
+
     pub fn open(settings:&Settings,apps:&[App])->Self {
         let mut browser=Self {view:if settings.launcher_simple {"all".into()} else {settings.launcher.default_view.clone()},..Self::default()};
         browser.configure(settings,apps);
@@ -283,8 +351,17 @@ impl Browser {
         self.simple=settings.launcher_simple;
         self.sort=settings.launcher.track_usage && settings.launcher.sort_by_usage;
         self.session=super::session::entries(settings).into_iter().cloned().collect();
+        let opts=&settings.launcher;
+        self.start=opts.provider_prefix.trim().into();
+        let set=|p:&Provider|opts.providers.get(p.key);
+        self.words=PROVIDERS.iter().map(|p|set(p).map(|o|o.prefix.trim()).filter(|w|!w.is_empty() && !w.contains(char::is_whitespace)).unwrap_or(&p.id[1..]).into()).collect();
+        self.always=PROVIDERS.iter().map(|p|set(p).and_then(|o|o.global).unwrap_or(p.id=="/calc")).collect();
+        self.actions=if opts.show_app_actions {apps.iter().enumerate().flat_map(|(i,a)|a.actions().into_iter().map(move |(id,name)|(i,id,name))).collect()} else {vec![]};
+        self.rates=rates::Rates::load();
+        let hidden=|id:&str|opts.panels.ignored.iter().any(|p|p==id);
         self.panels=[("Clipboard","clipboard","clipboard"),("Session","power","session"),("Themes","palette","themes"),("Wallpaper","wallpaper-selector","wallpapers")].into_iter()
-            .filter(|p|p.2!="clipboard" || settings.shell.clipboard_enabled).chain(super::center::list(settings)).collect();
+            .filter(|p|(p.2!="clipboard" || settings.shell.clipboard_enabled) && !hidden(if p.2=="wallpapers" {"wallpaper"} else {p.2}))
+            .chain(super::center::list(settings).into_iter().filter(|_|!hidden("control-center"))).collect();
         self.panels.sort_by_key(|p|p.0);
         self.recent.clear();
         self.counts.clear();
@@ -345,8 +422,36 @@ impl Shell {
         self.redraw();
     }
 
+    /// Gets what the search needs that is not there yet: the wallpapers, or exchange rates.
+    pub fn launcher_typed(&mut self) {
+        let browser=&self.status.launcher;
+        let (provider,arg)=browser.target(&self.query);
+        let walls=!browser.walls && (provider=="/wall" || provider.is_empty() && !arg.is_empty() && browser.always("/wall"));
+        if rates::wanted(arg.trim_start_matches('=')) && (provider=="/calc" || provider.is_empty())
+            && self.settings.launcher.fetch_exchange_rates && !self.settings.shell.offline_mode {self.rates.start(&browser.rates);}
+        if walls {(self.status.launcher.walls,self.status.browser)=(true,self.settings.browse("wallpapers"));}
+    }
+
+    /// Presses the paste keys for the window that gets the keyboard back.
+    pub fn paste(&mut self,mode:&str,image:bool) {
+        let keys=match mode {
+            "off"=>return,
+            "auto"=>{
+                let terminal=self.snapshot["windows"].as_array().and_then(|w|w.iter().find(|w|w["focused"]==true))
+                    .and_then(|w|App::find(&self.apps,w["app_id"].as_str()?)).is_some_and(|i|self.apps[i].is_terminal());
+                if terminal && !image {"ctrl-shift-v"} else {"ctrl-v"}
+            }
+            mode=>&mode.replace('_',"-"),
+        };
+        self.control.action(json!({"cmd":"paste","keys":keys}));
+    }
+
     /// Blinks the text cursor.
     pub fn poll_launcher(&mut self) {
+        if self.rates.done() {
+            self.status.launcher.rates=rates::Rates::load();
+            if self.panel.as_deref()==Some("launcher") {self.redraw();}
+        }
         if !matches!(self.panel.as_deref(),Some("launcher"|"dmenu"|"wallpapers"|"themes")) {return;}
         let Some(s)=self.surfaces.iter_mut().find(|s|s.kind==Kind::Panel) else {return};
         let on=s.entered.is_none_or(caret);
@@ -396,10 +501,10 @@ pub fn size(settings:&Settings,panel:&str)->(f64,f64) {
 }
 
 /// Whether these results show as tiles.
-pub fn grid(settings:&Settings,query:&str,list:&[(String,Action)])->bool {
-    let targeted=query.starts_with('/') && !list.iter().all(|(_,a)|matches!(a,Action::PickProvider(_)));
+fn grid(settings:&Settings,browser:&Browser,query:&str,list:&[(String,Action)])->bool {
+    let targeted=!browser.target(query).0.is_empty() && !list.iter().all(|(_,a)|matches!(a,Action::PickProvider(_)));
     settings.launcher_grid && settings.launcher.show_icons && !list.is_empty() && !targeted &&
-        (!settings.launcher_simple || list.iter().all(|(_,a)|matches!(a,Action::Launch(_)|Action::PickProvider(_))))
+        (!settings.launcher_simple || list.iter().all(|(_,a)|matches!(a,Action::Launch(_)|Action::AppAction(..)|Action::PickProvider(_))))
 }
 
 fn distro()->&'static str {
@@ -427,7 +532,7 @@ impl View<'_> {
         let list=ui::rows(if self.menu.is_some() {"dmenu"} else {"launcher"},self.query,self.apps,self.state,self.menu,self.status);
         let categories:Vec<_>=CATEGORIES.iter().enumerate().filter(|(i,_)|self.apps.iter().any(|a|a.category==Some(*i)))
             .map(|(i,(name,_,glyph))|(*glyph,*name,Action::Browse("categories",Some(i)))).collect();
-        let overview=self.query.starts_with('/') && list.iter().all(|(_,a)|matches!(a,Action::PickProvider(_)));
+        let overview=!browser.target(self.query).0.is_empty() && list.iter().all(|(_,a)|matches!(a,Action::PickProvider(_)));
         if settings.launcher_simple || self.menu.is_some() {
             let (x,w)=(x+center::PAD,w-2.*center::PAD);
             let mut top=y+center::PAD;
@@ -520,7 +625,7 @@ impl View<'_> {
             let line=v.c.line(v.font(FONT_CAPTION,400),"No results found",Some(w));
             return v.c.write(&line,x,y,settings.role("on_surface_variant"));
         }
-        let tiles=self.menu.is_none() && grid(settings,self.query,&list);
+        let tiles=self.menu.is_none() && grid(settings,browser,self.query,&list);
         let icon=if opts.compact {28.} else {40.};
         let caption=v.height(FONT_CAPTION);
         let text=v.c.height(v.font(FONT_BODY,600))+if opts.compact {0.} else {caption};
@@ -559,7 +664,7 @@ impl View<'_> {
         v.pick(rect,chosen,hot);
         let (ink,soft,accent)=(settings.role("on_surface"),settings.role("on_surface_variant"),settings.role("primary"));
         let app=match action {
-            Action::Launch(i)=>self.apps.get(*i),
+            Action::Launch(i)|Action::AppAction(i,_)=>self.apps.get(*i),
             Action::Window(id)=>ui::windows(&self.state).iter().find(|w|w["id"].as_u64()==Some(*id))
                 .and_then(|w|App::find(self.apps,w["app_id"].as_str()?)).and_then(|i|self.apps.get(i)),
             _=>None,
@@ -570,7 +675,7 @@ impl View<'_> {
             let at=if tile {[x+(w-size)/2.,y+SPACE_SM]} else {[lead,y+(h-size)/2.]};
             let mut wide=size;
             let glyph=match action {
-                Action::PickProvider(prefix)=>PROVIDERS.iter().find(|p|p.1==*prefix).map_or("app-window",|p|p.2),
+                Action::PickProvider(id)=>PROVIDERS.iter().find(|p|p.id==*id).map_or("app-window",|p|p.glyph),
                 Action::Session(i)=>browser.session.get(*i).map_or("power",|e|e.glyph()),
                 Action::Open(id)=>browser.panels.iter().find(|p|p.2==*id).map_or("settings",|p|p.1),
                 Action::Run(..)=>"wallpaper-selector",
@@ -601,14 +706,18 @@ impl View<'_> {
             c.glyph(style::glyph(glyph),FONT_BODY,right-7.,middle,soft);
             right-=FONT_BODY+SPACE_SM;
         }
+        if let Action::PickProvider(id)=action {
+            let typed=c.line(v.font(FONT_BODY,400),browser.typed(id).trim(),Some(w/2.));
+            right-=typed.w+SPACE_SM;
+            c.write(&typed,right,middle-typed.h/2.,soft);
+        }
         let title=c.line(v.font(FONT_BODY,600),label,Some(right-lead));
         let below=if settings.launcher.compact || self.menu.is_some() {String::new()} else {match action {
             Action::Launch(_)=>app.map_or(String::new(),|a|a.subtitle.clone()),
             Action::Window(id)=>ui::windows(&self.state).iter().find(|w|w["id"].as_u64()==Some(*id)).and_then(|w|w["app_id"].as_str()).unwrap_or_default().into(),
-            Action::PickProvider(prefix)=>prefix.trim().into(),
             Action::Session(i)=>browser.session.get(*i).map_or("",|e|if e.action=="command" {"Run configured command"} else {"Run session action"}).into(),
             Action::Open(id) if center::tab(id).is_some()=>"Control Center".into(),
-            Action::Copy(_) if label.starts_with("= ")=>self.query.trim_start_matches("/calc").trim_start_matches('=').trim().into(),
+            Action::Copy(_) if label.starts_with("= ")=>browser.target(self.query).1.trim_start_matches('=').trim().into(),
             _=>wallpaper.unwrap_or_default().into(),
         }};
         if below.is_empty() {return c.write(&title,lead,middle-title.h/2.,ink);}
@@ -646,6 +755,34 @@ fn usage_keeps_other_providers_and_rejects_damaged_history() {
     assert!(record_in(&dir,"Applications","Alpha").is_err());
     assert_eq!(std::fs::read(&counts).unwrap(),before);
     assert_eq!(std::fs::read_to_string(&recent).unwrap(),"broken");
+}
+
+#[test]
+fn providers_follow_their_settings() {
+    let settings=Settings::read("[shell.launcher]\nprovider_prefix=':'\nshow_app_actions=true\npanels.ignored=['control-center','wallpaper']\n[shell.launcher.providers]\n\
+        emoji={prefix='face',global=true}\ncalculator.global=false\npanels.global=true\nsession.prefix='two words'");
+    let mut apps=[App::fixture("Files"),App::fixture("Tsession")];
+    let mut status=Status::default();
+    status.launcher=Browser::open(&settings,&apps);
+    let find=|q:&str,s:&Status,apps:&[App]|results(q,apps,&Value::Null,s);
+    assert_eq!(find(":",&status,&apps).len(),PROVIDERS.len());
+    assert!(matches!(find(":face smile",&status,&apps)[0].1,Action::Copy(_)));
+    assert!(matches!(find(":session",&status,&apps)[0].1,Action::Session(_)),"a word with a space cannot be typed");
+    assert_eq!((status.launcher.typed("/emo"),status.launcher.typed("/")),(":face ".into(),":".into()));
+    assert!(find("/emo smile",&status,&apps).is_empty() && find("2+2",&status,&apps).is_empty());
+    assert_eq!(find(":calc 2+2",&status,&apps)[0].0,"= 4");
+    // Shown without a prefix: after what has the letters in a row, before what does not.
+    let mixed=find("session",&status,&apps);
+    assert!(matches!((&mixed[0].1,&mixed[1].1),(Action::Launch(1),Action::Open("session"))));
+    assert!(find("smile",&status,&apps).iter().all(|(_,a)|matches!(a,Action::Copy(_))));
+    let panels:Vec<_>=find(":pan",&status,&apps).into_iter().map(|r|r.0).collect();
+    assert_eq!(panels,["Clipboard","Session","Themes"]);
+    status.launcher.actions=vec![(0,"new".into(),"New Window".into())];
+    assert_eq!(find("new win",&status,&apps)[0].0,"New Window · Files");
+    assert!(matches!(find("files new",&status,&apps)[0].1,Action::AppAction(0,_)));
+    assert_eq!(find("files",&status,&apps).len(),1);
+    apps[0].name="New York".into();
+    assert!(matches!(find("new",&status,&apps)[..2],[(_,Action::Launch(0)),(_,Action::AppAction(0,_))]));
 }
 
 #[test]

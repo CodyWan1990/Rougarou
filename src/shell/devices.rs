@@ -80,8 +80,7 @@ fn fetch_art(url: &str) -> Option<std::path::PathBuf> {
     if !file.is_file() {
         fs::create_dir_all(&dir).ok()?;
         let part = dir.join(format!("{:016x}.part", hash.finish()));
-        let args = ["curl", "-sSfL", "--proto", "=http,https", "--max-filesize", "10000000", "-o", part.to_str()?, "--", url];
-        super::feed::exec(&super::feed::args(&args), None, 10).ok()?;
+        super::feed::download(&["--proto", "=http,https", "--max-filesize", "10000000", "-o", part.to_str()?, "--", url], 10).ok()?;
         fs::rename(&part, &file).ok()?;
     }
     Some(file)

@@ -77,10 +77,14 @@ impl App {
     /// The shell's own entry, which opens the settings window.
     pub fn is_shell(&self) -> bool { self.id == SHELL }
 
-    pub fn launch(&self) -> bool {
+    pub fn launch(&self, how: &super::look::Shell) -> bool {
         if self.info.is_null() { return false; }
-        if self.key(c"Terminal").as_deref() == Some("true") {
-            return self.launch_in_terminal().inspect_err(|error| tracing::warn!(app=self.id, %error, "could not launch application")).is_ok();
+        if self.key(c"Terminal").as_deref() == Some("true") || how.launches_differently() {
+            match self.key(c"Exec") {
+                Some(exec) => return self.start(&exec, how),
+                // Only reachable over D-Bus.
+                None => tracing::warn!(app=self.id, "this application has no command to change"),
+            }
         }
         if unsafe { g_app_info_launch(self.info, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) } == 0 {
             tracing::warn!(app=self.id, "could not launch application");
@@ -119,10 +123,13 @@ impl App {
         found
     }
 
-    pub fn launch_action(&self, id: &str) {
+    pub fn launch_action(&self, id: &str, how: &super::look::Shell) {
         // Only ids the desktop file lists are valid here.
-        if self.actions().iter().any(|(known, _)| known == id) && let Ok(id) = std::ffi::CString::new(id) {
-            unsafe { g_desktop_app_info_launch_action(self.info, id.as_ptr(), ptr::null_mut()) }
+        if self.actions().iter().any(|(known, _)| known == id) && let Ok(name) = std::ffi::CString::new(id) {
+            // GIO only reads the main part of the file for us.
+            let exec = || super::icons::raw(&std::fs::read_to_string(&self.path).ok()?, &format!("Desktop Action {id}"), "Exec").map(|e| e.replace(r"\\", r"\"));
+            if how.launches_differently() && let Some(exec) = exec() { self.start(&exec, how); return; }
+            unsafe { g_desktop_app_info_launch_action(self.info, name.as_ptr(), ptr::null_mut()) }
         }
     }
 
@@ -221,19 +228,39 @@ impl App {
 
     pub fn is_terminal(&self) -> bool { self.key(c"Categories").is_some_and(|c| c.split(';').any(|c| c == "TerminalEmulator")) }
 
-    /// Starts a program that needs a terminal in the chosen one. GIO only knows a few of them.
-    fn launch_in_terminal(&self) -> super::Result<()> {
-        let terminal = super::defaults::terminal().ok_or("No terminal is installed.")?;
-        let words = |app: &Self| command(&app.key(c"Exec").unwrap_or_default());
-        let mut line = words(&terminal)?;
-        line.push(terminal.key(c"X-TerminalArgExec").unwrap_or("-e".into()));
-        line.retain(|word| !word.is_empty());
-        line.extend(words(self)?);
-        let mut run = std::process::Command::new(&line[0]);
-        run.args(&line[1..]).stdin(std::process::Stdio::null());
-        if let Some(dir) = self.key(c"Path").filter(|d| !d.is_empty()) { run.current_dir(dir); }
-        run.spawn()?;
-        Ok(())
+    /// Runs a command of the application the way the settings say, in the chosen terminal if it needs one. GIO only knows a few of them.
+    fn start(&self, exec: &str, how: &super::look::Shell) -> bool {
+        let run = || -> super::Result<()> {
+            let mut line = wrap(&how.launch_apps_custom_command, command(exec)?)?;
+            if self.key(c"Terminal").as_deref() == Some("true") {
+                let terminal = super::defaults::terminal().ok_or("No terminal is installed.")?;
+                let mut outer = command(&terminal.key(c"Exec").unwrap_or_default())?;
+                outer.push(terminal.key(c"X-TerminalArgExec").unwrap_or("-e".into()));
+                outer.retain(|word| !word.is_empty());
+                outer.append(&mut line);
+                line = outer;
+            }
+            let dir = self.key(c"Path").filter(|d| !d.is_empty());
+            if line.is_empty() { return Err("There is nothing to run.".into()); }
+            let spawn = |line: &[String], dir: Option<&str>| {
+                let mut run = std::process::Command::new(&line[0]);
+                run.args(&line[1..]).stdin(std::process::Stdio::null());
+                if let Some(dir) = dir { run.current_dir(dir); }
+                run.spawn()
+            };
+            let id = self.id.clone();
+            if how.launch_apps_as_systemd_services && let Ok(mut child) = spawn(&service(&id, dir.as_deref(), line.clone()), None) {
+                std::thread::spawn(move || if child.wait().is_ok_and(|s| !s.success()) {
+                    tracing::warn!(app=id, "systemd did not start it, so it starts without");
+                    if let Ok(mut child) = spawn(&line, dir.as_deref()) { let _ = child.wait(); }
+                });
+                return Ok(());
+            }
+            let mut child = spawn(&line, dir.as_deref())?;
+            std::thread::spawn(move || child.wait());
+            Ok(())
+        };
+        run().inspect_err(|error| tracing::warn!(app=self.id, %error, "could not launch application")).is_ok()
     }
 
     pub fn all() -> Vec<Self> {
@@ -306,6 +333,51 @@ fn packaged_applications_are_told_from_installed_ones() {
 /// The words of a desktop file's `Exec`, without its places for files, links and the like.
 fn command(exec: &str) -> super::Result<Vec<String>> {
     Ok(parse_command(exec)?.into_iter().filter(|word| !(word.len() == 2 && word.starts_with('%') && word != "%%")).map(|word| word.replace("%%", "%")).collect())
+}
+
+/// Puts the words of a command where a custom one says $CMD, or behind it.
+fn wrap(custom: &str, words: Vec<String>) -> super::Result<Vec<String>> {
+    if custom.trim().is_empty() { return Ok(words); }
+    let (mut line, mut placed) = (vec![], false);
+    for part in parse_command(custom)? {
+        placed |= part.contains("$CMD");
+        match part.as_str() {
+            "$CMD" => line.extend_from_slice(&words),
+            // Within a word it is for a shell to read.
+            _ => line.push(part.replace("$CMD", &words.iter().map(|w| format!("'{}'", w.replace('\'', r"'\''"))).collect::<Vec<_>>().join(" "))),
+        }
+    }
+    if !placed { line.extend(words); }
+    if line.first().is_some_and(|first| first.split_once('=').is_some_and(|(name, _)| !name.contains('/'))) { line.insert(0, "env".into()); }
+    Ok(line)
+}
+
+/// The command that runs a line as a service of its own, which lasts until its last process ends.
+fn service(id: &str, dir: Option<&str>, line: Vec<String>) -> Vec<String> {
+    let name: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || "._".contains(c) { c } else { '_' }).collect();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let mut run: Vec<String> = ["systemd-run", "--user", "--collect", "--quiet", "--slice=app.slice", "--property=ExitType=cgroup"].map(Into::into).into();
+    run.push(format!("--unit=app-rougarou-{name}-{now:x}.service"));
+    // Without one it starts in the home folder.
+    run.extend(dir.map(|dir| format!("--working-directory={dir}")));
+    run.push("--".into());
+    run.extend(line);
+    run
+}
+
+#[test]
+fn a_custom_command_and_a_service_go_around_the_program() {
+    let words = || vec!["app".to_owned(), "it's".into()];
+    let line = |custom: &str| wrap(custom, words()).unwrap().join("|");
+    assert_eq!(line(" "), "app|it's");
+    assert_eq!(line("nice -n 5 $CMD --end"), "nice|-n|5|app|it's|--end");
+    assert_eq!(line("sh -c 'exec $CMD'"), r"sh|-c|exec 'app' 'it'\''s'");
+    assert_eq!(line("A=1 gamemoderun"), "env|A=1|gamemoderun|app|it's");
+    assert!(wrap("'open", words()).is_err());
+    let file = "[Desktop Entry]\nExec=a\n[Desktop Action new]\nExec=sh -c \"b c\"";
+    assert_eq!(command(super::icons::raw(file, "Desktop Action new", "Exec").unwrap()).unwrap(), ["sh", "-c", "b c"]);
+    let run = service("org.a-b/c", None, words());
+    assert!(run[6].starts_with("--unit=app-rougarou-org.a_b_c-") && run[7..] == ["--", "app", "it's"]);
 }
 
 #[test]
