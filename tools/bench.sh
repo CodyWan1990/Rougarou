@@ -46,13 +46,16 @@ export ROUGAROU=${1:-$here/target/release/rougarou} BENCH_SECONDS=${2:-20}
 ROUGAROU=$(realpath "$ROUGAROU")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# With processes of its own it also needs its own /tmp: it can't see who holds the X displays there, and would take
+# the one of the real session for abandoned and replace its socket.
 run() {
     local home=$work/$1
     mkdir -p "$home"
     env -u WAYLAND_DISPLAY OUT="$home" XDG_CONFIG_HOME="$home" XDG_STATE_HOME="$home/state" ROUGAROU_CONFIG_HOME="$home" \
         ROUGAROU_STATE_HOME="$home/state" GSETTINGS_BACKEND=memory "${@:3}" \
-        xvfb-run -a -n "$2" -s '-screen 0 1280x800x24' \
         bwrap --dev-bind / / --unshare-pid --proc /proc --die-with-parent \
+        --tmpfs /tmp --bind "$work" "$work" --ro-bind "$ROUGAROU" "$ROUGAROU" \
+        xvfb-run -a -n "$2" -s '-screen 0 1280x800x24' \
         timeout 100 dbus-run-session -- "$ROUGAROU" --nested "$here/tools/bench.sh" >"$home/session.log" 2>&1 || true
     grep -aq '^= ' "$home/session.log" || { cat "$home/session.log" >&2; return 1; }
 }
