@@ -19,82 +19,41 @@ Please report paw2-shell bugs to paw2-shell, not to Noctalia. They don't maintai
 
 The screenshot tool is a port of the selector in [Revenant](https://github.com/CodyWan1990/Revenant) by CodyWan, used under the MIT License.
 
-## Icons
+## Bundled with Rougarou
 
-- **[Tabler Icons](https://tabler.io/icons)** — Icon set used throughout the shell
+| What | From | License |
+| --- | --- | --- |
+| Icons | [Tabler Icons](https://tabler.io/icons) | MIT, [text](../LICENSES/Tabler.txt) |
+| Font | [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) | OFL-1.1, [text](../LICENSES/NotoSans.txt) |
+| Compositor library | [Smithay](https://github.com/Smithay/smithay) | MIT, [text](../LICENSES/Smithay.txt) |
+| Other Rust libraries | [Full list](../THIRD_PARTY_LICENSES.html) | MIT, Apache-2.0, BSD-3-Clause, ISC and Zlib |
 
-## System Libraries
+## Color palettes
 
-Provided by system packages at build time and linked dynamically where applicable:
+The palettes follow each project's published colors:
 
-- **[Wayland](https://wayland.freedesktop.org/)** (`wayland-client`, `wayland-protocols`, `wayland-egl`) — Display protocol
-- **[Mesa / EGL / GLES2](https://www.mesa3d.org/)** (or **[libepoxy](https://github.com/anholt/libepoxy)** as fallback) — OpenGL ES context and dispatch
-- **[Cairo](https://www.cairographics.org/)** — 2D graphics surface used for text and SVG rasterization
-- **[Pango](https://pango.gnome.org/)** / **PangoCairo** — Text layout and shaping
-- **[HarfBuzz](https://harfbuzz.github.io/)** — OpenType font metrics used for stable text alignment
-- **[FreeType](https://freetype.org/)** — Font rasterization
-- **[Fontconfig](https://www.fontconfig.org/)** — Font discovery
-- **[librsvg](https://wiki.gnome.org/Projects/LibRsvg)** — SVG rendering (filters, clipPaths, masks)
-- **[GLib / GObject / GIO](https://gitlab.gnome.org/GNOME/glib)** — Core utilities used by Pango/Cairo/librsvg
-- **[libxkbcommon](https://xkbcommon.org/)** — Keyboard handling
-- **[sdbus-c++](https://github.com/Kistler-Group/sdbus-cpp)** — D-Bus client bindings
-- **[libsecret](https://gnome.pages.gitlab.gnome.org/libsecret/)** — Secret Service client for credential and encrypted-state persistence
-- **[libsodium](https://doc.libsodium.org/)** — Cryptography for credential and encrypted-state persistence
-- **[PipeWire](https://pipewire.org/)** — Audio capture and playback
-- **[WirePlumber](https://pipewire.pages.freedesktop.org/wireplumber/)** — PipeWire mixer and default-node integration
-- **[libsndfile](https://libsndfile.github.io/libsndfile/)** — UI sound effect decoding
-- **[libcurl](https://curl.se/libcurl/)** — HTTP client
-- **[libwebp](https://developers.google.com/speed/webp)** — WebP decoding and thumbnail/notification image encoding
-- **[libjxl](https://github.com/libjxl/libjxl)** — JPEG XL decoding
-- **[libqalculate](https://qalculate.github.io/)** — Calculator engine for the launcher (arithmetic, unit and currency conversion) (GPL-2.0-or-later)
-- **[libxml2](https://gitlab.gnome.org/GNOME/libxml2)** — XML parser used to read CalDAV responses (MIT)
-- **[libical](https://libical.github.io/libical/)** — iCalendar parsing for calendar events (MPL-2.0)
-- **[md4c](https://github.com/mity/md4c)** — CommonMark parser used to render plugin README files (MIT)
-- **[nlohmann/json](https://github.com/nlohmann/json)** — JSON for Modern C++ (MIT)
-- **[stb](https://github.com/nothings/stb)** — Header-only image resizing and writing utilities (MIT / public domain)
-- **[toml++](https://github.com/marzer/tomlplusplus)** — TOML parser (MIT)
-- **[polkit](https://gitlab.freedesktop.org/polkit/polkit)** (`polkit-agent`, `polkit-gobject`) — Authentication agent
-- **[Linux-PAM](https://github.com/linux-pam/linux-pam)** — Lockscreen authentication
-- **[jemalloc](https://jemalloc.net/)** — Optional memory allocator used on glibc builds when detected
+- [Ayu](https://github.com/ayu-theme/ayu-colors) (MIT)
+- [Catppuccin](https://github.com/catppuccin/catppuccin) (MIT)
+- [Dracula](https://github.com/dracula/dracula-theme) (MIT)
+- [Eldritch](https://github.com/eldritch-theme/eldritch) (MIT)
+- [Everforest](https://github.com/sainnhe/everforest) and [Gruvbox Material](https://github.com/sainnhe/gruvbox-material) by sainnhe (MIT)
+- [Flexoki](https://github.com/kepano/flexoki) by Steph Ango (MIT)
+- [GitHub](https://github.com/primer/primitives) from Primer (MIT)
+- [Gruvbox](https://github.com/morhetz/gruvbox) by morhetz (MIT/X11)
+- [Kanagawa](https://github.com/rebelot/kanagawa.nvim) by rebelot (MIT)
+- [Nord](https://github.com/nordtheme/nord) (Apache-2.0)
+- [One Dark and One Light](https://github.com/atom/atom) from Atom (MIT)
+- [Oxocarbon](https://github.com/nyoom-engineering/oxocarbon.nvim) (MIT)
+- [Rosé Pine](https://github.com/rose-pine/rose-pine-theme) (MIT)
+- [Solarized](https://github.com/altercation/solarized) by Ethan Schoonover (MIT)
+- [Tokyo Night](https://github.com/folke/tokyonight.nvim) by folke (Apache-2.0)
+- [Tomorrow](https://github.com/chriskempson/tomorrow-theme) by Chris Kempson (MIT)
 
-## Vendored Libraries
+## Installed separately
 
-Bundled in `third_party/` and built from source:
+Rougarou uses these from your system and does not include them: Mesa, Cairo, Pango, HarfBuzz, librsvg, GLib, GdkPixbuf, libxkbcommon, libinput, libseat, libdisplay-info, systemd and Linux-PAM.
 
-- **[fzy](https://github.com/jhawthorn/fzy)** — Fuzzy matching algorithm used by the launcher, search pickers, and other shell ranking (MIT)
-- **[Material Color Utilities](https://github.com/material-foundation/material-color-utilities)** — Material 3 palette generation (Apache-2.0)
-- **[Wuffs](https://github.com/google/wuffs)** — Memory-safe image decoders (Apache-2.0)
+## Special thanks
 
-## Palette Presets
-
-The presets in `assets/palettes/` are built from each project's published colours:
-
-- **[Tokyo Night](https://github.com/folke/tokyonight.nvim)** by folke — Storm, Moon and Day (Apache-2.0)
-- **[Catppuccin](https://github.com/catppuccin/catppuccin)** — Macchiato, Frappé and Latte (MIT)
-- **[Rosé Pine](https://github.com/rose-pine/rose-pine-theme)** — Moon and Dawn (MIT)
-- **[Gruvbox Material](https://github.com/sainnhe/gruvbox-material)** by sainnhe (MIT)
-- **[Everforest](https://github.com/sainnhe/everforest)** by sainnhe (MIT)
-- **[Kanagawa](https://github.com/rebelot/kanagawa.nvim)** by rebelot — Dragon and Lotus (MIT)
-- **[Solarized](https://github.com/altercation/solarized)** by Ethan Schoonover (MIT)
-- **[Flexoki](https://github.com/kepano/flexoki)** by Steph Ango (MIT)
-- **[Oxocarbon](https://github.com/nyoom-engineering/oxocarbon.nvim)** (MIT)
-- **[One Dark / One Light](https://github.com/atom/atom)** from Atom (MIT)
-- **[GitHub](https://github.com/primer/primitives)** from Primer (MIT)
-- **[Tomorrow](https://github.com/chriskempson/tomorrow-theme)** by Chris Kempson (MIT)
-
-## System Integration
-
-External tools paw2-shell integrates with at runtime when present:
-
-- **[ddcutil](https://www.ddcutil.com/)** — External display brightness control
-
-## Special Thanks
-
-- The **Wayland** community for building the future of Linux desktop graphics
+- The Wayland community for building the future of Linux desktop graphics
 - Everyone who has contributed to Noctalia and to paw2-shell
-
-## License
-
-paw2-shell is licensed under the MIT License. See [its license](../LICENSES/paw2-shell.txt) for details.
-
-Each dependency listed above is governed by its own respective license. Please refer to their individual projects for licensing information.

@@ -3,7 +3,7 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc='Rougarou Wayland desktop'
 arch=('x86_64' 'aarch64')
-license=('MIT' 'OFL-1.1')
+license=('MIT AND Apache-2.0 AND BSD-3-Clause AND ISC AND OFL-1.1 AND Zlib')
 depends=('cairo' 'librsvg' 'gdk-pixbuf2' 'pango' 'harfbuzz' 'glib2' 'libdisplay-info' 'libglvnd' 'libinput' 'libxkbcommon'
          'pam' 'util-linux' 'gnome-keyring' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr'
          'mesa' 'seatd' 'systemd-libs' 'wayland' 'xorg-xwayland')

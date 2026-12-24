@@ -47,6 +47,9 @@ for path in (source / "assets").rglob("*"):
         # The settings entry, icon and default wallpaper are this desktop's own.
         if name.endswith(".desktop") or name in ("paw2.svg", "paw2-default-bg.png"):
             continue
+        # Pywalfox's, under the MPL, and not used here.
+        if name.startswith("firefox_theme/"):
+            continue
         if name == "translations/en.json":
             if lacks(json.loads(copy.read_bytes()), json.loads(renamed(name, path.read_bytes()).replace(b"rougarou.svg", b"rougarou.png"))):
                 raise SystemExit(f"Text missing or different: {path.name}")
