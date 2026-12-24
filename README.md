@@ -81,6 +81,8 @@ Pages open by name: `appearance` (also `themes`), `wallpaper` (also `wallpapers`
 
 **Default apps** (Settings › Default Apps) are kept in `mimeapps.list` and `xdg-terminals.list`, which other programs read too. `rougarou msg launch-default terminal` starts one, for a shortcut; `browser`, `files`, `mail` and the others work the same way.
 
+The **Text editor** picker also finds Vim, Vi, Neovim, Nano, Helix and Micro on your PATH. Choosing a terminal editor without a desktop entry registers it for plain text in your account. Run `rougarou msg launch-default text` to open it in your chosen terminal.
+
 **Settings are cards, a tab for each group.** Point at one, or move to it with Tab, to read what it does. `rougarou msg settings-open "dock shape"` opens a page at a group.
 
 **Hooks** (Settings › System) run your commands when something happens, each for at most 10 seconds. What happened is in variables: `ROUGAROU_WALLPAPER_PATH` and `ROUGAROU_WALLPAPER_CONNECTOR`, `ROUGAROU_THEME_MODE`, `ROUGAROU_POWER_PROFILE` (both also with `_PREVIOUS`), `ROUGAROU_BATTERY_STATE` and `ROUGAROU_BATTERY_PERCENT`.

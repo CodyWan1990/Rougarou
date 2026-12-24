@@ -6,6 +6,7 @@ use std::path::PathBuf;
 pub struct Kind { pub id: &'static str, pub title: &'static str, pub glyph: &'static str, pub words: &'static str, types: &'static [&'static str] }
 
 const TERMINAL: &str = "terminal";
+const EDITORS: &[(&str, &str)] = &[("hx", "Helix"), ("micro", "Micro"), ("nano", "Nano"), ("nvim", "Neovim"), ("vi", "Vi"), ("vim", "Vim")];
 
 pub const KINDS: [Kind; 10] = [
     Kind { id: "browser", title: "Web browser", glyph: "world", words: "links http internet", types: &["x-scheme-handler/https", "x-scheme-handler/http", "text/html", "application/xhtml+xml"] },
@@ -34,7 +35,21 @@ impl Kind {
         if self.id == TERMINAL { return all.filter(App::is_terminal).collect(); }
         let able: Vec<String> = self.types.iter().flat_map(|kind| App::ids_for(kind)).collect();
         let (fit, rest): (Vec<_>, Vec<_>) = all.partition(|a| able.contains(&a.id));
-        if fit.is_empty() { rest } else { fit }
+        let choices = if fit.is_empty() { rest } else { fit };
+        if self.id != "text" { return choices; }
+        // GIO's saved terminal commands are hidden from the launcher.
+        let mut hidden: Vec<_> = able.into_iter().filter(|id| !choices.iter().any(|a| a.id == *id)).filter_map(|id| App::open(&id)).collect();
+        let mut editors = vec![];
+        for &(program, name) in EDITORS {
+            if choices.iter().any(|a| a.runs_in_terminal(program)) { continue; }
+            if let Some(i) = hidden.iter().position(|a| a.runs_in_terminal(program)) {
+                editors.push(hidden.swap_remove(i));
+            } else if let Some(app) = App::terminal_editor(program, name) {
+                editors.push(app);
+            }
+        }
+        editors.extend(choices);
+        editors
     }
 
     pub fn choose(&self, id: &str) -> Result<()> {
@@ -44,7 +59,9 @@ impl Kind {
             std::fs::create_dir_all(file.parent().unwrap_or(&file))?;
             return Ok(std::fs::write(file, put_first(&text, &format!("{id}.desktop")))?);
         }
-        let app = App::open(id).ok_or("This application is no longer installed.")?;
+        let app = if self.id == "text" && let Some(program) = id.strip_prefix("editor:") {
+            EDITORS.iter().find(|e| e.0 == program).and_then(|&(exe, name)| App::terminal_editor(exe, name))
+        } else { App::open(id) }.ok_or("This application is no longer installed.")?;
         for (i, kind) in self.types.iter().enumerate() {
             // The first type is what was asked for. The others only go to an application that knows them.
             if i > 0 && !App::ids_for(kind).iter().any(|known| known == id) { continue; }
@@ -83,4 +100,44 @@ fn choosing_a_terminal_keeps_the_rest_of_the_list() {
     assert_eq!(text, "# mine\nkitty.desktop\nfoot.desktop:new-window\n\n-xterm.desktop\n");
     assert_eq!(entries(&text).collect::<Vec<_>>(), ["kitty", "foot"]);
     assert_eq!(put_first(&text, "xterm.desktop"), "# mine\nxterm.desktop\nkitty.desktop\nfoot.desktop:new-window\n\n");
+}
+
+#[test]
+fn terminal_editors_are_registered_only_on_selection() {
+    use std::{env, fs, os::unix::fs::symlink};
+    // GIO caches the XDG directories, so use a separate process with a private home.
+    let Some(home) = env::var_os("ROUGAROU_TEST_EDITOR_HOME") else {
+        let dir = crate::dirs::Tree::new("editors");
+        let status = std::process::Command::new(env::current_exe().unwrap())
+            .args(["--exact", "shell::defaults::terminal_editors_are_registered_only_on_selection"])
+            .env_clear().env("ROUGAROU_TEST_EDITOR_HOME", &*dir).env("HOME", &*dir).env("PATH", &*dir)
+            .env("XDG_DATA_DIRS", &*dir).env("XDG_CONFIG_DIRS", &*dir).status().unwrap();
+        assert!(status.success());
+        return;
+    };
+    let home = PathBuf::from(home);
+    let apps = home.join(".local/share/applications");
+    fs::create_dir_all(&apps).unwrap();
+    if std::path::Path::new("/usr/bin/update-desktop-database").is_file() {
+        symlink("/usr/bin/update-desktop-database", home.join("update-desktop-database")).unwrap();
+    }
+    for program in ["vim", "nano"] { symlink("/bin/true", home.join(program)).unwrap(); }
+    fs::write(home.join("nvim"), "").unwrap();
+    let kind = Kind::find("text").unwrap();
+    let choices = kind.choices();
+    assert_eq!(choices.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Nano", "Vim"]);
+    assert_eq!(fs::read_dir(&apps).unwrap().count(), 0);
+    assert!(kind.choose("editor:nvim").is_err());
+    kind.choose(&choices[1].id).unwrap();
+    let vim = kind.current().unwrap();
+    assert!(vim.runs_in_terminal("vim"));
+    assert!(fs::read_to_string(&vim.path).unwrap().contains("Exec=vim -- %f"));
+    kind.choose(&choices[0].id).unwrap();
+    assert!(kind.current().unwrap().runs_in_terminal("nano"));
+    let choices = kind.choices();
+    assert_eq!(choices.iter().filter(|a| a.name == "Vim").count(), 1);
+    assert!(choices.iter().any(|a| a.id == vim.id));
+    kind.choose(&vim.id).unwrap();
+    assert_eq!(kind.current().unwrap().id, vim.id);
+    assert!(!App::all().iter().any(|a| a.id == vim.id));
 }

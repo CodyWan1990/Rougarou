@@ -21,6 +21,8 @@ unsafe extern "C" {
     fn g_desktop_app_info_get_filename(info:Ptr) -> *const c_char;
     fn g_desktop_app_info_get_categories(info:Ptr) -> *const c_char;
     fn g_app_info_get_all() -> *mut List;
+    fn g_find_program_in_path(program: *const c_char) -> *mut c_char;
+    fn g_app_info_create_from_commandline(command: *const c_char, name: *const c_char, flags: i32, error: *mut Ptr) -> Ptr;
     fn g_app_info_get_recommended_for_type(kind: *const c_char) -> *mut List;
     fn g_app_info_get_default_for_type(kind: *const c_char, uris: i32) -> Ptr;
     fn g_app_info_set_as_default_for_type(app: Ptr, kind: *const c_char, error: *mut Ptr) -> i32;
@@ -146,13 +148,14 @@ impl App {
     }
 
     /// Takes over the reference to `info`.
-    fn read(info: Ptr) -> Option<Self> {
+    fn read(info: Ptr, unsaved: Option<&str>) -> Option<Self> {
         // SAFETY: the strings and the icon belong to the app info, the serialized icon name to us.
         unsafe {
             if info.is_null() { return None; }
             let id = g_app_info_get_id(info);
-            if id.is_null() { g_object_unref(info); return None; }
-            let id = CStr::from_ptr(id).to_string_lossy().trim_end_matches(".desktop").to_owned();
+            let id = if !id.is_null() { CStr::from_ptr(id).to_string_lossy().trim_end_matches(".desktop").to_owned() }
+                else if let Some(id) = unsaved { id.to_owned() }
+                else { g_object_unref(info); return None; };
             let name = CStr::from_ptr(g_app_info_get_display_name(info)).to_string_lossy().into_owned();
             let mut subtitle=String::new();
             let mut path=id.clone();
@@ -179,13 +182,34 @@ impl App {
 
     pub fn open(id: &str) -> Option<Self> {
         let id = CString::new(format!("{id}.desktop")).ok()?;
-        Self::read(unsafe { g_desktop_app_info_new(id.as_ptr()) })
+        Self::read(unsafe { g_desktop_app_info_new(id.as_ptr()) }, None)
+    }
+
+    /// GIO gives this command a desktop file and a permanent ID only when made the default.
+    pub fn terminal_editor(program: &str, name: &str) -> Option<Self> {
+        const NEEDS_TERMINAL: i32 = 1;
+        let exe = CString::new(program).ok()?;
+        let name = CString::new(name).ok()?;
+        let command = CString::new(format!("{program} --")).ok()?;
+        // SAFETY: GLib owns copies of the strings and returns an allocated path and a new app reference.
+        unsafe {
+            let path = g_find_program_in_path(exe.as_ptr());
+            if path.is_null() { return None; }
+            g_free(path.cast());
+            let info = g_app_info_create_from_commandline(command.as_ptr(), name.as_ptr(), NEEDS_TERMINAL, ptr::null_mut());
+            Self::read(info, Some(&format!("editor:{program}")))
+        }
+    }
+
+    pub fn runs_in_terminal(&self, program: &str) -> bool {
+        self.key(c"Terminal").as_deref() == Some("true") && self.key(c"Exec").and_then(|s| command(&s).ok())
+            .is_some_and(|args| args.first().is_some_and(|p| std::path::Path::new(p).file_name() == Some(program.as_ref())))
     }
 
     /// What opens this type of file or link.
     pub fn default_for(kind: &str) -> Option<Self> {
         let kind = CString::new(kind).ok()?;
-        Self::read(unsafe { g_app_info_get_default_for_type(kind.as_ptr(), 0) })
+        Self::read(unsafe { g_app_info_get_default_for_type(kind.as_ptr(), 0) }, None)
     }
 
     /// The applications that list this type as one they can open.
@@ -273,7 +297,7 @@ impl App {
                 let info = (*node).data;
                 node = (*node).next;
                 if g_app_info_should_show(info) == 0 { g_object_unref(info); continue; }
-                apps.extend(Self::read(info).filter(|app| !app.is_shell()));
+                apps.extend(Self::read(info, None).filter(|app| !app.is_shell()));
             }
             g_list_free(list);
         }
