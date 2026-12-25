@@ -890,3 +890,13 @@ fn a_new_selection_scrolls_into_view_and_the_wheel_leaves_it_alone() {
     status.launcher.scroll.set(0.);
     assert_eq!(visible(40)[0],0);
 }
+
+#[test]
+fn launcher_results_are_case_insensitive_for_direct_callers() {
+    let apps = [App::fixture("Firefox"), App::fixture("Terminal")];
+    let lower = results("fire", &apps, &Value::Null, &Status::default());
+    let upper = results("FIRE", &apps, &Value::Null, &Status::default());
+    assert_eq!(lower.len(), 1);
+    assert_eq!(lower.len(), upper.len());
+    assert_eq!(lower[0].0, upper[0].0);
+}

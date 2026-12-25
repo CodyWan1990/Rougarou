@@ -911,3 +911,11 @@ mod tests {
         assert!((100..156).contains(&(image.pixels[180] & 0xff)));
     }
 }
+
+#[test]
+fn sliding_window_soften_preserves_dimensions_and_solid_color() {
+    let img = wallpaper::Image { pixels: vec![0xff336699; 80 * 40], w: 80, h: 40 };
+    let out = soften(img, 0.5);
+    assert_eq!((out.w, out.h), (80, 40));
+    assert!(out.pixels.iter().all(|&p| p == 0xff336699));
+}

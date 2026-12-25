@@ -548,6 +548,7 @@ impl Rougarou {
                     match action {
                         KeyAction::Compositor(action) => self.run_action(action),
                         KeyAction::Console(vt) => {
+                            tracing::info!(vt, "switching virtual terminal");
                             if let Some(direct) = &mut self.direct {
                                 direct.change_vt(vt);
                             }

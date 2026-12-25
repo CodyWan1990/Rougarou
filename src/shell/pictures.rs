@@ -114,3 +114,10 @@ fn pictures_arrive_later_and_missing_ones_are_remembered() {
     assert_eq!(draw(&pictures, &good), (Some(true), 255));
     assert_eq!(draw(&pictures, &bad).0, Some(false));
 }
+
+#[test]
+fn downsample_image_averages_blocks_without_byte_copy() {
+    let img = Image { pixels: vec![0xff204060; 16], w: 4, h: 4 };
+    let small = downsample_image(img, 2);
+    assert_eq!((small.w, small.h, small.pixels), (2, 2, vec![0xff204060; 4]));
+}

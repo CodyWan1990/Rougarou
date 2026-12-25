@@ -206,3 +206,12 @@ fn names_colours_and_times_resolve_like_the_original() {
     assert_eq!(time("at {:%%} x"), "at % x");
     assert_eq!(time("{:%H:%M}").len(), 5);
 }
+
+#[test]
+fn parse_hex_enforces_exact_length_and_alpha() {
+    assert_eq!(parse_hex("#112233"), Some(0xff112233));
+    assert_eq!(parse_hex("#11223380"), Some(0x80112233));
+    assert_eq!(parse_hex("#12"), None);
+    assert_eq!(parse_hex("112233"), None);
+    assert_eq!(hex(0x80112233), "#112233");
+}

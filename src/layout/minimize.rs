@@ -38,6 +38,7 @@ impl Rougarou {
         };
         let floating = !monitor.workspaces[workspace].tiles(window);
         let output = monitor.name.clone();
+        tracing::debug!(id = window.id(), output = %output, workspace, floating, "minimized window");
         monitor.remove_where(|item| item == window);
         set_suspended(window, true);
         self.scroller.minimized.push(MinimizedWindow {
@@ -65,6 +66,7 @@ impl Rougarou {
             return false;
         };
         let minimized = self.scroller.minimized.remove(index);
+        tracing::debug!(id, output = %minimized.output, workspace = minimized.workspace, "restored minimized window");
         // Its monitor may have been unplugged since; then it comes back where
         // the user is looking.
         let output = Some(minimized.output)

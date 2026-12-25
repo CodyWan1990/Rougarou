@@ -585,3 +585,12 @@ fn defaults_and_monitor_overrides_match_the_original() {
     assert_eq!(Shadow::default().bleed(), [12., 12., 14., 14.]);
     assert!(widgets().contains_key("clock"));
 }
+
+#[test]
+fn nan_floats_are_sanitized_and_hot_corners_guard_bounds() {
+    let mut b = Bar { thickness: f64::NAN, scale: f64::INFINITY, ..Bar::default() };
+    b.clamp();
+    assert!(b.thickness.is_finite() && b.scale.is_finite());
+    let hc = HotCorners { enabled: true, ..HotCorners::default() };
+    assert_eq!(hc.act(99), None);
+}
