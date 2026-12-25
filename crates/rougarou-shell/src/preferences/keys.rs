@@ -1,8 +1,8 @@
-//! Keyboard & Shortcuts: a map of the keyboard, and shortcuts drawn as keycaps.
+//! Keyboard & Shortcuts: a map of the keyboard and the mouse, and shortcuts drawn as keycaps.
 use super::super::apps::App;
 use super::super::{
     bar,
-    draw::{Rect, inside},
+    draw::{Radii, Rect, inside},
     style::{self, *},
     view::{Variant, View},
 };
@@ -178,6 +178,29 @@ const KEYBOARD: [&[(&str, &str, f64)]; 6] = [
 ];
 const UNITS: f64 = 18.25;
 
+/// The mouse beside the keyboard: each button's name, what is written on it, and its place and size.
+const MOUSE: [(&str, &str, Rect); 5] = [
+    ("MouseLeft", "Left", [0.13, 0.13, 1.5, 3.1]),
+    ("WheelScrollUp", "", [1.65, 0.45, 1., 0.8]),
+    ("MouseMiddle", "", [1.84, 1.27, 0.62, 1.06]),
+    ("WheelScrollDown", "", [1.65, 2.35, 1., 0.8]),
+    ("MouseRight", "Right", [2.67, 0.13, 1.5, 3.1]),
+];
+/// What the wheel turns in, and the part under the hand, which reaches down to the edge.
+const SLOT: Rect = [1.65, 0.45, 1., 2.7];
+const PALM: f64 = 3.23;
+/// How far the parts of the mouse are from its edge.
+const RIM: f64 = 0.13;
+const MOUSE_WIDE: f64 = 4.3;
+/// Between the keyboard and the mouse.
+const APART: f64 = 0.6;
+/// The only action that takes a mouse button, and it takes nothing else.
+const DRAG: &str = "tab-group-drag";
+
+fn button(chord: &str) -> bool {
+    matches!(split(chord).1, "MouseLeft" | "MouseMiddle" | "MouseRight")
+}
+
 /// What the colours on the keyboard stand for.
 const FAMILIES: [(&str, &str); 3] = [
     ("primary", "Windows"),
@@ -263,17 +286,28 @@ struct Look {
 }
 
 /// A key seen from above: a skirt, and a smaller face it slopes up to. Returns the face.
-fn key_shape(v: &View, [x, y, w, h]: Rect, look: &Look) -> Rect {
+/// A part of the mouse is cut off where the shape it belongs to ends.
+fn key_shape(v: &View, [x, y, w, h]: Rect, look: &Look, shell: Option<(Rect, Radii)>) -> Rect {
     let settings = v.settings;
     let (inset, lip) = ((h * 0.07).clamp(1., 4.), (h * 0.15).clamp(2., 7.));
     // A key is round whatever the corners of the theme.
     let r = settings.radius(7.).max(4.).min(h / 5.);
-    v.c.fill([x, y, w, h], [r; 4], settings.role("surface"));
-    v.c.fill(
-        [x, y, w, h],
-        [r; 4],
-        style::alpha(look.accent, 0.2 + look.tint * 0.45),
-    );
+    let within = |by: f64, paint: &dyn Fn()| match shell {
+        Some(([x, y, w, h], round)) => v.c.clip(
+            [x + by, y + by, w - 2. * by, h - 2. * by],
+            round.map(|r| r - by),
+            paint,
+        ),
+        None => paint(),
+    };
+    within(0., &|| {
+        v.c.fill([x, y, w, h], [r; 4], settings.role("surface"));
+        v.c.fill(
+            [x, y, w, h],
+            [r; 4],
+            style::alpha(look.accent, 0.2 + look.tint * 0.45),
+        );
+    });
     let drop = if look.down { lip * 0.6 } else { 0. };
     let face = [
         x + inset,
@@ -281,14 +315,16 @@ fn key_shape(v: &View, [x, y, w, h]: Rect, look: &Look) -> Rect {
         w - 2. * inset,
         h - inset / 2. - lip,
     ];
-    v.c.fill(face, [r * 0.8; 4], settings.role("surface_variant"));
-    v.c.fill(face, [r * 0.8; 4], style::alpha(look.accent, look.tint));
-    v.c.gradient(
-        face,
-        [r * 0.8; 4],
-        true,
-        &[(0., 0x18ff_ffff), (1., 0x00ff_ffff)],
-    );
+    within(inset, &|| {
+        v.c.fill(face, [r * 0.8; 4], settings.role("surface_variant"));
+        v.c.fill(face, [r * 0.8; 4], style::alpha(look.accent, look.tint));
+        v.c.gradient(
+            face,
+            [r * 0.8; 4],
+            true,
+            &[(0., 0x18ff_ffff), (1., 0x00ff_ffff)],
+        );
+    });
     face
 }
 
@@ -663,20 +699,40 @@ impl Page {
                 at += SMALL + SPACE_MD;
 
                 let pad = (wide * 0.012).clamp(5., 14.);
-                let unit = ((wide - 2. * pad) / UNITS).min(60.);
+                // In a small window the keys would get too small to read, so the mouse goes below them.
+                let beside = wide >= 560.;
+                let extra = if beside { APART + MOUSE_WIDE } else { 0. };
+                let unit = ((wide - 2. * pad) / (UNITS + extra)).min(60.);
                 let (tall, gap) = (unit * 0.94, (unit * 0.06).clamp(1.5, 4.));
                 // The top row stands apart, as on the real thing.
                 let (broad, high) = (unit * UNITS + 2. * pad, tall * 6.25 + 2. * pad);
-                let start = left + (wide - broad) / 2.;
-                let body = [start, at, broad, high];
-                let round = [settings.radius(14.).max(6.); 4];
-                c.fill(
-                    [start, at + 3., broad, high],
-                    round,
-                    style::alpha(settings.role("shadow"), 0.35),
-                );
-                c.fill(body, round, settings.role("surface"));
-                c.border(body, round, 1., settings.role("outline"));
+                let start = left + (wide - broad - extra * unit) / 2.;
+                let (mouse, level) = if beside {
+                    (start + broad + APART * unit, at)
+                } else {
+                    (
+                        left + (wide - MOUSE_WIDE * unit) / 2.,
+                        at + high + SPACE_MD,
+                    )
+                };
+                for (x, y, broad, round) in [
+                    (start, at, broad, [settings.radius(14.).max(6.); 4]),
+                    // A mouse is round whatever the corners of the theme.
+                    (
+                        mouse,
+                        level,
+                        MOUSE_WIDE * unit,
+                        [unit * 1.8, unit * 1.8, unit * 2.15, unit * 2.15],
+                    ),
+                ] {
+                    c.fill(
+                        [x, y + 3., broad, high],
+                        round,
+                        style::alpha(settings.role("shadow"), 0.35),
+                    );
+                    c.fill([x, y, broad, high], round, settings.role("surface"));
+                    c.border([x, y, broad, high], round, 1., settings.role("outline"));
+                }
                 let roomy = unit >= 40.;
                 let mut told: Option<(String, &str)> = None;
                 let editing = self.asks.last().and_then(|open| {
@@ -686,6 +742,62 @@ impl Page {
                         None
                     }
                 });
+                let edge = RIM * unit + gap / 2.;
+                let shell = (
+                    [
+                        mouse + edge,
+                        level + edge,
+                        MOUSE_WIDE * unit - 2. * edge,
+                        high - 2. * edge,
+                    ],
+                    [1.8, 1.8, 2.15, 2.15].map(|r| r * unit - edge),
+                );
+                let [_, top, broad, tall_shell] = shell.0;
+                let palm = level + PALM * unit + gap / 2.;
+                let [px, py, pw, ph] = key_shape(
+                    v,
+                    // Further than the edge, so that its face ends in the curve too.
+                    [shell.0[0], palm, broad, top + tall_shell - palm + 4.],
+                    &Look {
+                        accent: settings.role("outline"),
+                        tint: 0.,
+                        ink: quiet,
+                        down: false,
+                    },
+                    Some(shell),
+                );
+                c.glyph(
+                    style::glyph("paw"),
+                    unit * 0.9,
+                    px + pw / 2.,
+                    py + ph / 2.,
+                    style::alpha(quiet, 0.25),
+                );
+                let slot = [
+                    mouse + SLOT[0] * unit + gap / 2.,
+                    level + SLOT[1] * unit + gap / 2.,
+                    SLOT[2] * unit - gap,
+                    SLOT[3] * unit - gap,
+                ];
+                let slot = (slot, [slot[2] / 2.; 4]);
+                c.fill(slot.0, slot.1, style::alpha(settings.role("shadow"), 0.5));
+                let mut spots: Vec<_> = MOUSE
+                    .iter()
+                    .map(|(name, label, [x, y, w, h])| {
+                        let rect = [
+                            mouse + x * unit + gap / 2.,
+                            level + y * unit + gap / 2.,
+                            w * unit - gap,
+                            h * unit - gap,
+                        ];
+                        let shape = match *name {
+                            "MouseMiddle" => None,
+                            "MouseLeft" | "MouseRight" => Some(shell),
+                            _ => Some(slot),
+                        };
+                        (rect, name, label, shape)
+                    })
+                    .collect();
                 let mut top = at + pad;
                 for (n, keys) in KEYBOARD.iter().enumerate() {
                     let mut from = start + pad;
@@ -697,151 +809,198 @@ impl Page {
                             tall - gap,
                         ];
                         from += unit * units;
-                        if name.is_empty() {
-                            continue;
+                        if !name.is_empty() {
+                            spots.push((rect, name, label, None));
                         }
-                        let modifier = MODS.contains(name);
-                        let held = modifier && layer.split('+').any(|m| m == *name);
-                        let used = uses
-                            .iter()
-                            .find(|u| u.mods == layer && place(&u.key).eq_ignore_ascii_case(name));
-                        let locked = !modifier && used.is_none() && needed(&layer, name);
-                        let over = v.over(rect);
-                        let hot = over && !locked;
-                        let chord = used.map_or_else(
-                            || {
-                                if layer.is_empty() {
-                                    name.to_string()
-                                } else {
-                                    format!("{layer}+{name}")
-                                }
-                            },
-                            |u| u.chord.clone(),
-                        );
-                        let look = match used {
-                            Some(item) => {
-                                let accent = settings.role(FAMILIES[family(&item.group)].0);
-                                Look {
-                                    accent,
-                                    tint: if hot { 0.5 } else { 0.26 },
-                                    ink: accent,
-                                    down: hot,
-                                }
-                            }
-                            None if held => Look {
-                                accent: text,
-                                tint: 0.85,
-                                ink: settings.role("surface"),
-                                down: true,
-                            },
-                            None => Look {
-                                accent: settings.role("outline"),
-                                tint: if hot { 0.3 } else { 0. },
-                                ink: if modifier || hot { text } else { quiet },
-                                down: false,
-                            },
-                        };
-                        let [fx, fy, fw, fh] = key_shape(v, rect, &look);
-                        let glyph = if label.is_empty() {
-                            ICONS.iter().find(|i| i.0 == *name).map_or("", |i| i.1)
-                        } else {
-                            ""
-                        };
-                        let long = label.chars().count() > 1;
-                        let size = if long {
-                            (unit * 0.24).clamp(9., 13.)
-                        } else {
-                            (unit * 0.32).clamp(11., 17.)
-                        };
-                        let room = if roomy { fw - unit * 0.1 } else { fw };
-                        let label = match *label {
-                            "Home" if c.line(v.font(size, 700), label, None).w > room => "Hm",
-                            "Super" if c.line(v.font(size, 700), label, None).w > room => "Sup",
-                            label => label,
-                        };
-                        if roomy {
-                            // The legend in the corner leaves room for what the key does.
-                            let edge = unit * 0.1;
-                            if glyph.is_empty() {
-                                let line = c.line(v.font(size, 700), label, Some(fw - edge));
-                                c.write(&line, fx + edge, fy + edge * 0.5, look.ink);
-                            } else {
-                                c.glyph(
-                                    style::glyph(glyph),
-                                    size,
-                                    fx + edge + size / 2.,
-                                    fy + edge + size / 2.,
-                                    look.ink,
-                                );
-                            }
-                            if let Some(icon) =
-                                used.and_then(|u| emblem(u.group.rsplit('|').next()?))
-                            {
-                                let size = unit * 0.24;
-                                c.glyph(
-                                    style::glyph(icon),
-                                    size,
-                                    fx + fw - edge - size / 2.,
-                                    fy + fh - edge - size / 2.,
-                                    style::alpha(text, if hot { 1. } else { 0.7 }),
-                                );
-                            }
-                        } else {
-                            inscribe(v, glyph, label, [fx, fy, fw, fh], (size, 700), look.ink);
-                        }
-                        if modifier && used.is_none() {
-                            v.hits
-                                .push(bar::hit(rect, act(Act::Layer(toggled(&layer, name)))));
-                            continue;
-                        }
-                        if over {
-                            told = Some((
-                                chord.clone(),
-                                used.map_or(
-                                    if locked {
-                                        "Needed for typing. Click Super, Ctrl or Alt first."
-                                    } else {
-                                        "Free. Click to use it."
-                                    },
-                                    |u| &u.title,
-                                ),
-                            ));
-                        }
-                        if locked {
-                            continue;
-                        }
-                        let mine = editing.is_some_and(|(_, now)| same(now, &chord));
-                        if mine {
-                            c.border(
-                                [rect[0] - 1., rect[1] - 1., rect[2] + 2., rect[3] + 2.],
-                                [settings.radius(7.).max(4.); 4],
-                                2.,
-                                settings.role("primary"),
-                            );
-                        }
-                        // A key that has a command opens where that was chosen.
-                        let tab = match used.map(|u| &u.record) {
-                            Some(Record::Command(_, argv)) => {
-                                if launched(argv).is_some() {
-                                    APP
-                                } else {
-                                    COMMAND
-                                }
-                            }
-                            _ => 0,
-                        };
-                        v.hits.push(bar::hit(
-                            rect,
-                            act(if mine {
-                                Act::Dismiss
-                            } else {
-                                Act::MapKey(chord, tab)
-                            }),
-                        ));
                     }
                     top += if n == 0 { tall * 1.25 } else { tall };
                 }
-                at += high + SPACE_MD;
+                for (rect, name, label, shape) in spots {
+                    let modifier = MODS.contains(name);
+                    let held = modifier && layer.split('+').any(|m| m == *name);
+                    let used = uses
+                        .iter()
+                        .find(|u| u.mods == layer && place(&u.key).eq_ignore_ascii_case(name));
+                    let locked = !modifier && used.is_none() && needed(&layer, name);
+                    let over = v.over(rect);
+                    let hot = over && !locked;
+                    let chord = used.map_or_else(
+                        || {
+                            if layer.is_empty() {
+                                name.to_string()
+                            } else {
+                                format!("{layer}+{name}")
+                            }
+                        },
+                        |u| u.chord.clone(),
+                    );
+                    let look = match used {
+                        Some(item) => {
+                            let accent = settings.role(FAMILIES[family(&item.group)].0);
+                            Look {
+                                accent,
+                                tint: if hot { 0.5 } else { 0.26 },
+                                ink: accent,
+                                down: hot,
+                            }
+                        }
+                        None if held => Look {
+                            accent: text,
+                            tint: 0.85,
+                            ink: settings.role("surface"),
+                            down: true,
+                        },
+                        None => Look {
+                            accent: settings.role("outline"),
+                            tint: if hot { 0.3 } else { 0. },
+                            ink: if modifier || hot { text } else { quiet },
+                            down: false,
+                        },
+                    };
+                    let mine = editing.is_some_and(|(_, now)| same(now, &chord));
+                    let look = if mine && shape.is_some() {
+                        Look {
+                            accent: settings.role("primary"),
+                            tint: 0.85,
+                            ink: settings.role("surface"),
+                            down: true,
+                        }
+                    } else {
+                        look
+                    };
+                    let [fx, fy, fw, fh] = key_shape(v, rect, &look, shape);
+                    let glyph = if label.is_empty() {
+                        ICONS.iter().find(|i| i.0 == *name).map_or("", |i| i.1)
+                    } else {
+                        ""
+                    };
+                    let long = label.chars().count() > 1;
+                    let size = if long {
+                        (unit * 0.24).clamp(9., 13.)
+                    } else {
+                        (unit * 0.32).clamp(11., 17.)
+                    };
+                    let room = if roomy { fw - unit * 0.1 } else { fw };
+                    let label = match *label {
+                        "Home" if c.line(v.font(size, 700), label, None).w > room => "Hm",
+                        "Super" if c.line(v.font(size, 700), label, None).w > room => "Sup",
+                        "Right" if c.line(v.font(size, 700), label, None).w > room => "Rt",
+                        label => label,
+                    };
+                    let icon = used
+                        .and_then(|u| emblem(u.group.rsplit('|').next()?))
+                        .filter(|_| roomy);
+                    let mark = |icon, x, y| {
+                        c.glyph(
+                            style::glyph(icon),
+                            unit * 0.24,
+                            x,
+                            y,
+                            style::alpha(text, if hot { 1. } else { 0.7 }),
+                        );
+                    };
+                    if *name == "MouseMiddle" {
+                        // The ridges of the wheel.
+                        for i in 1..6 {
+                            c.fill(
+                                [
+                                    fx + fw * 0.2,
+                                    fy + fh * f64::from(i) / 6. - 1.,
+                                    fw * 0.6,
+                                    2.,
+                                ],
+                                [1.; 4],
+                                style::alpha(look.ink, 0.6),
+                            );
+                        }
+                    } else if shape.is_some() {
+                        let middle = fy + fh / 2.;
+                        let mut room = fw;
+                        if let Some(icon) = icon {
+                            if label.is_empty() {
+                                room = fw * 0.6;
+                                mark(icon, fx + fw * 0.7, middle);
+                            } else {
+                                mark(icon, fx + fw / 2., middle + unit * 0.45);
+                            }
+                        }
+                        inscribe(v, glyph, label, [fx, fy, room, fh], (size, 700), look.ink);
+                    } else if roomy {
+                        // The legend in the corner leaves room for what the key does.
+                        let edge = unit * 0.1;
+                        if glyph.is_empty() {
+                            let line = c.line(v.font(size, 700), label, Some(fw - edge));
+                            c.write(&line, fx + edge, fy + edge * 0.5, look.ink);
+                        } else {
+                            c.glyph(
+                                style::glyph(glyph),
+                                size,
+                                fx + edge + size / 2.,
+                                fy + edge + size / 2.,
+                                look.ink,
+                            );
+                        }
+                        if let Some(icon) = icon {
+                            let inner = edge + unit * 0.12;
+                            mark(icon, fx + fw - inner, fy + fh - inner);
+                        }
+                    } else {
+                        inscribe(v, glyph, label, [fx, fy, fw, fh], (size, 700), look.ink);
+                    }
+                    if modifier && used.is_none() {
+                        v.hits
+                            .push(bar::hit(rect, act(Act::Layer(toggled(&layer, name)))));
+                        continue;
+                    }
+                    if over {
+                        told = Some((
+                            chord.clone(),
+                            used.map_or(
+                                if locked && MOUSE.iter().any(|m| m.0 == *name) {
+                                    "Needed for clicking and scrolling. Click Super, Ctrl or Alt first."
+                                } else if locked {
+                                    "Needed for typing. Click Super, Ctrl or Alt first."
+                                } else if *name == "MouseLeft" && layer.contains("Super") {
+                                    "Moves and resizes windows. Click to use it for something else."
+                                } else {
+                                    "Free. Click to use it."
+                                },
+                                |u| &u.title,
+                            ),
+                        ));
+                    }
+                    if locked {
+                        continue;
+                    }
+                    if mine && shape.is_none() {
+                        c.border(
+                            [rect[0] - 1., rect[1] - 1., rect[2] + 2., rect[3] + 2.],
+                            [settings.radius(7.).max(4.); 4],
+                            2.,
+                            settings.role("primary"),
+                        );
+                    }
+                    // A key that has a command opens where that was chosen.
+                    let tab = match used.map(|u| &u.record) {
+                        Some(Record::Command(_, argv)) => {
+                            if launched(argv).is_some() {
+                                APP
+                            } else {
+                                COMMAND
+                            }
+                        }
+                        _ => 0,
+                    };
+                    v.hits.push(bar::hit(
+                        rect,
+                        act(if mine {
+                            Act::Dismiss
+                        } else {
+                            Act::MapKey(chord, tab)
+                        }),
+                    ));
+                }
+                at = level + high + SPACE_MD;
                 if let Some((open, chord)) = editing {
                     return self.key_editor(
                         v,
@@ -867,7 +1026,7 @@ impl Page {
                 });
                 let hint = c.line(
                     v.font(FONT_CAPTION, 400),
-                    "Click a key to set what it does",
+                    "Click a key or mouse button to set what it does",
                     Some(wide),
                 );
                 if from + hint.w > left + wide {
@@ -975,9 +1134,11 @@ impl Page {
                         let Control::Shortcut(i) = row.control else {
                             return None;
                         };
-                        let keys = editor
-                            .rows
-                            .get(i)?
+                        let entry = editor.rows.get(i)?;
+                        if (entry.id == DRAG) != button(&chord) {
+                            return None;
+                        }
+                        let keys = entry
                             .keys
                             .iter()
                             .map(|k| spelled(k))
@@ -1058,7 +1219,9 @@ impl Page {
             for (glyph, label, run) in [
                 Some(("trash", "Remove", Act::MapTo(chord.clone(), None))),
                 list,
-                Some(("keyboard", "Change keys", Act::MapMove(now.record.clone()))),
+                // Only keys can be recorded.
+                (!button(chord))
+                    .then(|| ("keyboard", "Change keys", Act::MapMove(now.record.clone()))),
             ]
             .into_iter()
             .flatten()
@@ -1100,6 +1263,7 @@ impl Page {
         ];
         let tabs: Vec<_> = tabs
             .iter()
+            .take(if button(chord) { 1 } else { tabs.len() })
             .enumerate()
             .map(|(i, (glyph, label))| {
                 (

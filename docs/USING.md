@@ -185,7 +185,7 @@ The sidebar lists the pages: Themes & Wallpaper, Effects, the bar, Dock, Desktop
 
 ### Keyboard & Shortcuts
 
-Open **Settings → Keyboard & Shortcuts** or run `rougarou msg settings-open rougarou-shortcuts` inside the desktop. Search by action or key combination. Select a shortcut to record a new combination in its place, or the empty field below it to add another. The close button beside a shortcut removes it, and **Reset** restores the action’s defaults. Escape cancels recording. **The session quit shortcut remains active during recording.** To bind a program, record a combination in the commands list, then type the command or pick an application.
+Open **Settings → Keyboard & Shortcuts** or run `rougarou msg settings-open rougarou-shortcuts` inside the desktop. Click a key on the keyboard, or a button or the scroll wheel on the mouse beside it, to set what it does; click Super, Ctrl, Alt or Shift there to switch modifiers. Mouse buttons can only be given **Drag tab group**; the wheel takes any other action, app or command. Search by action or key combination. Select a shortcut to record a new combination in its place, or the empty field below it to add another. The close button beside a shortcut removes it, and **Reset** restores the action’s defaults. Escape cancels recording. **The session quit shortcut remains active during recording.** To bind a program, record a combination in the commands list, then type the command or pick an application.
 
 ### Maximizing a window
 

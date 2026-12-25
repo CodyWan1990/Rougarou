@@ -2227,6 +2227,9 @@ pub fn key_label(chord: &str) -> String {
     let name = match name {
         "WheelScrollUp" => "Scroll Up".into(),
         "WheelScrollDown" => "Scroll Down".into(),
+        "MouseLeft" => "Left Click".into(),
+        "MouseMiddle" => "Middle Click".into(),
+        "MouseRight" => "Right Click".into(),
         "Return" => "Enter".into(),
         "KP_Enter" => "Numpad Enter".into(),
         "space" => "Space".into(),
@@ -2262,7 +2265,7 @@ fn shortcuts_read_like_the_keys_on_the_keyboard() {
             "Super + Enter",
             "Print",
             "Super + Scroll Up",
-            "Super + MouseLeft"
+            "Super + Left Click"
         ]
     );
 }

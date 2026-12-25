@@ -621,6 +621,43 @@ fn the_keyboard_map_leads_to_the_shortcut() {
 }
 
 #[test]
+fn the_mouse_beside_the_keyboard_offers_only_what_its_buttons_can_do() {
+    let (mut page, settings) = page();
+    page.go(keys::PAGE);
+    page.run(Act::Layer("Super+Ctrl".into()));
+    for size in [(800, 900), (1020, 900), (2200, 1200)] {
+        let hits = draw(&page, &settings, size);
+        for name in [
+            "MouseLeft",
+            "MouseMiddle",
+            "MouseRight",
+            "WheelScrollUp",
+            "WheelScrollDown",
+        ] {
+            let wanted = format!("Super+Ctrl+{name}");
+            let hit = hits
+                .iter()
+                .find(|h| matches!(&h.action, Action::Settings(Act::MapKey(c, _)) if *c == wanted))
+                .unwrap();
+            let [x, _, w, _] = hit.rect();
+            assert!(x + w <= size.0.into(), "{name} {size:?}");
+        }
+    }
+    let drag = page.keys.as_ref().unwrap().rows.iter();
+    let drag = drag
+        .clone()
+        .position(|e| e.id == "tab-group-drag")
+        .unwrap()
+        .to_string();
+    page.run(Act::MapKey("Super+Ctrl+MouseLeft".into(), 0));
+    let offered = page.asks[0].items();
+    assert!(offered.len() == 1 && offered[0].value == drag);
+    page.run(Act::MapKey("Super+Ctrl+WheelScrollUp".into(), 0));
+    let offered = page.asks.last().unwrap().items();
+    assert!(offered.len() > 1 && offered.iter().all(|i| i.value != drag));
+}
+
+#[test]
 fn a_switch_row_keeps_its_reset_button_and_one_toggle_target() {
     let (mut page, settings) = page();
     let key = "shell.settings_show_advanced";
