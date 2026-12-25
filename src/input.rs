@@ -1,7 +1,8 @@
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+        InputTime, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+        PointerMotionEvent,
     },
     input::{
         keyboard::{FilterResult, Keysym, ModifiersState, keysyms},
@@ -32,6 +33,17 @@ use crate::{
 };
 
 const BTN_LEFT: u32 = 0x110;
+
+fn config_modifiers(modifiers: &ModifiersState) -> crate::config::ModifiersState {
+    crate::config::ModifiersState {
+        ctrl: modifiers.ctrl,
+        alt: modifiers.alt,
+        shift: modifiers.shift,
+        logo: modifiers.logo,
+        iso_level3_shift: modifiers.iso_level3_shift,
+        iso_level5_shift: modifiers.iso_level5_shift,
+    }
+}
 
 enum KeyAction {
     Compositor(Action),
@@ -357,7 +369,7 @@ impl Rougarou {
         pointer: &smithay::input::pointer::PointerHandle<Self>,
         location: Point<f64, Logical>,
         under: Option<(WlSurface, Point<f64, Logical>)>,
-        time: u32,
+        time: InputTime,
     ) {
         pointer.motion(
             self,
@@ -380,7 +392,7 @@ impl Rougarou {
         pointer: &smithay::input::pointer::PointerHandle<Self>,
         location: Point<f64, Logical>,
         under: Option<(WlSurface, Point<f64, Logical>)>,
-        time: u32,
+        time: InputTime,
     ) {
         self.send_motion(pointer, location, under.clone(), time);
         self.hover_bar_button(location, pointer.is_grabbed());
@@ -408,7 +420,7 @@ impl Rougarou {
                 button: event.button_code(),
                 state: event.state(),
                 serial,
-                time: event.time_msec(),
+                time: event.time(),
             },
         );
         pointer.frame(self);
@@ -483,7 +495,7 @@ impl Rougarou {
             tracing::warn!("the keyboard layout has no keys to paste with");
             return;
         };
-        let time = self.start_time.elapsed().as_millis() as u32;
+        let time = InputTime::from_millis(self.start_time.elapsed().as_millis() as u32);
         let down = codes.iter().map(|code| (*code, KeyState::Pressed));
         let up = codes.iter().rev().map(|code| (*code, KeyState::Released));
         for (code, key_state) in down.chain(up) {
@@ -499,7 +511,7 @@ impl Rougarou {
         match event {
             InputEvent::Keyboard { event, .. } => {
                 let serial = SERIAL_COUNTER.next_serial();
-                let time = Event::time_msec(&event);
+                let time = event.time();
                 let key_state = event.state();
                 // While locked only `quit` runs, as under a shortcuts inhibitor.
                 let inhibited = self.keyboard_inhibited() || self.session_locked();
@@ -537,7 +549,7 @@ impl Rougarou {
                             .or_else(|| {
                                 state
                                     .config
-                                    .action(modifiers, keysym)
+                                    .action(&config_modifiers(modifiers), keysym)
                                     .filter(|action| binding_allowed(inhibited, *action))
                                     .map(KeyAction::Compositor)
                             });
@@ -606,7 +618,7 @@ impl Rougarou {
                         &RelativeMotionEvent {
                             delta: event.delta(),
                             delta_unaccel: event.delta_unaccel(),
-                            utime: event.time(),
+                            time: event.time(),
                         },
                     );
                     let under = if self.overview_motion(location) {
@@ -614,7 +626,7 @@ impl Rougarou {
                     } else {
                         self.shelf_surface_under(location)
                     };
-                    self.send_motion(&pointer, location, under, event.time_msec());
+                    self.send_motion(&pointer, location, under, event.time());
                     return;
                 }
                 let under = self.surface_under(current);
@@ -644,7 +656,7 @@ impl Rougarou {
                     &RelativeMotionEvent {
                         delta: event.delta(),
                         delta_unaccel: event.delta_unaccel(),
-                        utime: event.time(),
+                        time: event.time(),
                     },
                 );
                 if locked {
@@ -676,7 +688,7 @@ impl Rougarou {
                     return;
                 }
                 self.focus_output_at(location);
-                self.deliver_motion(&pointer, location, new_under, event.time_msec());
+                self.deliver_motion(&pointer, location, new_under, event.time());
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
                 let Some(geometry) = self.focused_output_geometry() else {
@@ -690,13 +702,13 @@ impl Rougarou {
                     } else {
                         self.shelf_surface_under(location)
                     };
-                    self.send_motion(&pointer, location, under, event.time_msec());
+                    self.send_motion(&pointer, location, under, event.time());
                     return;
                 }
                 self.focus_output_at(location);
                 let under = self.surface_under(location);
 
-                self.deliver_motion(&pointer, location, under, event.time_msec());
+                self.deliver_motion(&pointer, location, under, event.time());
             }
             InputEvent::PointerButton { event, .. } => {
                 let pointer = self.pointer();
@@ -722,7 +734,7 @@ impl Rougarou {
                             .or_else(|| self.window_under(location))
                     };
 
-                    if self.config.tab_group_drag(&modifiers, button)
+                    if self.config.tab_group_drag(&config_modifiers(&modifiers), button)
                         && let Some(window) = window_at_pointer()
                     {
                         self.focus_output_at(location);
@@ -742,7 +754,7 @@ impl Rougarou {
                         self.focus_output_at(location);
                         self.focus_window(&window);
                         if let Some(operation) =
-                            self.press_title_bar(window, part, event.time_msec())
+                            self.press_title_bar(window, part, event.time().millis())
                         {
                             self.start_mouse_grab(
                                 &pointer, operation, None, BTN_LEFT, location, serial,
@@ -808,7 +820,9 @@ impl Rougarou {
                         ScrollDirection::Down
                     };
                     let modifiers = self.keyboard().modifier_state();
-                    if let Some(action) = self.config.wheel_action(&modifiers, direction) {
+                    if let Some(action) =
+                        self.config.wheel_action(&config_modifiers(&modifiers), direction)
+                    {
                         if self.pending_wheel_action != Some(action) {
                             self.wheel_v120_remainder = 0.0;
                             self.pending_wheel_action = Some(action);
@@ -822,7 +836,7 @@ impl Rougarou {
                     self.wheel_v120_remainder = 0.0;
                     self.pending_wheel_action = None;
                 }
-                let mut frame = AxisFrame::new(event.time_msec()).source(source);
+                let mut frame = AxisFrame::new(event.time()).source(source);
 
                 for axis in [Axis::Horizontal, Axis::Vertical] {
                     let amount = event

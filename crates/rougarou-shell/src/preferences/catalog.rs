@@ -27,7 +27,7 @@ pub fn tr(key: &str) -> &str {
         }
         let mut out = HashMap::new();
         walk(
-            &serde_json::from_str(include_str!("../../../assets/shell/translations/en.json"))
+            &serde_json::from_str(include_str!("../../../../assets/shell/translations/en.json"))
                 .expect("bundled labels"),
             String::new(),
             &mut out,
@@ -563,7 +563,7 @@ pub fn monitors(store: &Store, page: &str) -> Vec<String> {
 /// Every row of every page.
 pub fn rows(store: &Store, outputs: &[Output], keys: Option<&shortcuts::Editor>) -> Vec<Row> {
     let mut rows: Vec<Row> = vec![];
-    let table = include_str!("../../../assets/shell/settings.txt");
+    let table = include_str!("../../../../assets/shell/settings.txt");
     let bar = format!("bar:{}", bar(store));
     let mut blocks: Vec<(&str, &str, Vec<&str>)> = vec![];
     for line in table.lines() {
@@ -1211,7 +1211,7 @@ fn kinds() -> &'static [Widget] {
     KINDS.get_or_init(|| {
         let mut out: Vec<Widget> = vec![];
         let mut group = "";
-        for line in include_str!("../../../assets/shell/widgets.txt").lines() {
+        for line in include_str!("../../../../assets/shell/widgets.txt").lines() {
             if let Some(head) = line.strip_prefix("@ ") {
                 let (id, glyph) = head.split_once(' ').unwrap_or((head, ""));
                 out.push(Widget {

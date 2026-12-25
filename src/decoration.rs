@@ -97,6 +97,10 @@ impl XdgDecorationHandler for Rougarou {
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
         self.configure_decoration(&toplevel);
     }
+
+    fn decoration_destroyed(&mut self, _toplevel: ToplevelSurface) {
+        self.relayout_for_decoration();
+    }
 }
 
 impl KdeDecorationHandler for Rougarou {

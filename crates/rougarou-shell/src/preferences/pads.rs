@@ -14,7 +14,6 @@ use super::{
     store,
 };
 use crate::config::ScratchpadEdge as Edge;
-use smithay::utils::Rectangle;
 use std::rc::Rc;
 
 pub const PAGE: &str = "scratchpads";
@@ -150,18 +149,18 @@ impl Page {
             _ => Edge::Top,
         };
         // shortcut: the whole screen, though a bar takes some of it. Settings would have to know the bar's room.
-        let real = crate::layout::scratchpad_rectangle_from_options(
+        let real = rougarou_config::geometry::scratchpad_rectangle_from_options(
             size,
             position,
             side,
             number("margin", 24.) as i32,
-            Rectangle::from_size((wide as i32, high as i32).into()),
+            rougarou_config::geometry::Rect::from_size(wide as i32, high as i32),
         );
         let pad: Rect = [
-            screen[0] + f64::from(real.loc.x) * k,
-            screen[1] + f64::from(real.loc.y) * k,
-            f64::from(real.size.w) * k,
-            f64::from(real.size.h) * k,
+            screen[0] + f64::from(real.x) * k,
+            screen[1] + f64::from(real.y) * k,
+            f64::from(real.w) * k,
+            f64::from(real.h) * k,
         ];
         c.fill(
             [
@@ -298,8 +297,8 @@ impl Page {
             }),
         );
         let at = [
-            f64::from(real.loc.x) / wide * 100.,
-            f64::from(real.loc.y) / high * 100.,
+            f64::from(real.x) / wide * 100.,
+            f64::from(real.y) / high * 100.,
             size[0],
             size[1],
         ];

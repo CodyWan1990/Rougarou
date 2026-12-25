@@ -37,16 +37,24 @@ mod shot;
 mod spectrum;
 mod style;
 mod switcher;
+pub(crate) use rougarou_config::{
+    config, dirs,
+    process::{
+        LOCKED, children, push_child, reap_children, restrict_process_memory,
+        restrict_process_memory_strict,
+    },
+};
+
 pub mod templates;
 mod themes;
 mod tray;
 mod view;
 mod wallpaper;
 mod wallpapers;
-pub(crate) const SETTINGS_ID: &str = "rougarou.settings";
+pub const SETTINGS_ID: &str = "rougarou.settings";
 mod center;
 mod control;
-pub(crate) mod draw;
+pub mod draw;
 mod radio;
 mod services;
 mod settings;
@@ -89,7 +97,25 @@ use wayland_client::{
 use xkbcommon::xkb;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-pub fn cli(args: Vec<OsString>) -> Result<()> {
+pub struct Host {
+    pub bin_name: &'static str,
+    pub print_usage: fn(),
+    pub log_level: fn(Option<&str>) -> Result<String>,
+}
+
+static HOST: std::sync::OnceLock<Host> = std::sync::OnceLock::new();
+
+fn log_level(level: Option<&str>) -> Result<String> {
+    match HOST.get() {
+        Some(host) => (host.log_level)(level),
+        None => Err("Logging unavailable".into()),
+    }
+}
+
+pub fn cli(args: Vec<OsString>, host: Host) -> Result<()> {
+    let bin_name = host.bin_name;
+    let print_usage = host.print_usage;
+    let _ = HOST.set(host);
     let args = args
         .into_iter()
         .map(|s| s.into_string().map_err(|_| "invalid UTF-8 argument"))
@@ -117,11 +143,11 @@ pub fn cli(args: Vec<OsString>) -> Result<()> {
             Ok(())
         }
         Some("--version" | "-v") => {
-            println!("{} {}", env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"));
+            println!("{} {}", bin_name, env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         Some("--help" | "-h") => {
-            crate::print_usage();
+            print_usage();
             Ok(())
         }
         Some("check-password") if args.len() == 1 => lock::helper(),
@@ -1111,7 +1137,10 @@ impl Shell {
                         .map(Region::wl_region),
                 );
                 if dark < 1. {
-                    surface.frame(&self.qh, surface.clone());
+                    surface.frame(
+    &self.qh,
+    smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()),
+);
                 }
                 s.extra.present(surface, s.size, 1., &buffer)?;
                 self.surfaces[i].dirty = false;
@@ -1403,7 +1432,10 @@ impl Shell {
                 || (s.kind == Kind::Background
                     && wallpaper::shown(&self.own_walls, &self.background, &name).changing())
             {
-                surface.frame(&self.qh, surface.clone());
+                surface.frame(
+    &self.qh,
+    smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()),
+);
             }
             if let Some((cards, _)) = &popup {
                 self.popup_regions(i, cards);

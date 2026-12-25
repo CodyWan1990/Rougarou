@@ -25,7 +25,7 @@ const SCHEME: &str = "color-scheme";
 /// Seconds a script may take.
 const LIMIT: &str = "30";
 /// Which apps there are, and how each takes colours.
-pub const CATALOG: &str = include_str!("../../assets/shell/templates/builtin.toml");
+pub const CATALOG: &str = include_str!("../../../assets/shell/templates/builtin.toml");
 
 /// Apps that read a config of Rougarou's own instead of the user's, which stays as it is for other
 /// desktops: the variable that leads them there, and its name in `~/.config/rougarou`.
@@ -93,7 +93,7 @@ pub fn environment() -> Vec<(String, PathBuf)> {
 fn scripts() -> Option<PathBuf> {
     [
         "/usr/share/rougarou",
-        concat!(env!("CARGO_MANIFEST_DIR"), "/assets/shell"),
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/shell"),
     ]
     .iter()
     .map(|p| Path::new(p).join("templates"))

@@ -19,7 +19,6 @@ use catalog::{Control, Output, Row, tr};
 use lanes::{Layout, Spot};
 use popups::{Ask, Open, Sheet};
 use smithay_client_toolkit::{
-    delegate_xdg_shell, delegate_xdg_window,
     reexports::protocols::{
         wp::keyboard_shortcuts_inhibit::zv1::client::{
             zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
@@ -1442,8 +1441,7 @@ impl WindowHandler for Shell {
         }
     }
 }
-delegate_xdg_shell!(Shell);
-delegate_xdg_window!(Shell);
+
 
 fn edge(x: i32, y: i32, w: i32, h: i32) -> Option<(ResizeEdge, CursorIcon)> {
     use ResizeEdge::*;
@@ -1901,7 +1899,7 @@ impl Shell {
             } => {
                 w.page.ring = None;
                 w.dirty = true;
-                let Some(data) = pointer.data::<PointerData>() else {
+                let Some(data) = pointer.data::<PointerData<()>>() else {
                     return;
                 };
                 if let Some((edge, _)) = border {

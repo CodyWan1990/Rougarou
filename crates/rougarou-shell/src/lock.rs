@@ -11,7 +11,6 @@ use bus::{
 use draw::Rect;
 use preferences::catalog::tr;
 use smithay_client_toolkit::{
-    delegate_session_lock,
     seat::pointer::{CursorIcon, PointerEvent, PointerEventKind},
     session_lock::{
         SessionLock, SessionLockHandler, SessionLockSurface, SessionLockSurfaceConfigure,
@@ -1446,7 +1445,7 @@ impl SessionLockHandler for Shell {
         }
     }
 }
-delegate_session_lock!(Shell);
+
 
 #[cfg(test)]
 mod tests {

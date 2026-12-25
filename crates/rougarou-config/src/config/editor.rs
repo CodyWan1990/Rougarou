@@ -7,7 +7,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-pub(crate) fn write(target: &Path, text: &str) -> io::Result<()> {
+pub fn write(target: &Path, text: &str) -> io::Result<()> {
     if target.is_symlink() {
         return Err(io::Error::other("Cannot replace a symbolic link"));
     }
@@ -99,7 +99,6 @@ impl Editor {
         Self::read(config_path()?)
     }
 
-    #[cfg(test)]
     pub fn sample(document: Value) -> Self {
         Self {
             path: "/missing/config.toml".into(),

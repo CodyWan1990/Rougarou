@@ -2,7 +2,7 @@
 use std::{env, path::PathBuf};
 
 /// The folder the first of these variables names, or else `fallback` in the home folder. Relative paths do not count, as the XDG rules say.
-pub(crate) fn base(names: &[&str], fallback: &str) -> Option<PathBuf> {
+pub fn base(names: &[&str], fallback: &str) -> Option<PathBuf> {
     names
         .iter()
         .filter_map(env::var_os)
@@ -12,7 +12,7 @@ pub(crate) fn base(names: &[&str], fallback: &str) -> Option<PathBuf> {
 }
 
 /// Folders with shared files such as icons and themes, the user's own first.
-pub(crate) fn data() -> Vec<PathBuf> {
+pub fn data() -> Vec<PathBuf> {
     let dirs = env::var_os("XDG_DATA_DIRS")
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
@@ -23,12 +23,10 @@ pub(crate) fn data() -> Vec<PathBuf> {
 }
 
 /// A folder for one test, removed when it ends.
-#[cfg(test)]
-pub(crate) struct Tree(PathBuf);
+pub struct Tree(PathBuf);
 
-#[cfg(test)]
 impl Tree {
-    pub(crate) fn new(label: &str) -> Self {
+    pub fn new(label: &str) -> Self {
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -38,20 +36,17 @@ impl Tree {
         Self(path)
     }
 }
-#[cfg(test)]
 impl Drop for Tree {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
-#[cfg(test)]
 impl std::ops::Deref for Tree {
     type Target = std::path::Path;
     fn deref(&self) -> &Self::Target {
         &self.0
     }
 }
-#[cfg(test)]
 impl AsRef<std::path::Path> for Tree {
     fn as_ref(&self) -> &std::path::Path {
         &self.0

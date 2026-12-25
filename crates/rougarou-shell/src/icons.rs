@@ -271,7 +271,7 @@ pub fn load(name: &str, id: &str) -> Option<Icon> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shell::draw::Canvas;
+    use crate::draw::Canvas;
 
     #[test]
     fn themes_come_before_their_parents_and_drawings_before_pictures() {

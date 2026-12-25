@@ -1,15 +1,51 @@
-[package]
-name = "rougarou"
+[workspace]
+members = [".", "crates/rougarou-config", "crates/rougarou-shell"]
+default-members = [".", "crates/rougarou-config", "crates/rougarou-shell"]
+resolver = "3"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+publish = false
+
+[workspace.dependencies]
+rougarou-config = { path = "crates/rougarou-config" }
+rougarou-shell = { path = "crates/rougarou-shell" }
+smithay-client-toolkit = { version = "0.21", default-features = false, features = ["calloop"] }
+wayland-client = "0.31"
+xkbcommon = "0.9"
+# Only for installing the SIGTERM/SIGINT handlers and PR_SET_DUMPABLE; rustix has no stable sigaction.
+libc = "0.2"
+rustix = { version = "1", features = ["fs"] }
+fontdue = { version = "0.9.5", default-features = false, features = ["simd", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = { version = "1", default-features = false, features = ["std", "serde", "parse", "display"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi", "tracing-log"] }
+xcursor = "0.3"
+
+[package]
+name = "rougarou"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 # A compositor binary, not a library; this keeps `cargo publish` from ever
 # being the accident that ships it.
-publish = false
+publish.workspace = true
 
 [[bin]]
 name = "rougarou"
 path = "src/main.rs"
+
+[profile.dev]
+# Line tables keep full file:line backtraces while shrinking debug binaries and
+# speeding up LLVM codegen and linking.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 lto = "thin"
@@ -20,23 +56,31 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+[profile.release-fast]
+# Fast local release builds across all CPU cores (`cargo build --profile release-fast`).
+inherits = "release"
+lto = false
+codegen-units = 16
+
+[features]
+default = ["nested"]
+nested = ["smithay/backend_winit"]
+
 [dependencies]
-smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop"] }
-wayland-client = "0.31"
-xkbcommon = "0.9"
-# Only for installing the SIGTERM/SIGINT handlers; rustix has no stable sigaction.
-libc = "0.2"
-fontdue = "0.9.4"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-toml = { version = "1", default-features = false, features = ["std", "serde", "parse", "display"] }
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-xcursor = "0.3"
+rougarou-config.workspace = true
+rougarou-shell.workspace = true
+libc.workspace = true
+fontdue.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+xcursor.workspace = true
 
 [dependencies.smithay]
 git = "https://github.com/Smithay/smithay"
-rev = "347b2b30225b0425f0b44dc4c590e768f7dbe73e"
+rev = "907cdaa774f9d7d62a2767a4de98bd4c6780df12"
 default-features = false
 features = [
     "backend_drm",
@@ -45,7 +89,6 @@ features = [
     "backend_libinput",
     "backend_session_libseat",
     "backend_udev",
-    "backend_winit",
     "desktop",
     "renderer_gl",
     "use_system_lib",
@@ -55,4 +98,4 @@ features = [
 
 [dependencies.smithay-drm-extras]
 git = "https://github.com/Smithay/smithay"
-rev = "347b2b30225b0425f0b44dc4c590e768f7dbe73e"
+rev = "907cdaa774f9d7d62a2767a4de98bd4c6780df12"

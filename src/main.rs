@@ -1,9 +1,8 @@
+#[cfg(feature = "nested")]
 mod backend;
 mod clipboard;
-mod config;
 mod cursor;
 mod decoration;
-mod dirs;
 mod drm;
 mod gamma;
 mod handlers;
@@ -13,17 +12,22 @@ mod layout;
 mod render;
 mod screencopy;
 mod session;
-mod shell;
 mod state;
 mod workspace;
 mod xwayland;
+
+pub(crate) use rougarou_config::process::{
+    LOCKED, children, reap_children, restrict_process_memory,
+};
+pub(crate) use rougarou_config::{config, dirs};
+pub(crate) use rougarou_shell as shell;
 
 use std::{
     cell::{Cell, RefCell},
     ffi::{OsStr, OsString},
     io,
     rc::Rc,
-    sync::{Mutex, MutexGuard, OnceLock},
+    sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -43,9 +47,6 @@ enum Mode {
     Nested(Vec<OsString>),
     CapturePreview,
 }
-
-/// Tells a restarted shell that the session is still locked.
-pub(crate) const LOCKED: &str = "ROUGAROU_LOCKED";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     init_logging();
@@ -67,7 +68,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 | "-v"
         )
     ) {
-        return shell::cli(args.collect());
+        return shell::cli(
+            args.collect(),
+            shell::Host {
+                bin_name: env!("CARGO_BIN_NAME"),
+                print_usage,
+                log_level,
+            },
+        );
     }
     let desktop = first != Some("compositor");
     if !desktop {
@@ -143,9 +151,16 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
 
     let started = match &mode {
         Mode::Direct => drm::init(&mut event_loop, &mut state),
+        #[cfg(feature = "nested")]
         Mode::Nested(_) | Mode::CapturePreview => {
             backend::init(&mut event_loop, &mut state, mode == Mode::CapturePreview)
         }
+        #[cfg(not(feature = "nested"))]
+        Mode::Nested(_) | Mode::CapturePreview => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "nested mode requires building with the `nested` feature",
+        )
+        .into()),
     };
     if let Err(error) = started {
         // Not a full `shutdown`: nothing below has touched the session
@@ -669,22 +684,6 @@ fn theme_gsettings(theme: &config::ThemeConfig) -> Vec<(&'static str, String)> {
         .collect()
 }
 
-/// Live children, so logging out does not leave them behind holding the login
-/// session open.
-///
-/// The `Child` handles are owned, not just their pids: an unwaited handle
-/// keeps the pid reserved, so there is no window in which a dead child's pid
-/// could be reused by something else and signalled at shutdown.
-static CHILDREN: Mutex<Vec<std::process::Child>> = Mutex::new(Vec::new());
-
-pub(crate) fn push_child(child: std::process::Child) {
-    children().push(child);
-}
-
-fn children() -> MutexGuard<'static, Vec<std::process::Child>> {
-    CHILDREN.lock().unwrap_or_else(|error| error.into_inner())
-}
-
 fn shell_startup(command: &[String]) -> bool {
     let Some((program, args)) = command.split_first() else {
         return false;
@@ -772,14 +771,6 @@ fn supervise_shell(
     Ok(())
 }
 
-/// Drop the children that have already exited.
-///
-/// Called from the config-reload fallback timer, which replaced spawning a
-/// dedicated thread per child whose only job was to sit in `wait`.
-fn reap_children() {
-    children().retain_mut(|child| matches!(child.try_wait(), Ok(None)));
-}
-
 pub(crate) fn spawn<T: AsRef<OsStr>>(
     command: &[T],
     cursor_settings: &cursor::CursorSettings,
@@ -823,43 +814,6 @@ extern "C" fn on_terminate(_signal: libc::c_int) {
         signal.stop();
         signal.wakeup();
     }
-}
-
-/// Deny same-user ptrace and suppress core dumps.
-///
-/// Rougarou holds every window's pixels, the clipboard, and the merged config in one
-/// address space, and none of the allowlists mean anything to something reading
-/// that memory directly. `ptrace(2)` access rule (4) denies a tracer without
-/// `CAP_SYS_PTRACE` when the target is not dumpable, and a non-dumpable process
-/// writes no core - so this one call closes both paths without a seccomp filter
-/// or an LSM policy. It matters more since `panic = "abort"`: aborting is right
-/// for the DRM state, but it is also what would hand a core dump full of window
-/// contents to `systemd-coredump`.
-///
-/// Children are unaffected - `dumpable` resets to 1 on `execve`, so a terminal
-/// spawned from a binding is as debuggable as it ever was. Note that
-/// `PR_SET_NO_NEW_PRIVS` is deliberately *not* set alongside this: that one *is*
-/// inherited, and would break `sudo` and `pkexec` in every such terminal.
-///
-/// `ROUGAROU_DUMPABLE` is the escape hatch for attaching a debugger to Rougarou itself.
-/// Disable core dumps and same-user ptrace unconditionally (used by password helpers).
-pub(crate) fn restrict_process_memory_strict() {
-    // SAFETY: `PR_SET_DUMPABLE` takes no pointers and touches only this
-    // process's own credentials.
-    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
-        tracing::warn!(
-            error = %io::Error::last_os_error(),
-            "could not disable core dumps and debugger attach"
-        );
-    }
-}
-
-fn restrict_process_memory() {
-    if std::env::var_os("ROUGAROU_DUMPABLE").is_some() {
-        tracing::warn!("ROUGAROU_DUMPABLE is set; core dumps and debugger attach are permitted");
-        return;
-    }
-    restrict_process_memory_strict();
 }
 
 /// A display manager ends the session with `SIGTERM`. Without a handler the
@@ -923,9 +877,16 @@ pub(crate) fn phase(clock: &Instant, name: &str) {
     );
 }
 
-type LogFilter =
-    tracing_subscriber::reload::Handle<tracing_subscriber::EnvFilter, tracing_subscriber::Registry>;
+type LogFilter = tracing_subscriber::reload::Handle<
+    tracing_subscriber::filter::Targets,
+    tracing_subscriber::Registry,
+>;
 static LOG_FILTER: std::sync::OnceLock<LogFilter> = std::sync::OnceLock::new();
+
+fn parse_log_filter(spec: &str) -> Result<tracing_subscriber::filter::Targets, String> {
+    spec.parse::<tracing_subscriber::filter::Targets>()
+        .map_err(|error| error.to_string())
+}
 
 fn log_level(level: Option<&str>) -> Result<String, Box<dyn std::error::Error>> {
     let filter = LOG_FILTER.get().ok_or("Logging unavailable")?;
@@ -933,7 +894,7 @@ fn log_level(level: Option<&str>) -> Result<String, Box<dyn std::error::Error>> 
         if !matches!(level, "debug" | "info" | "warn" | "error") {
             return Err("Expected debug, info, warn or error".into());
         }
-        filter.reload(tracing_subscriber::EnvFilter::new(level))?;
+        filter.reload(parse_log_filter(level)?)?;
         Ok("ok\n".into())
     } else {
         Ok(filter.with_current(|f| format!("{f}\n"))?)
@@ -941,8 +902,13 @@ fn log_level(level: Option<&str>) -> Result<String, Box<dyn std::error::Error>> 
 }
 
 fn init_logging() {
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let filter = std::env::var("RUST_LOG")
+        .ok()
+        .and_then(|spec| parse_log_filter(&spec).ok())
+        .unwrap_or_else(|| {
+            tracing_subscriber::filter::Targets::new()
+                .with_default(tracing_subscriber::filter::LevelFilter::INFO)
+        });
     // stderr, not the default stdout: a display manager keeps the session's
     // stderr (SDDM's `SessionLogFile`) and sends its stdout to /dev/null, so
     // this is the difference between a startup failure being diagnosable and

@@ -1411,11 +1411,11 @@ impl Drop for Canvas {
     }
 }
 
-pub(crate) fn save_preview(path: &Path, w: i32, h: i32, rgba: &[u8]) -> std::io::Result<()> {
+pub fn save_preview(path: &Path, w: i32, h: i32, rgba: &[u8]) -> std::io::Result<()> {
     save_rgb(path, w, h, &mut preview_pixels(w, h, rgba)?)
 }
 
-pub(crate) fn preview_pixels(w: i32, h: i32, rgba: &[u8]) -> std::io::Result<Vec<u32>> {
+pub fn preview_pixels(w: i32, h: i32, rgba: &[u8]) -> std::io::Result<Vec<u32>> {
     use std::io;
 
     let Some(stride) = w.checked_mul(4).filter(|&n| n > 0) else {

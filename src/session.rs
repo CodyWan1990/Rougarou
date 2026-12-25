@@ -301,7 +301,7 @@ impl SessionLockHandler for Rougarou {
         pointer.unset_grab(
             self,
             smithay::utils::SERIAL_COUNTER.next_serial(),
-            self.clock.now().as_millis(),
+            smithay::backend::input::InputTime::from_millis(self.clock.now().as_millis()),
         );
         if self.overview_active() {
             self.close_overview();
@@ -319,6 +319,19 @@ impl SessionLockHandler for Rougarou {
         self.session.lock_surfaces.clear();
         self.sync_focus();
         crate::drm::redraw(self);
+    }
+
+    fn lock_destroyed(&mut self, lock: &ExtSessionLockV1) {
+        if matches!(
+            &self.session.lock,
+            LockStatus::Pending { locker, .. } if locker.ext_session_lock() == lock
+        ) {
+            tracing::info!("pending session lock cancelled by client");
+            self.session.lock = LockStatus::Unlocked;
+            self.session.lock_surfaces.clear();
+            self.sync_focus();
+            crate::drm::redraw(self);
+        }
     }
 
     fn new_surface(&mut self, surface: LockSurface, wl_output: WlOutput) {

@@ -3,7 +3,7 @@ use std::{borrow::Cow, os::fd::OwnedFd};
 use smithay::{
     backend::{
         allocator::dmabuf::Dmabuf,
-        input::KeyState,
+        input::{InputTime, KeyState},
         renderer::{ImportDma, utils::on_commit_buffer_handler},
     },
     desktop::{
@@ -43,7 +43,7 @@ use smithay::{
         },
         output::OutputHandler,
         pointer_constraints::{
-            PointerConstraint, PointerConstraintsHandler, with_pointer_constraint,
+            ConstraintRemove, PointerConstraintsHandler, with_pointer_constraint,
         },
         seat::WaylandFocus,
         security_context::{
@@ -662,7 +662,8 @@ macro_rules! delegate_keyboard_target {
 delegate_keyboard_target! {
     fn enter(&self, seat: &Seat<Rougarou>, data: &mut Rougarou, keys: Vec<KeysymHandle<'_>>, serial: Serial);
     fn leave(&self, seat: &Seat<Rougarou>, data: &mut Rougarou, serial: Serial);
-    fn key(&self, seat: &Seat<Rougarou>, data: &mut Rougarou, key: KeysymHandle<'_>, state: KeyState, serial: Serial, time: u32);
+    fn key(&self, seat: &Seat<Rougarou>, data: &mut Rougarou, key: KeysymHandle<'_>, state: KeyState, serial: Serial, time: InputTime);
+    fn key_repeat(&self, seat: &Seat<Rougarou>, data: &mut Rougarou, key: KeysymHandle<'_>, serial: Serial, time: InputTime);
     fn modifiers(&self, seat: &Seat<Rougarou>, data: &mut Rougarou, modifiers: ModifiersState, serial: Serial);
 }
 
@@ -731,7 +732,7 @@ impl PointerConstraintsHandler for Rougarou {
         &mut self,
         _surface: &WlSurface,
         pointer: &PointerHandle<Self>,
-        _constraint: Option<&PointerConstraint>,
+        _constraint_remove: ConstraintRemove,
     ) {
         let Some((surface, hint)) = self.cursor_position_hint.take() else {
             return;

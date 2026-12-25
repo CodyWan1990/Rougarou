@@ -1,8 +1,7 @@
 use super::*;
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, SurfaceData},
-    delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
-    delegate_seat, delegate_shm,
+    compositor::CompositorHandler,
+    delegate_dispatch2, delegate_registry,
     output::OutputHandler,
     registry::ProvidesRegistryState,
     registry_handlers,
@@ -285,7 +284,7 @@ impl SeatHandler for Shell {
             Capability::Pointer if self.pointer.is_none() => {
                 self.pointer = self
                     .seats
-                    .get_pointer_with_theme::<Self, SurfaceData>(
+                    .get_pointer_with_theme::<Self, ()>(
                         q,
                         &seat,
                         self.shm.wl_shm(),
@@ -823,10 +822,5 @@ impl ProvidesRegistryState for Shell {
     }
     registry_handlers![OutputState, SeatState];
 }
-delegate_compositor!(Shell);
-delegate_output!(Shell);
-delegate_layer!(Shell);
-delegate_shm!(Shell);
-delegate_pointer!(Shell);
-delegate_seat!(Shell);
+delegate_dispatch2!(Shell);
 delegate_registry!(Shell);

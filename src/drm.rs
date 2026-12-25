@@ -81,6 +81,19 @@ type OutputManager = DrmOutputManager<Allocator, Exporter, FrameFeedback, DrmDev
 type CaptureRenderElement = RelocateRenderElement<CropRenderElement<PawRenderElements>>;
 type OutputPlacement = (Size<i32, Logical>, Option<Point<i32, Logical>>);
 
+fn to_smithay_transform(transform: crate::config::Transform) -> Transform {
+    match transform {
+        crate::config::Transform::Normal => Transform::Normal,
+        crate::config::Transform::_90 => Transform::_90,
+        crate::config::Transform::_180 => Transform::_180,
+        crate::config::Transform::_270 => Transform::_270,
+        crate::config::Transform::Flipped => Transform::Flipped,
+        crate::config::Transform::Flipped90 => Transform::Flipped90,
+        crate::config::Transform::Flipped180 => Transform::Flipped180,
+        crate::config::Transform::Flipped270 => Transform::Flipped270,
+    }
+}
+
 fn logical_output_size(mode: Mode, transform: Transform, scale: f64) -> Size<i32, Logical> {
     transform
         .transform_size(mode.size)
@@ -851,7 +864,9 @@ impl DirectBackend {
             };
             let name = active.output.name();
             let config = monitors.iter().find(|monitor| monitor.connector == name);
-            let transform = config.map_or(Transform::Normal, |monitor| monitor.transform);
+            let transform = config.map_or(Transform::Normal, |monitor| {
+                to_smithay_transform(monitor.transform)
+            });
             let scale = config.map_or(1.0, |monitor| monitor.scale);
             let current_mode = active.output.current_mode();
             let current_transform = active.output.current_transform();
@@ -1045,7 +1060,7 @@ impl DirectBackend {
         let preferred = preferred_mode(&connector).map_or(mode, Mode::from);
         let transform = config
             .as_ref()
-            .map_or(Transform::Normal, |value| value.transform);
+            .map_or(Transform::Normal, |value| to_smithay_transform(value.transform));
         let scale = config.as_ref().map_or(1.0, |value| value.scale);
         let size = logical_output_size(mode, transform, scale);
         let configured: Option<Point<i32, Logical>> = config

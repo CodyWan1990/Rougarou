@@ -75,7 +75,7 @@ enum Direction {
     Down,
 }
 
-pub const WORKSPACE_COUNT: usize = 9;
+pub use rougarou_config::WORKSPACE_COUNT;
 /// How often a surface that is on no screen still gets a frame callback. Just
 /// under a second, so a 1 Hz client timer is never pushed into the next tick.
 const HIDDEN_SURFACE_FRAME_INTERVAL: Duration = Duration::from_millis(995);
@@ -1798,39 +1798,14 @@ pub(crate) fn scratchpad_rectangle_from_options(
     margin: i32,
     area: Rectangle<i32, Logical>,
 ) -> Rectangle<i32, Logical> {
-    let size: Size<i32, Logical> = (
-        ((f64::from(area.size.w) * percent[0] / 100.0)
-            .round()
-            .max(f64::from(MIN_ROW_HEIGHT)) as i32)
-            .min(area.size.w.max(1)),
-        ((f64::from(area.size.h) * percent[1] / 100.0)
-            .round()
-            .max(f64::from(MIN_ROW_HEIGHT)) as i32)
-            .min(area.size.h.max(1)),
-    )
-        .into();
-    let location = if let Some([x, y]) = position {
-        (
-            area.loc.x + (f64::from(area.size.w) * x / 100.0).round() as i32,
-            area.loc.y + (f64::from(area.size.h) * y / 100.0).round() as i32,
-        )
-            .into()
-    } else {
-        match edge {
-            ScratchpadEdge::Top => (area.loc.x + (area.size.w - size.w) / 2, area.loc.y + margin),
-            ScratchpadEdge::Bottom => (
-                area.loc.x + (area.size.w - size.w) / 2,
-                area.loc.y + area.size.h - size.h - margin,
-            ),
-            ScratchpadEdge::Left => (area.loc.x + margin, area.loc.y + (area.size.h - size.h) / 2),
-            ScratchpadEdge::Right => (
-                area.loc.x + area.size.w - size.w - margin,
-                area.loc.y + (area.size.h - size.h) / 2,
-            ),
-        }
-        .into()
-    };
-    Rectangle::new(constrain_window(area, size, location), size)
+    let rect = rougarou_config::geometry::scratchpad_rectangle_from_options(
+        percent,
+        position,
+        edge,
+        margin,
+        rougarou_config::geometry::Rect::new(area.loc.x, area.loc.y, area.size.w, area.size.h),
+    );
+    Rectangle::new((rect.x, rect.y).into(), (rect.w, rect.h).into())
 }
 
 fn numbered_scratchpad_name(index: usize) -> String {
@@ -3339,7 +3314,9 @@ impl Rougarou {
                 &smithay::input::pointer::MotionEvent {
                     location,
                     serial: SERIAL_COUNTER.next_serial(),
-                    time: self.start_time.elapsed().as_millis() as u32,
+                    time: smithay::backend::input::InputTime::from_millis(
+                        self.start_time.elapsed().as_millis() as u32,
+                    ),
                 },
             );
             pointer.frame(self);

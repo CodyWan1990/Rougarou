@@ -192,7 +192,7 @@ fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
             &default_raw.numbered_scratchpads.assign,
         ),
     ] {
-        for i in 0..crate::layout::WORKSPACE_COUNT {
+        for i in 0..crate::WORKSPACE_COUNT {
             let keys = lists.get(i).ok_or("Missing numbered bindings")?.clone();
             let default_keys = default_lists
                 .get(i)
@@ -305,7 +305,6 @@ impl Editor {
         Self::read(config_path()?)
     }
 
-    #[cfg(test)]
     pub fn preview() -> Self {
         let bindings = normalized(&fallback_document()["bindings"]).unwrap();
         read(PathBuf::new(), &Value::Table(Default::default()), bindings).unwrap()

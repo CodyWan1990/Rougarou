@@ -3,7 +3,6 @@ use super::*;
 use draw::{Font, Line, Rect};
 use look::Edge;
 use smithay_client_toolkit::{
-    delegate_xdg_popup,
     reexports::protocols::xdg::shell::client::xdg_positioner::{
         Anchor as At, ConstraintAdjustment, Gravity,
     },
@@ -829,7 +828,7 @@ impl PopupHandler for Shell {
         }
     }
 }
-delegate_xdg_popup!(Shell);
+
 
 #[test]
 fn menus_and_tips_size_to_their_rows_and_skip_what_cannot_be_chosen() {

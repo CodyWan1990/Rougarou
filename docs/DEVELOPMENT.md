@@ -12,11 +12,20 @@ Rougarou grew out of paw2 and paw2-shell, its parent project, and is now develop
 
 ## Building
 
-Use a Rust 2024 toolchain and the Smithay dependencies listed in the [package recipes](../packaging). The shell links to Pango, Cairo, librsvg, GIO, GdkPixbuf, libsystemd and xkbcommon. It uses Wayland layer surfaces with shared-memory buffers. The compositor retains its GLES renderer.
+Use a Rust 2024 toolchain and the Smithay dependencies listed in the [package recipes](../packaging). The repository is a three-crate workspace that still links into one `rougarou` binary: `crates/rougarou-config` (config, XDG paths, scratchpad geometry, process helpers), `crates/rougarou-shell` (the desktop shell and CLI, without Smithay), and the root `rougarou` compositor crate. The shell links to Pango, Cairo, librsvg, GIO, GdkPixbuf, libsystemd and xkbcommon. It uses Wayland layer surfaces with shared-memory buffers. The compositor retains its GLES renderer.
 
 ```sh
 cargo test --locked --no-fail-fast
 cargo build --locked --release
+```
+
+For faster local iteration:
+
+```sh
+cargo build --locked --profile release-fast  # optimized local build without LTO / single-CGU
+cargo test --locked -p rougarou-shell        # test only the shell crate (skips Smithay)
+cargo test --locked -p rougarou-config       # test only config and shortcuts
+cargo build --locked --no-default-features   # direct DRM session only (drops winit / --nested)
 ```
 
 ## Trying it in a window
@@ -75,7 +84,7 @@ The two recipes use the same local source archive. From the root of the reposito
 
 ```sh
 tar --transform='s,^,rougarou-0.1.0/,' -czf packaging/arch/rougarou-0.1.0.tar.gz \
-  Cargo.toml Cargo.lock src tests assets LICENSE LICENSES THIRD_PARTY_LICENSES.html \
+  Cargo.toml Cargo.lock crates src tests assets LICENSE LICENSES THIRD_PARTY_LICENSES.html \
   README.md EXAMPLE.toml docs packaging
 ```
 

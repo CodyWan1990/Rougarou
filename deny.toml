@@ -1,4 +1,4 @@
-# Dependency gate for `cargo deny check`. Rougarou pulls ~260 crates including a
+# Dependency gate for `cargo deny check`. Rougarou pulls ~250 crates including a
 # git-pinned Smithay; this is what notices when one of them picks up an
 # advisory or a licence the project cannot ship.
 

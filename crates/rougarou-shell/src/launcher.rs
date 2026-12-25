@@ -164,7 +164,7 @@ fn provided(provider: &str, arg: &str, state: &Value, status: &Status) -> Vec<(S
         "/emo" => {
             static EMOJI: OnceLock<Vec<Emoji>> = OnceLock::new();
             let all = EMOJI.get_or_init(|| {
-                serde_json::from_slice(include_bytes!("../../assets/shell/emoji.json"))
+                serde_json::from_slice(include_bytes!("../../../assets/shell/emoji.json"))
                     .unwrap_or_default()
             });
             let mut found: Vec<_> = all

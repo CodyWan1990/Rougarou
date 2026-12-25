@@ -114,7 +114,7 @@ pub fn asset(name: &str) -> PathBuf {
         installed
     } else {
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("assets/shell")
+            .join("../../assets/shell")
             .join(name)
     }
 }
@@ -194,7 +194,7 @@ fn read_values(path: Option<&Path>) -> io::Result<Value> {
 pub fn built_in() -> &'static Value {
     static DEFAULTS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     DEFAULTS.get_or_init(|| {
-        toml::from_str(include_str!("../../assets/shell/defaults.toml")).expect("built-in settings")
+        toml::from_str(include_str!("../../../assets/shell/defaults.toml")).expect("built-in settings")
     })
 }
 

@@ -1,5 +1,5 @@
-pub(crate) mod editor;
-pub(crate) mod shortcuts;
+pub mod editor;
+pub mod shortcuts;
 
 use std::{
     collections::BTreeMap,
@@ -12,11 +12,32 @@ use std::{
 };
 
 use serde::Deserialize;
-use smithay::reexports::rustix;
-use smithay::{
-    input::keyboard::{Keysym, ModifiersState, keysyms, xkb},
-    utils::Transform,
-};
+use xkbcommon::xkb::{self, Keysym, keysyms};
+
+/// Output rotation/reflection, decoupled from Smithay so config & shell don't depend on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Transform {
+    #[default]
+    Normal,
+    _90,
+    _180,
+    _270,
+    Flipped,
+    Flipped90,
+    Flipped180,
+    Flipped270,
+}
+
+/// Active modifier keys relevant to bindings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ModifiersState {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub logo: bool,
+    pub iso_level3_shift: bool,
+    pub iso_level5_shift: bool,
+}
 
 /// Drop-in directory beside `config.toml`. Every `*.toml` in it applies over the
 /// user's config in filename order, which is how a settings GUI changes values
@@ -26,8 +47,8 @@ use smithay::{
 /// so deleting this directory returns every section to `config.toml` exactly as
 /// its author left it.
 const OVERLAY_DIR: &str = "config.d";
-pub(crate) const NUMBERED_SCRATCHPAD_COUNT: usize = 9;
-pub(crate) const NUMBERED_SCRATCHPAD_PREFIX: &str = "__rougarou_numbered_";
+pub const NUMBERED_SCRATCHPAD_COUNT: usize = 9;
+pub const NUMBERED_SCRATCHPAD_PREFIX: &str = "__rougarou_numbered_";
 
 /// What Rougarou runs with no configuration: the base layer of every merge, most
 /// of the config a first run writes (see `first_run_config`), and what it falls back to when the user's config
@@ -1523,7 +1544,7 @@ fn fallback_document() -> &'static toml::Value {
 
 /// The compiled defaults, as a `Config`. Also the base layer of every merge,
 /// so `parse(FALLBACK_CONFIG)` is already covered by the tests.
-pub(crate) fn defaults() -> Config {
+pub fn defaults() -> Config {
     parse_value(fallback_document().clone()).expect("the compiled default config is valid")
 }
 
@@ -2110,7 +2131,7 @@ const CLIPBOARD: &str = "clipboard_clients = []\n";
 /// tests use it as the document to mutate one value in - and compiling it here
 /// means a typo in the reference fails the test run.
 #[cfg(test)]
-const EXAMPLE_CONFIG: &str = include_str!("../EXAMPLE.toml");
+const EXAMPLE_CONFIG: &str = include_str!("../../../EXAMPLE.toml");
 
 /// Appended to `EXAMPLE_CONFIG` by the tests that need configured monitors.
 #[cfg(test)]
