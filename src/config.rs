@@ -103,13 +103,15 @@ const FIRST_RUN_KEYS: &[(&str, &str)] = &[
     ("Super+Print", "screenshot-fullscreen"),
 ];
 
-/// The `config.toml` a first run writes: the fallback and `FIRST_RUN_KEYS`.
+/// The `config.toml` a first run writes: the fallback, `FIRST_RUN_KEYS` and one of the compositor's own.
 fn first_run_config() -> String {
     let table = "[bindings.commands]\n";
     let keys: String = FIRST_RUN_KEYS.iter()
         .map(|(key, message)| format!("\"{key}\" = [\"rougarou\", \"msg\", \"{}\"]\n", message.replace(' ', "\", \"")))
         .collect();
-    FALLBACK_CONFIG.replacen(table, &format!("{table}{keys}"), 1)
+    FALLBACK_CONFIG
+        .replacen(table, &format!("{table}{keys}"), 1)
+        .replacen("[bindings]\n", "[bindings]\ntoggle_maximize = [\"Super+m\"]\n", 1)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,6 +145,7 @@ pub enum Action {
     RestoreMinimized,
     CloseWindow,
     ToggleFullscreen,
+    ToggleMaximize,
     ToggleOverview,
     ToggleScratchpad(usize),
     ToggleNumberedScratchpad(usize),
@@ -1430,6 +1433,7 @@ const DEFAULT_BINDINGS: &[(&str, Action, &[&str])] = &[
     ("restore_minimized",          Action::RestoreMinimized,                  &[]),
     ("close_window",               Action::CloseWindow,                       &["Super+q", "Super+BackSpace"]),
     ("toggle_fullscreen",          Action::ToggleFullscreen,                  &[]),
+    ("toggle_maximize",            Action::ToggleMaximize,                    &[]),
     ("toggle_overview",            Action::ToggleOverview,                    &[]),
     ("toggle_scratchpad_overview", Action::ToggleScratchpadOverview,          &[]),
     ("focus_monitor_left",         Action::FocusMonitorLeft,                  &[]),
@@ -2366,7 +2370,7 @@ mod tests {
     #[test]
     fn the_reference_config_parses_to_its_documented_values() {
         let config = parse(EXAMPLE_CONFIG).unwrap();
-        assert_eq!(config.bindings.len(), 91);
+        assert_eq!(config.bindings.len(), 92);
         assert_eq!(
             pressed(&config, "Super+minus"),
             Some(Action::DecreaseMasterCount)
@@ -2846,8 +2850,8 @@ mod tests {
         let legacy = parse(&legacy).unwrap();
         // `close_window` and `quit` are in the fallback set, so dropping them
         // hands them back. `toggle_fullscreen` and `focus_monitor_left` are
-        // not, so dropping them leaves them unbound: 91 - 2.
-        assert_eq!(legacy.bindings.len(), 89);
+        // not, so dropping them leaves them unbound: 92 - 2.
+        assert_eq!(legacy.bindings.len(), 90);
         // Whole-struct comparison: the built-in defaults and FALLBACK_CONFIG
         // must not drift apart.
         let fallback = parse(FALLBACK_CONFIG).unwrap();
@@ -3462,6 +3466,9 @@ swap_right = ["Super+Shift+l"]
 
         create_default(&path).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), first_run_config());
+        // Not in the fallback either: many a config has Super+m for something else.
+        let maximizes = |text: &str| parse(text).unwrap().bindings.iter().any(|(_, action)| *action == Action::ToggleMaximize);
+        assert!(maximizes(&first_run_config()) && !maximizes(FALLBACK_CONFIG));
         // Every first-run key is the default of a shortcut Settings knows, and only a first run has them.
         let bound = |path: &Path| {
             let rows = shortcuts::Editor::read(path.into()).unwrap().rows;

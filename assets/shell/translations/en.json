@@ -1851,6 +1851,7 @@
             "toggle-floating": "Float or tile window",
             "minimize-window": "Minimize window",
             "restore-minimized": "Restore last minimized window",
+            "toggle-maximize": "Maximize window",
             "toggle-fullscreen": "Fullscreen",
             "consume-or-expel-left": "Join or leave column on the left",
             "consume-or-expel-right": "Join or leave column on the right",

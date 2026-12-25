@@ -74,7 +74,7 @@ const SHELL: &[(&str, &str, &str)] = &[
 /// The groups of the compositor's own shortcuts in Settings, in the order they are shown.
 const ACTIONS: &[(&str, &[&str])] = &[
     ("focus", &["focus_left", "focus_right", "focus_up", "focus_down", "swap_left", "swap_right", "swap_up", "swap_down"]),
-    ("windows", &["close_window", "toggle_floating", "toggle_fullscreen", "minimize_window", "restore_minimized", "consume_or_expel_left", "consume_or_expel_right"]),
+    ("windows", &["close_window", "toggle_floating", "toggle_maximize", "toggle_fullscreen", "minimize_window", "restore_minimized", "consume_or_expel_left", "consume_or_expel_right"]),
     ("layout", &["cycle_layout", "switch_layout_scrolling", "switch_layout_dwindle", "switch_layout_master_stack", "switch_layout_monocle", "switch_layout_floating"]),
     ("sizing", &["cycle_column_width", "decrease_column_width", "increase_column_width", "decrease_row_height", "increase_row_height", "decrease_master_count", "increase_master_count"]),
     ("workspaces", &["workspace.previous", "workspace.next", "workspace.move_previous", "workspace.move_next"]),

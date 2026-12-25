@@ -206,6 +206,18 @@ impl XwmHandler for Rougarou {
         }
     }
 
+    fn maximize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        if let Some(managed) = self.window_for_x11_surface(&window).cloned() {
+            self.maximize_requested(&managed, true);
+        }
+    }
+
+    fn unmaximize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        if let Some(managed) = self.window_for_x11_surface(&window).cloned() {
+            self.maximize_requested(&managed, false);
+        }
+    }
+
     fn fullscreen_request(&mut self, _xwm: XwmId, window: X11Surface) {
         self.set_x11_fullscreen(&window);
         crate::drm::redraw(self);

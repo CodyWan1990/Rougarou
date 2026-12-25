@@ -262,6 +262,9 @@ struct ManualFloating {
     location: Option<Point<i32, Logical>>,
     /// Overrides `size` and `location`, which are what it goes back to.
     snap: Option<Snap>,
+    /// Fills the work area while it is tiled. One that floats is snapped to
+    /// [`Snap::FULL`] instead.
+    maximized: bool,
 }
 
 /// The part of the work area a window in the floating layout is snapped to: on
@@ -1169,6 +1172,38 @@ impl Workspace {
             &[]
         } else {
             &self.columns
+        }
+    }
+
+    /// The tile that covers the others.
+    fn maximized(&self, own: &HashMap<usize, ManualFloating>) -> Option<&Window> {
+        self.shown_columns()
+            .iter()
+            .flat_map(|column| &column.windows)
+            .find(|window| own.get(&window.id()).is_some_and(|own| own.maximized))
+    }
+
+    /// Ends the maximizing of every tile but the one [`keep_maximized`] picks.
+    fn settle_maximized(&self, own: &mut HashMap<usize, ManualFloating>) {
+        let marked = self
+            .windows
+            .iter()
+            .filter(|window| self.tiles(window))
+            .map(Window::id)
+            .filter(|id| own.get(id).is_some_and(|own| own.maximized))
+            .collect::<Vec<_>>();
+        if marked.is_empty() {
+            return;
+        }
+        let focused = self.focused_window().filter(|window| self.tiles(window));
+        let group = focused.and_then(|window| self.tab_group_index(window));
+        let keep = keep_maximized(&marked, focused.map(Window::id), |id| {
+            group.is_some_and(|group| {
+                self.tab_groups[group].windows.iter().any(|window| window.id() == id)
+            })
+        });
+        for id in marked.into_iter().chain(keep) {
+            own.entry(id).or_default().maximized = Some(id) == keep;
         }
     }
 
@@ -2689,6 +2724,66 @@ impl Rougarou {
         }
     }
 
+    fn toggle_maximize(&mut self) -> bool {
+        if self.scroller.focused_scratchpad.is_some() {
+            return false;
+        }
+        let window = self
+            .scroller
+            .active_workspace()
+            .and_then(|workspace| workspace.focused_window().cloned());
+        window.is_some_and(|window| self.change_maximized(&window, None))
+    }
+
+    /// An app asked for this: its own maximize button, or a double click on
+    /// its header bar.
+    ///
+    /// Many apps also ask while they start, because they were maximized when
+    /// they last closed. In a tiled layout that would cover everything, so only
+    /// a window that is in use already can do it.
+    pub(crate) fn maximize_requested(&mut self, window: &Window, maximized: bool) {
+        let in_use = self.scroller.focused_scratchpad.is_none()
+            && !floating_size(window).is_empty()
+            && self
+                .scroller
+                .active_workspace()
+                .is_some_and(|workspace| workspace.focused_window() == Some(window));
+        if (in_use || !maximized) && self.change_maximized(window, Some(maximized)) {
+            self.relayout(true);
+            self.sync_focus();
+            crate::drm::redraw(self);
+        }
+    }
+
+    /// Fills the work area with a window, or puts it back; `None` is whichever
+    /// it is not. Reports whether that changed anything.
+    fn change_maximized(&mut self, window: &Window, to: Option<bool>) -> bool {
+        let Some((monitor_index, workspace)) =
+            self.scroller.monitors.iter().enumerate().find_map(|(index, monitor)| {
+                let holds = |workspace: &&Workspace| workspace.windows.contains(window);
+                Some((index, monitor.workspaces.iter().find(holds)?))
+            })
+        else {
+            return false;
+        };
+        if workspace.fullscreen.is_some() {
+            return false;
+        }
+        if workspace.is_floating(window) {
+            return self.change_snap(monitor_index, window, |now| {
+                let full = now == Some(Snap::FULL);
+                match to.unwrap_or(!full) {
+                    true => Some(Snap::FULL),
+                    false if full => None,
+                    false => now,
+                }
+            });
+        }
+        let own = self.scroller.manual_floating.entry(window.id()).or_default();
+        let to = to.unwrap_or(!own.maximized);
+        std::mem::replace(&mut own.maximized, to) != to
+    }
+
     fn toggle_floating(&mut self) -> bool {
         if self.scroller.focused_scratchpad.is_some() {
             return false;
@@ -2761,6 +2856,7 @@ impl Rougarou {
                 size,
                 location,
                 snap: None,
+                maximized: false,
             },
         );
         true
@@ -2962,6 +3058,7 @@ impl Rougarou {
                 self.toggle_fullscreen();
                 false
             }
+            Action::ToggleMaximize => self.toggle_maximize(),
             Action::ToggleOverview => {
                 self.toggle_overview();
                 false
@@ -3145,10 +3242,20 @@ impl Rougarou {
         let Some(focused) = workspace.focused_tiled_index() else {
             return false;
         };
-        let geometries = tiled
-            .iter()
-            .map(|window| monitor.space.element_geometry(window))
-            .collect::<Option<Vec<_>>>();
+        // A maximized tile hides the others, so it is about where they would be.
+        let geometries = if workspace.maximized(&self.scroller.manual_floating).is_some() {
+            monitor.work_area().map(|area| {
+                tile_placements(workspace, area, workspace.offset, &self.config)
+                    .into_iter()
+                    .map(|(_, rectangle)| rectangle)
+                    .collect::<Vec<_>>()
+            })
+        } else {
+            tiled
+                .iter()
+                .map(|window| monitor.space.element_geometry(window))
+                .collect()
+        };
         let master_stack = &self.config.layout.master_stack;
         let Some(target) = geometries.and_then(|geometries| match layout {
             LayoutMode::MasterStack => {
@@ -3577,7 +3684,8 @@ impl Rougarou {
             .and_then(|name| self.scroller.scratchpads.get(name))
             .is_some_and(|runtime| runtime.visible);
         !scratchpad_focused
-            && workspace.tiled_count() == 1
+            && (workspace.tiled_count() == 1
+                || workspace.maximized(&self.scroller.manual_floating).is_some())
             && workspace
                 .focused
                 .and_then(|index| workspace.windows.get(index))
@@ -4479,6 +4587,30 @@ impl Rougarou {
                 }
             }
             workspace.laid_out = workspace.layout;
+            if floats {
+                for window in &workspace.windows {
+                    if let Some(own) = manual_floating.get_mut(&window.id())
+                        && std::mem::take(&mut own.maximized)
+                    {
+                        let size = default_floating_size(geometry.size);
+                        own.size = Some(size);
+                        own.location = Some(centered_rectangle(geometry, size).loc);
+                        own.snap = Some(Snap::FULL);
+                    }
+                }
+            } else {
+                workspace.settle_maximized(manual_floating);
+            }
+            let maximized = workspace.maximized(manual_floating).cloned();
+            for window in &workspace.windows {
+                let snapped = || {
+                    workspace.is_floating(window)
+                        && manual_floating
+                            .get(&window.id())
+                            .is_some_and(|own| own.snap == Some(Snap::FULL))
+                };
+                set_maximized_state(window, maximized.as_ref() == Some(window) || snapped());
+            }
             // Windows with a bar above them, which comes out of their tile.
             let barred = workspace
                 .windows
@@ -4513,7 +4645,7 @@ impl Rougarou {
                 .flat_map(|column| column.windows.iter().cloned())
                 .collect::<Vec<_>>();
             workspace.sync_layout_sizes(tiled.len());
-            let placements = if workspace.layout == LayoutMode::Scrolling {
+            let mut placements = if workspace.layout == LayoutMode::Scrolling {
                 let (gap, widths) = column_widths(
                     &workspace.columns,
                     geometry.size,
@@ -4562,6 +4694,17 @@ impl Rougarou {
                 .map(|(rectangle, window)| (window, rectangle))
                 .collect()
             };
+            if let Some(maximized) = &maximized {
+                // Hidden rather than covered: they would show through a
+                // window that is not opaque, and in the gaps around it.
+                for (window, _) in placements.extract_if(.., |(window, _)| window != maximized) {
+                    space.unmap_elem(&window);
+                    animations.remove(&window.id());
+                }
+                for (_, rectangle) in &mut placements {
+                    *rectangle = Snap::FULL.rectangle(geometry, &self.config);
+                }
+            }
             let mut floating = workspace
                 .windows
                 .iter()
@@ -4706,6 +4849,7 @@ impl Rougarou {
             })
             .collect::<Vec<_>>();
         for (output, window, rectangle) in scratchpad_placements {
+            set_maximized_state(&window, false);
             configure_window(&window, rectangle, false);
             if !self.scroller.animations.contains_key(&window.id())
                 && let Some(monitor) = self.scroller.monitor_mut(&output)
@@ -5091,6 +5235,25 @@ fn configure_window(window: &Window, rectangle: Rectangle<i32, Logical>, client_
         if let Err(error) = result {
             tracing::warn!(?error, "failed to configure X11 window");
         }
+    }
+}
+
+/// Tells the app, so that its button offers the way back. A Wayland window
+/// hears it with its next size.
+fn set_maximized_state(window: &Window, maximized: bool) {
+    if let Some(surface) = window.toplevel() {
+        surface.with_pending_state(|state| {
+            if maximized {
+                state.states.set(xdg_toplevel::State::Maximized);
+            } else {
+                state.states.unset(xdg_toplevel::State::Maximized);
+            }
+        });
+    } else if let Some(surface) = window.x11_surface()
+        && surface.is_maximized() != maximized
+        && let Err(error) = surface.set_maximized(maximized)
+    {
+        tracing::warn!(?error, "failed to update the X11 maximized state");
     }
 }
 
@@ -5502,33 +5665,13 @@ fn overview_window_placements(
         return vec![(window.clone(), output)];
     }
 
-    let tiled = workspace
-        .columns
-        .iter()
-        .flat_map(|column| column.windows.iter().cloned())
-        .collect::<Vec<_>>();
-    let mut placements = if workspace.layout == LayoutMode::Scrolling {
-        let (gap, widths) = column_widths(
-            &workspace.columns,
-            area.size,
-            config.layout.scrolling.column_width,
-            workspace_gap(workspace, config),
-            lone_full_width(config),
-        );
-        place_columns(&workspace.columns, area, &widths, gap, offset)
-    } else {
-        layout_rectangles(
-            workspace,
-            area,
-            tiled.len(),
-            workspace_gap(workspace, config),
-            &config.layout,
-        )
-        .into_iter()
-        .zip(tiled)
-        .map(|(rectangle, window)| (window, rectangle))
-        .collect()
-    };
+    let mut placements = tile_placements(workspace, area, offset, config);
+    if let Some(maximized) = workspace.maximized(manual_floating) {
+        placements.retain(|(window, _)| window == maximized);
+        for (_, rectangle) in &mut placements {
+            *rectangle = Snap::FULL.rectangle(area, config);
+        }
+    }
 
     let bar = bar_height(config);
     for (window, rectangle) in &mut placements {
@@ -5551,6 +5694,56 @@ fn overview_window_placements(
             }),
     );
     placements
+}
+
+/// Where the tiles of `workspace` sit in `area`, with their bars.
+fn tile_placements(
+    workspace: &Workspace,
+    area: Rectangle<i32, Logical>,
+    offset: i32,
+    config: &Config,
+) -> Vec<(Window, Rectangle<i32, Logical>)> {
+    let tiled = workspace
+        .columns
+        .iter()
+        .flat_map(|column| column.windows.iter().cloned())
+        .collect::<Vec<_>>();
+    if workspace.layout == LayoutMode::Scrolling {
+        let (gap, widths) = column_widths(
+            &workspace.columns,
+            area.size,
+            config.layout.scrolling.column_width,
+            workspace_gap(workspace, config),
+            lone_full_width(config),
+        );
+        place_columns(&workspace.columns, area, &widths, gap, offset)
+    } else {
+        layout_rectangles(
+            workspace,
+            area,
+            tiled.len(),
+            workspace_gap(workspace, config),
+            &config.layout,
+        )
+        .into_iter()
+        .zip(tiled)
+        .map(|(rectangle, window)| (window, rectangle))
+        .collect()
+    }
+}
+
+/// Which of the `marked` tiles stays maximized. It ends when another tile gets
+/// the focus, which would otherwise be behind it, and moves along with the tab
+/// of a group. A dialog or another floating window (`None`) leaves it.
+fn keep_maximized(
+    marked: &[usize],
+    focused: Option<usize>,
+    grouped: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    match focused {
+        Some(id) => marked.iter().any(|other| *other == id || grouped(*other)).then_some(id),
+        None => marked.first().copied(),
+    }
 }
 
 /// How tall the bar above a window is: the titlebar height while titlebars are
@@ -6839,6 +7032,20 @@ mod tests {
         assert_eq!(pull(405, 108), (410, 100), "beside it, tops level");
         assert_eq!(pull(5, 605), (10, 605), "off the screen's edge");
         assert_eq!(pull(600, 500), (600, 500), "nothing near");
+    }
+
+    #[test]
+    fn maximizing_ends_with_the_focus_on_another_tile() {
+        let alone = |_| false;
+        assert_eq!(keep_maximized(&[1], Some(1), alone), Some(1));
+        assert_eq!(keep_maximized(&[1], Some(2), alone), None);
+        // A dialog is in front of it.
+        assert_eq!(keep_maximized(&[1], None, alone), Some(1));
+        // One that arrives maximized takes over.
+        assert_eq!(keep_maximized(&[1, 2], Some(2), alone), Some(2));
+        // The next tab of its group.
+        assert_eq!(keep_maximized(&[1], Some(3), |id| id == 1), Some(3));
+        assert_eq!(keep_maximized(&[], Some(1), alone), None);
     }
 
     #[test]

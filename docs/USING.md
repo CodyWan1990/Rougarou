@@ -165,6 +165,14 @@ The sidebar lists the pages: Themes & Wallpaper, Effects, the bar, Dock, Desktop
 
 Open **Settings → Keyboard & Shortcuts** or run `rougarou msg settings-open rougarou-shortcuts` inside the desktop. Search by action or key combination. Select a shortcut to record a new combination in its place, or the empty field below it to add another. The close button beside a shortcut removes it, and **Reset** restores the action’s defaults. Escape cancels recording. **The session quit shortcut remains active during recording.** To bind a program, record a combination in the commands list, then type the command or pick an application.
 
+### Maximizing a window
+
+**Super+M** on a new install, or **Maximize window** in Settings › Keyboard & Shortcuts, fills the screen with a window but leaves the bar and dock in view. Press it again to put the window back. The maximize button of an app does the same.
+
+In a tiled layout the other windows hide meanwhile. Moving to one of them, or opening a new one, puts the maximized window back in its place. An app that asks to be maximized while it starts is tiled as usual.
+
+Older configs keep their keys, so there you set one yourself.
+
 ### Floating layout
 
 Drag a window to a side, a corner or the top of the screen to snap it, or use the `swap_*` bindings. `rougarou msg rougarou-layout floating` switches to it.

@@ -453,6 +453,22 @@ impl XdgShellHandler for Rougarou {
         }
     }
 
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        if let Some(window) = self.window_for_surface(surface.wl_surface()).cloned() {
+            self.maximize_requested(&window, true);
+        }
+        // An answer is due even when nothing changed.
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
+        }
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        if let Some(window) = self.window_for_surface(surface.wl_surface()).cloned() {
+            self.maximize_requested(&window, false);
+        }
+    }
+
     fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
         self.set_fullscreen(&surface);
         crate::drm::redraw(self);

@@ -184,6 +184,10 @@ impl Rougarou {
                 window,
             });
         }
+        // It has no edge that borders on another tile.
+        if workspace.maximized(&self.scroller.manual_floating).is_some() {
+            return self.begin_tiled_drag(window, location, false);
+        }
         if workspace.layout != LayoutMode::Scrolling {
             if let Some(operation) =
                 self.begin_layout_resize(monitor, workspace, window.clone(), location)
@@ -241,6 +245,12 @@ impl Rougarou {
         location: Point<f64, Logical>,
         tab_group: bool,
     ) -> Option<MouseOperation> {
+        // Held, it is a tile again, and shows the others to drop it on.
+        if let Some(own) = self.scroller.manual_floating.get_mut(&window.id())
+            && std::mem::take(&mut own.maximized)
+        {
+            self.relayout_with_animation(false, false);
+        }
         let monitor_index = self.scroller.monitor_index_holding(&window)?;
         let monitor = &self.scroller.monitors[monitor_index];
         let origin_workspace = monitor.active_workspace;

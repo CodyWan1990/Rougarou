@@ -110,6 +110,7 @@ These keys work from the start on a new install. **Super** is the Windows key.
 | **Super + Shift + arrows** or **H J K L** | Move the window itself |
 | **Super + 1 … 9** | Go to a workspace |
 | **Super + Shift + 1 … 9** | Send the window to a workspace |
+| **Super + M** | Maximize the window, or put it back. The bar and dock stay in view. |
 | **Super + Q** | Close the window |
 | **Super + Shift + Escape** | Leave the desktop |
 

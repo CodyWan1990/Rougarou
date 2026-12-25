@@ -336,9 +336,11 @@ increase_master_count = ["Super+equal"]
 toggle_floating = ["Super+Shift+space"]
 # Minimized windows come back from the shell's taskbar or dock, or with
 # restore_minimized, newest first.
-minimize_window = ["Super+m"]
-restore_minimized = ["Super+Shift+m"]
+minimize_window = ["Super+n"]
+restore_minimized = ["Super+Shift+n"]
 close_window = ["Super+q", "Super+BackSpace"]
+# Maximizing leaves the bar and the dock in view; fullscreen covers them.
+toggle_maximize = ["Super+m"]
 toggle_fullscreen = ["Super+Shift+f"]
 toggle_overview = ["Super+o"]
 toggle_scratchpad_overview = ["Super+Shift+o"]
