@@ -354,10 +354,7 @@ impl Settings {
 
 pub fn color(palette: &serde_json::Value, light: bool, key: &str, fallback: u32) -> u32 {
     let mode = if light { "light" } else { "dark" };
-    palette[mode][key].as_str()
-        .and_then(|s| s.strip_prefix('#'))
-        .and_then(|s| u32::from_str_radix(s, 16).ok())
-        .map_or(fallback, |rgb| 0xff000000 | rgb)
+    palette[mode][key].as_str().and_then(super::style::parse_hex).unwrap_or(fallback)
 }
 
 #[test]

@@ -146,7 +146,7 @@ pub fn hsv(color: u32) -> [f64; 3] {
     [hue / 6., if max == 0. { 0. } else { range / max }, max]
 }
 
-fn hex(color: u32) -> String { format!("#{:06x}", color & 0xff_ffff) }
+fn hex(color: u32) -> String { style::hex(color) }
 
 /// The glyph grid: tiles in a row, and from one row to the next.
 pub const ACROSS: usize = 8;

@@ -298,7 +298,7 @@ impl Background {
             let source = path.to_path_buf();
             let first = self.current.is_none();
             self.worker = Some(std::thread::spawn(move || Image::load(&source).or_else(|| {
-                let fallback = settings::asset("rougarou-default-bg.png");
+                let fallback = default_asset();
                 if first && source != fallback { Image::load(&fallback) } else { None }
             }).map(|image| reduce(image, room))));
         }
@@ -358,6 +358,12 @@ impl Background {
     }
 }
 
+/// Bundled default wallpaper path, resolved once.
+pub fn default_asset() -> PathBuf {
+    static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| settings::asset("rougarou-default-bg.png")).clone()
+}
+
 /// The background an output shows: its own once that is there, or the general one.
 pub fn shown<'a>(own: &'a std::collections::BTreeMap<String, Background>, general: &'a Background, output: &str) -> &'a Background {
     own.get(output).filter(|b| b.current.is_some()).unwrap_or(general)
@@ -389,7 +395,7 @@ impl Shell {
             let how = if self.settings.wall.automation.order == "alphabetical" { "next" } else { "random" };
             if let Err(error) = self.turn_walls(how) { tracing::warn!(error, "wallpaper rotation"); }
         }
-        let default = settings::asset("rougarou-default-bg.png");
+        let default = default_asset();
         let mut rooms: Vec<_> = self.outputs.outputs().filter_map(|o| {
             let info = self.outputs.info(&o)?;
             // Pictures that keep their size, or cover several screens, may not be made smaller for one.

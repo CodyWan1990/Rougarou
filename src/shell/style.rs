@@ -117,19 +117,30 @@ impl Settings {
 
     /// A configured colour: a role token, `#RRGGBB` or `#RRGGBBAA`. Empty or unknown means unset.
     pub fn spec(&self, text: &str) -> Option<u32> {
-        if let Some(hex) = text.strip_prefix('#') {
-            let value = u32::from_str_radix(hex, 16).ok()?;
-            return match hex.len() {
-                6 => Some(0xff00_0000 | value),
-                8 => Some(value.rotate_right(8)),
-                _ => None,
-            };
-        }
+        if let Some(color) = parse_hex(text) { return Some(color); }
         let token = text.trim().replace('-', "_").to_ascii_lowercase();
-        const ROLES: [&str; 16] = ["primary", "on_primary", "secondary", "on_secondary", "tertiary", "on_tertiary",
-            "error", "on_error", "surface", "on_surface", "surface_variant", "on_surface_variant", "outline",
-            "shadow", "hover", "on_hover"];
         ROLES.contains(&token.as_str()).then(|| self.role(&token))
+    }
+}
+
+/// The 16 semantic color roles used across palettes, templates, and Settings.
+pub const ROLES: [&str; 16] = [
+    "primary", "on_primary", "secondary", "on_secondary", "tertiary", "on_tertiary",
+    "error", "on_error", "surface", "on_surface", "surface_variant", "on_surface_variant",
+    "outline", "shadow", "hover", "on_hover",
+];
+
+/// Formats an ARGB/RGB color as `#rrggbb`.
+pub fn hex(color: u32) -> String { format!("#{:06x}", color & 0xff_ffff) }
+
+/// Parses `#RRGGBB` or `#RRGGBBAA` (with optional surrounding whitespace) into `0xAARRGGBB`.
+pub fn parse_hex(text: &str) -> Option<u32> {
+    let hex = text.trim().strip_prefix('#')?;
+    let value = u32::from_str_radix(hex, 16).ok()?;
+    match hex.len() {
+        6 => Some(0xff00_0000 | value),
+        8 => Some(value.rotate_right(8)),
+        _ => None,
     }
 }
 

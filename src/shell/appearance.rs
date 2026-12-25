@@ -135,7 +135,7 @@ impl Themes {
     pub fn offer_default(&mut self, applied: bool) {
         if !self.presets.iter().any(|p| p.id == Self::DEFAULT) {
             self.presets.insert(0, Preset { id: Self::DEFAULT.into(), title: "Rougarou".into(), colors: Colors::new("builtin", settings::DEFAULT_PALETTE),
-                wallpapers: vec![settings::asset("rougarou-default-bg.png")], index: 0, mode: None, outputs: BTreeMap::new(), bar: None, screenshot: None });
+                wallpapers: vec![super::wallpaper::default_asset()], index: 0, mode: None, outputs: BTreeMap::new(), bar: None, screenshot: None });
         }
         if applied { self.applied = Self::DEFAULT.into(); }
     }
@@ -289,7 +289,7 @@ impl Settings {
         self.wall_dirs[if self.light { 1 } else { 2 }].clone()
             .or_else(|| self.wall_dirs[0].clone())
             // The bundled wallpaper sits among the program's own files.
-            .or_else(|| self.wallpaper.as_ref().filter(|p| **p != settings::asset("rougarou-default-bg.png"))?.parent().map(Path::to_owned))
+            .or_else(|| self.wallpaper.as_ref().filter(|p| **p != super::wallpaper::default_asset())?.parent().map(Path::to_owned))
             .or_else(|| std::env::home_dir().map(|p| p.join("Pictures")))
     }
 
@@ -334,14 +334,14 @@ impl Settings {
         let lead = &self.theme.wallpaper_monitor;
         // With a picture on every monitor, the general one may not show anywhere.
         let first = if self.wallpaper.is_none() { self.walls.values().next() } else { None };
-        self.walls.get(lead).or(first).or(self.wallpaper.as_ref()).cloned().unwrap_or_else(|| settings::asset("rougarou-default-bg.png"))
+        self.walls.get(lead).or(first).or(self.wallpaper.as_ref()).cloned().unwrap_or_else(super::wallpaper::default_asset)
     }
 
     /// The look there is now, with the bar if a copy of it comes along.
     pub fn look(&self, bar: Option<Value>) -> Preset {
         Preset { id: String::new(), title: String::new(), colors: self.theme.colors(), index: 0, screenshot: None, outputs: self.walls.clone(), bar,
             mode: Some(if self.auto_mode { "auto" } else if self.light { "light" } else { "dark" }.into()),
-            wallpapers: vec![self.wallpaper.clone().unwrap_or_else(|| settings::asset("rougarou-default-bg.png"))] }
+            wallpapers: vec![self.wallpaper.clone().unwrap_or_else(super::wallpaper::default_asset)] }
     }
 
     /// What a command about the look would save. Nothing is changed yet.
@@ -395,7 +395,7 @@ fn after(s: &Settings, text: &mut toml::Value, line: &str) -> Result<Settings, S
 
 #[test]
 fn looks_keep_a_picture_for_each_monitor_the_mode_and_the_bar() {
-    let bundled = settings::asset("rougarou-default-bg.png");
+    let bundled = super::wallpaper::default_asset();
     let dir = crate::dirs::Tree::new("looks");
     let link = |name: &str| { std::os::unix::fs::symlink(&bundled, dir.join(name)).unwrap(); dir.join(name) };
     let (a, b, c) = (link("a.png"), link("b.png"), link("c.png"));
@@ -440,8 +440,8 @@ fn the_default_look_is_always_a_theme() {
     s.themes.offer_default(false);
     assert_eq!((s.themes.presets.len(), s.themes.applied.as_str()), (2, "mine"));
     let s = after(&s, &mut toml::Value::Table(Default::default()), "theme-apply rougarou").unwrap();
-    assert_eq!((s.palette_name.as_str(), s.wallpaper.clone()), (settings::DEFAULT_PALETTE, Some(settings::asset("rougarou-default-bg.png"))));
-    assert_ne!(s.wallpaper_dir().as_deref(), settings::asset("rougarou-default-bg.png").parent());
+    assert_eq!((s.palette_name.as_str(), s.wallpaper.clone()), (settings::DEFAULT_PALETTE, Some(super::wallpaper::default_asset())));
+    assert_ne!(s.wallpaper_dir().as_deref(), super::wallpaper::default_asset().parent());
     let mut new = Themes::default();
     new.offer_default(true);
     assert_eq!(new.current().unwrap().name(), "Rougarou");
@@ -472,7 +472,7 @@ fn looks_are_saved_updated_renamed_and_removed() {
 fn saved_looks_are_found_and_applied_whole() {
     let mut text: toml::Value = toml::from_str("theme.builtin='One'\nwallpaper.outputs.DP-1.path='/x.png'").unwrap();
     let mut s = Settings::from_values(&text).unwrap();
-    let path = settings::asset("rougarou-default-bg.png");
+    let path = super::wallpaper::default_asset();
     s.themes = Themes::read(&serde_json::json!({"themes":[
         {"id":"ocean","title":"Blue Ocean","palette":"Nord","wallpaperPath":path},
         {"id":"sky","title":"Blue Sky","palette":"One","wallpapers":["/missing.png"]}
@@ -501,7 +501,7 @@ fn saved_looks_are_found_and_applied_whole() {
 #[test]
 fn monitors_with_folders_of_their_own_turn_on_their_own() {
     let dir = crate::dirs::Tree::new("own walls");
-    let bundled = settings::asset("rougarou-default-bg.png");
+    let bundled = super::wallpaper::default_asset();
     for name in ["all/1.png", "all/deep/2.png", "own/3.png", "own/4.png"] {
         fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(&bundled, dir.join(name)).unwrap();
@@ -521,7 +521,7 @@ fn monitors_with_folders_of_their_own_turn_on_their_own() {
 #[test]
 fn wallpaper_directories_follow_mode_and_preserve_paths_with_spaces() {
     let mut s = Settings::read("wallpaper.directory_light='/missing/empty'");
-    let bundled = settings::asset("rougarou-default-bg.png");
+    let bundled = super::wallpaper::default_asset();
     s.wall_dirs[0] = bundled.parent().map(Path::to_owned);
     s.turn("next", &[]).unwrap();
     assert_eq!(s.wallpaper.as_ref(), Some(&bundled));

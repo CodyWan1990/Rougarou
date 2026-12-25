@@ -81,7 +81,7 @@ pub fn favorite<'a>(settings: &'a Settings, path: &Path) -> Option<&'a toml::Tab
 }
 
 /// The wallpaper in use, which is the bundled one until another is chosen.
-pub fn on_screen(settings: &Settings, monitor: Option<&String>) -> PathBuf { monitor.and_then(|m| settings.walls.get(m)).or(settings.wallpaper.as_ref()).cloned().unwrap_or_else(|| settings::asset("rougarou-default-bg.png")) }
+pub fn on_screen(settings: &Settings, monitor: Option<&String>) -> PathBuf { monitor.and_then(|m| settings.walls.get(m)).or(settings.wallpaper.as_ref()).cloned().unwrap_or_else(super::wallpaper::default_asset) }
 
 impl Browser {
     /// Shows the pictures for a monitor, or for all, the way that was chosen last.

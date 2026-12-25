@@ -78,13 +78,7 @@ impl Drop for Extra {
 impl Dispatch<Scale, WlSurface> for Shell {
     fn event(state: &mut Self, _: &Scale, event: wp_fractional_scale_v1::Event, surface: &WlSurface, _: &Connection, _: &QueueHandle<Self>) {
         let wp_fractional_scale_v1::Event::PreferredScale { scale } = event else { return };
-        state.lock_rescale(surface, f64::from(scale.max(1)) / 120., true);
-        if let Some(p) = state.popups.iter_mut().find(|p| p.is(surface)) { p.rescale(f64::from(scale.max(1)) / 120.); }
-        if let Some(w) = state.preferences.as_mut().filter(|w| w.window.wl_surface() == surface) { (w.scale, w.dirty) = (f64::from(scale.max(1)) / 120., true); }
-        if let Some(s) = state.surfaces.iter_mut().find(|s| s.layer.wl_surface() == surface) {
-            s.scale = f64::from(scale.max(1)) / 120.;
-            s.dirty = true;
-        }
+        state.rescale_surface(surface, f64::from(scale.max(1)) / 120., true);
     }
 }
 wayland_client::delegate_noop!(Shell: ignore ScaleManager);
@@ -92,6 +86,31 @@ wayland_client::delegate_noop!(Shell: ignore WpViewporter);
 wayland_client::delegate_noop!(Shell: ignore WpViewport);
 wayland_client::delegate_noop!(Shell: ignore BlurManager);
 wayland_client::delegate_noop!(Shell: ignore Blur);
+
+impl Shell {
+    fn rescale_surface(&mut self, surface: &WlSurface, scale: f64, exact: bool) {
+        self.lock_rescale(surface, scale, exact);
+        if let Some(p) = self.popups.iter_mut().find(|p| p.is(surface) && (exact || !p.has_viewport())) {
+            p.rescale(scale);
+        }
+        if let Some(w) = self.preferences.as_mut().filter(|w| w.window.wl_surface() == surface) {
+            if exact || w.extra.viewport.is_none() { w.scale = scale; }
+            w.dirty = true;
+        }
+        if let Some(s) = self.surfaces.iter_mut().find(|s| s.layer.wl_surface() == surface) {
+            if exact || s.extra.viewport.is_none() { s.scale = scale; }
+            s.dirty = true;
+        }
+    }
+
+    fn sync_panel_closed(&mut self) {
+        if !self.surfaces.iter().any(|s| s.kind == Kind::Panel) {
+            self.panel = None;
+            self.menu = None;
+            self.capture.clear();
+        }
+    }
+}
 
 impl OutputHandler for Shell{
     fn output_state(&mut self)->&mut OutputState{&mut self.outputs}
@@ -103,22 +122,12 @@ impl OutputHandler for Shell{
         self.capture_unplugged(&o);
         self.surfaces.retain(|s|s.output!=o);
         self.update_light();
-        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.clear()}
+        self.sync_panel_closed();
     }
 }
 impl CompositorHandler for Shell{
     fn scale_factor_changed(&mut self,_:&Connection,_:&QueueHandle<Self>,surface:&WlSurface,factor:i32){
-        self.lock_rescale(surface,f64::from(factor.max(1)),false);
-        if let Some(w) = &mut self.preferences && w.window.wl_surface() == surface {
-            if w.extra.viewport.is_none() { w.scale = f64::from(factor.max(1)); }
-            w.dirty = true;
-        }
-        if let Some(p) = self.popups.iter_mut().find(|p| p.is(surface) && !p.has_viewport()) { p.rescale(f64::from(factor.max(1))); }
-        if let Some(s)=self.surfaces.iter_mut().find(|s|s.layer.wl_surface()==surface){
-            // The fractional scale event is the more exact of the two.
-            if s.extra.viewport.is_none() { s.scale=f64::from(factor.max(1)); }
-            s.dirty=true;
-        }
+        self.rescale_surface(surface, f64::from(factor.max(1)), false);
     }
     fn transform_changed(&mut self,_:&Connection,_:&QueueHandle<Self>,_:&WlSurface,_:Transform){}
     fn frame(&mut self,_:&Connection,_:&QueueHandle<Self>,surface:&WlSurface,_:u32){
@@ -132,7 +141,7 @@ impl LayerShellHandler for Shell{
         self.close_popups(0);
         self.surfaces.retain(|s|&s.layer!=l);
         if self.capture.shot.is_some() { self.close(); }
-        if !self.surfaces.iter().any(|s|s.kind==Kind::Panel){self.panel=None;self.menu=None;self.capture.clear()}
+        self.sync_panel_closed();
     }
     fn configure(&mut self,_:&Connection,_:&QueueHandle<Self>,l:&LayerSurface,c:LayerSurfaceConfigure,_:u32){
         if let Some(s)=self.surfaces.iter_mut().find(|s|&s.layer==l){
@@ -259,12 +268,10 @@ impl Shell {
                 if let Some(app) = app { self.app_menu(app, (x, y)); }
             }
             PointerEventKind::Axis { vertical, .. } if launcher => {
-                let pixels = if vertical.value120 != 0 { f64::from(vertical.value120) / 120. * 56. } else { vertical.absolute };
-                self.launcher_scroll(pixels);
+                self.launcher_scroll(scroll_pixels(vertical, 56.));
             }
             PointerEventKind::Axis { vertical, .. } if clip => {
-                let pixels = if vertical.value120 != 0 { f64::from(vertical.value120) / 120. * 52. } else { vertical.absolute };
-                self.clip_scroll(x, pixels);
+                self.clip_scroll(x, scroll_pixels(vertical, 52.));
             }
             PointerEventKind::Axis { horizontal, vertical, .. } if windows => {
                 let axis = if vertical.absolute == 0. && vertical.value120 == 0 { horizontal } else { vertical };
@@ -431,6 +438,11 @@ fn wheel_tracks_fractional_steps_without_double_counting() {
     assert_eq!(scroll_steps(&mut delta, half), 1);
     assert_eq!(scroll_steps(&mut delta, AxisScroll { discrete: -1, ..Default::default() }), -1);
     assert_eq!(scroll_steps(&mut delta, AxisScroll { absolute: -91., ..Default::default() }), -1);
+}
+
+/// Converts a Wayland vertical wheel axis event into logical pixels.
+pub fn scroll_pixels(vertical: AxisScroll, step: f64) -> f64 {
+    if vertical.value120 != 0 { f64::from(vertical.value120) / 120. * step } else { vertical.absolute }
 }
 
 impl ShmHandler for Shell{fn shm_state(&mut self)->&mut Shm{&mut self.shm}}

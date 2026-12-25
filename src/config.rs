@@ -847,6 +847,14 @@ pub struct ConfigWatcher {
 }
 
 impl ConfigWatcher {
+    pub(super) fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            sources: Vec::new(),
+            document: toml::Value::Table(toml::Table::new()),
+        }
+    }
+
     /// The files that feed the merge, lowest precedence first: `config.toml`,
     /// then every `config.d/*.toml` in filename order.
     ///
@@ -1551,11 +1559,7 @@ pub fn load() -> io::Result<(Config, ConfigWatcher, Option<String>)> {
             ),
         )
     })?;
-    let mut watcher = ConfigWatcher {
-        path,
-        sources: Vec::new(),
-        document: toml::Value::Table(toml::Table::new()),
-    };
+    let mut watcher = ConfigWatcher::new(path);
     // A fresh watcher has no cached sources, so the change gate cannot
     // short-circuit here; this reads, and seeds them for the poll.
     let error = match watcher.reload() {

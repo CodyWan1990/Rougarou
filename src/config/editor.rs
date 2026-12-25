@@ -63,7 +63,7 @@ impl Editor {
     pub fn sample(document: Value) -> Self { Self { path: "/missing/config.toml".into(), document } }
 
     pub(super) fn read(path: PathBuf) -> Result<Self> {
-        let layers = ConfigWatcher { path: path.clone(), sources: vec![], document: Value::Table(Default::default()) }.layers();
+        let layers = ConfigWatcher::new(path.clone()).layers();
         let (document, _) = ConfigWatcher::read(&layers)?;
         parse_value(document.clone())?;
         Ok(Self { path, document })
@@ -71,7 +71,7 @@ impl Editor {
 
     /// The configuration as it would be without this editor's own file.
     pub fn base(&self) -> Result<Value> {
-        let watcher = ConfigWatcher { path: self.path.clone(), sources: vec![], document: Value::Table(Default::default()) };
+        let watcher = ConfigWatcher::new(self.path.clone());
         let target = self.path.parent().ok_or("Missing config directory")?.join(OVERLAY_DIR).join("shell.toml");
         let layers: Vec<_> = watcher.layers().into_iter().filter(|layer| *layer != target).collect();
         Ok(ConfigWatcher::read(&layers)?.0)
@@ -90,7 +90,7 @@ impl Editor {
         if groups.iter().any(|g| !matches!(*g, "layout" | "appearance" | "animations" | "overview" | "input" | "theme" | "backend" | "monitors" | "scratchpads")) {
             return Err("Unsupported compositor section".into());
         }
-        let watcher = ConfigWatcher { path: self.path.clone(), sources: vec![], document: Value::Table(Default::default()) };
+        let watcher = ConfigWatcher::new(self.path.clone());
         let mut layers = watcher.layers();
         let (mut doc, mut sources) = ConfigWatcher::read(&layers)?;
         if groups.iter().any(|g| doc.get(g) != self.document.get(g)) {

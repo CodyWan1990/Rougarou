@@ -403,10 +403,14 @@ impl Page {
                 self.asks.pop();
                 if self.asks.is_empty() { self.store.draft = None; }
             }
-            Act::Hex(text) => match (u32::from_str_radix(text.trim().trim_start_matches('#'), 16), self.asks.last_mut()) {
-                (Ok(color), Some(Open { ask: Ask::Color { hsv, .. }, .. })) if color <= 0xff_ffff => *hsv = popups::hsv(color),
-                _ => self.notice = Some((false, format!("\"{text}\" is not a colour."))),
-            },
+            Act::Hex(text) => {
+                let candidate = text.trim();
+                let prefixed = if candidate.starts_with('#') { candidate.to_owned() } else { format!("#{candidate}") };
+                match (style::parse_hex(&prefixed), self.asks.last_mut()) {
+                    (Some(color), Some(Open { ask: Ask::Color { hsv, .. }, .. })) => *hsv = popups::hsv(color),
+                    _ => self.notice = Some((false, format!("\"{text}\" is not a colour."))),
+                }
+            }
             Act::Category(name) => if let Some(open) = self.asks.last_mut() && let Ask::Glyphs { category, .. } = &mut open.ask { (*category, open.scroll) = (name, 0.); },
             Act::Choose(name) => if let Some(Open { ask: Ask::Glyphs { chosen, .. }, .. }) = self.asks.last_mut() { *chosen = name; },
             Act::Copy(text) => return Some(Effect::Copy(text)),
@@ -1072,7 +1076,7 @@ impl Shell {
                 self.preference_effect(effect);
             }
             PointerEventKind::Axis { vertical, .. } => {
-                let pixels = if vertical.value120 != 0 { f64::from(vertical.value120) / 120. * 56. } else { vertical.absolute };
+                let pixels = wayland::scroll_pixels(vertical, 56.);
                 if pixels != 0. { w.page.wheel(at, pixels); w.dirty = true; }
             }
             _ => (),

@@ -2267,11 +2267,7 @@ impl Rougarou {
         let Some(window) = self.toplevel_window(id) else {
             return;
         };
-        if let Some(surface) = window.toplevel() {
-            surface.send_close();
-        } else if let Some(surface) = window.x11_surface() {
-            let _ = surface.close();
-        }
+        close_window(&window);
     }
 
     pub fn add_window(&mut self, surface: ToplevelSurface) {
@@ -3039,12 +3035,10 @@ impl Rougarou {
             Action::TabGroupDrag => false,
             Action::ToggleFloating => self.toggle_floating(),
             Action::MinimizeWindow => {
-                let window = self.scroller.focused_mut().and_then(|scroller| {
-                    let workspace = scroller.active();
-                    workspace
-                        .focused
-                        .and_then(|index| workspace.windows.get(index).cloned())
-                });
+                let window = self
+                    .scroller
+                    .focused_mut()
+                    .and_then(|scroller| scroller.active().focused_window().cloned());
                 if let Some(window) = window {
                     self.minimize_window(&window);
                 }
@@ -3062,19 +3056,12 @@ impl Rougarou {
                     .and_then(|name| self.scroller.scratchpads.get(name))
                     .and_then(|runtime| runtime.window.clone());
                 let window = scratchpad.or_else(|| {
-                    self.scroller.focused_mut().and_then(|scroller| {
-                        let workspace = scroller.active();
-                        workspace
-                            .focused
-                            .and_then(|index| workspace.windows.get(index).cloned())
-                    })
+                    self.scroller
+                        .focused_mut()
+                        .and_then(|scroller| scroller.active().focused_window().cloned())
                 });
                 if let Some(window) = window {
-                    if let Some(surface) = window.toplevel() {
-                        surface.send_close();
-                    } else if let Some(surface) = window.x11_surface() {
-                        let _ = surface.close();
-                    }
+                    close_window(&window);
                 }
                 false
             }
@@ -3122,13 +3109,8 @@ impl Rougarou {
             Action::MoveToNextWorkspace => self.change_workspace(1, true),
             Action::LaunchCommand(index) => {
                 if let Some(command) = self.config.binding_commands.get(index)
-                    && let Err(error) = crate::spawn(
-                        command,
-                        &self.cursor_defaults.configured(
-                            self.config.theme.cursor_theme.as_deref(),
-                            self.config.theme.cursor_size,
-                        ),
-                    )
+                    && let Err(error) =
+                        crate::spawn(command, &self.cursor_settings(&self.config.theme))
                 {
                     tracing::error!(
                         ?error,
@@ -5216,6 +5198,16 @@ fn window_keyboard_focus(window: &Window) -> Option<KeyboardFocus> {
     window
         .toplevel()
         .map(|surface| KeyboardFocus::Surface(surface.wl_surface().clone()))
+}
+
+fn close_window(window: &Window) {
+    if let Some(surface) = window.toplevel() {
+        surface.send_close();
+    } else if let Some(surface) = window.x11_surface()
+        && let Err(error) = surface.close()
+    {
+        tracing::debug!(?error, "failed to close X11 window");
+    }
 }
 
 fn window_surface(window: &Window) -> Option<WlSurface> {

@@ -67,7 +67,7 @@ pub fn readable(color: u32, back: u32, wanted: f64) -> u32 {
         .unwrap_or(if contrast(0xffff_ffff, back) > contrast(0xff00_0000, back) { 0xffff_ffff } else { 0xff00_0000 })
 }
 
-pub fn hex(color: u32) -> String { format!("#{:06x}", color & 0xff_ffff) }
+pub fn hex(color: u32) -> String { super::style::hex(color) }
 
 /// Each colour that is written on another one: the text, and what it is on.
 pub const PAIRS: [(&str, &str); 7] = [("mOnSurface", "mSurface"), ("mOnSurfaceVariant", "mSurfaceVariant"), ("mOnPrimary", "mPrimary"),

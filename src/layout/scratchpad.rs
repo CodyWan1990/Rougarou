@@ -430,13 +430,7 @@ impl Rougarou {
             return;
         }
         runtime.launching = Some(now);
-        if let Err(error) = crate::spawn(
-            &config.command,
-            &self.cursor_defaults.configured(
-                self.config.theme.cursor_theme.as_deref(),
-                self.config.theme.cursor_size,
-            ),
-        ) {
+        if let Err(error) = crate::spawn(&config.command, &self.cursor_settings(&self.config.theme)) {
             if let Some(runtime) = self.scroller.scratchpads.get_mut(&config.name) {
                 runtime.launching = None;
             }

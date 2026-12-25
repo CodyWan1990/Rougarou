@@ -227,7 +227,7 @@ impl Watcher {
     }
 
     fn event(&self, bus: &CStr, menu: &CStr, id: i32, name: &CStr) {
-        let time = unsafe { libc::time(ptr::null_mut()) } as u32;
+        let time = style::now() as u32;
         tell!(self.bus, bus, menu, MENU, c"Event", c"isvu", id, name.as_ptr(), c"s".as_ptr(), c"".as_ptr(), time);
     }
 

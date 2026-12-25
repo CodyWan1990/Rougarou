@@ -27,16 +27,7 @@ impl Hit{
     pub fn rect(&self)->draw::Rect{[self.x,self.y,self.w,self.h].map(f64::from)}
     pub fn contains(&self,x:i32,y:i32)->bool{x>=self.x && x<self.x+self.w && y>=self.y && y<self.y+self.h}
 }
-pub fn clock()->String{
-    let mut buf=[0i8;128];
-    unsafe{
-        let time=libc::time(std::ptr::null_mut());
-        let mut local=std::mem::zeroed();
-        if libc::localtime_r(&time,&mut local).is_null(){return String::new()}
-        libc::strftime(buf.as_mut_ptr(),buf.len(),c"%a  %b %d    %H:%M".as_ptr(),&local);
-        std::ffi::CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned()
-    }
-}
+pub fn clock() -> String { style::date("%a  %b %d    %H:%M", style::now()) }
 pub fn is_settings(panel: &str) -> bool {
     matches!(panel, "settings" | "bar" | "keyboard" | "media" | "power" | "notifications")
 }

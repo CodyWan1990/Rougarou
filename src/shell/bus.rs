@@ -45,8 +45,7 @@ impl Bus {
         let mut raw = ptr::null_mut();
         (unsafe { sd_bus_open_user(&mut raw) } >= 0).then_some(Self(raw))
     }
-}
-impl Bus {
+
     pub fn system() -> Option<Self> {
         let mut raw = ptr::null_mut();
         (unsafe { sd_bus_open_system(&mut raw) } >= 0).then_some(Self(raw))

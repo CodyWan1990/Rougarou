@@ -69,17 +69,15 @@ fn solar(day: i32, offset: i32, lat: f64, lon: f64) -> (i32, i32) {
 }
 
 /// The minute of the day it is now, and those of sunrise and sunset, if they are known.
-pub fn times(s: &Settings) -> Option<(i32,i32,i32)> {
-    let mut local = unsafe { std::mem::zeroed() };
-    let now = unsafe { libc::time(std::ptr::null_mut()) };
-    if unsafe { libc::localtime_r(&now, &mut local) }.is_null() { return None; }
-    let (rise,set) = if s.custom_schedule {
-        (minute(&s.sun[0])?,minute(&s.sun[1])?)
+pub fn times(s: &Settings) -> Option<(i32, i32, i32)> {
+    let local = style::local(style::now());
+    let (rise, set) = if s.custom_schedule {
+        (minute(&s.sun[0])?, minute(&s.sun[1])?)
     } else {
-        let [lat,lon] = s.coordinates;
-        solar(local.tm_yday,(local.tm_gmtoff/60) as i32,lat?,lon?)
+        let [lat, lon] = s.coordinates;
+        solar(local.tm_yday, (local.tm_gmtoff / 60) as i32, lat?, lon?)
     };
-    Some((local.tm_hour*60+local.tm_min,rise,set))
+    Some((local.tm_hour * 60 + local.tm_min, rise, set))
 }
 
 pub fn daylight(s: &Settings) -> bool {

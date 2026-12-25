@@ -626,7 +626,7 @@ impl Shell {
         self.close();
         self.close_popups(0);
         let path = Some(settings::expand(&self.settings.lockscreen.wallpaper)).filter(|p| p.is_file())
-            .or_else(|| self.settings.wallpaper.clone()).unwrap_or_else(|| settings::asset("rougarou-default-bg.png"));
+            .or_else(|| self.settings.wallpaper.clone()).unwrap_or_else(wallpaper::default_asset);
         let blur = self.settings.lockscreen.blur_intensity;
         let locale = ["LC_ALL", "LC_CTYPE", "LANG"].iter().filter_map(std::env::var_os).find(|v| !v.is_empty()).unwrap_or_else(|| "C".into());
         let compose = xkb::compose::Table::new_from_locale(&xkb::Context::new(xkb::CONTEXT_NO_FLAGS), &locale, xkb::compose::COMPILE_NO_FLAGS).ok()

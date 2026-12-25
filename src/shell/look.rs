@@ -556,34 +556,24 @@ impl<T: DeserializeOwned + Default> PerOutput<T> {
 pub fn bar(value: Option<&Value>) -> std::io::Result<PerOutput<Bar>> { PerOutput::read(value, Bar::clamp) }
 pub fn dock(value: Option<&Value>) -> std::io::Result<PerOutput<Dock>> { PerOutput::read(value, Dock::clamp) }
 
-/// The original's built-in widget entries; the user's `[widget.*]` tables go on top.
+/// Built-in widget entries derived from `assets/shell/defaults.toml`; user `[widget.*]` tables go on top.
 pub fn widgets() -> Table {
-    toml::from_str(r#"
-cpu = { type = "sysmon", stat = "cpu_usage" }
-temp = { type = "sysmon", stat = "cpu_temp" }
-ram = { type = "sysmon", stat = "ram_used" }
-network_tx = { type = "sysmon", stat = "net_tx" }
-network_rx = { type = "sysmon", stat = "net_rx" }
-output_volume = { type = "volume", device = "output" }
-input_volume = { type = "volume", device = "input" }
-date = { type = "clock", format = "{:%a %d %b}" }
-active_window = { type = "active_window", max_length = 260, min_length = 80, icon_size = 14 }
-media = { type = "media", max_length = 220, min_length = 80, art_size = 16, hide_when_no_media = true }
-clock = { type = "clock", format = "{:%h %d, %Y. %H:%M %p}", style = "underline" }
-control-center = { type = "control-center", custom_image = "rougarou.png", scale = 1.5, style = "none" }
-launcher = { type = "launcher", style = "capsule" }
-rougarou_layout = { type = "rougarou_layout", style = "capsule" }
-workspaces = { type = "workspaces", style = "underline", underline_width = 1.5, scale = 1.2, focused_output_only = true }
-keyboard_layout = { type = "keyboard_layout", hide_when_single_layout = false }
-lock_keys = { type = "lock_keys", show_scroll_lock = false, hide_when_off = false }
-spacer = { type = "spacer", interactive = false }
-"#).expect("built-in widgets")
+    let empty = Value::Table(Table::new());
+    super::settings::defaults(&empty)
+        .get("widget")
+        .and_then(Value::as_table)
+        .cloned()
+        .unwrap_or_default()
 }
 
 #[test]
 fn defaults_and_monitor_overrides_match_the_original() {
     let bar = bar(None).unwrap().base;
     assert_eq!((bar.thickness, bar.padding, bar.widget_spacing, bar.capsule_thickness), (28., 15., 6., 0.76));
+    let defaults = super::settings::defaults(&Value::Table(Table::new()));
+    let from_toml = self::bar(defaults.get("bar").and_then(|b| b.get("default"))).unwrap().base;
+    assert_eq!(bar.show_on_workspace_switch, from_toml.show_on_workspace_switch);
+    assert_eq!(bar.thickness, from_toml.thickness);
     assert_eq!(bar.end.len(), 10);
     let doc: Value = toml::from_str("radius=4\nicon_size=40\nmonitor.DP-2={position='left',pinned=['kitty'],radius_top_left=9}").unwrap();
     let docks = dock(Some(&doc)).unwrap();

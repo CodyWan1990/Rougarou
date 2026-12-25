@@ -315,11 +315,9 @@ impl Page {
     /// A colour: a role of the palette, one of its own, or none.
     pub fn color(&self, v: &mut View, rect @ [x, y, w, h]: Rect, path: &Path, none: Option<&str>) {
         let now = self.store.get(path).map(|c| text(&c)).unwrap_or_default();
-        const ROLES: [&str; 16] = ["primary", "on_primary", "secondary", "on_secondary", "tertiary", "on_tertiary", "error", "on_error",
-            "surface", "on_surface", "surface_variant", "on_surface_variant", "outline", "shadow", "hover", "on_hover"];
         let custom = tr("settings.options.theme-role.custom");
         let mut items: Vec<_> = none.map(|label| popups::Item::new("", label)).into_iter().collect();
-        items.extend(ROLES.map(|role| popups::Item { swatches: vec![v.settings.role(role)], ..popups::Item::new(role, role) }));
+        items.extend(style::ROLES.map(|role| popups::Item { swatches: vec![v.settings.role(role)], ..popups::Item::new(role, role) }));
         items.push(popups::Item::new("custom", custom));
         let hex = now.starts_with('#');
         let label = if hex { &now } else if now.is_empty() { none.unwrap_or("primary") } else { &now };
@@ -747,11 +745,10 @@ impl Page {
 
     /// A way to copy a colour's code.
     pub fn inspect(&self, settings: &super::Settings) -> popups::Ask {
-        const ROLES: [&str; 16] = ["primary", "on_primary", "secondary", "on_secondary", "tertiary", "on_tertiary", "error", "on_error",
-            "surface", "on_surface", "surface_variant", "on_surface_variant", "outline", "shadow", "hover", "on_hover"];
-        let items = ROLES.map(|role| {
+        let items = style::ROLES.map(|role| {
             let color = settings.role(role);
-            popups::Item { swatches: vec![color], note: format!("#{:06x}", color & 0xff_ffff), ..popups::Item::new(&format!("#{:06x}", color & 0xff_ffff), role) }
+            let code = style::hex(color);
+            popups::Item { swatches: vec![color], note: code.clone(), ..popups::Item::new(&code, role) }
         });
         popups::Ask::search(tr("settings.palette-inspector.title"), items.into(), "", Rc::new(|hex| Act::Copy(hex.into())))
     }

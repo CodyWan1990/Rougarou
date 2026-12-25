@@ -481,7 +481,7 @@ impl Shell {
             PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => (s.pointer, s.dirty) = (Some((x, y)), true),
             PointerEventKind::Leave { .. } => (s.pointer, s.dirty) = (None, true),
             PointerEventKind::Axis { vertical, .. } => {
-                let pixels = if vertical.value120 != 0 { f64::from(vertical.value120) / 120. * 56. } else { vertical.absolute };
+                let pixels = wayland::scroll_pixels(vertical, 56.);
                 s.dirty = true;
                 self.shelf.scroll = (self.shelf.scroll + pixels).clamp(0., self.shelf.long.get());
             }

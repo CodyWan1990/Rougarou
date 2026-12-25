@@ -67,16 +67,25 @@ impl GammaState {
 
 impl Rougarou {
     /// Hand an output back to the linear ramp and forget its control.
+    fn restore_linear_gamma(&mut self, output_name: &str) {
+        let output = self
+            .iter_outputs()
+            .find(|o| o.name() == output_name)
+            .cloned();
+        if let Some(output) = output
+            && let Err(error) = crate::drm::set_gamma(self, &output, None)
+        {
+            tracing::warn!(%error, output = %output.name(), "could not restore the gamma ramp");
+        }
+    }
+
     fn release_gamma(&mut self, output: &str) {
         let before = self.gamma.controls.len();
         self.gamma
             .controls
             .retain(|control| control.output != output);
-        if self.gamma.controls.len() != before
-            && let Some(output) = self.outputs().into_iter().find(|o| o.name() == output)
-            && let Err(error) = crate::drm::set_gamma(self, &output, None)
-        {
-            tracing::warn!(%error, output = %output.name(), "could not restore the gamma ramp");
+        if self.gamma.controls.len() != before {
+            self.restore_linear_gamma(output);
         }
     }
 
@@ -222,15 +231,7 @@ impl Rougarou {
             .position(|control| control.resource == *resource)
         {
             self.gamma.controls.swap_remove(index);
-            let output = self
-                .iter_outputs()
-                .find(|output| output.name() == data.output)
-                .cloned();
-            if let Some(output) = output
-                && let Err(error) = crate::drm::set_gamma(self, &output, None)
-            {
-                tracing::warn!(%error, output = %output.name(), "could not restore the gamma ramp");
-            }
+            self.restore_linear_gamma(&data.output);
         }
     }
 }

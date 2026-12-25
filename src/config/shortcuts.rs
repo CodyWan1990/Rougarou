@@ -119,8 +119,6 @@ fn normalized(value: &Value) -> Result<Value> {
     Ok(Value::try_from(raw)?)
 }
 
-fn find<'a>(bindings: &'a Value, name: &str) -> Option<&'a Value> { name.split('.').try_fold(bindings, |t, part| t.get(part)) }
-
 /// `written` is what the config files say, `bindings` the same with the defaults filled in.
 fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
     let mut rows = vec![];
@@ -130,8 +128,8 @@ fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
         let defaults: Vec<_> = keys.iter().map(|s| s.to_string()).collect();
         rows.push(Entry {
             id: name.replace(['.', '_'], "-"), group: format!("rougarou-keys-{}", group), message: None,
-            own: find(written, name).is_some(),
-            keys: match find(&bindings, name) { Some(v) => v.clone().try_into()?, None => defaults.clone() },
+            own: super::editor::get(written, name).is_some(),
+            keys: match super::editor::get(&bindings, name) { Some(v) => v.clone().try_into()?, None => defaults.clone() },
             defaults, kind: Kind::Action(name),
         });
     }
@@ -141,7 +139,7 @@ fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
         ("numbered_scratchpads", "toggle", "Toggle scratchpad"),
         ("numbered_scratchpads", "assign", "Assign to scratchpad"),
     ] {
-        for i in 0..9 {
+        for i in 0..crate::layout::WORKSPACE_COUNT {
             let keys = bindings.get(group).and_then(|v| v.get(field)).and_then(|v| v.get(i))
                 .ok_or("Missing numbered bindings")?.clone().try_into()?;
             let default_keys = defaults.get(group).and_then(|v| v.get(field)).and_then(|v| v.get(i))
@@ -220,7 +218,7 @@ impl Editor {
     }
 
     fn load(path: &Path) -> Result<(Value, PathBuf)> {
-        let watcher = ConfigWatcher { path: path.into(), sources: vec![], document: Value::Table(Default::default()) };
+        let watcher = ConfigWatcher::new(path.into());
         let layers = watcher.layers();
         let (doc, sources) = ConfigWatcher::read(&layers)?;
         let target = path.parent().ok_or("Missing config directory")?.join(OVERLAY_DIR).join("keybinds.toml");
@@ -312,7 +310,7 @@ impl Editor {
         // A key left at its default is not written, so that only real choices show as changed.
         let mut written = next.clone();
         for (name, keys) in default_bindings() {
-            if find(&written, name) != Some(&Value::try_from(keys)?) { continue; }
+            if super::editor::get(&written, name) != Some(&Value::try_from(keys)?) { continue; }
             let (table, field) = match name.split_once('.') { Some((group, field)) => (&mut written[group], field), None => (&mut written, name) };
             table.as_table_mut().ok_or("Missing bindings")?.remove(field);
         }
