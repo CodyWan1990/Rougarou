@@ -67,20 +67,14 @@ fn size(bytes: usize) -> String {
 /// `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(…)` and `rgba(…)`.
 fn css(text: &str) -> Option<u32> {
     let text = text.trim();
-    if let Some(hex) = text
-        .strip_prefix('#')
-        .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
-    {
-        let long: String = if hex.len() <= 4 {
-            hex.chars().flat_map(|c| [c, c]).collect()
+    if let Some(hex) = text.strip_prefix('#') {
+        return if hex.len() <= 4 {
+            style::parse_hex(&format!(
+                "#{}",
+                hex.chars().flat_map(|c| [c, c]).collect::<String>()
+            ))
         } else {
-            hex.into()
-        };
-        let value = u32::from_str_radix(&long, 16).ok()?;
-        return match long.len() {
-            6 => Some(0xff00_0000 | value),
-            8 => Some(value.rotate_right(8)),
-            _ => None,
+            style::parse_hex(text)
         };
     }
     let inner = text

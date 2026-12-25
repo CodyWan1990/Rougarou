@@ -31,7 +31,6 @@ mod popups;
 mod preferences;
 mod rates;
 mod screen_time;
-mod selection;
 mod session;
 mod shelf;
 mod shot;
@@ -206,7 +205,8 @@ struct Shell {
     players: Option<listen::Listener>,
     machine: Option<listen::Listener>,
     notifications: Option<notifications::Service>,
-    clipboard: selection::Clipboard,
+    /// The last key or button press, for popups that need one.
+    serial: Option<u32>,
     history: history::History,
     clip: clipboard::Panel,
     session: session::Panel,
@@ -319,7 +319,7 @@ fn run() -> Result<()> {
         players: None,
         machine: None,
         notifications: notifications::Service::start(settings.daemon),
-        clipboard: selection::Clipboard::new(&globals, &qh),
+        serial: None,
         history: history::History::new(&globals, &qh),
         clip: clipboard::Panel::default(),
         session: Default::default(),

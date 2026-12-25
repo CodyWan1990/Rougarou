@@ -944,7 +944,7 @@ fn grid(settings: &Settings, browser: &Browser, query: &str, list: &[(String, Ac
             }))
 }
 
-fn distro() -> &'static str {
+pub fn distro() -> &'static str {
     static NAME: OnceLock<String> = OnceLock::new();
     NAME.get_or_init(|| {
         std::fs::read_to_string("/etc/os-release")

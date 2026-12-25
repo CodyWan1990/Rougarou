@@ -128,8 +128,8 @@ fn zeroize_bytes(bytes: &mut [u8]) {
     std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Thread-safe lookup of the current user's login name via `getpwuid_r`.
-fn current_login() -> Option<CString> {
+/// The login and the full name line of who runs this.
+pub fn account() -> Option<(CString, CString)> {
     let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
     let mut result: *mut libc::passwd = ptr::null_mut();
     let mut buf = vec![0u8; 4096];
@@ -151,8 +151,15 @@ fn current_login() -> Option<CString> {
         if rc != 0 || result.is_null() || pwd.pw_name.is_null() {
             return None;
         }
-        // SAFETY: `getpwuid_r` wrote a NUL-terminated `pw_name` inside `buf`.
-        return Some(unsafe { CStr::from_ptr(pwd.pw_name) }.to_owned());
+        let text = |p: *const c_char| {
+            if p.is_null() {
+                CString::default()
+            } else {
+                // SAFETY: `getpwuid_r` wrote NUL-terminated strings inside `buf`.
+                unsafe { CStr::from_ptr(p) }.to_owned()
+            }
+        };
+        return Some((text(pwd.pw_name), text(pwd.pw_gecos)));
     }
 }
 
@@ -455,7 +462,7 @@ fn authenticate(password: CString, dir: Option<&CStr>) -> std::result::Result<()
         data: (&raw mut talking).cast(),
     };
     let mut pam = ptr::null_mut();
-    let Some(user) = current_login() else {
+    let Some((user, _)) = account() else {
         return Err(tr("auth.pam.user-unavailable").into());
     };
     // SAFETY: `conv` and `talking` outlive the handle, which is closed below.

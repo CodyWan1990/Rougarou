@@ -15,7 +15,7 @@ use std::{
 use wayland_client::Dispatch;
 
 type Bytes = Arc<Vec<u8>>;
-const TEXT: [&str; 3] = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"];
+pub const TEXT: [&str; 3] = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"];
 const IMAGES: [&str; 3] = ["image/png", "image/jpeg", "image/jxl"];
 /// Set by password managers on anything that must not be kept.
 const SECRET: &str = "x-kde-passwordManagerHint";
@@ -158,6 +158,8 @@ struct Reading {
 pub struct History {
     manager: Option<Manager>,
     device: Option<Device>,
+    /// Whether selections are read; copying works either way.
+    on: bool,
     /// Offers announced but not yet used, with their types.
     offers: Vec<(Offer, Vec<String>)>,
     current: Option<Offer>,
@@ -194,33 +196,8 @@ fn drain(mut pipe: File, most: usize) -> Option<Vec<u8>> {
 pub fn decode(data: &[u8], most: i32) -> Option<(wallpaper::Image, (i32, i32))> {
     let image = wallpaper::Image::from_bytes(data)?;
     let full = (image.w, image.h);
-    let shrink = f64::from(most) / f64::from(image.w.max(image.h));
-    if shrink >= 1. {
-        return Some((image, full));
-    }
-    let (w, h) = (
-        (f64::from(image.w) * shrink).round().max(1.) as i32,
-        (f64::from(image.h) * shrink).round().max(1.) as i32,
-    );
-    let icon = draw::Icon::from_image(&image)?;
-    let mut out = vec![0u8; (w * h * 4) as usize];
-    Canvas::paint(&mut out, w, h, 1, |c| {
-        let size = f64::from(w.max(h));
-        c.picture(
-            &icon,
-            (f64::from(w) - size) / 2.,
-            (f64::from(h) - size) / 2.,
-            size,
-            1.,
-        );
-    });
-    let pixels = out
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|p| u32::from_ne_bytes(*p))
-        .collect();
-    Some((wallpaper::Image { pixels, w, h }, full))
+    let most = f64::from(most);
+    Some((wallpaper::shrink(&image, most, most).unwrap_or(image), full))
 }
 
 /// Cut-off images are not worth offering again; both formats end with a marker.
@@ -240,6 +217,7 @@ impl History {
         Self {
             manager: globals.bind(qh, 1..=1, ()).ok(),
             device: None,
+            on: false,
             offers: vec![],
             current: None,
             reading: None,
@@ -293,7 +271,7 @@ impl History {
         for (old, _) in self.offers.drain(..) {
             old.destroy();
         }
-        if let Some(mime) = choose(&mimes) {
+        if let Some(mime) = choose(&mimes).filter(|_| self.on) {
             let mut ends = [0; 2];
             // SAFETY: both descriptors are new and owned from here on.
             if unsafe { libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC) } == 0 {
@@ -320,12 +298,12 @@ impl History {
 impl Shell {
     pub fn poll_clipboard(&mut self) {
         let (settings, history) = (&self.settings.shell, &mut self.history);
-        if !settings.clipboard_enabled {
-            if history.device.take().inspect(Device::destroy).is_some() {
-                (history.reading, history.live) = (None, None);
-                history.store.entries.clear();
-            }
-            return;
+        if history.on != settings.clipboard_enabled {
+            history.on = settings.clipboard_enabled;
+            // A new device is told the present selection again, so turning this on reads it.
+            history.device.take().inspect(Device::destroy);
+            (history.reading, history.live) = (None, None);
+            history.store.entries.clear();
         }
         if history.device.is_none()
             && let (Some(manager), Some(seat)) = (&history.manager, self.seats.seats().next())

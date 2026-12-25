@@ -356,70 +356,6 @@ impl Effect {
         }
         mask
     }
-
-    /// How much of the new picture shows at a point, both from 0 to 1, when `part` of the time is over.
-    #[cfg(test)]
-    fn cover(self, smooth: f64, aspect: f64, part: f64, u: f64, v: f64) -> f64 {
-        let soft = |most: f64| 0.001 + (most - 0.001) * smooth * smooth;
-        // A circle growing from a spot until it reaches the farthest corner.
-        let ring = |[cx, cy]: [f64; 2], x: f64, y: f64, more: f64| {
-            let far = |x: f64, y: f64| (x - cx * aspect).hypot(y - cy);
-            let most = [(0., 0.), (aspect, 0.), (0., 1.), (aspect, 1.)]
-                .into_iter()
-                .map(|(x, y)| far(x, y))
-                .fold(more, |a, b| a.max(b + more));
-            let s = soft(0.5);
-            1. - step(part * (most + 2. * s) - s, s, far(x, y))
-        };
-        match self {
-            Self::Fade | Self::Zoom => part,
-            Self::Wipe(side) => {
-                let s = soft(0.5);
-                1. - step(
-                    part * (1. + 2. * s) - s,
-                    s,
-                    match side {
-                        0 => 1. - u,
-                        1 => u,
-                        2 => 1. - v,
-                        _ => v,
-                    },
-                )
-            }
-            Self::Disc(at) => ring(at, u * aspect, v, 0.),
-            Self::Honeycomb(size, at) => {
-                let (x, y) = (u * aspect, v);
-                let (q, r) = (x * 2. / 3. / size, (y * 3_f64.sqrt() - x) / 3. / size);
-                let (mut a, b, mut c) = (q.round(), (-q - r).round(), r.round());
-                let (da, db, dc) = ((a - q).abs(), (b + q + r).abs(), (c - r).abs());
-                if da > db && da > dc {
-                    a = -b - c;
-                } else if dc >= db {
-                    c = -a - b;
-                }
-                // The middle of a cell can be outside the screen.
-                ring(at, a * 1.5 * size, (a / 2. + c) * 3_f64.sqrt() * size, size)
-            }
-            Self::Stripes(count, angle) => {
-                let s = soft(0.3);
-                let ((sin, cos), x) = (angle.sin_cos(), u * aspect);
-                let along = (x * cos + v * sin) * count / (aspect * cos.abs() + sin.abs());
-                let delay = ((v * cos - x * sin) / (aspect * sin.abs() + cos.abs())).abs() * 0.3;
-                let at = ((part - delay) / (1. - delay)).clamp(0., 1.);
-                let inside = along - along.floor();
-                // Neighbours open in opposite directions.
-                1. - step(
-                    at * (1. + 2. * s) - s,
-                    s,
-                    if along.floor().rem_euclid(2.) > 0.5 {
-                        1. - inside
-                    } else {
-                        inside
-                    },
-                )
-            }
-        }
-    }
 }
 
 #[derive(Default)]
@@ -770,16 +706,9 @@ fn effects_start_with_the_old_picture_and_end_with_the_new() {
     for effect in all {
         for smooth in [0., 0.3, 1.] {
             let row = |part: f64| {
-                (0..100)
-                    .map(|i| {
-                        effect.cover(
-                            smooth,
-                            16. / 9.,
-                            part,
-                            f64::from(i % 10) / 9.,
-                            f64::from(i / 10) / 9.,
-                        )
-                    })
+                let mask = effect.fill_mask(smooth, 16. / 9., part, 10, 10);
+                mask.into_iter()
+                    .map(|n| f64::from(n) / 255.)
                     .collect::<Vec<_>>()
             };
             let near = |list: Vec<f64>, to: f64| list.iter().all(|n| (n - to).abs() < 0.02);

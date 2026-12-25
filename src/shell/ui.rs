@@ -274,13 +274,15 @@ impl Shell {
             Action::Shot(act) => self.shot_act(act),
             Action::Shelf(act) => self.shelf_act(act),
             Action::Window(id) => self.switcher_pick(Some(id)),
-            Action::Copy(text) => match self.copy_selection(text) {
-                Ok(()) => {
+            Action::Copy(text) => {
+                let data = std::sync::Arc::new(text.into_bytes());
+                if self.history.copy(history::TEXT[0], data, &self.qh) {
                     self.close();
                     self.paste(&self.settings.launcher.auto_paste.clone(), false);
+                } else {
+                    self.notify("Clipboard".into(), "Could not copy this".into());
                 }
-                Err(err) => self.notify("Clipboard".into(), err.to_string()),
-            },
+            }
             Action::Settings(act) => self.preference_act(act),
             Action::Open(page)
                 if self.panel.as_deref() == Some("launcher")

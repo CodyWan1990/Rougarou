@@ -384,7 +384,7 @@ impl Dispatch<WlKeyboard, ()> for Shell {
                 state: WEnum::Value(wl_keyboard::KeyState::Pressed),
                 ..
             } => {
-                state.clipboard.serial = Some(serial);
+                state.serial = Some(serial);
                 let Some(keys) = &state.keys else { return };
                 let code = xkb::Keycode::new(key.saturating_add(8));
                 let (key, text) = (keys.key_get_one_sym(code), keys.key_get_utf8(code));
@@ -659,7 +659,7 @@ impl PointerHandler for Shell {
                     }) = hit =>
                 {
                     let id = id.clone();
-                    self.clipboard.serial = Some(serial);
+                    self.serial = Some(serial);
                     self.close_popups(0);
                     if button == 0x111 && self.tray.find(&id).is_some_and(tray::Item::has_menu) {
                         self.tray_at = Some((event.surface.clone(), (x, y)));
@@ -673,7 +673,7 @@ impl PointerHandler for Shell {
                         && (button != 0x110
                             || hit.is_some_and(|h| matches!(h.action, ui::Action::Widget(_)))) =>
                 {
-                    self.clipboard.serial = Some(serial);
+                    self.serial = Some(serial);
                     self.hover(&event.surface, None);
                     self.gesture(
                         event,
@@ -692,7 +692,7 @@ impl PointerHandler for Shell {
                     serial,
                     ..
                 } if s.kind == Kind::Dock => {
-                    self.clipboard.serial = Some(serial);
+                    self.serial = Some(serial);
                     let Some(index) = s.hits.iter().position(|h| h.contains(x as i32, y as i32))
                     else {
                         continue;
@@ -713,7 +713,7 @@ impl PointerHandler for Shell {
                     serial,
                     ..
                 } => {
-                    self.clipboard.serial = Some(serial);
+                    self.serial = Some(serial);
                     if let Some(hit) = hit {
                         let action = hit.action.clone();
                         let output = s.output.clone();

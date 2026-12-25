@@ -241,6 +241,10 @@ pub fn hex(color: u32) -> String {
 /// Parses `#RRGGBB` or `#RRGGBBAA` (with optional surrounding whitespace) into `0xAARRGGBB`.
 pub fn parse_hex(text: &str) -> Option<u32> {
     let hex = text.trim().strip_prefix('#')?;
+    // A number may have a sign, a colour may not.
+    if hex.starts_with(['+', '-']) {
+        return None;
+    }
     let value = u32::from_str_radix(hex, 16).ok()?;
     match hex.len() {
         6 => Some(0xff00_0000 | value),
@@ -326,6 +330,7 @@ fn parse_hex_enforces_exact_length_and_alpha() {
     assert_eq!(parse_hex("#112233"), Some(0xff112233));
     assert_eq!(parse_hex("#11223380"), Some(0x80112233));
     assert_eq!(parse_hex("#12"), None);
+    assert_eq!(parse_hex("#+11223"), None);
     assert_eq!(parse_hex("112233"), None);
     assert_eq!(hex(0x80112233), "#112233");
 }

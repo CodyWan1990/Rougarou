@@ -465,9 +465,7 @@ impl Shell {
                 .wl_surface()
                 .set_input_region(Some(region.wl_region()));
         }
-        if menu
-            && let (Some(seat), Some(serial)) = (self.seats.seats().next(), self.clipboard.serial)
-        {
+        if menu && let (Some(seat), Some(serial)) = (self.seats.seats().next(), self.serial) {
             popup.xdg_popup().grab(&seat, serial);
         }
         popup.wl_surface().commit();
@@ -669,7 +667,7 @@ impl Shell {
         } = event.kind
         {
             let action = now.and_then(|n| rows[n].action.clone());
-            self.clipboard.serial = Some(serial);
+            self.serial = Some(serial);
             if let Some(action) = action {
                 self.choose(action);
             }

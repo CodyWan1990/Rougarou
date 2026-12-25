@@ -144,7 +144,7 @@ fn machine() -> &'static [String; 4] {
         [
             or(after(&read("/proc/cpuinfo"), "model name")),
             or(Some(names.join(" · "))),
-            or(after(&read("/etc/os-release"), "PRETTY_NAME")),
+            launcher::distro().into(),
             format!("Linux {}", read("/proc/sys/kernel/osrelease").trim()),
         ]
     })
