@@ -36,7 +36,6 @@ const COMPACT: f64 = 220.;
 const CLOSE: f64 = 24.;
 
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
-#[serde(default)]
 pub struct Config {
     /// `carousel` or `compact`.
     pub style: String,
@@ -46,20 +45,6 @@ pub struct Config {
     pub show_app_icon: bool,
     pub show_all_outputs: bool,
     pub current_workspace_only: bool,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            style: "carousel".into(),
-            mru: false,
-            show_caption: true,
-            show_count: true,
-            show_app_icon: true,
-            show_all_outputs: true,
-            current_workspace_only: false,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

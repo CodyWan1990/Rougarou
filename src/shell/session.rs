@@ -31,39 +31,12 @@ pub struct Power {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
-#[serde(default)]
 pub struct Config {
     pub actions: Vec<Entry>,
     pub grid: bool,
     pub grid_columns: usize,
     pub show_shortcuts: bool,
     pub power: Power,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        let actions = ["lock", "logout", "lock_and_suspend", "reboot", "shutdown"]
-            .iter()
-            .enumerate()
-            .map(|(i, action)| Entry {
-                action: (*action).into(),
-                shortcut: (i + 1).to_string(),
-                variant: if *action == "shutdown" {
-                    Variant::Destructive
-                } else {
-                    Variant::Default
-                },
-                ..Entry::default()
-            })
-            .collect();
-        Self {
-            actions,
-            grid: false,
-            grid_columns: 3,
-            show_shortcuts: true,
-            power: Power::default(),
-        }
-    }
 }
 
 /// Label, glyph and extra search words of a built-in action.

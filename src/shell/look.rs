@@ -19,21 +19,10 @@ impl Edge {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default)]
 pub struct Shadow {
     pub direction: String,
     pub alpha: f64,
     pub size: f64,
-}
-
-impl Default for Shadow {
-    fn default() -> Self {
-        Self {
-            direction: "down_right".into(),
-            alpha: 1.,
-            size: 12.,
-        }
-    }
 }
 
 impl Shadow {
@@ -67,7 +56,6 @@ impl Shadow {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default)]
 pub struct Bar {
     pub enabled: bool,
     pub position: Edge,
@@ -92,18 +80,23 @@ pub struct Bar {
     pub scale: f64,
     pub font_scale: f64,
     pub font_weight: i32,
+    #[serde(default)]
     pub font_family: String,
     pub start: Vec<String>,
     pub center: Vec<String>,
     pub end: Vec<String>,
     pub capsule: bool,
     pub capsule_fill: String,
+    #[serde(default)]
     pub capsule_foreground: String,
+    #[serde(default)]
     pub color: String,
+    #[serde(default)]
     pub icon_color: String,
     pub capsule_padding: f64,
     pub capsule_radius: Option<f64>,
     pub capsule_opacity: f64,
+    #[serde(default)]
     pub capsule_border: String,
     pub capsule_border_width: f64,
     pub hover_highlight: bool,
@@ -112,9 +105,35 @@ pub struct Bar {
     pub auto_hide_delay_ms: u64,
     pub show_on_workspace_switch: bool,
     pub compositor_blur: bool,
+    #[serde(default)]
     pub actions: Table,
     /// What gestures do where no widget is.
     pub dead_zone: Table,
+}
+
+/// Takes a struct's defaults from its section of `defaults.toml`. It must not also be
+/// `#[serde(default)]`, which would ask for them while they are read.
+macro_rules! built_in {
+    ($($ty:ty: $path:literal),* $(,)?) => {$(
+        impl Default for $ty {
+            fn default() -> Self {
+                super::settings::section(None, $path).expect("built-in settings")
+            }
+        }
+    )*};
+}
+built_in! {
+    Shadow: "shell.shadow",
+    Bar: "bar.default",
+    Dock: "dock",
+    Wall: "wallpaper",
+    Weather: "weather",
+    Osd: "osd",
+    Notification: "notification",
+    super::center::Config: "control_center",
+    super::lock::Config: "lockscreen",
+    super::session::Config: "shell.session",
+    super::switcher::Config: "shell.window_switcher",
 }
 
 fn finite_clamp(value: f64, min: f64, max: f64, fallback: f64) -> f64 {
@@ -122,76 +141,6 @@ fn finite_clamp(value: f64, min: f64, max: f64, fallback: f64) -> f64 {
         value.clamp(min, max)
     } else {
         fallback
-    }
-}
-
-fn names(list: &[&str]) -> Vec<String> {
-    list.iter().map(|s| (*s).into()).collect()
-}
-
-impl Default for Bar {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            position: Edge::Top,
-            thickness: 28.,
-            background_opacity: 1.,
-            border: "outline".into(),
-            border_width: 0.,
-            radius: 0.,
-            radius_top_left: None,
-            radius_top_right: None,
-            radius_bottom_left: None,
-            radius_bottom_right: None,
-            margin_ends: 0.,
-            margin_edge: 0.,
-            margin_opposite_edge: 0.,
-            panel_overlap: 0.,
-            padding: 15.,
-            widget_spacing: 6.,
-            shadow: true,
-            capsule_thickness: 0.76,
-            scale: 1.,
-            font_scale: 1.,
-            font_weight: 500,
-            font_family: String::new(),
-            start: names(&[
-                "control-center",
-                "workspaces",
-                "rougarou_layout",
-                "launcher",
-            ]),
-            center: names(&["clock"]),
-            end: names(&[
-                "media",
-                "volume",
-                "spacer",
-                "wallpaper",
-                "clipboard",
-                "notifications",
-                "spacer",
-                "tray",
-                "spacer",
-                "session",
-            ]),
-            capsule: false,
-            capsule_fill: "surface_variant".into(),
-            capsule_foreground: String::new(),
-            color: String::new(),
-            icon_color: String::new(),
-            capsule_padding: 6.,
-            capsule_radius: None,
-            capsule_opacity: 1.,
-            capsule_border: String::new(),
-            capsule_border_width: 1.,
-            hover_highlight: true,
-            show_tooltip: true,
-            auto_hide_delay_ms: 0,
-            show_on_workspace_switch: true,
-            compositor_blur: true,
-            actions: Table::new(),
-            dead_zone: Table::new(),
-        }
     }
 }
 
@@ -230,7 +179,6 @@ impl Bar {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default)]
 pub struct Dock {
     pub enabled: bool,
     pub position: Edge,
@@ -268,49 +216,6 @@ pub struct Dock {
     pub launcher_position: String,
     pub launcher_icon: String,
     pub pinned: Vec<String>,
-}
-
-impl Default for Dock {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            position: Edge::Bottom,
-            active_monitor_only: false,
-            icon_size: 32.,
-            main_axis_padding: 0.,
-            cross_axis_padding: 0.,
-            item_spacing: 0.,
-            background_opacity: 0.5,
-            border: "outline".into(),
-            border_width: 0.,
-            radius: 0.,
-            radius_top_left: None,
-            radius_top_right: None,
-            radius_bottom_left: None,
-            radius_bottom_right: None,
-            margin_ends: 0.,
-            margin_edge: 15.,
-            shadow: true,
-            shadow_size: None,
-            shadow_opacity: None,
-            show_running: true,
-            auto_hide: false,
-            smart_auto_hide: false,
-            layer: "top".into(),
-            reserve_space: true,
-            active_scale: 1.,
-            inactive_scale: 0.85,
-            magnification: true,
-            magnification_scale: 1.45,
-            active_opacity: 1.,
-            inactive_opacity: 0.85,
-            show_dots: true,
-            show_instance_count: true,
-            launcher_position: "none".into(),
-            launcher_icon: "grid-dots".into(),
-            pinned: names(&["rougarou", "kitty"]),
-        }
-    }
 }
 
 impl Dock {
@@ -356,19 +261,9 @@ impl Dock {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default)]
 pub struct ScreenCorners {
     pub enabled: bool,
     pub size: i64,
-}
-
-impl Default for ScreenCorners {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            size: 32,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -424,23 +319,11 @@ pub enum Fill {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default)]
 pub struct Rotation {
     pub enabled: bool,
     pub interval_seconds: u64,
     pub order: String,
     pub recursive: bool,
-}
-
-impl Default for Rotation {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            interval_seconds: 1800,
-            order: "random".into(),
-            recursive: false,
-        }
-    }
 }
 
 /// `[wallpaper.monitor.*]`: what one monitor does differently.
@@ -462,7 +345,6 @@ pub struct Picked {
 
 /// `[wallpaper]`; the general picture and folders are read separately.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default)]
 pub struct Wall {
     pub enabled: bool,
     pub fill_mode: Fill,
@@ -472,28 +354,11 @@ pub struct Wall {
     pub transition: Vec<String>,
     pub transition_on_startup: bool,
     pub automation: Rotation,
+    #[serde(default)]
     pub monitor: std::collections::BTreeMap<String, OwnWall>,
+    #[serde(default)]
     /// Pictures of single monitors, by connector. Not under `monitors`, where files taken over from paw2-shell may hold long forgotten ones.
     pub outputs: std::collections::BTreeMap<String, Picked>,
-}
-
-impl Default for Wall {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            fill_mode: Fill::Crop,
-            fill_color: String::new(),
-            edge_smoothness: 0.3,
-            per_monitor_directories: false,
-            transition: ["fade", "wipe", "disc", "stripes", "zoom", "honeycomb"]
-                .map(Into::into)
-                .into(),
-            transition_on_startup: false,
-            automation: Rotation::default(),
-            monitor: Default::default(),
-            outputs: Default::default(),
-        }
-    }
 }
 
 impl Wall {
@@ -537,7 +402,6 @@ impl Theme {
 
 /// `[audio]`, as far as it is about the shell's own sounds.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default)]
 pub struct Sounds {
     pub enable_sounds: bool,
     pub enable_volume_sounds: bool,
@@ -548,41 +412,15 @@ pub struct Sounds {
     pub sound_volume: f64,
 }
 
-impl Default for Sounds {
-    fn default() -> Self {
-        Self {
-            enable_sounds: true,
-            enable_volume_sounds: true,
-            enable_notification_sounds: true,
-            enable_power_sounds: true,
-            enable_screenshot_sounds: true,
-            sound_theme: "freedesktop".into(),
-            sound_volume: 0.5,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default)]
 pub struct Weather {
     pub enabled: bool,
     pub refresh_minutes: i64,
     pub unit: String,
 }
 
-impl Default for Weather {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            refresh_minutes: 30,
-            unit: "metric".into(),
-        }
-    }
-}
-
 /// The parts of `[shell]` that style popups and panels.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default)]
 pub struct Shell {
     pub corner_radius_scale: f64,
     pub popup_shadows: bool,
@@ -618,40 +456,7 @@ impl Shell {
     }
 }
 
-impl Default for Shell {
-    fn default() -> Self {
-        Self {
-            corner_radius_scale: 1.,
-            popup_shadows: true,
-            popup_borders: false,
-            button_borders: false,
-            show_close_buttons: true,
-            offline_mode: false,
-            launch_apps_as_systemd_services: false,
-            launch_apps_custom_command: String::new(),
-            clipboard_auto_paste: "auto".into(),
-            clipboard_enabled: true,
-            clipboard_keep_from_closed_apps: true,
-            clipboard_history_max_entries: 100,
-            clipboard_confirm_clear_history: true,
-            clipboard_image_action_command: String::new(),
-            card_borders: false,
-            time_format: "{:%H:%M}".into(),
-            date_format: "%A, %x".into(),
-            avatar_path: String::new(),
-            show_location: true,
-            screen_time_enabled: false,
-            panel: Panel::default(),
-            screenshot: Default::default(),
-            session: Default::default(),
-            window_switcher: Default::default(),
-            screen_corners: Default::default(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default)]
 pub struct Panel {
     pub transparency_mode: String,
     pub borders: bool,
@@ -676,35 +481,6 @@ pub struct Panel {
     pub open_near_click_clipboard: bool,
     pub open_near_click_control_center: bool,
     pub open_near_click_session: bool,
-}
-
-impl Default for Panel {
-    fn default() -> Self {
-        let [floating, attached, center, auto] =
-            ["floating", "attached", "center", "auto"].map(String::from);
-        Self {
-            transparency_mode: "solid".into(),
-            borders: true,
-            border_width: 1.,
-            shadow: true,
-            list_item_background: false,
-            wallpaper_show_names: true,
-            floating_layer: "overlay".into(),
-            floating_offset: 8.,
-            launcher_placement: floating.clone(),
-            clipboard_placement: floating,
-            control_center_placement: attached.clone(),
-            session_placement: attached,
-            launcher_position: center.clone(),
-            clipboard_position: center,
-            control_center_position: auto.clone(),
-            session_position: auto,
-            open_near_click_launcher: false,
-            open_near_click_clipboard: false,
-            open_near_click_control_center: true,
-            open_near_click_session: false,
-        }
-    }
 }
 
 impl Panel {
@@ -736,7 +512,6 @@ impl Panel {
 
 /// `[osd]`; how long it shows and for what is read separately.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default)]
 pub struct Osd {
     pub enabled: bool,
     pub position: String,
@@ -753,28 +528,7 @@ pub struct Osd {
     pub monitors: Vec<String>,
 }
 
-impl Default for Osd {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            position: "top_center".into(),
-            position_vertical: "top_center".into(),
-            orientation: "horizontal".into(),
-            scale: 1.,
-            background_opacity: 0.97,
-            border: true,
-            border_color: "outline".into(),
-            border_width: 1.,
-            follow_focused_output: false,
-            offset_x: 20.,
-            offset_y: 8.,
-            monitors: vec![],
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default)]
 pub struct Notification {
     pub show_app_name: bool,
     pub show_actions: bool,
@@ -797,53 +551,26 @@ pub struct Notification {
     pub keep_dismissed_in_history: bool,
     /// 0 keeps them for as long as there is room.
     pub history_retention_hours: i64,
+    #[serde(default)]
     pub filter: std::collections::BTreeMap<String, super::popups::Filter>,
+    #[serde(default)]
     pub filter_order: Vec<String>,
 }
 
-impl Default for Notification {
-    fn default() -> Self {
-        Self {
-            show_app_name: true,
-            show_actions: true,
-            position: "top_right".into(),
-            layer: "top".into(),
-            scale: 1.,
-            width: 360.,
-            background_opacity: 0.97,
-            border: true,
-            border_color: "outline".into(),
-            border_width: 1.,
-            follow_focused_output: false,
-            offset_x: 20.,
-            offset_y: 8.,
-            monitors: vec![],
-            max_visible: 0,
-            collapse_on_dismiss: true,
-            keep_dismissed_in_history: true,
-            history_retention_hours: 0,
-            filter: Default::default(),
-            filter_order: vec![],
-        }
-    }
-}
-
 /// A table with optional `[….monitor.<connector>]` overrides.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PerOutput<T> {
     pub base: T,
     outputs: Vec<(String, T)>,
 }
 
-impl<T: DeserializeOwned + Default> PerOutput<T> {
-    fn read(value: Option<&Value>, fix: impl Fn(&mut T)) -> std::io::Result<Self> {
-        let Some(value) = value else {
-            return Ok(Self::default());
-        };
-        let mut table = value
-            .as_table()
-            .cloned()
-            .ok_or_else(|| std::io::Error::other("expected a settings table"))?;
+impl<T: DeserializeOwned> PerOutput<T> {
+    fn read(value: Option<&Value>, path: &str, fix: impl Fn(&mut T)) -> std::io::Result<Self> {
+        let mut table: Table = super::settings::section(value, path)?;
+        // A corner of its own is only for one that was set: the others follow `radius`.
+        table.retain(|key, _| {
+            !key.starts_with("radius_") || value.is_some_and(|v| v.get(key).is_some())
+        });
         let monitors = table.remove("monitor");
         let parse = |table: Table| -> std::io::Result<T> {
             let mut out = Value::Table(table)
@@ -886,10 +613,10 @@ impl<T: DeserializeOwned + Default> PerOutput<T> {
 }
 
 pub fn bar(value: Option<&Value>) -> std::io::Result<PerOutput<Bar>> {
-    PerOutput::read(value, Bar::clamp)
+    PerOutput::read(value, "bar.default", Bar::clamp)
 }
 pub fn dock(value: Option<&Value>) -> std::io::Result<PerOutput<Dock>> {
-    PerOutput::read(value, Dock::clamp)
+    PerOutput::read(value, "dock", Dock::clamp)
 }
 
 /// Built-in widget entries derived from `assets/shell/defaults.toml`; user `[widget.*]` tables go on top.

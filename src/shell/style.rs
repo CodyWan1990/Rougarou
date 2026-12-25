@@ -168,29 +168,34 @@ pub fn alpha(color: u32, factor: f64) -> u32 {
 impl Settings {
     /// A palette role by its config token, e.g. `on_surface_variant`.
     pub fn role(&self, token: &str) -> u32 {
-        let fallback = match token {
-            "on_surface" => 0xfff2f5ff,
-            "surface" => 0xff191c2b,
-            "surface_variant" => 0xff30354b,
-            "on_surface_variant" => 0xffaab3ce,
-            "outline" => 0xff5a5e77,
-            "error" => 0xffff788f,
-            "shadow" => 0xff000000,
-            _ if token.starts_with("on_") => 0xff14243a,
-            _ => 0xff99d9d4,
+        const ACCENT: u32 = 0xff99d9d4;
+        const ON_ACCENT: u32 = 0xff14243a;
+        let (key, fallback) = match token {
+            "primary" => ("mPrimary", ACCENT),
+            "on_primary" => ("mOnPrimary", ON_ACCENT),
+            "secondary" => ("mSecondary", ACCENT),
+            "on_secondary" => ("mOnSecondary", ON_ACCENT),
+            "tertiary" => ("mTertiary", ACCENT),
+            "on_tertiary" => ("mOnTertiary", ON_ACCENT),
+            "error" => ("mError", 0xffff788f),
+            "on_error" => ("mOnError", ON_ACCENT),
+            "surface" => ("mSurface", 0xff191c2b),
+            "on_surface" => ("mOnSurface", 0xfff2f5ff),
+            "surface_variant" => ("mSurfaceVariant", 0xff30354b),
+            "on_surface_variant" => ("mOnSurfaceVariant", 0xffaab3ce),
+            "outline" => ("mOutline", 0xff5a5e77),
+            "shadow" => ("mShadow", 0xff000000),
+            "hover" => ("mHover", ACCENT),
+            "on_hover" => ("mOnHover", ON_ACCENT),
+            _ => {
+                return if token.starts_with("on_") {
+                    ON_ACCENT
+                } else {
+                    ACCENT
+                };
+            }
         };
-        let key: String = token
-            .split('_')
-            .flat_map(|word| {
-                let mut chars = word.chars();
-                chars
-                    .next()
-                    .map(|c| c.to_ascii_uppercase())
-                    .into_iter()
-                    .chain(chars)
-            })
-            .collect();
-        self.color(&format!("m{key}"), fallback)
+        self.color(key, fallback)
     }
 
     /// A configured scale of zero keeps the shell square.

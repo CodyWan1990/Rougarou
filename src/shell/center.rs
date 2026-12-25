@@ -39,7 +39,6 @@ pub const PAD: f64 = 14.;
 pub const BUTTON: f64 = 32.;
 
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
-#[serde(default)]
 pub struct Config {
     pub sidebar: String,
     pub sidebar_section: String,
@@ -52,51 +51,14 @@ pub struct Config {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
-#[serde(default)]
 pub struct CalendarConfig {
     pub show_events_card: bool,
     pub show_week_numbers: bool,
 }
 
-impl Default for CalendarConfig {
-    fn default() -> Self {
-        Self {
-            show_events_card: true,
-            show_week_numbers: false,
-        }
-    }
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            sidebar: "compact".into(),
-            sidebar_section: "none".into(),
-            width: 700,
-            show_shortcut_labels: true,
-            show_session_button: true,
-            hidden_tabs: vec![],
-            shortcuts: [
-                "wifi",
-                "bluetooth",
-                "caffeine",
-                "nightlight",
-                "notification",
-                "power_profile",
-            ]
-            .map(|id| toml::Table::from_iter([("type".into(), id.into())]))
-            .to_vec(),
-            calendar: Default::default(),
-        }
-    }
-}
-
 impl Config {
     pub fn read(v: Option<&toml::Value>) -> std::io::Result<Self> {
-        let Some(v) = v else {
-            return Ok(Self::default());
-        };
-        let cfg: Self = v.clone().try_into().map_err(std::io::Error::other)?;
+        let cfg: Self = super::settings::section(v, "control_center")?;
         if !(600..=1200).contains(&cfg.width) {
             return Err(std::io::Error::other(
                 "Control Center width must be 600 to 1200",

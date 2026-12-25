@@ -190,15 +190,30 @@ fn read_values(path: Option<&Path>) -> io::Result<Value> {
     Ok(values)
 }
 
+/// `defaults.toml`, the only place that holds what a setting is until it is changed.
+pub fn built_in() -> &'static Value {
+    static DEFAULTS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    DEFAULTS.get_or_init(|| {
+        toml::from_str(include_str!("../../assets/shell/defaults.toml")).expect("built-in settings")
+    })
+}
+
+/// The built-in values at `path`, with the user's own for it on top.
+pub fn section<T: serde::de::DeserializeOwned>(user: Option<&Value>, path: &str) -> io::Result<T> {
+    let mut values = path
+        .split('.')
+        .try_fold(built_in(), |v, k| v.get(k))
+        .cloned()
+        .unwrap_or_else(|| Value::Table(Default::default()));
+    if let Some(user) = user {
+        merge(&mut values, user.clone());
+    }
+    values.try_into().map_err(io::Error::other)
+}
+
 /// Every setting's built-in value, for the bars `user` names.
 pub fn defaults(user: &Value) -> Value {
-    static DEFAULTS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    let mut doc = DEFAULTS
-        .get_or_init(|| {
-            toml::from_str(include_str!("../../assets/shell/defaults.toml"))
-                .expect("built-in settings")
-        })
-        .clone();
+    let mut doc = built_in().clone();
     let names: Vec<&String> = user
         .get("bar")
         .and_then(Value::as_table)
@@ -369,9 +384,7 @@ impl Settings {
         for (on, name) in osd_texts.iter_mut().zip(super::events::KINDS) {
             *on = flag(&format!("osd.kinds.{name}"), true)?;
         }
-        fn section<T: Default + serde::de::DeserializeOwned>(
-            value: Option<&Value>,
-        ) -> io::Result<T> {
+        fn plain<T: Default + serde::de::DeserializeOwned>(value: Option<&Value>) -> io::Result<T> {
             value.map_or_else(
                 || Ok(T::default()),
                 |v| v.clone().try_into().map_err(io::Error::other),
@@ -384,13 +397,13 @@ impl Settings {
             dock: show_dock,
             bars,
             docks,
-            shell: section(get("shell"))?,
-            lockscreen: section(get("lockscreen"))?,
+            shell: section(get("shell"), "shell")?,
+            lockscreen: section(get("lockscreen"), "lockscreen")?,
             login_boxes: super::lock::places(get("lockscreen_widgets.widget")),
-            weather: section(get("weather"))?,
-            idle: section(get("idle"))?,
-            osd: section(get("osd"))?,
-            notification: section(get("notification"))?,
+            weather: section(get("weather"), "weather")?,
+            idle: plain(get("idle"))?,
+            osd: section(get("osd"), "osd")?,
+            notification: section(get("notification"), "notification")?,
             auto_locate: flag("location.auto_locate", false)?,
             address: get("location.address")
                 .and_then(Value::as_str)
@@ -403,7 +416,7 @@ impl Settings {
                 .unwrap_or(0.)
                 .clamp(0., 1.),
             overdrive: flag("audio.enable_overdrive", false)?,
-            shadow: section(get("shell.shadow"))?,
+            shadow: section(get("shell.shadow"), "shell.shadow")?,
             font_family: get("shell.font_family")
                 .and_then(Value::as_str)
                 .filter(|s| !s.trim().is_empty())
@@ -421,7 +434,7 @@ impl Settings {
             launcher_grid: flag("shell.launcher.app_grid", false)?,
             search_bottom: get("shell.launcher.search_position").and_then(Value::as_str)
                 != Some("top"),
-            launcher_pins: section(get("shell.launcher.pinned"))?,
+            launcher_pins: plain(get("shell.launcher.pinned"))?,
             launcher_simple: get("shell.launcher.layout").and_then(Value::as_str) == Some("simple"),
             auto_mode: get("theme.mode").and_then(Value::as_str) == Some("auto"),
             transition_ms: if get("wallpaper.transition")
@@ -484,10 +497,10 @@ impl Settings {
             ],
             osd_texts,
             walls: Default::default(),
-            wall: section(get("wallpaper"))?,
-            sounds: section(get("audio"))?,
-            hot_corners: section(get("hot_corners"))?,
-            hooks: section(get("hooks"))?,
+            wall: section(get("wallpaper"), "wallpaper")?,
+            sounds: section(get("audio"), "audio")?,
+            hot_corners: plain(get("hot_corners"))?,
+            hooks: plain(get("hooks"))?,
             light,
             palette,
             wallpaper: path("wallpaper.default.path"),

@@ -36,7 +36,6 @@ const SERVICE: &CStr = c"login";
 const LONGEST: usize = 512;
 
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
-#[serde(default)]
 pub struct Config {
     pub enabled: bool,
     pub allow_empty_password: bool,
@@ -46,20 +45,6 @@ pub struct Config {
     pub wallpaper: String,
     /// Outputs that show the login box, the others stay black. Empty means all.
     pub monitors: Vec<String>,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            allow_empty_password: false,
-            lock_before_suspend: true,
-            blur_intensity: 0.5,
-            tint_intensity: 0.3,
-            wallpaper: String::new(),
-            monitors: vec![],
-        }
-    }
 }
 
 /// The login box of one output, from `[lockscreen_widgets]`.
