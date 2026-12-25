@@ -228,7 +228,7 @@ impl App {
     }
 
     /// Takes over the reference to `info`.
-    fn read(info: Ptr, unsaved: Option<&str>) -> Option<Self> {
+    pub(super) fn read(info: Ptr, unsaved: Option<&str>) -> Option<Self> {
         // SAFETY: the strings and the icon belong to the app info, the serialized icon name to us.
         unsafe {
             if info.is_null() {

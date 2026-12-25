@@ -822,7 +822,7 @@ impl Shell {
                 let terminal = self.snapshot["windows"]
                     .as_array()
                     .and_then(|w| w.iter().find(|w| w["focused"] == true))
-                    .and_then(|w| App::find(&self.apps, w["app_id"].as_str()?))
+                    .and_then(|w| App::for_window(&self.apps, w["app_id"].as_str()?))
                     .is_some_and(|i| self.apps[i].is_terminal());
                 if terminal && !image {
                     "ctrl-shift-v"
@@ -1440,7 +1440,7 @@ impl View<'_> {
             Action::Window(id) => ui::windows(self.state)
                 .iter()
                 .find(|w| w["id"].as_u64() == Some(*id))
-                .and_then(|w| App::find(self.apps, w["app_id"].as_str()?))
+                .and_then(|w| App::for_window(self.apps, w["app_id"].as_str()?))
                 .and_then(|i| self.apps.get(i)),
             _ => None,
         };

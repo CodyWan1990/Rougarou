@@ -557,11 +557,21 @@ pub struct Notification {
     pub filter_order: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct Override<T> {
+    connector: String,
+    /// The name of its table, which is not the connector when it has a `match`.
+    table: String,
+    /// Whether it has a list of pins of its own.
+    pins: bool,
+    cfg: T,
+}
+
 /// A table with optional `[….monitor.<connector>]` overrides.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PerOutput<T> {
     pub base: T,
-    outputs: Vec<(String, T)>,
+    outputs: Vec<Override<T>>,
 }
 
 impl<T: DeserializeOwned> PerOutput<T> {
@@ -592,8 +602,13 @@ impl<T: DeserializeOwned> PerOutput<T> {
             let mut merged = table.clone();
             merged.extend(changes.clone());
             // shortcut: matches connector names only, match descriptions too once someone selects a monitor that way
-            let name = changes.get("match").and_then(Value::as_str).unwrap_or(name);
-            outputs.push((name.into(), parse(merged)?));
+            let connector = changes.get("match").and_then(Value::as_str).unwrap_or(name);
+            outputs.push(Override {
+                connector: connector.into(),
+                table: name.clone(),
+                pins: changes.contains_key("pinned"),
+                cfg: parse(merged)?,
+            });
         }
         Ok(Self {
             base: parse(table)?,
@@ -601,14 +616,23 @@ impl<T: DeserializeOwned> PerOutput<T> {
         })
     }
 
+    fn over(&self, output: &str) -> Option<&Override<T>> {
+        self.outputs.iter().find(|o| o.connector == output)
+    }
     pub fn get(&self, output: &str) -> &T {
-        self.outputs
-            .iter()
-            .find(|(name, _)| name == output)
-            .map_or(&self.base, |(_, cfg)| cfg)
+        self.over(output).map_or(&self.base, |o| &o.cfg)
+    }
+    /// Where, inside this table, the pins `output` shows are kept.
+    pub fn pins(&self, output: &str) -> Vec<String> {
+        match self.over(output) {
+            Some(o) if o.pins => {
+                vec!["monitor".into(), o.table.clone(), "pinned".into()]
+            }
+            _ => vec!["pinned".into()],
+        }
     }
     pub fn all(&self) -> impl Iterator<Item = &T> {
-        std::iter::once(&self.base).chain(self.outputs.iter().map(|(_, cfg)| cfg))
+        std::iter::once(&self.base).chain(self.outputs.iter().map(|o| &o.cfg))
     }
 }
 
@@ -670,6 +694,16 @@ fn defaults_and_monitor_overrides_match_the_original() {
         (Edge::Left, 40., [9., 4., 4., 4.])
     );
     assert_eq!(docks.get("DP-1").pinned, ["rougarou", "kitty"]);
+    // A change goes to the list the monitor shows, whatever its table is called.
+    let doc: Value = toml::from_str(
+        "monitor.DP-1={radius=2}\nmonitor.DP-2={pinned=[]}\nmonitor.desk={match='DP-3',pinned=[]}",
+    )
+    .unwrap();
+    let docks = dock(Some(&doc)).unwrap();
+    assert_eq!(docks.pins("DP-1"), ["pinned"]);
+    assert_eq!(docks.pins("DP-2"), ["monitor", "DP-2", "pinned"]);
+    assert_eq!(docks.pins("DP-3"), ["monitor", "desk", "pinned"]);
+    assert_eq!(docks.pins("DP-4"), ["pinned"]);
     assert!(dock(Some(&toml::from_str("enabled=2").unwrap())).is_err());
     assert_eq!(Shadow::default().bleed(), [12., 12., 14., 14.]);
     assert!(widgets().contains_key("clock"));

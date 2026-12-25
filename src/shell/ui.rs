@@ -23,7 +23,8 @@ pub enum Action {
     PickProvider(&'static str),
     Provider(&'static str),
     Invoke(u64, Option<usize>),
-    Pin(String),
+    /// An application to pin to, or take from, the dock of an output.
+    Pin(String, String),
     Session(usize),
     Window(u64),
     Lock(lock::Act),
@@ -260,10 +261,13 @@ impl Shell {
                 self.launcher_typed();
                 self.redraw();
             }
-            Action::Pin(id) => {
-                let pins = dock::toggle_pin(&self.settings.docks.base.pinned, &id);
+            Action::Pin(id, output) => {
+                let docks = &self.settings.docks;
+                let pins = dock::toggle_pin(&docks.get(&output).pinned, &id);
+                let mut path = vec!["dock".to_string()];
+                path.extend(docks.pins(&output));
                 self.close();
-                match settings::save(&[("dock.pinned", toml::Value::from(pins))]) {
+                match settings::edit(&[(path, Some(pins.into()))]) {
                     Ok(()) => {
                         self.message("config-reload");
                     }

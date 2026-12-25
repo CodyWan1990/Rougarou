@@ -466,7 +466,7 @@ impl Panel {
             ),
         );
         let name = window["app_id"].as_str().unwrap_or_default();
-        let app = App::find(apps, name).map(|i| &apps[i]);
+        let app = App::for_window(apps, name).map(|i| &apps[i]);
         if settings.shell.window_switcher.show_app_icon {
             let size = view[2].min(view[3]) * if picture.is_some() { 0.12 } else { 0.28 };
             let (mut x, mut y) = (

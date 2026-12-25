@@ -702,9 +702,8 @@ impl PointerHandler for Shell {
                     let windows = ui::windows(&self.snapshot);
                     let items = dock::items(&self.settings, &self.apps, windows, &name);
                     if let Some(item) = items.get(index) {
-                        let cfg = self.settings.docks.get(&name);
-                        let (rows, cell) =
-                            (dock::menu(item, &cfg.pinned, &self.apps), cfg.icon_size);
+                        let rows = dock::menu(item, &self.settings, &self.apps, &name);
+                        let cell = self.settings.docks.get(&name).icon_size;
                         self.open_menu(&event.surface, (x, y), cell, 28., 240., rows, None);
                     }
                 }

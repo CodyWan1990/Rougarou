@@ -478,8 +478,9 @@ impl<'a> Bar<'a> {
             .as_array()
             .and_then(|list| list.iter().find(|m| m["name"] == self.output));
         let windows = ui::windows(self.state);
-        let app =
-            |w: &Value| App::find(self.apps, w["app_id"].as_str()?).and_then(|i| self.apps.get(i));
+        let app = |w: &Value| {
+            App::for_window(self.apps, w["app_id"].as_str()?).and_then(|i| self.apps.get(i))
+        };
         let (mut pieces, mut gap, mut limits, mut dot) = (vec![], SPACE_XS, (0., f64::MAX), false);
         match kind {
             "workspaces" => {

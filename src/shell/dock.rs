@@ -57,7 +57,7 @@ pub fn items<'a>(
             .filter(|w| !cfg.active_monitor_only || w["output"] == output)
         {
             let id = window["app_id"].as_str().unwrap_or_default();
-            let app = App::find(apps, id);
+            let app = App::for_window(apps, id);
             let existing = items.iter_mut().find(|item| {
                 if app.is_some() {
                     item.app == app
@@ -500,15 +500,16 @@ fn pins_merge_with_running_windows_but_private_windows_stay_separate() {
 }
 
 /// The menu of a dock item: pin, windows, the application's own actions, then window controls.
-pub fn menu(item: &Item<'_>, pins: &[String], apps: &[App]) -> Vec<Row> {
+pub fn menu(item: &Item<'_>, settings: &Settings, apps: &[App], output: &str) -> Vec<Row> {
     let command = |cmd: &str, w: &Value| json!({"cmd":cmd,"id":w["id"]});
     let app = item.app.and_then(|i| apps.get(i).map(|app| (i, app)));
     let mut groups = vec![vec![], vec![], vec![], vec![]];
     if let Some((index, app)) = app {
+        let pins = &settings.docks.get(output).pinned;
         let pinned = pins.iter().any(|pin| App::find(apps, pin) == Some(index));
         groups[0].push(Row::text(
             if pinned { "Unpin" } else { "Pin" },
-            Some(Action::Pin(app.id.clone())),
+            Some(Action::Pin(app.id.clone(), output.into())),
         ));
         groups[2].extend(
             app.actions()
@@ -577,7 +578,7 @@ fn context_actions_target_individual_windows_and_keep_unknown_pins() {
     let apps = [App::fixture("demo")];
     let windows = [json!({"id":9,"app_id":"demo","minimized":true})];
     let entries = items(&settings, &apps, &windows, "DP-1");
-    let rows = menu(&entries[0], &settings.docks.base.pinned, &apps);
+    let rows = menu(&entries[0], &settings, &apps, "DP-1");
     let labels = |rows: &[Row]| rows.iter().map(|r| r.label.clone()).collect::<Vec<_>>();
     // Nothing to minimize twice.
     assert_eq!(labels(&rows), ["Unpin", "", "demo", "", "Close"]);
@@ -589,7 +590,7 @@ fn context_actions_target_individual_windows_and_keep_unknown_pins() {
         json!({"id":2,"app_id":"other","title":"B"}),
     ];
     let entries = items(&settings, &apps, &windows, "DP-1");
-    let rows = menu(&entries[1], &[], &apps);
+    let rows = menu(&entries[1], &settings, &apps, "DP-1");
     assert_eq!(labels(&rows), ["A", "B", "", "Close All"]);
     assert!(
         matches!(&rows[3].action,Some(Action::Commands(list)) if list.len()==2 && list[1]["id"]==2)
@@ -604,4 +605,43 @@ fn context_actions_target_individual_windows_and_keep_unknown_pins() {
     );
     assert_eq!(toggle_pin(&settings.docks.base.pinned, "demo"), ["unknown"]);
     assert_eq!(toggle_pin(&[], "demo"), ["demo"]);
+}
+
+#[test]
+fn a_window_named_by_its_launcher_joins_the_pin() {
+    unsafe extern "C" {
+        fn g_desktop_app_info_new_from_filename(
+            path: *const std::ffi::c_char,
+        ) -> *mut std::ffi::c_void;
+    }
+    let name = format!("rougarou-dock-{}", std::process::id());
+    let file = std::env::temp_dir().join(format!("{name}.desktop"));
+    std::fs::write(
+        &file,
+        "[Desktop Entry]\nType=Application\nName=Demo App\nExec=true\nStartupWMClass=com.example.Demo\n",
+    )
+    .unwrap();
+    let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
+    // SAFETY: the path is a valid C string, and `read` takes over the new reference.
+    let app = App::read(
+        unsafe { g_desktop_app_info_new_from_filename(path.as_ptr()) },
+        None,
+    );
+    std::fs::remove_file(&file).unwrap();
+    let apps = [app.unwrap()];
+    let settings = Settings::read(&format!(
+        "dock.pinned=['{name}']\ndock.monitor.DP-2.pinned=[]"
+    ));
+    let windows = [json!({"id":1,"app_id":"com.example.Demo"})];
+    let pin = |output: &str| {
+        let entries = items(&settings, &apps, &windows, output);
+        assert_eq!((entries.len(), entries[0].windows.len()), (1, 1));
+        let row = menu(&entries[0], &settings, &apps, output).swap_remove(0);
+        assert!(matches!(row.action, Some(Action::Pin(id, on)) if *id == name && on == output));
+        row.label
+    };
+    assert_eq!(
+        (pin("DP-1").as_str(), pin("DP-2").as_str()),
+        ("Unpin", "Pin")
+    );
 }
