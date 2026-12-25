@@ -1745,6 +1745,7 @@ impl Page {
             }
             Control::Session | Control::Idle | Control::Filters => self.entries(v, row, x, y, w),
             Control::Lanes => self.lanes(v, path, x, y, w),
+            Control::BarPresets => self.bar_presets(v, [x, y, w]),
             _ => y,
         }
     }

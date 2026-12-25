@@ -1,4 +1,5 @@
 //! The settings window.
+mod bars;
 mod cards;
 pub(super) mod catalog;
 mod controls;
@@ -299,6 +300,10 @@ pub enum Act {
     DropWidget(String),
     NewMonitor(String),
     DropMonitor(Path),
+    /// Saved bars: keep the one there is now under the name typed or given, use one, rename one.
+    KeepBar(Option<String>),
+    UseBar(String),
+    NameBar(String, String),
     Unplace,
     Place(Option<()>),
 }
@@ -890,6 +895,9 @@ impl Page {
                 self.page = self.page.split('/').next().unwrap_or_default().into();
                 return self.save(vec![(path, None)]);
             }
+            Act::KeepBar(name) => return self.keep_bar(name),
+            Act::UseBar(name) => return self.use_bar(&name),
+            Act::NameBar(old, name) => return self.name_bar(&old, &name),
             Act::Unplace => {
                 self.moved.clear();
                 let changes = self
@@ -1442,7 +1450,6 @@ impl WindowHandler for Shell {
     }
 }
 
-
 fn edge(x: i32, y: i32, w: i32, h: i32) -> Option<(ResizeEdge, CursorIcon)> {
     use ResizeEdge::*;
     Some(match (x < 6, x >= w - 6, y < 6, y >= h - 6) {
@@ -1735,8 +1742,12 @@ impl Shell {
             }
             if enter || matches!(key, K::Tab | K::ISO_Left_Tab) {
                 let naming = enter && w.page.focus.as_ref().is_some_and(|f| f.id == "look-name");
+                let saving = enter && w.page.focus.as_ref().is_some_and(|f| f.id == bars::NAME);
                 let effect = w.page.commit();
                 self.preference_effect(effect);
+                if saving {
+                    self.preference_act(Act::KeepBar(None));
+                }
                 if naming {
                     self.look_act(looks::Act::Keep);
                 }

@@ -408,6 +408,8 @@ notification.filter | notifications.filters | filters |  |  | filter blacklist s
 ~.show_on_workspace_switch | bar.show-on-workspace-switch | toggle |  | ~.auto_hide,~.smart_auto_hide | workspace reveal peek autohide
 ~.reserve_space | shared.reserve-space+bar.reserve-space | toggle | adv |  | exclusive zone
 ~.layer | bar.layer | seg settings.options.layer top overlay | adv |  | layer shell z-order
+# bar presets
+- | bar.presets | bar-presets |  |  | save name saved layout profile switch
 # bar layout
 ~.thickness | bar.thickness | slider 10.0 120.0 1.0 int |  |  | height width
 ~.scale | bar.content-scale | slider 0.5 4.0 0.05 | adv |  | zoom size

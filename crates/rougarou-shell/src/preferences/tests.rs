@@ -69,7 +69,7 @@ fn the_window_opens_at_two_thirds_of_the_display() {
 fn page() -> (Page, Settings) {
     let of = |text: &str| toml::from_str::<Toml>(text).unwrap();
     let user = of(
-        "theme.builtin='Tokyo-Night'\n[bar.default.monitor.DP-1]\nthickness=20\n[[bar.default.capsule_group]]\nid='g'\nmembers=['cpu','ram']\n[bar.default]\nend=['group:g','session']",
+        "theme.builtin='Tokyo-Night'\n[bar.default.monitor.DP-1]\nthickness=20\n[[bar.default.capsule_group]]\nid='g'\nmembers=['cpu','ram']\n[bar.default]\nend=['group:g','session']\n[bar_presets]\n'Side.bar'.settings.position='left'\nEmpty={}",
     );
     let paw = crate::config::editor::Editor::sample(of(
         "[scratchpads.notes]\ncommand=['kitty']\napp_id='notes'",

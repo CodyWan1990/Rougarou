@@ -27,8 +27,10 @@ pub fn tr(key: &str) -> &str {
         }
         let mut out = HashMap::new();
         walk(
-            &serde_json::from_str(include_str!("../../../../assets/shell/translations/en.json"))
-                .expect("bundled labels"),
+            &serde_json::from_str(include_str!(
+                "../../../../assets/shell/translations/en.json"
+            ))
+            .expect("bundled labels"),
             String::new(),
             &mut out,
         );
@@ -152,6 +154,7 @@ pub enum Control {
     Pads,
     PadKeys,
     PadReset,
+    BarPresets,
 }
 
 #[derive(Clone, Debug)]
@@ -370,6 +373,7 @@ fn control(spec: &str, root: &[String]) -> Control {
         "filters" => Control::Filters,
         "gesture" => Control::Gesture,
         "lanes" => Control::Lanes,
+        "bar-presets" => Control::BarPresets,
         "hook" => Control::Hook,
         other => unreachable!("unknown control {other}"),
     }
@@ -593,13 +597,14 @@ pub fn rows(store: &Store, outputs: &[Output], keys: Option<&shortcuts::Editor>)
                         let key = line.split(' ').next().unwrap_or_default();
                         // These belong to the bar as a whole.
                         if own
-                            && matches!(
-                                key,
-                                "~.font_family"
-                                    | "~.font_weight"
-                                    | "~.hover_highlight"
-                                    | "~.show_tooltip"
-                            )
+                            && (*group == "presets"
+                                || matches!(
+                                    key,
+                                    "~.font_family"
+                                        | "~.font_weight"
+                                        | "~.hover_highlight"
+                                        | "~.show_tooltip"
+                                ))
                         {
                             continue;
                         }
@@ -1721,7 +1726,7 @@ fn every_row_has_a_label_and_every_condition_a_value() {
     let count = |page: &str| rows.iter().filter(|r| r.page == page).count();
     assert!(
         count("bar:main") > 50
-            && count("bar:main/DP-1") == count("bar:main") - 4
+            && count("bar:main/DP-1") == count("bar:main") - 5
             && count("dock/DP-1") == count("dock")
     );
     // A page starts with its own rows; sections folded into it follow.

@@ -194,7 +194,8 @@ fn read_values(path: Option<&Path>) -> io::Result<Value> {
 pub fn built_in() -> &'static Value {
     static DEFAULTS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     DEFAULTS.get_or_init(|| {
-        toml::from_str(include_str!("../../../assets/shell/defaults.toml")).expect("built-in settings")
+        toml::from_str(include_str!("../../../assets/shell/defaults.toml"))
+            .expect("built-in settings")
     })
 }
 
@@ -621,17 +622,46 @@ pub fn palettes(own: bool) -> Vec<String> {
 pub fn bar_copy(bar_id: &str) -> super::Result<serde_json::Value> {
     let user = read_values(None)?;
     let mut all = defaults(&user);
-    merge(&mut all, user.clone());
-    let bar = crate::config::editor::get(&all, bar_id).ok_or("The bar has no settings.")?;
-    let lanes = ["start", "center", "end"]
+    merge(&mut all, user);
+    let bar = bar_in(&all, bar_id).ok_or("The bar has no settings.")?;
+    Ok(serde_json::to_value(bar)?)
+}
+
+/// The `settings` of a bar among all values, and of the `widgets` on it.
+pub fn bar_in(all: &Value, bar_id: &str) -> Option<Value> {
+    let bar = crate::config::editor::get(all, bar_id)?;
+    let widgets: toml::Table = widgets_on(bar)
         .into_iter()
-        .filter_map(|lane| bar.get(lane)?.as_array())
-        .flatten()
-        .filter_map(Value::as_str);
-    let widgets: toml::Table = lanes
-        .filter_map(|id| Some((id.to_owned(), user.get("widget")?.get(id)?.clone())))
+        .filter_map(|id| Some((id.to_owned(), all.get("widget")?.get(id)?.clone())))
         .collect();
-    Ok(serde_json::json!({"settings": bar, "widgets": widgets}))
+    Some(Value::Table(toml::Table::from_iter([
+        ("settings".into(), bar.clone()),
+        ("widgets".into(), widgets.into()),
+    ])))
+}
+
+/// The widgets a bar shows, also those in capsule groups and on single monitors.
+pub fn widgets_on(bar: &Value) -> Vec<&str> {
+    let monitors = bar.get("monitor").and_then(Value::as_table);
+    std::iter::once(bar)
+        .chain(monitors.into_iter().flat_map(toml::Table::values))
+        .flat_map(|bar| {
+            let groups = bar.get("capsule_group").and_then(Value::as_array);
+            ["start", "center", "end"]
+                .into_iter()
+                .filter_map(|lane| bar.get(lane))
+                .chain(
+                    groups
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|g| g.get("members")),
+                )
+        })
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|id| !id.starts_with("group:"))
+        .collect()
 }
 
 #[test]

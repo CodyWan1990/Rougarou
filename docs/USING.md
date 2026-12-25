@@ -36,6 +36,8 @@ The default bar shows selected readings. The bar hides readings when space is li
 
 **Settings → Bar** controls visibility, placement, widget lists and styles, reserved space, layer and auto-hide. Move the pointer to the configured edge to reveal a hidden bar. Smart mode hides it on occupied workspaces. The shell uses `[bar.default]` or, if absent, `[bar.main]`. Workspace alerts use the displayed numbers starting at 1 and clear when you return.
 
+**Settings → Bar → Presets** saves the bar under a name: its place, size and widgets, with their settings and what single monitors have of their own. **Use** switches to a saved bar, **Update** replaces it with the bar as it is now, and typing over its name renames it. Pressing **Use** asks again if the bar there is now isn't saved. Presets are kept as `[bar_presets.NAME]` in the shell's settings, so **Export config** includes them. A preset holds only the bar. To keep it with colors and wallpaper, save a look with **Include the bar**.
+
 Select the clock for a monthly calendar. Use the wheel, arrow keys or Page Up and Page Down to change months. Home returns to today. This view has no event sync.
 
 ## Control Center

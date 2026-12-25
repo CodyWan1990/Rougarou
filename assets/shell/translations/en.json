@@ -1402,6 +1402,7 @@
         "calendar-reminders": "Reminders",
         "capsules": "Capsules",
         "clipboard": "Clipboard",
+        "presets": "Presets",
         "dead-zone": "Dead Zone",
         "directories": "Directories",
         "display": "Display",
@@ -2524,6 +2525,10 @@
         "thickness": {
           "description": "Bar thickness in pixels",
           "label": "Height"
+        },
+        "presets": {
+          "description": "Save the bar as it is now, with its place, size and widgets, and switch between saved ones",
+          "label": "Bar Presets"
         },
         "widget-capsules": {
           "description": "Wrap widgets in capsule backgrounds",
