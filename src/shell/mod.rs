@@ -223,6 +223,7 @@ fn run()->Result<()>{
     status.sample(settings.monitor, false);
     let mut last_sample = Instant::now();
     let mut last_probe = Instant::now();
+    let mut last_second = i64::MIN;
     let mut bar_clocks = String::new();
     let mut state=Shell{
         revision,
@@ -302,20 +303,24 @@ fn run()->Result<()>{
             let reply=state.message(&line);
             let _=client.write_all(reply.as_bytes());
         }
-        let clock=ui::clock();
-        if clock!=state.clock{
-            state.clock=clock;
-            let hours = state.settings.notification.history_retention_hours;
-            if hours > 0 { state.status.history.retain(|n| n.id.is_some() || style::now() - n.at < hours.saturating_mul(3600)); }
-            state.update_light();
-            for s in &mut state.surfaces {
-                if s.kind == Kind::Panel && state.panel.as_deref().and_then(center::tab).is_some() { s.dirty = true; }
+        let now_sec = style::now();
+        if now_sec != last_second {
+            last_second = now_sec;
+            let clock = ui::clock();
+            if clock != state.clock {
+                state.clock = clock;
+                let hours = state.settings.notification.history_retention_hours;
+                if hours > 0 { state.status.history.retain(|n| n.id.is_some() || now_sec - n.at < hours.saturating_mul(3600)); }
+                state.update_light();
+                for s in &mut state.surfaces {
+                    if s.kind == Kind::Panel && state.panel.as_deref().and_then(center::tab).is_some() { s.dirty = true; }
+                }
             }
-        }
-        let clocks = bar::clocks(&state.settings);
-        if clocks != bar_clocks {
-            bar_clocks = clocks;
-            for s in state.surfaces.iter_mut().filter(|s| s.kind == Kind::Bar) { s.dirty = true; }
+            let clocks = bar::clocks(&state.settings);
+            if clocks != bar_clocks {
+                bar_clocks = clocks;
+                for s in state.surfaces.iter_mut().filter(|s| s.kind == Kind::Bar) { s.dirty = true; }
+            }
         }
         state.poll_capture();
         state.poll_notifications();
@@ -355,7 +360,8 @@ fn run()->Result<()>{
         state.update_radios();
         state.update_devices();
         state.update_levels();
-        if last_check.elapsed() >= Duration::from_millis(900) {
+        let check_tick = last_check.elapsed() >= Duration::from_millis(900);
+        if check_tick {
             last_check = Instant::now();
             if let Ok(next) = settings::revision() && state.revision.as_ref() != Some(&next) {
                 let result = state.message("config-reload");
@@ -367,7 +373,7 @@ fn run()->Result<()>{
         crate::reap_children();
         state.poll_walls();
         state.poll_colors();
-        state.poll_apps();
+        if check_tick || state.themed.busy() { state.poll_apps(); }
         state.poll_events();
         state.paint()?;
         state.paint_popups()?;
@@ -399,7 +405,8 @@ impl Shell{
     fn patience(&self) -> Duration {
         // The rest of a command follows right behind its connection.
         if self.control.waiting() { return Duration::from_millis(3); }
-        let busy = self.panel.is_some() || self.preferences.is_some() || !self.toasts.is_empty() || self.status.osd.is_some()
+        let busy = self.panel.is_some() || self.preferences.as_ref().is_some_and(preferences::Preferences::busy)
+            || !self.toasts.is_empty() || self.status.osd.is_some()
             || !self.jobs.is_empty() || !self.radios.is_empty() || !self.devices.is_empty()
             || self.lock.as_ref().is_some_and(lock::Lock::busy) || self.hover.as_ref().is_some_and(popup::Hover::waiting)
             || self.corner.is_some() || !self.peeks.is_empty() || self.surfaces.iter().any(|s| s.left.is_some())
@@ -678,7 +685,12 @@ impl Shell{
             if device(s.size.0) * device(s.size.1) > 64. * 1024. * 1024. { return Err("invalid surface size".into()); }
             let (w,h)=((device(s.size.0) as i32).max(1),(device(s.size.1) as i32).max(1));
             // Wallpapers are large and rarely drawn, so their memory goes back at once, or after the last frame of a fade.
-            let pool = if s.kind == Kind::Background { self.backdrop.get_or_insert(SlotPool::new(4096, &self.shm)?) } else { &mut self.pool };
+            let pool = if s.kind == Kind::Background {
+                match &mut self.backdrop {
+                    Some(pool) => pool,
+                    slot => slot.insert(SlotPool::new(4096, &self.shm)?),
+                }
+            } else { &mut self.pool };
             let (buffer,data)=pool.create_buffer(w,h,w*4,wl_shm::Format::Argb8888)?;
             let name=output_name(&self.outputs, &s.output);
             let mut hits=vec![];
@@ -1037,6 +1049,7 @@ impl Shell{
                 for s in self.surfaces.iter_mut().filter(|s| s.kind == Kind::Background) { s.dirty = true; }
                 for o in self.outputs.outputs().collect::<Vec<_>>(){self.desktop(o)}
                 self.update_light();
+                self.poll_apps();
                 self.redraw();
             }
             [cmd @ ("dock-toggle"|"dock-show"|"dock-hide"|"bar-toggle"|"bar-show"|"bar-hide")]=>{

@@ -161,8 +161,6 @@ pub(crate) struct TitleBar {
     /// Output-local.
     pub geometry: Rectangle<i32, Logical>,
     pub titles: Vec<String>,
-    /// The windows behind `titles`, in the same order.
-    pub windows: Vec<Window>,
     pub active: usize,
     /// Drawn in the focus ring's colour, as the ring's top edge.
     pub focused: bool,
@@ -2336,11 +2334,15 @@ impl Rougarou {
 
     pub fn refresh_wayland_floating(&mut self, surface: &ToplevelSurface) {
         if let Some(window) = self.window_for_surface(surface.wl_surface()).cloned() {
-            self.refresh_floating(&window, wayland_should_float(surface));
-            if self.scroller.unsized_windows.contains(&window.id())
-                && !floating_size(&window).is_empty()
-            {
+            let floating = self.scroller.should_float(&window, wayland_should_float(surface));
+            let changed = self.scroller.set_floating(&window, floating);
+            let became_sized = self.scroller.unsized_windows.contains(&window.id())
+                && !floating_size(&window).is_empty();
+            if changed || became_sized {
                 self.relayout(true);
+            }
+            if changed {
+                self.sync_focus();
             }
         }
     }
@@ -3831,7 +3833,7 @@ impl Rougarou {
             let (title, app_id) = crate::screencopy::window_metadata(window);
             if title.is_empty() { app_id } else { title }
         };
-        let bar = |workspace: &Workspace, key: BarKey, windows: Vec<Window>, active: usize| {
+        let bar = |workspace: &Workspace, key: BarKey, windows: &[Window], active: usize| {
             let shown = windows.get(active)?;
             if !has_bar(workspace, shown, &self.config) {
                 return None;
@@ -3849,7 +3851,6 @@ impl Rougarou {
                 root,
                 geometry,
                 titles: windows.iter().map(title).collect(),
-                windows,
                 active,
                 buttons,
                 hovered,
@@ -3860,7 +3861,7 @@ impl Rougarou {
             bar(
                 workspace,
                 BarKey::TabGroup(group.id),
-                group.windows.clone(),
+                &group.windows,
                 group.active,
             )
         });
@@ -3869,7 +3870,7 @@ impl Rougarou {
             .iter()
             .filter(|window| workspace.tab_group_index(window).is_none())
             .filter_map(|window| {
-                bar(workspace, BarKey::Window(window.id()), vec![window.clone()], 0)
+                bar(workspace, BarKey::Window(window.id()), std::slice::from_ref(window), 0)
             });
         // A window dragged in from another monitor brings its bar along.
         let dragged = self
@@ -3877,9 +3878,9 @@ impl Rougarou {
             .and_then(|(window, home)| match home.tab_group_index(window) {
                 Some(index) => {
                     let group = &home.tab_groups[index];
-                    bar(home, BarKey::TabGroup(group.id), group.windows.clone(), group.active)
+                    bar(home, BarKey::TabGroup(group.id), &group.windows, group.active)
                 }
-                None => bar(home, BarKey::Window(window.id()), vec![window.clone()], 0),
+                None => bar(home, BarKey::Window(window.id()), std::slice::from_ref(window), 0),
             });
         grouped.chain(single).chain(dragged).collect()
     }
@@ -3932,33 +3933,66 @@ impl Rougarou {
     /// Bar hit testing used while `surface_under` already holds Smithay's
     /// per-output layer-map lock. This must not acquire that lock itself.
     fn uncovered_title_bar_at(&self, position: Point<f64, Logical>) -> Option<(Window, BarPart)> {
-        if !self.config.layout.tab_grouping && !self.config.appearance.titlebars {
+        if self.overview_visible()
+            || (!self.config.layout.tab_grouping && !self.config.appearance.titlebars)
+        {
             return None;
         }
         let monitor = self.monitor_at(position)?;
-        let output_location = monitor.space.output_geometry(&monitor.output)?.loc;
+        let workspace = monitor.active();
+        let height = bar_height(&self.config);
+        let buttons = self.config.appearance.titlebars;
         let covering = monitor
             .space
             .element_under(position)
             .map(|(window, _)| window);
-        for bar in self.title_bars(&monitor.output) {
-            let mut geometry = bar.geometry;
-            geometry.loc += output_location;
-            if !geometry.to_f64().contains(position) {
-                continue;
-            }
-            if covering.is_some_and(|window| !bar.windows.contains(window)) {
+
+        let check = |ws: &Workspace, windows: &[Window], active: usize| -> Option<Option<(Window, BarPart)>> {
+            let shown = windows.get(active)?;
+            if !has_bar(ws, shown, &self.config) {
                 return None;
             }
-            let relative = (position.x - f64::from(geometry.loc.x)).max(0.0);
-            let titles_width = geometry.size.w - bar_buttons_width(bar.buttons, geometry.size.h);
-            if relative >= f64::from(titles_width) {
-                let active = bar.windows.get(bar.active)?.clone();
-                let part = bar_button_at(relative - f64::from(titles_width), geometry.size.h);
-                return Some((active, part));
+            let mut geometry = bar_outer_rectangle(monitor.space.element_geometry(shown)?, height);
+            geometry.size.h = height;
+            if !geometry.to_f64().contains(position) {
+                return None;
             }
-            let index = tab_index_at(relative, titles_width, bar.windows.len())?;
-            return Some((bar.windows.get(index)?.clone(), BarPart::Title));
+            if covering.is_some_and(|window| !windows.contains(window)) {
+                return Some(None);
+            }
+            let relative = (position.x - f64::from(geometry.loc.x)).max(0.0);
+            let titles_width = geometry.size.w - bar_buttons_width(buttons, geometry.size.h);
+            if relative >= f64::from(titles_width) {
+                let part = bar_button_at(relative - f64::from(titles_width), geometry.size.h);
+                return Some(Some((shown.clone(), part)));
+            }
+            let index = tab_index_at(relative, titles_width, windows.len())?;
+            Some(windows.get(index).cloned().map(|window| (window, BarPart::Title)))
+        };
+
+        for group in &workspace.tab_groups {
+            if let Some(hit) = check(workspace, &group.windows, group.active) {
+                return hit;
+            }
+        }
+        for window in &workspace.windows {
+            if workspace.tab_group_index(window).is_none()
+                && let Some(hit) = check(workspace, std::slice::from_ref(window), 0)
+            {
+                return hit;
+            }
+        }
+        if let Some((window, home)) = self.dragged_from_elsewhere(monitor) {
+            let hit = match home.tab_group_index(window) {
+                Some(index) => {
+                    let group = &home.tab_groups[index];
+                    check(home, &group.windows, group.active)
+                }
+                None => check(home, std::slice::from_ref(window), 0),
+            };
+            if let Some(hit) = hit {
+                return hit;
+            }
         }
         None
     }
@@ -4646,7 +4680,7 @@ impl Rougarou {
                 .iter()
                 .filter(|window| has_bar(workspace, window, &self.config))
                 .map(Window::id)
-                .collect::<Vec<_>>();
+                .collect::<HashSet<_>>();
             let bar = bar_height(&self.config);
             for window in workspace.tab_groups.iter().flat_map(|group| {
                 group
@@ -4694,34 +4728,43 @@ impl Rougarou {
                 place_columns(&workspace.columns, geometry, &widths, gap, workspace.offset)
             } else {
                 workspace.offset = 0;
-                if workspace.layout == LayoutMode::Dwindle {
+                let rects = if workspace.layout == LayoutMode::Dwindle && !tiled.is_empty() {
                     let gap = effective_gap(
                         workspace_gap(workspace, &self.config),
                         geometry.size.w,
                         geometry.size,
                     );
-                    workspace.dwindle_vertical = dwindle_cuts(
-                        inset_rectangle(geometry, gap),
+                    let area = inset_rectangle(geometry, gap);
+                    let cuts = dwindle_cuts(
+                        area,
                         tiled.len(),
                         gap,
                         &workspace.dwindle_ratios,
                         &self.config.layout.dwindle,
+                    );
+                    workspace.dwindle_vertical = cuts.iter().map(|cut| cut.vertical).collect();
+                    let last = cuts.last().map_or(area, |cut| cut.rest);
+                    cuts.iter()
+                        .map(|cut| cut.first)
+                        .chain(std::iter::once(last))
+                        .collect()
+                } else {
+                    if workspace.layout == LayoutMode::Dwindle {
+                        workspace.dwindle_vertical.clear();
+                    }
+                    layout_rectangles(
+                        workspace,
+                        geometry,
+                        tiled.len(),
+                        workspace_gap(workspace, &self.config),
+                        &self.config.layout,
                     )
-                    .iter()
-                    .map(|cut| cut.vertical)
-                    .collect();
-                }
-                layout_rectangles(
-                    workspace,
-                    geometry,
-                    tiled.len(),
-                    workspace_gap(workspace, &self.config),
-                    &self.config.layout,
-                )
-                .into_iter()
-                .zip(tiled.iter().cloned())
-                .map(|(rectangle, window)| (window, rectangle))
-                .collect()
+                };
+                rects
+                    .into_iter()
+                    .zip(tiled)
+                    .map(|(rectangle, window)| (window, rectangle))
+                    .collect()
             };
             if let Some(maximized) = &maximized {
                 // Hidden rather than covered: they would show through a

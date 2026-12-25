@@ -333,7 +333,10 @@ pub fn restore() -> super::Result<()> {
     Ok(())
 }
 
-fn catalog() -> toml::Value { toml::from_str(CATALOG).expect("the bundled catalog") }
+fn catalog() -> &'static toml::Value {
+    static PARSED: std::sync::OnceLock<toml::Value> = std::sync::OnceLock::new();
+    PARSED.get_or_init(|| toml::from_str(CATALOG).expect("the bundled catalog"))
+}
 
 /// Where the settings of apps lead that are links, such as into a dotfiles folder.
 pub fn links() -> BTreeMap<String, PathBuf> {

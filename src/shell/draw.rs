@@ -276,12 +276,15 @@ pub fn with_image<R>(path: &Path, draw: impl FnOnce(&Icon) -> R) -> Option<R> {
     thread_local! { static IMAGES: std::cell::RefCell<Vec<Entry>> = const { std::cell::RefCell::new(vec![]) }; }
     let modified = path.metadata().and_then(|m| m.modified()).ok();
     IMAGES.with_borrow_mut(|cache| {
-        if !cache.iter().any(|(p, t, _)| p == path && *t == modified) {
+        if let Some(pos) = cache.iter().position(|(p, t, _)| p == path && *t == modified) {
+            let entry = cache.remove(pos);
+            cache.push(entry);
+        } else {
             cache.retain(|(p, ..)| p != path);
-            if cache.len() >= 16 { cache.remove(0); }
+            if cache.len() >= 64 { cache.remove(0); }
             cache.push((path.into(), modified, Icon::load(path)));
         }
-        cache.iter().find(|(p, ..)| p == path)?.2.as_ref().map(draw)
+        cache.last()?.2.as_ref().map(draw)
     })
 }
 
@@ -586,7 +589,7 @@ impl Canvas {
                     }
                 }
                 cache.push_front(Shadow { key, w: pw, h: ph, pixels });
-                cache.truncate(8);
+                cache.truncate(32);
             }
             let Some(entry) = cache.iter_mut().find(|entry| entry.key == key) else { return };
             // SAFETY: the mask borrows the cached pixels only until it is destroyed below.
@@ -649,30 +652,47 @@ impl Canvas {
         }
     }
 
+    /// Cached per-font metrics: `(cap_ink_h, reach_up_down)` in Pango units.
+    fn font_metrics(&self, font: Font) -> (i32, Option<(f64, f64)>) {
+        type Key = (String, u64, i32, u64);
+        type Val = (i32, Option<(f64, f64)>);
+        thread_local! { static METRICS: std::cell::RefCell<std::collections::HashMap<Key, Val>> = std::cell::RefCell::new(std::collections::HashMap::new()); }
+        let key = (font.family.to_owned(), font.size.to_bits(), font.weight, self.scale.to_bits());
+        METRICS.with_borrow_mut(|cache| {
+            if let Some(&val) = cache.get(&key) { return val; }
+            let cap = self.layout(font, "H", None);
+            let mut ink = Extents::default();
+            let reach = Self::reach(cap);
+            // SAFETY: `cap` is a valid PangoLayout created above.
+            unsafe {
+                pango_layout_get_extents(cap, &mut ink, std::ptr::null_mut());
+                g_object_unref(cap);
+            }
+            let val = (ink.h, reach);
+            if cache.len() >= 128 { cache.clear(); }
+            cache.insert(key, val);
+            val
+        })
+    }
+
     /// The height a font reserves for a line, whatever the text.
     pub fn height(&self, font: Font) -> f64 {
-        let layout = self.layout(font, "", None);
-        let reach = Self::reach(layout);
-        unsafe { g_object_unref(layout); }
+        let (_, reach) = self.font_metrics(font);
         reach.map_or(font.size * 1.32, |(up, down)| (up + down) / 1024. / self.scale).round()
     }
 
     /// Measures a single line, ellipsized to `max` when given.
     pub fn line(&self, font: Font, text: &str, max: Option<f64>) -> Line {
-        let (mut ink, mut logical) = (Extents::default(), Extents::default());
+        let (cap_ink_h, reach) = self.font_metrics(font);
+        let mut logical = Extents::default();
         let unit = 1024. * self.scale;
         let layout = self.layout(font, text, max);
-        let cap = self.layout(font, "H", None);
-        unsafe {
-            pango_layout_get_extents(cap, &mut ink, std::ptr::null_mut());
-            g_object_unref(cap);
-            pango_layout_get_extents(layout, std::ptr::null_mut(), &mut logical);
-        }
+        unsafe { pango_layout_get_extents(layout, std::ptr::null_mut(), &mut logical); }
         let above = f64::from(unsafe { pango_layout_get_baseline(layout) } - logical.y);
         let below = f64::from(logical.h) - above;
-        let (up, down) = Self::reach(layout).unwrap_or_default();
+        let (up, down) = reach.unwrap_or_default();
         let h = ((above.max(up) + below.max(down)) / unit).round();
-        Line { layout, w: (f64::from(logical.w) / unit).ceil(), h, baseline: (h + f64::from(ink.h) / unit) / 2., wrapped: false }
+        Line { layout, w: (f64::from(logical.w) / unit).ceil(), h, baseline: (h + f64::from(cap_ink_h) / unit) / 2., wrapped: false }
     }
 
     /// Measures text wrapped to `width`, keeping at most `rows` lines.
@@ -743,27 +763,40 @@ impl Canvas {
 
     /// Draws a Tabler glyph with its ink centred on a point.
     pub fn glyph(&self, ch: char, size: f64, x: f64, y: f64, color: u32) -> bool {
+        struct CachedGlyph { key: (char, u32), w: i32, h: i32, pixels: Vec<u32> }
         static FONT: std::sync::OnceLock<Option<fontdue::Font>> = std::sync::OnceLock::new();
+        thread_local! { static GLYPHS: std::cell::RefCell<std::collections::VecDeque<CachedGlyph>> = const { std::cell::RefCell::new(std::collections::VecDeque::new()) }; }
         let Some(font) = FONT.get_or_init(|| {
             let bytes = std::fs::read(super::settings::asset("fonts/rougarou-tabler.ttf")).ok()?;
             fontdue::Font::from_bytes(bytes, Default::default()).ok()
         }) else { return false };
-        if font.lookup_glyph_index(ch) == 0 { return false; }
-        let (metrics, coverage) = font.rasterize(ch, (size * self.scale) as f32);
-        let (w, h) = (metrics.width as i32, metrics.height as i32);
-        if w == 0 || h == 0 { return false; }
-        let mut pixels: Vec<u32> = coverage.into_iter().map(|a| u32::from(a) << 24).collect();
-        // Cairo reads the aligned alpha mask synchronously into our image buffer.
-        unsafe {
-            let mask = cairo_image_surface_create_for_data(pixels.as_mut_ptr().cast(), 0, w, h, w * 4);
-            cairo_save(self.ctx);
-            cairo_scale(self.ctx, 1. / self.scale, 1. / self.scale);
-            self.color(color);
-            cairo_mask_surface(self.ctx, mask, (x * self.scale - f64::from(w) / 2.).round(), (y * self.scale - f64::from(h) / 2.).round());
-            cairo_restore(self.ctx);
-            cairo_surface_destroy(mask);
-        }
-        true
+        let px_size = (size * self.scale) as f32;
+        let key = (ch, px_size.to_bits());
+        GLYPHS.with_borrow_mut(|cache| {
+            if let Some(pos) = cache.iter().position(|g| g.key == key) {
+                if pos > 0 && let Some(item) = cache.remove(pos) { cache.push_front(item); }
+            } else {
+                if font.lookup_glyph_index(ch) == 0 { return false; }
+                let (metrics, coverage) = font.rasterize(ch, px_size);
+                let (w, h) = (metrics.width as i32, metrics.height as i32);
+                if w == 0 || h == 0 { return false; }
+                let pixels: Vec<u32> = coverage.into_iter().map(|a| u32::from(a) << 24).collect();
+                cache.push_front(CachedGlyph { key, w, h, pixels });
+                cache.truncate(256);
+            }
+            let Some(entry) = cache.front_mut() else { return false };
+            // SAFETY: Cairo reads the aligned alpha mask synchronously into our image buffer.
+            unsafe {
+                let mask = cairo_image_surface_create_for_data(entry.pixels.as_mut_ptr().cast(), 0, entry.w, entry.h, entry.w * 4);
+                cairo_save(self.ctx);
+                cairo_scale(self.ctx, 1. / self.scale, 1. / self.scale);
+                self.color(color);
+                cairo_mask_surface(self.ctx, mask, (x * self.scale - f64::from(entry.w) / 2.).round(), (y * self.scale - f64::from(entry.h) / 2.).round());
+                cairo_restore(self.ctx);
+                cairo_surface_destroy(mask);
+            }
+            true
+        })
     }
 
     pub fn icon(&self, icon: &Icon, x: i32, y: i32, size: i32, opacity: f64) {

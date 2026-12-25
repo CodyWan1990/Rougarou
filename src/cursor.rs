@@ -14,6 +14,14 @@ pub struct CursorSettings {
 }
 
 impl CursorSettings {
+    pub fn theme_name(&self) -> &str {
+        &self.theme
+    }
+
+    pub fn pixel_size(&self) -> u32 {
+        self.size
+    }
+
     pub fn environment() -> Self {
         Self {
             theme: std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "default".into()),
@@ -53,15 +61,23 @@ pub struct Cursor {
 impl Cursor {
     pub fn load(settings: &CursorSettings, icon: CursorIcon) -> io::Result<Self> {
         let theme = CursorTheme::load(&settings.theme);
+        Self::load_with_theme(&theme, settings.size, icon)
+    }
+
+    pub fn load_with_theme(
+        theme: &CursorTheme,
+        size: u32,
+        icon: CursorIcon,
+    ) -> io::Result<Self> {
         let path = fallback_icons(icon)
-            .find_map(|icon| load_icon(&theme, icon))
+            .find_map(|icon| load_icon(theme, icon))
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::NotFound, "theme has no default cursor")
             })?;
         let data = std::fs::read(path)?;
         let images = parse_xcursor(&data)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid XCursor file"))?;
-        let image = nearest_image(images, settings.size)
+        let image = nearest_image(images, size)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "empty XCursor file"))?;
         let buffer = MemoryRenderBuffer::from_slice(
             &image.pixels_rgba,

@@ -167,7 +167,65 @@ impl Effect {
         })
     }
 
+    /// Fills a `wide x high` A8 transition mask without recomputing trig/corner bounds per pixel.
+    fn fill_mask(self, smooth: f64, aspect: f64, part: f64, wide: i32, high: i32) -> Vec<u8> {
+        let soft = |most: f64| 0.001 + (most - 0.001) * smooth * smooth;
+        let ring_most = |[cx, cy]: [f64; 2], more: f64| {
+            let far = |x: f64, y: f64| (x - cx * aspect).hypot(y - cy);
+            [(0., 0.), (aspect, 0.), (0., 1.), (aspect, 1.)]
+                .into_iter()
+                .map(|(x, y)| far(x, y))
+                .fold(more, |a, b| a.max(b + more))
+        };
+        let (s_half, s_stripes) = (soft(0.5), soft(0.3));
+        let (disc_most, stripes_sc) = match self {
+            Self::Disc(at) => (ring_most(at, 0.), (0., 1.)),
+            Self::Honeycomb(size, at) => (ring_most(at, size), (0., 1.)),
+            Self::Stripes(_, angle) => (0., angle.sin_cos()),
+            _ => (0., (0., 1.)),
+        };
+        let (sin, cos) = stripes_sc;
+        let inv_w = 1. / f64::from(wide);
+        let inv_h = 1. / f64::from(high);
+        let sqrt3 = 3_f64.sqrt();
+        let mut mask = Vec::with_capacity((wide * high) as usize);
+        for y in 0..high {
+            let v = (f64::from(y) + 0.5) * inv_h;
+            for x in 0..wide {
+                let u = (f64::from(x) + 0.5) * inv_w;
+                let cover = match self {
+                    Self::Fade | Self::Zoom => part,
+                    Self::Wipe(side) => 1. - step(part * (1. + 2. * s_half) - s_half, s_half, match side { 0 => 1. - u, 1 => u, 2 => 1. - v, _ => v }),
+                    Self::Disc([cx, cy]) => {
+                        let d = (u * aspect - cx * aspect).hypot(v - cy);
+                        1. - step(part * (disc_most + 2. * s_half) - s_half, s_half, d)
+                    }
+                    Self::Honeycomb(size, [cx, cy]) => {
+                        let px = u * aspect;
+                        let (q, r) = (px * 2. / 3. / size, (v * sqrt3 - px) / 3. / size);
+                        let (mut a, b, mut c) = (q.round(), (-q - r).round(), r.round());
+                        let (da, db, dc) = ((a - q).abs(), (b + q + r).abs(), (c - r).abs());
+                        if da > db && da > dc { a = -b - c; } else if dc >= db { c = -a - b; }
+                        let d = (a * 1.5 * size - cx * aspect).hypot((a / 2. + c) * sqrt3 * size - cy);
+                        1. - step(part * (disc_most + 2. * s_half) - s_half, s_half, d)
+                    }
+                    Self::Stripes(count, _) => {
+                        let px = u * aspect;
+                        let along = (px * cos + v * sin) * count / (aspect * cos.abs() + sin.abs());
+                        let delay = ((v * cos - px * sin) / (aspect * sin.abs() + cos.abs())).abs() * 0.3;
+                        let at = ((part - delay) / (1. - delay)).clamp(0., 1.);
+                        let inside = along - along.floor();
+                        1. - step(at * (1. + 2. * s_stripes) - s_stripes, s_stripes, if along.floor().rem_euclid(2.) > 0.5 { 1. - inside } else { inside })
+                    }
+                };
+                mask.push((cover * 255.).round() as u8);
+            }
+        }
+        mask
+    }
+
     /// How much of the new picture shows at a point, both from 0 to 1, when `part` of the time is over.
+    #[cfg(test)]
     fn cover(self, smooth: f64, aspect: f64, part: f64, u: f64, v: f64) -> f64 {
         let soft = |most: f64| 0.001 + (most - 0.001) * smooth * smooth;
         // A circle growing from a spot until it reaches the farthest corner.
@@ -285,13 +343,10 @@ impl Background {
             layer(old.as_ref(),1.+grow*part,1.);
             if matches!(effect,Effect::Fade|Effect::Zoom) { return layer(current,1.+grow*(1.-part),part); }
             const WIDE: i32 = 320;
-            let aspect = size.0/size.1;
-            let high = ((f64::from(WIDE)/aspect).round() as i32).clamp(1,2*WIDE);
-            let mut mask: Vec<u8> = (0..WIDE*high).map(|i| {
-                let (u,v) = ((f64::from(i%WIDE)+0.5)/f64::from(WIDE),(f64::from(i/WIDE)+0.5)/f64::from(high));
-                (effect.cover(wall.edge_smoothness.clamp(0.,1.),aspect,part,u,v)*255.).round() as u8
-            }).collect();
-            c.masked(&mut mask,(WIDE,high),size,|| layer(current,1.,1.));
+            let aspect = size.0 / size.1;
+            let high = ((f64::from(WIDE) / aspect).round() as i32).clamp(1, 2 * WIDE);
+            let mut mask = effect.fill_mask(wall.edge_smoothness.clamp(0., 1.), aspect, part, WIDE, high);
+            c.masked(&mut mask, (WIDE, high), size, || layer(current, 1., 1.));
         });
         true
     }

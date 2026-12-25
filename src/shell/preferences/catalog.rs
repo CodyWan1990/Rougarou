@@ -532,16 +532,17 @@ fn kind_name(kind: &str) -> String {
 }
 
 /// Every kind of widget: its id, label and glyph.
-pub fn widgets() -> Vec<(&'static str, String, &'static str)> {
-    kinds().iter().filter(|k| k.glyph != "-").map(|k| (k.id, kind_name(k.id), k.glyph)).collect()
+pub fn widgets() -> &'static [(&'static str, String, &'static str)] {
+    static WIDGETS: OnceLock<Vec<(&'static str, String, &'static str)>> = OnceLock::new();
+    WIDGETS.get_or_init(|| kinds().iter().filter(|k| k.glyph != "-").map(|k| (k.id, kind_name(k.id), k.glyph)).collect())
 }
 
 /// A widget's name and glyph in the editor.
 pub fn widget(store: &Store, id: &str) -> (String, String) {
     let kind = store.kind(id);
-    let known = widgets().into_iter().find(|w| w.0 == kind);
+    let known = widgets().iter().find(|w| w.0 == kind);
     let instance = format!("settings.widgets.instances.{}", kebab(id));
-    let name = if tr(&instance) != instance { tr(&instance).into() } else if id != kind { id.into() } else { known.as_ref().map_or(id.into(), |w| w.1.clone()) };
+    let name = if tr(&instance) != instance { tr(&instance).into() } else if id != kind { id.into() } else { known.map_or(id.into(), |w| w.1.clone()) };
     let own = store.own(&["widget".into(), id.into(), "glyph".into()]).map(|g| text(&g)).filter(|g| !g.is_empty());
     let stat = (kind == "sysmon").then(|| store.get(&["widget".into(), id.into(), "stat".into()])).flatten().map(|s| match text(&s).as_str() {
         "cpu_usage" | "cpu_freq" => "cpu-usage", "cpu_temp" | "gpu_temp" => "cpu-temperature", "gpu_usage" | "gpu_vram" | "gpu_vram_used" => "gpu-usage",
@@ -619,7 +620,15 @@ fn languages() -> Vec<(Value, String)> {
         ("sv", "Svenska"), ("tr", "Türkçe"), ("uk-UA", "Українська"), ("vi", "Tiếng Việt"), ("zh-Hans", "简体中文"), ("zh-Hant", "繁體中文")].map(|(id, label)| (id.into(), label.into()))).collect()
 }
 
-pub fn on_path(program: &str) -> bool { std::env::var_os("PATH").is_some_and(|dirs| std::env::split_paths(&dirs).any(|dir| dir.join(program).is_file())) }
+pub fn on_path(program: &str) -> bool {
+    static FOUND: std::sync::Mutex<Option<HashMap<String, bool>>> = std::sync::Mutex::new(None);
+    let mut cache = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    let map = cache.get_or_insert_default();
+    if let Some(&present) = map.get(program) { return present; }
+    let present = std::env::var_os("PATH").is_some_and(|dirs| std::env::split_paths(&dirs).any(|dir| dir.join(program).is_file()));
+    map.insert(program.to_owned(), present);
+    present
+}
 
 /// Installed themes of a kind that hold one of `parts`.
 fn themes(kind: &str, parts: &[&str]) -> Vec<String> {

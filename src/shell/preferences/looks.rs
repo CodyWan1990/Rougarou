@@ -119,6 +119,7 @@ impl State {
 
     /// Whether what was drawn can be completed now.
     pub fn ready(&self) -> bool { self.waiting.get() && !generate::busy() }
+    pub fn waiting(&self) -> bool { self.waiting.get() }
 
     fn palette(&self, colors: &Colors, picture: Option<&Path>) -> Option<Rc<Value>> {
         if colors.is_from_picture() {

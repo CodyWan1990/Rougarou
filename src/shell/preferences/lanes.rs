@@ -303,7 +303,7 @@ impl Page {
 
     /// The kinds of widget and the named ones, to put at the end of a lane.
     pub fn widget_picker(&self, lane: usize) -> Ask {
-        let mut items: Vec<Item> = catalog::widgets().into_iter().map(|(id, label, glyph)| Item { glyph: glyph.into(), ..Item::new(id, &label) }).collect();
+        let mut items: Vec<Item> = catalog::widgets().iter().map(|(id, label, glyph)| Item { glyph: (*glyph).into(), ..Item::new(id, label) }).collect();
         for id in self.store.table("widget").keys() {
             let kind = self.store.kind(id);
             if kind == *id || items.iter().any(|i| i.value == *id) { continue; }
@@ -320,7 +320,7 @@ impl Page {
     /// Asks for the kind of a named widget, and then for its name.
     pub fn widget_namer(&self, lane: usize, kind: Option<String>) -> Ask {
         let Some(kind) = kind else {
-            let items = catalog::widgets().into_iter().map(|(id, label, glyph)| Item { glyph: glyph.into(), ..Item::new(id, &label) }).collect();
+            let items = catalog::widgets().iter().map(|(id, label, glyph)| Item { glyph: (*glyph).into(), ..Item::new(id, label) }).collect();
             return Ask::search(tr("settings.entities.widget.picker.instance-toggle"), items, "", Rc::new(move |id| Act::NameWidget(lane, Some(id.into()))));
         };
         let taken = self.store.table("widget");

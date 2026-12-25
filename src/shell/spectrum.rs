@@ -13,15 +13,40 @@ impl Drop for Spectrum {
 
 /// How loud each band of a window is, from 0 to 1.
 fn analyse(samples: &[f32]) -> [f64; BANDS] {
+    static TURNS: std::sync::OnceLock<[f32; BANDS]> = std::sync::OnceLock::new();
+    static HANN: std::sync::OnceLock<[f32; WINDOW]> = std::sync::OnceLock::new();
+    let turns = TURNS.get_or_init(|| {
+        std::array::from_fn(|band| {
+            // 50 Hz to 12 kHz in even steps to the ear.
+            let hz = 50. * 240_f32.powf(band as f32 / (BANDS - 1) as f32);
+            2. * (std::f32::consts::TAU * hz / RATE).cos()
+        })
+    });
     let n = samples.len() as f32;
+    let mut windowed = [0.0f32; WINDOW];
+    let slice: &[f32] = if samples.len() == WINDOW {
+        let hann = HANN.get_or_init(|| {
+            std::array::from_fn(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / WINDOW as f32).cos())
+        });
+        for ((dst, &s), &w) in windowed.iter_mut().zip(samples).zip(hann) {
+            *dst = s * w;
+        }
+        &windowed
+    } else {
+        samples
+    };
     std::array::from_fn(|band| {
-        // 50 Hz to 12 kHz in even steps to the ear.
-        let hz = 50. * 240_f32.powf(band as f32 / (BANDS - 1) as f32);
-        let turn = 2. * (std::f32::consts::TAU * hz / RATE).cos();
+        let turn = turns[band];
         let (mut a, mut b) = (0_f32, 0_f32);
-        for (i, sample) in samples.iter().enumerate() {
-            let window = 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n).cos();
-            (a, b) = (sample * window + turn * a - b, a);
+        if samples.len() == WINDOW {
+            for &s in slice {
+                (a, b) = (s + turn * a - b, a);
+            }
+        } else {
+            for (i, &sample) in slice.iter().enumerate() {
+                let window = 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n).cos();
+                (a, b) = (sample * window + turn * a - b, a);
+            }
         }
         let power = (a * a + b * b - turn * a * b).max(0.).sqrt() * 4. / n;
         ((20. * f64::from(power.max(1e-6)).log10() + 60.) / 55.).clamp(0., 1.)

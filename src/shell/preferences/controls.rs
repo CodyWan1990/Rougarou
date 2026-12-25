@@ -735,7 +735,7 @@ impl Page {
                     right -= SMALL + SPACE_SM;
                 }
             }
-            v.text(&summary(&row.control, &self.store.entries(&row.path)[i]), (FONT_BODY, 400), x, middle, right - x, v.settings.role("on_surface"));
+            v.text(&summary(&row.control, &entries[i]), (FONT_BODY, 400), x, middle, right - x, v.settings.role("on_surface"));
             y += TALL + SPACE_XS;
         }
         let label = tr(match row.control { Control::Session => "settings.session-actions.add", Control::Idle => "settings.idle.behavior.add", _ => "settings.notifications.filter.add" });

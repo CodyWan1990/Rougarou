@@ -222,14 +222,16 @@ pub struct DirectBackend {
     /// The monitors are switched off until there is input again.
     screens_off: bool,
     cursor: Option<crate::cursor::Cursor>,
-    /// Every shape loaded for `cursor_settings`. Smithay asks for a cursor on
-    /// every focus change and `wp_cursor_shape` lets a client ask as often as
-    /// it likes, and each miss is an `XCURSOR_PATH` scan plus a file read.
-    cursor_cache: HashMap<CursorIcon, crate::cursor::Cursor>,
+    /// Parsed XCursor theme for `cursor_settings`, reused across icon misses.
+    cursor_theme: Option<xcursor::CursorTheme>,
+    /// Every shape looked up for `cursor_settings` (`None` caches negative misses).
+    cursor_cache: HashMap<CursorIcon, Option<crate::cursor::Cursor>>,
     /// What `cursor_cache` was filled for; a theme change empties it.
     cursor_settings: CursorSettings,
     cursor_fallback: SolidColorBuffer,
     capture_formats: Vec<(Fourcc, Vec<Modifier>)>,
+    /// Reusable offscreen texture for SHM screencopy frames.
+    capture_texture: Option<(Fourcc, Size<i32, smithay::utils::Buffer>, GlesTexture)>,
     effects: Effects,
     pub renderer: GlesRenderer,
 }
@@ -326,14 +328,13 @@ pub fn init(
         scanner: DrmScanner::new(),
         outputs: Vec::new(),
         screens_off: false,
-        cursor_cache: cursor
-            .clone()
-            .map(|cursor| HashMap::from([(CursorIcon::Default, cursor)]))
-            .unwrap_or_default(),
+        cursor_theme: Some(xcursor::CursorTheme::load(cursor_settings.theme_name())),
+        cursor_cache: HashMap::from([(CursorIcon::Default, cursor.clone())]),
         cursor,
         cursor_settings,
         cursor_fallback: SolidColorBuffer::new((12, 12), [1.0, 1.0, 1.0, 1.0]),
         capture_formats,
+        capture_texture: None,
         effects,
         renderer,
     };
@@ -730,18 +731,27 @@ fn set_cursor(state: &mut Rougarou, settings: &CursorSettings, icon: CursorIcon)
     with_backend(state, |backend, _| {
         if backend.cursor_settings != *settings {
             backend.cursor_cache.clear();
+            backend.cursor_theme = Some(xcursor::CursorTheme::load(settings.theme_name()));
             backend.cursor_settings = settings.clone();
         }
-        if let Some(cursor) = backend.cursor_cache.get(&icon) {
-            backend.cursor = Some(cursor.clone());
+        if let Some(cached) = backend.cursor_cache.get(&icon) {
+            if let Some(cursor) = cached {
+                backend.cursor = Some(cursor.clone());
+            }
             return;
         }
-        match crate::cursor::Cursor::load(settings, icon) {
+        let theme = backend
+            .cursor_theme
+            .get_or_insert_with(|| xcursor::CursorTheme::load(settings.theme_name()));
+        match crate::cursor::Cursor::load_with_theme(theme, settings.pixel_size(), icon) {
             Ok(cursor) => {
-                backend.cursor_cache.insert(icon, cursor.clone());
+                backend.cursor_cache.insert(icon, Some(cursor.clone()));
                 backend.cursor = Some(cursor);
             }
-            Err(error) => result = Err(format!("could not load cursor theme: {error}")),
+            Err(error) => {
+                backend.cursor_cache.insert(icon, None);
+                result = Err(format!("could not load cursor theme: {error}"));
+            }
         }
     });
     result
@@ -765,9 +775,11 @@ pub fn select_cursor_icon(state: &mut Rougarou, icon: CursorIcon) {
             &state.cursor_defaults,
             state.config.theme.cursor_theme.as_deref(),
             state.config.theme.cursor_size,
-        ) && let Some(cursor) = backend.cursor_cache.get(&icon)
+        ) && let Some(cached) = backend.cursor_cache.get(&icon)
         {
-            backend.cursor = Some(cursor.clone());
+            if let Some(cursor) = cached {
+                backend.cursor = Some(cursor.clone());
+            }
             return;
         }
         needs_reload = true;
@@ -1449,12 +1461,24 @@ impl DirectBackend {
                     wl_shm::Format::Argb8888 => Fourcc::Argb8888,
                     _ => return Err("unsupported screenshot SHM format".into()),
                 };
-                let mut texture = Offscreen::<GlesTexture>::create_buffer(
-                    &mut self.renderer,
-                    format,
-                    (scene.size.w, scene.size.h).into(),
-                )?;
-                let mut framebuffer = self.renderer.bind(&mut texture)?;
+                let buf_size: Size<i32, smithay::utils::Buffer> = (scene.size.w, scene.size.h).into();
+                let needs_alloc = !matches!(
+                    &self.capture_texture,
+                    Some((fmt, sz, _)) if *fmt == format && *sz == buf_size
+                );
+                if needs_alloc {
+                    let texture = Offscreen::<GlesTexture>::create_buffer(
+                        &mut self.renderer,
+                        format,
+                        buf_size,
+                    )?;
+                    self.capture_texture = Some((format, buf_size, texture));
+                }
+                let (_, _, texture) = self
+                    .capture_texture
+                    .as_mut()
+                    .ok_or("capture texture unavailable")?;
+                let mut framebuffer = self.renderer.bind(texture)?;
                 render_capture_frame(
                     &mut self.renderer,
                     &mut framebuffer,

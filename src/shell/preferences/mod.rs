@@ -747,6 +747,10 @@ impl Preferences {
     /// Whether the page with the looks is open, on the tab a panel of this name stood for.
     pub fn shows(&self, name: &str) -> bool { self.page.page == looks::PAGE && !self.page.searching() && (self.page.look_tab() == 2) == (name == "wallpapers") }
 
+    pub fn busy(&self) -> bool {
+        self.page.hold.is_some() || self.page.pictures.busy() || self.page.looks.waiting() || self.page.focus.is_some()
+    }
+
     pub fn stop_recording(&mut self) { self.page.recording = None; }
 
     pub fn changed(&mut self, cmd: &str) {

@@ -135,6 +135,8 @@ type Key = (PathBuf, Option<SystemTime>);
 /// The pixels of a picture, small, or nothing if it cannot be read. The outer `None` is one still being read.
 type Pixels = Option<Option<Vec<u32>>>;
 static SEEN: Mutex<Option<HashMap<Key, Pixels>>> = Mutex::new(None);
+type PaletteKey = (Key, String);
+static PALETTES: Mutex<Option<HashMap<PaletteKey, Option<Value>>>> = Mutex::new(None);
 
 /// Whether a picture is being read.
 pub fn busy() -> bool { SEEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|all| all.values().any(Option::is_none)) }
@@ -144,13 +146,25 @@ fn key(path: &Path) -> Key { (path.into(), path.metadata().and_then(|m| m.modifi
 /// The colours of a picture file. Without `wait` they may come later: ask again.
 pub fn of(path: &Path, name: &str, wait: bool) -> Option<Value> {
     let key = key(path);
+    let pkey = (key.clone(), style(name).to_owned());
+    if let Some(cached) = PALETTES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&pkey).cloned()) {
+        return cached;
+    }
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     let list = seen.get_or_insert_default();
     match list.get(&key) {
-        Some(Some(pixels)) => return pixels.as_ref().map(|pixels| palette(pixels, name)),
+        Some(Some(pixels)) => {
+            let result = pixels.as_ref().map(|pixels| palette(pixels, name));
+            let mut pcache = PALETTES.lock().unwrap_or_else(|e| e.into_inner());
+            let map = pcache.get_or_insert_default();
+            if map.len() >= 64 { map.clear(); }
+            map.insert(pkey, result.clone());
+            return result;
+        }
         Some(None) if !wait => return None,
         _ => (),
     }
+    if list.len() >= 32 { list.retain(|_, v| v.is_none()); }
     list.insert(key.clone(), None);
     drop(seen);
     let read = move || {
@@ -159,7 +173,14 @@ pub fn of(path: &Path, name: &str, wait: bool) -> Option<Value> {
         super::listen::wake();
         pixels
     };
-    if wait { return read().map(|pixels| palette(&pixels, name)); }
+    if wait {
+        let result = read().map(|pixels| palette(&pixels, name));
+        let mut pcache = PALETTES.lock().unwrap_or_else(|e| e.into_inner());
+        let map = pcache.get_or_insert_default();
+        if map.len() >= 64 { map.clear(); }
+        map.insert(pkey, result.clone());
+        return result;
+    }
     std::thread::spawn(read);
     None
 }

@@ -4,7 +4,7 @@ use smithay::{
     backend::{
         allocator::dmabuf::Dmabuf,
         input::KeyState,
-        renderer::{ImportDma, element::Id, utils::on_commit_buffer_handler},
+        renderer::{ImportDma, utils::on_commit_buffer_handler},
     },
     desktop::{
         LayerSurface, PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy,
@@ -147,6 +147,7 @@ impl CompositorHandler for Rougarou {
             })
         });
         if let Some(initial_configure_sent) = initial_layer_configure_sent {
+            let mut needs_focus_sync = !initial_configure_sent;
             for output in self.outputs() {
                 let mut map = layer_map_for_output(&output);
                 let Some(layer) = map
@@ -161,13 +162,27 @@ impl CompositorHandler for Rougarou {
                 if !initial_configure_sent {
                     layer.layer_surface().send_configure();
                 }
+                let is_exclusive = layer.cached_state().keyboard_interactivity
+                    == smithay::wayland::shell::wlr_layer::KeyboardInteractivity::Exclusive;
                 drop(map);
                 if zone_changed {
                     self.relayout(true);
+                    needs_focus_sync = true;
+                }
+                if is_exclusive
+                    || self
+                        .seat
+                        .get_keyboard()
+                        .and_then(|kb| kb.current_focus())
+                        .is_some_and(|focus| matches!(focus, KeyboardFocus::Surface(s) if s == *surface))
+                {
+                    needs_focus_sync = true;
                 }
                 break;
             }
-            self.sync_focus();
+            if needs_focus_sync {
+                self.sync_focus();
+            }
             crate::drm::redraw(self);
             return;
         }
@@ -308,25 +323,37 @@ impl Rougarou {
             return;
         };
         let popup_offset = get_popup_toplevel_coords(&popup_kind);
-        let root_id = Id::from_wayland_resource(&root);
+
+        if let Some(root_location) = self.window_location(&root)
+            && let Some(output_geometry) = self
+                .outputs()
+                .into_iter()
+                .filter_map(|output| self.output_geometry(&output))
+                .find(|geometry| geometry.contains(root_location))
+        {
+            let target = popup_constraint_geometry(output_geometry, root_location, popup_offset);
+            popup.with_pending_state(|state| {
+                state.geometry = target;
+            });
+            return;
+        }
 
         for output in self.outputs() {
             let Some(output_geometry) = self.output_geometry(&output) else {
                 continue;
             };
-            let window_location = self
-                .window_render_states(&output)
-                .get(&root_id)
-                .map(|state| output_geometry.loc + state.client.loc);
-            let layer_location = || {
+            let layer_location = {
                 let layers = layer_map_for_output(&output);
-                let layer = layers.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL)?;
-                Some(output_geometry.loc + layers.layer_geometry(layer)?.loc)
+                let Some(layer) = layers.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL)
+                else {
+                    continue;
+                };
+                let Some(layer_geo) = layers.layer_geometry(layer) else {
+                    continue;
+                };
+                output_geometry.loc + layer_geo.loc
             };
-            let Some(root_location) = window_location.or_else(layer_location) else {
-                continue;
-            };
-            let target = popup_constraint_geometry(output_geometry, root_location, popup_offset);
+            let target = popup_constraint_geometry(output_geometry, layer_location, popup_offset);
             popup.with_pending_state(|state| {
                 let geometry = state.positioner.get_unconstrained_geometry(target);
                 state.geometry = fit_popup_geometry(geometry, target);

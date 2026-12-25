@@ -454,11 +454,15 @@ impl Rougarou {
                 y,
             } => self.drag_floating_resize(window, *initial_geometry, *x, *y, location - start),
             MouseOperation::ResizeTiled { window, x, y } => {
+                let mut changed = false;
                 if let Some(resize) = x {
-                    self.drag_axis_resize(window, resize, location.x - start.x);
+                    changed |= self.drag_axis_resize(window, resize, location.x - start.x);
                 }
                 if let Some(resize) = y {
-                    self.drag_axis_resize(window, resize, location.y - start.y);
+                    changed |= self.drag_axis_resize(window, resize, location.y - start.y);
+                }
+                if changed {
+                    self.relayout_with_animation(false, false);
                 }
             }
         }
@@ -512,7 +516,7 @@ impl Rougarou {
         self.scroller.animations.remove(&window.id());
     }
 
-    fn drag_axis_resize(&mut self, window: &Window, resize: &AxisResize, delta: f64) {
+    fn drag_axis_resize(&mut self, window: &Window, resize: &AxisResize, delta: f64) -> bool {
         match resize {
             AxisResize::Column {
                 edge,
@@ -643,7 +647,9 @@ impl Rougarou {
         if let Some(override_) = self.scroller.manual_floating.get_mut(&window.id()) {
             override_.location = Some(location);
         }
-        self.sync_focus();
+        if source != target {
+            self.sync_focus();
+        }
     }
 
     /// Shows a dragged window at `rectangle` on `owner` and on every other
@@ -855,7 +861,9 @@ impl Rougarou {
         }
         self.unmap_dragged_window(window, target);
         self.relayout(true);
-        self.sync_focus();
+        if source != target {
+            self.sync_focus();
+        }
     }
 
     fn finish_tab_group_drag(
@@ -954,17 +962,17 @@ impl Rougarou {
         initial_width: f64,
         initial_offset: i32,
         delta: f64,
-    ) {
+    ) -> bool {
         let Some(monitor) = self
             .scroller
             .monitors
             .iter_mut()
             .find(|monitor| monitor.active().windows.contains(window))
         else {
-            return;
+            return false;
         };
         let Some(area) = monitor.work_area() else {
-            return;
+            return false;
         };
         let requested_width = monitor
             .active()
@@ -991,11 +999,11 @@ impl Rougarou {
             .iter_mut()
             .find(|column| column.windows.contains(window))
         else {
-            return;
+            return false;
         };
         column.width = Some(width);
         workspace.offset = offset;
-        self.relayout_with_animation(false, false);
+        true
     }
 
     fn drag_row_boundary(
@@ -1004,7 +1012,7 @@ impl Rougarou {
         boundary: usize,
         initial_heights: &[f64],
         delta: f64,
-    ) {
+    ) -> bool {
         let Some(column) = self.scroller.monitors.iter_mut().find_map(|monitor| {
             monitor
                 .active_mut()
@@ -1012,17 +1020,17 @@ impl Rougarou {
                 .iter_mut()
                 .find(|column| column.windows.contains(window))
         }) else {
-            return;
+            return false;
         };
         if boundary + 1 >= column.windows.len() || initial_heights.len() != column.windows.len() {
-            return;
+            return false;
         }
         let Some(weights) = resized_row_weights(initial_heights, boundary, delta, MIN_ROW_HEIGHT)
         else {
-            return;
+            return false;
         };
         column.row_weights = weights;
-        self.relayout_with_animation(false, false);
+        true
     }
 
     fn drag_layout_split(
@@ -1032,7 +1040,7 @@ impl Rougarou {
         initial_ratio: f64,
         delta: f64,
         length: i32,
-    ) {
+    ) -> bool {
         let Some(workspace) = self.scroller.monitors.iter_mut().find_map(|monitor| {
             monitor
                 .active()
@@ -1040,7 +1048,7 @@ impl Rougarou {
                 .contains(window)
                 .then(|| monitor.active_mut())
         }) else {
-            return;
+            return false;
         };
         let ratio = adjusted_split_ratio(initial_ratio, delta / f64::from(length.max(1)));
         match target {
@@ -1051,13 +1059,13 @@ impl Rougarou {
                 let tiled = workspace.tiled_slots().len();
                 workspace.sync_layout_sizes(tiled);
                 let Some(target) = workspace.dwindle_ratios.get_mut(split) else {
-                    return;
+                    return false;
                 };
                 *target = Some(ratio);
             }
-            _ => return,
+            _ => return false,
         }
-        self.relayout_with_animation(false, false);
+        true
     }
 
     fn drag_master_row_boundary(
@@ -1067,26 +1075,26 @@ impl Rougarou {
         boundary: usize,
         initial_heights: &[f64],
         delta: f64,
-    ) {
+    ) -> bool {
         let Some(workspace) = self.scroller.monitors.iter_mut().find_map(|monitor| {
             let workspace = monitor.active_mut();
             (workspace.layout == LayoutMode::MasterStack && workspace.windows.contains(window))
                 .then_some(workspace)
         }) else {
-            return;
+            return false;
         };
         let Some(weights) = resized_row_weights(initial_heights, boundary, delta, MIN_ROW_HEIGHT)
         else {
-            return;
+            return false;
         };
         workspace.sync_layout_sizes(workspace.tiled_slots().len());
         let Some(target) = workspace
             .master_weights
             .get_mut(start..start + weights.len())
         else {
-            return;
+            return false;
         };
         target.copy_from_slice(&weights);
-        self.relayout_with_animation(false, false);
+        true
     }
 }

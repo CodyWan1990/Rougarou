@@ -812,6 +812,8 @@ pub struct Effects {
     tab_font: Font,
     /// The family `tab_font` was looked up for; `None` is the bundled font.
     tab_font_family: Option<String>,
+    /// Background font lookup in flight so `fc-match` never blocks rendering.
+    tab_font_loading: Option<std::sync::mpsc::Receiver<(String, Option<Font>)>>,
     tab_buffers: HashMap<String, HashMap<BarKey, TabBuffer>>,
 }
 
@@ -861,6 +863,7 @@ impl Effects {
             snap_commit: CommitCounter::default(),
             tab_font: bundled_font(),
             tab_font_family: None,
+            tab_font_loading: None,
             tab_buffers: HashMap::new(),
         }
     }
@@ -922,11 +925,36 @@ impl Effects {
                 state.enable_background_effects();
             }
         }
+        if let Some(rx) = &self.tab_font_loading {
+            match rx.try_recv() {
+                Ok((loaded_family, font)) => {
+                    if self.tab_font_family.as_deref() == Some(loaded_family.as_str()) {
+                        self.tab_font = font.unwrap_or_else(bundled_font);
+                        self.generation = self.generation.wrapping_add(1);
+                    }
+                    self.tab_font_loading = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.tab_font_loading = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
         let family = titlebar_family(&state.config.theme);
         if family != self.tab_font_family.as_deref() {
-            self.tab_font = family.and_then(system_font).unwrap_or_else(bundled_font);
             self.tab_font_family = family.map(str::to_owned);
+            self.tab_font = bundled_font();
             self.generation = self.generation.wrapping_add(1);
+            if let Some(requested) = family.map(str::to_owned) {
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.tab_font_loading = Some(rx);
+                std::thread::spawn(move || {
+                    let font = system_font(&requested);
+                    let _ = tx.send((requested, font));
+                });
+            } else {
+                self.tab_font_loading = None;
+            }
         }
         state.advance_animations();
         // Checked before anything else: while locked, nothing but the lock
@@ -1876,6 +1904,9 @@ fn compile_blur(renderer: &mut GlesRenderer) -> Option<BlurPrograms> {
 }
 
 fn requested_blur_region(state: &Rougarou, id: &Id) -> Option<RegionAttributes> {
+    if state.blur_surfaces.is_empty() {
+        return None;
+    }
     state.blur_surfaces.iter().find_map(|surface| {
         (Id::from_wayland_resource(surface) == *id).then(|| {
             with_states(surface, |states| {
@@ -2241,7 +2272,6 @@ fn render_blur_pass(
     let area = Rectangle::from_size(output_size);
     let mut target = renderer.bind(destination)?;
     let mut frame = renderer.render(&mut target, output_size, Transform::Normal)?;
-    frame.clear([0.0, 0.0, 0.0, 0.0].into(), &[area])?;
     frame.render_texture_from_to(
         source,
         Rectangle::from_size(source_size.to_f64()),

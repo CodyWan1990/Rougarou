@@ -146,21 +146,78 @@ impl Lock {
     pub fn locked(&self) -> bool { self.session.is_locked() }
 }
 
-/// Shrinks a picture and blurs it, so that scaling it up again leaves no edges.
+/// Shrinks a picture and blurs it in O(W*H) using a sliding-window box blur.
 fn soften(image: wallpaper::Image, intensity: f64) -> wallpaper::Image {
     let radius = (intensity.clamp(0., 1.) * 8.).round() as usize;
     let by = (image.h as usize / 360).max(1);
     if radius == 0 { return image; }
     let (iw, w, h) = (image.w as usize, (image.w as usize / by).max(1), (image.h as usize / by).max(1));
-    let mean = |pixels: &mut dyn Iterator<Item = u32>| {
-        let (mut sum, mut count) = ([0u32; 4], 0);
-        for p in pixels { for (s, b) in sum.iter_mut().zip(p.to_be_bytes()) { *s += u32::from(b); } count += 1; }
-        u32::from_be_bytes(sum.map(|s| (s / count) as u8))
-    };
-    let mut pixels: Vec<u32> = (0..w * h).map(|i| mean(&mut (0..by * by).map(|j| image.pixels[(i / w * by + j / by) * iw + i % w * by + j % by]))).collect();
+    let mut pixels = vec![0u32; w * h];
+    let block = (by * by) as u32;
+    for y in 0..h {
+        for x in 0..w {
+            let mut sum = [0u32; 4];
+            for dy in 0..by {
+                let row = (y * by + dy) * iw + x * by;
+                for dx in 0..by {
+                    let b = image.pixels[row + dx].to_be_bytes();
+                    for i in 0..4 { sum[i] += u32::from(b[i]); }
+                }
+            }
+            pixels[y * w + x] = u32::from_be_bytes(sum.map(|s| (s / block) as u8));
+        }
+    }
+    let mut scratch = vec![0u32; w * h];
     for _ in 0..3 {
-        let across: Vec<u32> = (0..w * h).map(|i| { let (x, y) = (i % w, i / w); mean(&mut (x.saturating_sub(radius)..=(x + radius).min(w - 1)).map(|x| pixels[y * w + x])) }).collect();
-        pixels = (0..w * h).map(|i| { let (x, y) = (i % w, i / w); mean(&mut (y.saturating_sub(radius)..=(y + radius).min(h - 1)).map(|y| across[y * w + x])) }).collect();
+        // Horizontal sliding window
+        for y in 0..h {
+            let row = y * w;
+            let mut sum = [0u32; 4];
+            let hi0 = radius.min(w - 1);
+            for x in 0..=hi0 {
+                let b = pixels[row + x].to_be_bytes();
+                for i in 0..4 { sum[i] += u32::from(b[i]); }
+            }
+            let mut count = (hi0 + 1) as u32;
+            scratch[row] = u32::from_be_bytes(sum.map(|s| (s / count) as u8));
+            for x in 1..w {
+                if x + radius < w {
+                    let b = pixels[row + x + radius].to_be_bytes();
+                    for i in 0..4 { sum[i] += u32::from(b[i]); }
+                    count += 1;
+                }
+                if x > radius {
+                    let b = pixels[row + x - radius - 1].to_be_bytes();
+                    for i in 0..4 { sum[i] -= u32::from(b[i]); }
+                    count -= 1;
+                }
+                scratch[row + x] = u32::from_be_bytes(sum.map(|s| (s / count) as u8));
+            }
+        }
+        // Vertical sliding window
+        for x in 0..w {
+            let mut sum = [0u32; 4];
+            let hi0 = radius.min(h - 1);
+            for y in 0..=hi0 {
+                let b = scratch[y * w + x].to_be_bytes();
+                for i in 0..4 { sum[i] += u32::from(b[i]); }
+            }
+            let mut count = (hi0 + 1) as u32;
+            pixels[x] = u32::from_be_bytes(sum.map(|s| (s / count) as u8));
+            for y in 1..h {
+                if y + radius < h {
+                    let b = scratch[(y + radius) * w + x].to_be_bytes();
+                    for i in 0..4 { sum[i] += u32::from(b[i]); }
+                    count += 1;
+                }
+                if y > radius {
+                    let b = scratch[(y - radius - 1) * w + x].to_be_bytes();
+                    for i in 0..4 { sum[i] -= u32::from(b[i]); }
+                    count -= 1;
+                }
+                pixels[y * w + x] = u32::from_be_bytes(sum.map(|s| (s / count) as u8));
+            }
+        }
     }
     wallpaper::Image { pixels, w: w as i32, h: h as i32 }
 }

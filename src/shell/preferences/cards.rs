@@ -30,12 +30,14 @@ impl Page {
         if groups.iter().map(|s| s.2.len()).sum::<usize>() < 2 { return y; }
         let settings = v.settings;
         let (now, all, accent) = (self.tab(groups), self.everything(), settings.role("primary"));
+        let widest = if groups.len() > 1 {
+            groups.iter().map(|g| v.c.line(v.font(FONT_CAPTION, 400), &catalog::heading(g.2[0][0], &self.nav).0, None).w).fold(0., f64::max)
+        } else { 0. };
         for (_, _, list) in groups {
             let mut left = x;
             // A page made of several sections says which one a line is about.
             if groups.len() > 1 {
                 let name = catalog::heading(list[0][0], &self.nav).0;
-                let widest = groups.iter().map(|g| v.c.line(v.font(FONT_CAPTION, 400), &catalog::heading(g.2[0][0], &self.nav).0, None).w).fold(0., f64::max);
                 v.text(&name, (FONT_CAPTION, 400), x, y + SMALL / 2., w, settings.role("on_surface_variant"));
                 left += widest + SPACE_MD;
             }
