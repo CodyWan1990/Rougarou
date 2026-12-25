@@ -18,6 +18,10 @@ pub fn args(words: &[&str]) -> Args {
 /// Runs a program to its end, for at most `seconds`, and returns what it printed.
 pub fn exec(args: &[String], input: Option<&str>, seconds: u64) -> Result<String> {
     let name = args.first().ok_or("nothing to run")?;
+    if name == "busctl" {
+        let words: Vec<_> = args[1..].iter().map(String::as_str).collect();
+        return super::bus::busctl(&words, seconds).map(|reply| reply.to_string());
+    }
     let mut child = Command::new("timeout")
         .arg(seconds.max(1).to_string())
         .args(args)
@@ -227,6 +231,20 @@ fn fields(line: &str) -> Vec<String> {
 }
 
 impl Network {
+    /// Whether Wi-Fi is on, after switching it if asked to.
+    pub fn radio(set: Option<bool>) -> Result<bool> {
+        const MANAGER: &str = "org.freedesktop.NetworkManager";
+        const PATH: &str = "/org/freedesktop/NetworkManager";
+        if let Some(on) = set {
+            let on = if on { "true" } else { "false" };
+            let words = [MANAGER, PATH, MANAGER, "WirelessEnabled", "b", on];
+            run(&[&["busctl", "set-property"][..], &words].concat())?;
+        }
+        properties(MANAGER, PATH, MANAGER)
+            .and_then(|p| p["WirelessEnabled"]["data"].as_bool())
+            .ok_or_else(|| "NetworkManager is not running".into())
+    }
+
     fn parse(
         devices: &str,
         connections: &str,
@@ -351,7 +369,7 @@ impl Network {
             "no",
         ])
         .unwrap_or_default();
-        let wifi = run(&["nmcli", "radio", "wifi"]).is_ok_and(|s| s == "enabled");
+        let wifi = Self::radio(None).unwrap_or(false);
         Self::parse(&devices, &connections, &aps, wifi, |device| {
             let text =
                 run(&["nmcli", "-g", "IP4.ADDRESS", "device", "show", device]).unwrap_or_default();
@@ -387,6 +405,28 @@ pub struct Bluetooth {
 }
 
 impl Bluetooth {
+    /// Whether the first adapter is on, after switching it if asked to.
+    pub fn radio(set: Option<bool>) -> Result<bool> {
+        let now = Self::read();
+        if now.adapter.is_empty() {
+            return Err("no adapter".into());
+        }
+        let Some(on) = set else {
+            return Ok(now.powered);
+        };
+        run(&[
+            "busctl",
+            "set-property",
+            "org.bluez",
+            &now.adapter,
+            "org.bluez.Adapter1",
+            "Powered",
+            "b",
+            if on { "true" } else { "false" },
+        ])?;
+        Ok(Self::read().powered)
+    }
+
     fn parse(objects: &Value) -> Self {
         let mut out = Self {
             ok: true,
@@ -766,9 +806,6 @@ fn read(kind: Kind) -> Update {
 }
 
 impl Feed {
-    pub fn working(&self) -> bool {
-        self.busy > 0 || !self.reading.is_empty()
-    }
     pub fn loading(&self, kind: Kind) -> bool {
         self.reading.contains(&kind)
     }
@@ -781,6 +818,7 @@ impl Feed {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(read(kind));
+            super::listen::wake();
         });
     }
 
@@ -797,6 +835,7 @@ impl Feed {
             }
             let _ = tx.send(Update::Done);
             let _ = tx.send(read(kind));
+            super::listen::wake();
         });
     }
 
@@ -831,6 +870,7 @@ impl Feed {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(Update::Weather(Weather::read(place)));
+            super::listen::wake();
         });
     }
 

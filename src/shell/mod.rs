@@ -611,7 +611,6 @@ impl Shell {
             || self.surfaces.iter().any(|s| s.left.is_some())
             || self.walls_busy()
             || self.history.busy()
-            || self.center.feed.working()
             || self.thumbs.busy()
             || self.capture.busy()
             || self.idle.fading()

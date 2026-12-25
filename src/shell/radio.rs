@@ -1,8 +1,9 @@
+use super::feed::{Bluetooth, Network};
 use std::{
     io::Write,
     os::unix::net::UnixStream,
-    process::{Command, Stdio},
     thread::{self, JoinHandle},
+    time::Duration,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,64 +46,28 @@ impl Radio {
         }
     }
 
-    fn command(self, set: Option<bool>) -> Command {
-        let power = if set == Some(true) { "on" } else { "off" };
-        let mut command = match self {
-            Self::Wifi => {
-                let mut cmd = Command::new("nmcli");
-                cmd.args(["-w", "2", "-t", "radio", "wifi"]);
-                if set.is_some() {
-                    cmd.arg(power);
-                }
-                cmd
-            }
-            Self::Bluetooth => {
-                let mut cmd = Command::new("bluetoothctl");
-                cmd.args(["--timeout", "2"]);
-                if set.is_some() {
-                    cmd.args(["power", power]);
-                } else {
-                    cmd.arg("show");
-                }
-                cmd
-            }
-        };
-        command
-            .env("LC_ALL", "C")
-            .stdin(Stdio::null())
-            .stderr(Stdio::null());
-        command
-    }
-
-    fn powered(self, text: &str) -> Option<bool> {
-        match self {
-            Self::Wifi => match text.trim() {
-                "enabled" => Some(true),
-                "disabled" => Some(false),
-                _ => None,
-            },
-            Self::Bluetooth => text.lines().find_map(|line| match line.trim() {
-                "Powered: yes" => Some(true),
-                "Powered: no" => Some(false),
-                _ => None,
-            }),
-        }
-    }
-
     fn run(self, request: Request) -> Result<bool, &'static str> {
         self.apply(request, |set| {
-            let output = self
-                .command(set)
-                .output()
-                .map_err(|_| "utility unavailable")?;
-            if !output.status.success() {
-                return Err("service unavailable or access denied");
+            let read = |set| {
+                match self {
+                    Self::Wifi => Network::radio(set),
+                    Self::Bluetooth => Bluetooth::radio(set),
+                }
+                .map_err(|error| {
+                    tracing::warn!(%error, radio = self.name(), "radio request failed");
+                    "service unavailable or access denied"
+                })
+            };
+            let mut now = read(set)?;
+            // The services answer before the hardware has followed.
+            for _ in 0..20 {
+                if set.is_none_or(|set| set == now) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(100));
+                now = read(None)?;
             }
-            if let Some(value) = set {
-                return Ok(value);
-            }
-            self.powered(&String::from_utf8_lossy(&output.stdout))
-                .ok_or("adapter unavailable")
+            Ok(now)
         })
     }
 
@@ -184,16 +149,6 @@ mod tests {
                 Ok(false)
             );
         }
-        assert_eq!(Radio::Wifi.powered("enabled\n"), Some(true));
-        assert_eq!(Radio::Wifi.powered("disabled\n"), Some(false));
-        assert_eq!(
-            Radio::Bluetooth.powered("Discoverable: yes\n\tPowered: no\n"),
-            Some(false)
-        );
-        assert_eq!(
-            Radio::Bluetooth.powered("No default controller available"),
-            None
-        );
         assert_eq!(
             parse("bluetooth-enable"),
             Some((Radio::Bluetooth, Request::Set(true)))

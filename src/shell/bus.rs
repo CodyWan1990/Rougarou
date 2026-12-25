@@ -1,6 +1,7 @@
 //! sd-bus bindings shared by the services the shell offers and talks to.
+use serde_json::{Value as Json, json};
 use std::{
-    ffi::{CStr, c_char, c_int, c_void},
+    ffi::{CStr, CString, c_char, c_int, c_void},
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
     ptr,
     sync::{Arc, mpsc},
@@ -15,6 +16,18 @@ unsafe extern "C" {
     fn sd_bus_open_user(bus: *mut Ptr) -> c_int;
     fn sd_bus_flush_close_unref(bus: Ptr) -> Ptr;
     fn sd_bus_message_unref(msg: Ptr) -> Ptr;
+    fn sd_bus_message_new_method_call(
+        bus: Ptr,
+        msg: *mut Ptr,
+        name: Str,
+        path: Str,
+        interface: Str,
+        member: Str,
+    ) -> c_int;
+    fn sd_bus_message_append_basic(msg: Ptr, kind: c_char, value: *const c_void) -> c_int;
+    fn sd_bus_message_set_allow_interactive_authorization(msg: Ptr, on: c_int) -> c_int;
+    fn sd_bus_call(bus: Ptr, msg: Ptr, usec: u64, error: *mut Failure, reply: *mut Ptr) -> c_int;
+    fn sd_bus_error_free(error: *mut Failure);
     fn sd_bus_message_read_basic(msg: Ptr, kind: c_char, value: *mut c_void) -> c_int;
     fn sd_bus_message_read_array(
         msg: Ptr,
@@ -201,6 +214,205 @@ pub fn text(s: Str) -> String {
     } else {
         unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned()
     }
+}
+
+/// `sd_bus_error`
+#[repr(C)]
+struct Failure {
+    name: Str,
+    message: Str,
+    free: c_int,
+}
+
+fn check(code: c_int) -> Result<c_int, String> {
+    if code < 0 {
+        Err(std::io::Error::from_raw_os_error(-code).to_string())
+    } else {
+        Ok(code)
+    }
+}
+
+/// What `busctl --json=short` does with these words, without starting it: `call` and
+/// `set-property` on the system bus, or with `--user` on the session's.
+pub fn busctl(words: &[&str], seconds: u64) -> Result<Json, String> {
+    let (options, words): (Vec<&str>, Vec<&str>) =
+        words.iter().partition(|word| word.starts_with("--"));
+    let (name, path, interface, member, args) = match words[..] {
+        ["call", name, path, interface, member, ref args @ ..] => {
+            (name, path, interface, member, args.to_vec())
+        }
+        ["set-property", name, path, interface, key, kind, value] => (
+            name,
+            path,
+            "org.freedesktop.DBus.Properties",
+            "Set",
+            vec!["ssv", interface, key, kind, value],
+        ),
+        _ => return Err("unknown bus call".into()),
+    };
+    let bus = if options.contains(&"--user") {
+        Bus::user()
+    } else {
+        Bus::system()
+    }
+    .ok_or("the message bus is not available")?;
+    let c = |word: &str| CString::new(word).map_err(|err| err.to_string());
+    let (name, path, interface, member) = (c(name)?, c(path)?, c(interface)?, c(member)?);
+    let mut raw = ptr::null_mut();
+    // SAFETY: the strings outlive every call, `raw` is only owned once it was created, and
+    // `append` passes storage of the type sd-bus documents for each kind.
+    unsafe {
+        check(sd_bus_message_new_method_call(
+            bus.0,
+            &mut raw,
+            name.as_ptr(),
+            path.as_ptr(),
+            interface.as_ptr(),
+            member.as_ptr(),
+        ))?;
+        let call = Message(raw);
+        check(sd_bus_message_set_allow_interactive_authorization(
+            call.0, 1,
+        ))?;
+        let append = |kind: u8, word: &str| -> Result<(), String> {
+            let bad = |_| format!("bad argument {word}");
+            let (text, flag, number);
+            let value: *const c_void = match kind {
+                b'b' => {
+                    flag = c_int::from(word.parse::<bool>().map_err(|_| bad(()))?);
+                    (&raw const flag).cast()
+                }
+                b'x' => {
+                    number = word.parse::<i64>().map_err(|_| bad(()))?;
+                    (&raw const number).cast()
+                }
+                b's' | b'o' => {
+                    text = c(word)?;
+                    text.as_ptr().cast()
+                }
+                _ => return Err(bad(())),
+            };
+            check(sd_bus_message_append_basic(call.0, kind as c_char, value)).map(drop)
+        };
+        let mut args = args.into_iter();
+        let kinds = args.next().unwrap_or_default();
+        let mut next = || args.next().ok_or("too few arguments");
+        for kind in kinds.bytes() {
+            if kind != b'v' {
+                append(kind, next()?)?;
+                continue;
+            }
+            let (inner, value) = (next()?, next()?);
+            let contents = c(inner)?;
+            check(sd_bus_message_open_container(
+                call.0,
+                b'v' as c_char,
+                contents.as_ptr(),
+            ))?;
+            append(inner.bytes().next().unwrap_or_default(), value)?;
+            check(sd_bus_message_close_container(call.0))?;
+        }
+        let mut failure = Failure {
+            name: ptr::null(),
+            message: ptr::null(),
+            free: 0,
+        };
+        let mut raw = ptr::null_mut();
+        let code = sd_bus_call(
+            bus.0,
+            call.0,
+            seconds.max(1) * 1_000_000,
+            &mut failure,
+            &mut raw,
+        );
+        let said = text(failure.message);
+        sd_bus_error_free(&mut failure);
+        check(code).map_err(|err| if said.is_empty() { err } else { said })?;
+        let reply = Message(raw);
+        Ok(json!({"data": std::iter::from_fn(|| json(reply.0)).collect::<Vec<_>>()}))
+    }
+}
+
+/// The next value as `busctl` prints it: dictionaries are objects, variants `{"data": …}`.
+fn json(msg: Ptr) -> Option<Json> {
+    let (mut kind, mut contents): (c_char, Str) = (0, ptr::null());
+    // SAFETY: a container that was entered is left again, and `contents` belongs to the message.
+    unsafe {
+        if sd_bus_message_peek_type(msg, &mut kind, &mut contents) <= 0 {
+            return None;
+        }
+        let kind = kind as u8;
+        if !matches!(kind, b'a' | b'r' | b'e' | b'v') {
+            // Borrowed, like the containers `Value::read` goes into.
+            let msg = std::mem::ManuallyDrop::new(Message(msg));
+            if kind == b'd' {
+                let mut n = 0f64;
+                return (sd_bus_message_read_basic(msg.0, b'd' as c_char, (&raw mut n).cast()) > 0)
+                    .then(|| n.into());
+            }
+            return Some(match Value::read(&msg)? {
+                Value::Number(n) if kind == b'b' => (n != 0).into(),
+                Value::Number(n) => n.into(),
+                Value::Text(s) => s.into(),
+                _ => return None,
+            });
+        }
+        let dictionary = kind == b'a' && *contents as u8 == b'{';
+        if sd_bus_message_enter_container(msg, kind as c_char, contents) <= 0 {
+            return None;
+        }
+        let mut items: Vec<Json> = std::iter::from_fn(|| json(msg)).collect();
+        if sd_bus_message_exit_container(msg) < 0 {
+            return None;
+        }
+        Some(match kind {
+            b'v' => json!({"data": items.pop()?}),
+            _ if dictionary => items
+                .into_iter()
+                .filter_map(|mut entry| {
+                    let value = entry.get_mut(1)?.take();
+                    let key = &entry[0];
+                    Some((
+                        key.as_str().map_or_else(|| key.to_string(), Into::into),
+                        value,
+                    ))
+                })
+                .collect::<serde_json::Map<_, _>>()
+                .into(),
+            _ => items.into(),
+        })
+    }
+}
+
+#[test]
+fn bus_calls_answer_in_the_shape_of_busctl() {
+    const DBUS: &str = "org.freedesktop.DBus";
+    assert!(busctl(&["monitor"], 1).is_err());
+    // A build host may have no session bus.
+    let Ok(names) = busctl(&["--user", "call", DBUS, "/", DBUS, "ListNames"], 5) else {
+        return;
+    };
+    assert!(names["data"][0].as_array().unwrap().contains(&json!(DBUS)));
+    let has = |name| {
+        busctl(
+            &["--user", "call", DBUS, "/", DBUS, "NameHasOwner", "s", name],
+            5,
+        )
+    };
+    assert_eq!(has(DBUS).unwrap(), json!({"data": [true]}));
+    assert_eq!(has("org.example.Nobody").unwrap(), json!({"data": [false]}));
+    let properties = "org.freedesktop.DBus.Properties";
+    let path = "/org/freedesktop/DBus";
+    let all = busctl(
+        &[
+            "--user", "call", DBUS, path, properties, "GetAll", "s", DBUS,
+        ],
+        5,
+    )
+    .unwrap();
+    assert!(all["data"][0]["Interfaces"]["data"].is_array());
+    let failed = busctl(&["--user", "call", DBUS, "/", DBUS, "Nothing"], 5).unwrap_err();
+    assert!(!failed.is_empty());
 }
 
 /// Any D-Bus value. Variants are unwrapped; structs, arrays and dict entries are all lists.
