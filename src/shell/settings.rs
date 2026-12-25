@@ -204,7 +204,18 @@ impl Settings {
         }
         let mut settings = Self::from_values(&values)?;
         if path.is_none() {
-            let doc = fs::read(root("STATE", ".local/state")?.join("themes.json")).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
+            let themes_path = root("STATE", ".local/state")?.join("themes.json");
+            let doc = match fs::read(&themes_path) {
+                Ok(data) => serde_json::from_slice(&data).unwrap_or_else(|err| {
+                    tracing::warn!(%err, path = %themes_path.display(), "could not parse themes.json");
+                    Default::default()
+                }),
+                Err(err) if err.kind() == io::ErrorKind::NotFound => Default::default(),
+                Err(err) => {
+                    tracing::warn!(%err, path = %themes_path.display(), "could not read themes.json");
+                    Default::default()
+                }
+            };
             settings.themes = super::appearance::Themes::read(&doc);
             let untouched = settings.wallpaper.is_none() && settings.palette_name == DEFAULT_PALETTE;
             settings.themes.offer_default(untouched && doc["lastAppliedId"].is_null());
@@ -278,12 +289,12 @@ impl Settings {
             notification: section(get("notification"))?,
             auto_locate: flag("location.auto_locate", false)?,
             address: get("location.address").and_then(Value::as_str).unwrap_or_default().trim().into(),
-            minimum_brightness: get("brightness.minimum_brightness").and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64))).unwrap_or(0.).clamp(0., 1.),
+            minimum_brightness: get("brightness.minimum_brightness").and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64))).filter(|f| f.is_finite()).unwrap_or(0.).clamp(0., 1.),
             overdrive: flag("audio.enable_overdrive", false)?,
             shadow: section(get("shell.shadow"))?,
             font_family: get("shell.font_family").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).unwrap_or("sans-serif").into(),
             animation_speed: get("shell.animation.speed").and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)))
-                .unwrap_or(1.).clamp(0.1, 4.),
+                .filter(|f| f.is_finite()).unwrap_or(1.).clamp(0.1, 4.),
             widgets: widgets.as_table().cloned().unwrap_or_default(),
             bar_id: bar.into(),
             launcher: super::launcher::Options::read(get("shell.launcher"))?,

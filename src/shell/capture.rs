@@ -344,7 +344,7 @@ impl Dispatch<Frame,()> for Shell {
             frame::Event::Ready=>{
                 let (w,h)=(g.size.0 as i32,g.size.1 as i32);
                 let pixels=g.frame.as_ref().and_then(|(_,buffer)|buffer.canvas(&mut state.pool))
-                    .map(|bytes|bytes.chunks_exact(4).take((w*h) as usize).map(|p|u32::from_ne_bytes(p.try_into().unwrap())|0xff000000).collect());
+                    .map(|bytes|bytes.as_chunks::<4>().0.iter().take((w*h) as usize).map(|p|u32::from_ne_bytes(*p)|0xff000000).collect());
                 let Some(pixels)=pixels else {return state.drop_grab(ours)};
                 g.image=Some(wallpaper::Image { pixels,w,h });
                 if let Some((frame,_))=g.frame.take() { frame.destroy(); }

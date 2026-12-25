@@ -179,7 +179,7 @@ fn inhibited() -> bool {
     unsafe {
         sd_bus_set_method_call_timeout(bus.0, 500_000);
         if sd_bus_call_method(bus.0, c"org.freedesktop.login1".as_ptr(), c"/org/freedesktop/login1".as_ptr(), c"org.freedesktop.DBus.Properties".as_ptr(), c"Get".as_ptr(),
-            ptr::null_mut(), &mut reply, c"ss".as_ptr(), c"org.freedesktop.login1.Manager".as_ptr(), c"BlockInhibited".as_ptr()) < 0 { return false; }
+            ptr::null_mut(), &mut reply, c"ss".as_ptr(), c"org.freedesktop.login1.Manager".as_ptr(), c"BlockInhibited".as_ptr()) < 0 || reply.is_null() { return false; }
     }
     blocks(&bus::Value::read(&Message(reply)).map(|v| v.text().to_owned()).unwrap_or_default())
 }

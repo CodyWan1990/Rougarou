@@ -156,13 +156,12 @@ pub fn init(
                         let pixels = backend.renderer().map_texture(&mapping)?;
                         let size = damage.size;
                         if !requests.is_empty() {
-                            let frame = crate::shell::draw::preview_pixels(size.w,size.h,pixels)?;
-                            // Every word is initialized and remains borrowed for the synchronous copies.
-                            let bytes = unsafe { std::slice::from_raw_parts(frame.as_ptr().cast(),frame.len()*4) };
+                            let frame = crate::shell::draw::preview_pixels(size.w, size.h, pixels)?;
+                            let bytes: Vec<u8> = frame.iter().flat_map(|word| word.to_ne_bytes()).collect();
                             for request in requests.drain(..) {
-                                if crate::drm::copy_to_shm(&request.frame.buffer(),bytes,size).is_ok() {
+                                if crate::drm::copy_to_shm(&request.frame.buffer(), &bytes, size).is_ok() {
                                     request.frame.success(Transform::Normal,
-                                        vec![Rectangle::from_size((size.w,size.h).into())],state.clock.now());
+                                        vec![Rectangle::from_size((size.w, size.h).into())], state.clock.now());
                                 } else {
                                     request.frame.fail(smithay::wayland::image_copy_capture::CaptureFailureReason::Unknown);
                                 }

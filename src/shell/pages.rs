@@ -122,10 +122,8 @@ impl Page<'_> {
         block.h.max(height(v, FONT_BODY))
     }
 
-    /// A card holding a title and a sentence.
-
-
     /// Text ending at `right`. Returns its width.
+    #[allow(clippy::too_many_arguments)]
     fn right(&self, v: &View, text: &str, font: (f64, i32), right: f64, middle: f64, max: f64, color: u32) -> f64 {
         let w = v.c.line(v.font(font.0, font.1), text, Some(max)).w;
         v.text(text, font, right - w, middle, max, color)
@@ -1189,7 +1187,7 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
                     }
                 }
                 if let Some(dir) = std::env::var_os("DUMP") {
-                    let rgb: Vec<u8> = data.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+                    let rgb: Vec<u8> = data.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
                     std::fs::write(std::path::Path::new(&dir).join(format!("{tab}-{light}-{prompt}.ppm")), [format!("P6 {w} {h} 255\n").into_bytes(), rgb].concat()).unwrap();
                 }
             }

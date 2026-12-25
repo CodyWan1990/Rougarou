@@ -377,7 +377,7 @@ impl Feed {
         if self.busy > 0 || self.loading(kind) { return; }
         self.reading.push(kind);
         let tx = self.tx.clone();
-        std::thread::spawn(move || tx.send(read(kind)));
+        std::thread::spawn(move || { let _ = tx.send(read(kind)); });
     }
 
     /// Makes changes one after another, then reads the result back.
@@ -389,7 +389,7 @@ impl Feed {
                 if let Err(e) = exec(step, input.as_deref(), 45) { let _ = tx.send(Update::Failed(e)); break; }
             }
             let _ = tx.send(Update::Done);
-            tx.send(read(kind))
+            let _ = tx.send(read(kind));
         });
     }
 
@@ -402,7 +402,7 @@ impl Feed {
         self.next = Some((Instant::now() + std::time::Duration::from_secs(settings.weather.refresh_minutes.clamp(5, 1440) as u64 * 60), key));
         self.reading.push(Kind::Weather);
         let tx = self.tx.clone();
-        std::thread::spawn(move || tx.send(Update::Weather(Weather::read(place))));
+        std::thread::spawn(move || { let _ = tx.send(Update::Weather(Weather::read(place))); });
     }
 
     /// Takes in finished work. Returns what changed and any error to report.

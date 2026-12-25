@@ -135,9 +135,12 @@ impl Slide {
     }
 }
 
+type DisplayGrab = (String, [i64; 2], f64, (f64, f64));
+type ToldBanner = (([f64; 4], [f64; 4]), String);
+
 /// Something picked up with the pointer: a widget, or a display with where it was, its scale and the canvas centre.
 #[derive(Clone, Default)]
-pub struct Grab { pub pad: Option<pads::Held>, pub spot: Option<Spot>, pub display: Option<(String, [i64; 2], f64, (f64, f64))>, pub from: (f64, f64) }
+pub struct Grab { pub pad: Option<pads::Held>, pub spot: Option<Spot>, pub display: Option<DisplayGrab>, pub from: (f64, f64) }
 
 pub struct Drag { pub grab: Grab, pub at: (f64, f64) }
 
@@ -187,7 +190,7 @@ pub struct Page {
     tabs: HashMap<String, String>,
     /// What the page explains, the line for it with the area it is in, and what it says otherwise.
     tips: RefCell<Vec<cards::Tip>>,
-    told: RefCell<(([f64; 4], [f64; 4]), String)>,
+    told: RefCell<ToldBanner>,
     /// Whether nothing in the group being drawn works yet, which is said once above it.
     idle: Cell<bool>,
     pub looks: looks::State,
@@ -259,7 +262,14 @@ impl Page {
         let (draft, live) = (self.store.draft.take(), self.store.live.take());
         self.store = Store::load();
         (self.store.draft, self.store.live) = (draft, live);
-        self.keys = crate::config::shortcuts::Editor::open().ok();
+        self.keys = match crate::config::shortcuts::Editor::open() {
+            Ok(keys) => Some(keys),
+            Err(err) => {
+                tracing::warn!(%err, "could not open shortcuts editor");
+                if self.store.notice.is_empty() { self.notice = Some((false, err.to_string())); }
+                None
+            }
+        };
         self.looks.reload();
         self.rebuild();
         if !self.store.notice.is_empty() { self.notice = Some((false, self.store.notice.clone())); }
@@ -429,13 +439,28 @@ impl Page {
             Act::ResetUsage => return Some(Effect::ClearUsage),
             Act::Export(full) => self.ask(Ask::files("", true, Rc::new(move |dir| Act::SaveExport(full, dir.into())))),
             Act::SaveExport(full, dir) => {
+                use std::io::Write;
+                use std::os::unix::fs::OpenOptionsExt;
                 let dir = std::path::Path::new(&dir);
                 let name = |n: usize| dir.join(if n == 0 { "rougarou-config.toml".into() } else { format!("rougarou-config-{n}.toml") });
-                let file = (0..).map(name).find(|f| !f.exists()).unwrap_or_default();
-                let done = settings::export(full).and_then(|text| Ok(std::fs::write(&file, text)?));
+                let done = settings::export(full).and_then(|text| {
+                    for n in 0..10_000usize {
+                        let candidate = name(n);
+                        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&candidate) {
+                            Ok(mut f) => {
+                                f.write_all(text.as_bytes())?;
+                                f.sync_all()?;
+                                return Ok(candidate);
+                            }
+                            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                            Err(e) => return Err(e.into()),
+                        }
+                    }
+                    Err("Too many exported configuration files in that folder.".into())
+                });
                 self.asks.clear();
                 self.notice = Some(match done {
-                    Ok(()) => (true, format!("{} {}", tr("settings.window.export-config-saved"), file.display())),
+                    Ok(file) => (true, format!("{} {}", tr("settings.window.export-config-saved"), file.display())),
                     Err(err) => (false, format!("{} {err}", tr("settings.errors.export-config"))),
                 });
             }
@@ -691,15 +716,15 @@ const MIN_SIZE: (u32, u32) = (1020, 500);
 
 /// Two thirds of the display, in the golden ratio.
 fn initial_size(output: Option<(u32, u32)>) -> (u32, u32) {
-    const RATIO: f64 = 1.618_033_988_749_895;
+    let ratio = (1.0 + 5.0_f64.sqrt()) / 2.0;
     let Some((w, h)) = output.map(|(w, h)| (f64::from(w), f64::from(h))).filter(|(w, h)| *w > 0. && *h > 0.) else { return (1280, 600) };
     let fit = |n: f64, least: u32, room: f64| n.clamp(f64::from(least).min(room), room);
     let (wide, high) = if w >= h {
         let high = fit(h * 0.66, MIN_SIZE.1, h);
-        (fit(high * RATIO, MIN_SIZE.0, w), high)
+        (fit(high * ratio, MIN_SIZE.0, w), high)
     } else {
         let wide = fit(w * 0.66, MIN_SIZE.0, w);
-        (wide, fit(wide * RATIO, MIN_SIZE.1, h))
+        (wide, fit(wide * ratio, MIN_SIZE.1, h))
     };
     (wide.round() as u32, high.round() as u32)
 }

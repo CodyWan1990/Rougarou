@@ -257,6 +257,7 @@ impl Shell {
     }
 
     /// Opens a menu around the pointer, `cell` px square like the icon it was opened from.
+    #[allow(clippy::too_many_arguments)]
     pub fn open_menu(&mut self, parent: &WlSurface, (x, y): (f64, f64), cell: f64, gap: f64, least: f64, rows: Vec<Row>, source: Option<(String, i32)>) {
         self.close_popups(0);
         let toward = self.inward(parent);
@@ -333,7 +334,7 @@ impl Shell {
 
     /// Arrow keys, Enter and Escape in the innermost menu.
     pub fn popup_key(&mut self, key: xkb::Keysym) {
-        let last = self.popups.len() - 1;
+        let Some(last) = self.popups.len().checked_sub(1) else { return };
         let Content::Menu(rows, over, _) = &mut self.popups[last].content else { return };
         match key {
             xkb::Keysym::Up | xkb::Keysym::Down => *over = step(rows, *over, key == xkb::Keysym::Up),

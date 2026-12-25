@@ -106,7 +106,7 @@ impl Shell {
     /// Takes the colours from the wallpaper when that is asked for, also after it changed by itself.
     pub fn poll_colors(&mut self) {
         let colors = self.settings.theme.colors();
-        if !colors.from_picture() { self.coloured = None; return; }
+        if !colors.is_from_picture() { self.coloured = None; return; }
         let wanted = (colors, self.settings.leading());
         if self.coloured.as_ref() == Some(&wanted) { return; }
         match wanted.0.palette(Some(&wanted.1)) {

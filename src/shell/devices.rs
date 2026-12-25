@@ -46,7 +46,7 @@ pub struct Job {
 enum Reading {
     Profile(String),
     Keyboard(i32),
-    Media(String, Track),
+    Media(String, Box<Track>),
 }
 
 fn run(program: &str, args: &[&str], deadline: Instant) -> Result<String> {
@@ -193,7 +193,7 @@ fn execute(panel: Panel, line: &str, player: &str,
             if !track.url.is_empty() { track.art = fetch_art(&track.url); }
             track.player = get(selected, PLAYER).ok().and_then(|p| p["Identity"]["data"].as_str().map(Into::into)).unwrap_or_else(|| selected.into());
             track.players = names.iter().map(|n| (*n).into()).collect();
-            Ok(Reading::Media(selected.into(), track))
+            Ok(Reading::Media(selected.into(), Box::new(track)))
         }
     }
 }
@@ -244,6 +244,7 @@ impl Shell {
                     name
                 }
                 Ok(Reading::Media(name, track)) => {
+                    let track = *track;
                     self.status.player.clone_from(&name);
                     let title = track.label(false, true);
                     if self.status.media.replace(track.clone()).as_ref() != Some(&track) { self.refresh_status(); }

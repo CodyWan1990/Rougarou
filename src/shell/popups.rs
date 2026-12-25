@@ -565,7 +565,7 @@ fn the_level_bar_fills_the_requested_share() {
     let filled = |percent, muted| {
         let mut data = vec![0; 280 * 60 * 4];
         Canvas::paint(&mut data, 280, 60, 1, |c| { osd_draw(c, &settings, &Shown::Level(Device::Speakers, Level { percent, muted }), OSD, 1.); });
-        let row: Vec<_> = data[42 * 280 * 4..43 * 280 * 4].chunks_exact(4).map(|p| u32::from_ne_bytes(p.try_into().unwrap())).collect();
+        let row: Vec<_> = data[42 * 280 * 4..43 * 280 * 4].as_chunks::<4>().0.iter().map(|p| u32::from_ne_bytes(*p)).collect();
         let bar = &row[60..268];
         bar.iter().filter(|p| **p == settings.role(if muted { "on_surface_variant" } else { "primary" })).count()
     };

@@ -181,7 +181,7 @@ pub fn choice(settings: &Settings, path: &Path, monitor: Option<&str>) -> Vec<Ch
         if let Some(mode @ ("dark" | "light" | "auto")) = text("theme_mode") { changes.push((key("theme.mode"), Some(mode.into()))); }
         let source = text("palette_source").unwrap_or_default();
         let colors = appearance::Colors::new(source, text(if source == "custom" { "custom_palette" } else { "builtin_palette" }).unwrap_or_default());
-        if !source.is_empty() && !colors.from_picture() && colors.palette(None).is_some() { changes.extend(colors.changes()); }
+        if !source.is_empty() && !colors.is_from_picture() && colors.palette(None).is_some() { changes.extend(colors.changes()); }
     }
     changes
 }

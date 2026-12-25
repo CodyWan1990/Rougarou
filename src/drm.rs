@@ -145,12 +145,23 @@ pub(crate) fn copy_to_shm(
     pixels: &[u8],
     size: Size<i32, Physical>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let row_bytes = usize::try_from(size.w)? * 4;
+    let row_bytes = usize::try_from(size.w)?
+        .checked_mul(4)
+        .ok_or("screenshot width overflow")?;
     let height = usize::try_from(size.h)?;
-    if pixels.len() < row_bytes * height {
+    let total_bytes = row_bytes
+        .checked_mul(height)
+        .ok_or("screenshot byte size overflow")?;
+    if pixels.len() < total_bytes {
         return Err("renderer returned a short screenshot".into());
     }
     let copied = with_buffer_contents_mut(buffer, |pointer, length, data| {
+        if !matches!(
+            data.format,
+            wl_shm::Format::Xrgb8888 | wl_shm::Format::Argb8888
+        ) {
+            return false;
+        }
         let Ok(offset) = usize::try_from(data.offset) else {
             return false;
         };
@@ -161,8 +172,10 @@ pub(crate) fn copy_to_shm(
             return false;
         }
         for row in 0..height {
-            // The pool can be concurrently mapped by the client, so copy bytes
-            // directly instead of creating a Rust reference to shared memory.
+            // SAFETY: `shm_fits` verified `offset + row * stride + row_bytes <= length`
+            // and `pixels.len() >= height * row_bytes`. The pool can be concurrently
+            // mapped by the client, so copy bytes directly instead of creating a Rust
+            // reference to shared memory.
             unsafe {
                 std::ptr::copy_nonoverlapping(
                     pixels.as_ptr().add(row * row_bytes),
@@ -174,7 +187,7 @@ pub(crate) fn copy_to_shm(
         true
     })?;
     if !copied {
-        return Err("screenshot SHM buffer is too small".into());
+        return Err("screenshot SHM buffer is invalid or too small".into());
     }
     Ok(())
 }
@@ -250,8 +263,10 @@ pub fn init(
     }
     crate::phase(&clock, "drm device opened");
     let gbm = GbmDevice::new(fd)?;
+    // SAFETY: `gbm` is a valid DRM/GBM device owned for the display lifetime.
     let display = unsafe { EGLDisplay::new(gbm.clone())? };
     let context = EGLContext::new_with_priority(&display, ContextPriority::High)?;
+    // SAFETY: `context` was created from `display` and is exclusively owned by `renderer`.
     let mut renderer = unsafe { GlesRenderer::new(context)? };
     if let Err(error) = renderer.bind_wl_display(&state.display_handle) {
         warn!(?error, "legacy EGL Wayland buffer support unavailable");
@@ -1208,6 +1223,7 @@ impl DirectBackend {
         let active = self.outputs.remove(index);
         state.screencopy_state.fail_output(&active.output);
         state.gamma_output_removed(&active.output);
+        state.session_output_removed(&active.output);
         // Removing the `wl_output` global is not a close. A bar or wallpaper
         // that pinned this output by name would otherwise keep a surface
         // nothing will ever draw.
@@ -1373,8 +1389,7 @@ impl DirectBackend {
         // stalled entirely whenever that output had a frame already pending.
         captures.extend(state.screencopy_state.take_window_captures());
         for capture in captures {
-            let result = self.render_capture(state, capture);
-            if let Err(error) = result {
+            if let Err(error) = self.render_capture(state, capture) {
                 warn!(?error, "failed to capture image");
             }
         }
@@ -1385,6 +1400,32 @@ impl DirectBackend {
         state: &mut Rougarou,
         capture: crate::screencopy::PendingCapture,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        match self.render_capture_into(state, &capture) {
+            Ok(size) => {
+                let now = Duration::from(state.clock.now());
+                capture.frame.success(
+                    Transform::Normal,
+                    vec![Rectangle::<i32, smithay::utils::Buffer>::from_size(
+                        (size.w, size.h).into(),
+                    )],
+                    now,
+                );
+                Ok(())
+            }
+            Err(error) => {
+                capture.frame.fail(
+                    smithay::wayland::image_copy_capture::CaptureFailureReason::Unknown,
+                );
+                Err(error)
+            }
+        }
+    }
+
+    fn render_capture_into(
+        &mut self,
+        state: &mut Rougarou,
+        capture: &crate::screencopy::PendingCapture,
+    ) -> Result<Size<i32, Physical>, Box<dyn std::error::Error>> {
         let scene = self.capture_scene(state, &capture.target, capture.draw_cursor)?;
         let size = scene.size;
         let buffer = capture.frame.buffer();
@@ -1432,16 +1473,7 @@ impl DirectBackend {
             }
             _ => return Err("unsupported screenshot buffer".into()),
         }
-
-        let now = Duration::from(state.clock.now());
-        capture.frame.success(
-            Transform::Normal,
-            vec![Rectangle::<i32, smithay::utils::Buffer>::from_size(
-                (size.w, size.h).into(),
-            )],
-            now,
-        );
-        Ok(())
+        Ok(size)
     }
 
     fn capture_scene(

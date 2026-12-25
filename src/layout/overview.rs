@@ -569,7 +569,9 @@ impl Rougarou {
         else {
             return false;
         };
-        self.scroller.overview.as_mut().unwrap().window = Some(target);
+        if let Some(selection) = self.scroller.overview.as_mut() {
+            selection.window = Some(target);
+        }
         self.retarget_overview(true);
         true
     }

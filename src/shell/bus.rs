@@ -82,8 +82,9 @@ impl<T> Inbox<T> {
         // SAFETY: both descriptors stay open for the length of the call.
         unsafe {
             let events = sd_bus_get_events(bus.0);
-            if events < 0 { return false; }
-            let mut fds = [libc::pollfd { fd: sd_bus_get_fd(bus.0), events: events as i16, revents: 0 }, libc::pollfd { fd: self.bell.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
+            let fd = sd_bus_get_fd(bus.0);
+            if events < 0 || fd < 0 { return false; }
+            let mut fds = [libc::pollfd { fd, events: events as i16, revents: 0 }, libc::pollfd { fd: self.bell.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
             // Now and then anyway, for calls nobody answers.
             if libc::poll(fds.as_mut_ptr(), 2, 1000) < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted { return false; }
             let mut count = 0u64;
@@ -135,10 +136,9 @@ impl Value {
                 }
                 b'a' | b'r' | b'e' | b'v' => {
                     if sd_bus_message_enter_container(msg, kind, contents) <= 0 { return None; }
-                    let inner = Message(msg);
+                    // Borrowed view: ManuallyDrop prevents double-unref even on unwind.
+                    let inner = std::mem::ManuallyDrop::new(Message(msg));
                     let mut list: Vec<Self> = std::iter::from_fn(|| Self::read(&inner)).collect();
-                    // Only a borrowed view of the caller's message.
-                    std::mem::forget(inner);
                     if sd_bus_message_exit_container(msg) < 0 { return None; }
                     if kind as u8 == b'v' { list.pop() } else { Some(Self::List(list)) }
                 }

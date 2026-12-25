@@ -9,7 +9,7 @@ const PATH: &CStr = c"/org/freedesktop/Notifications";
 #[derive(Default)]
 struct Notice { id: u32, app: String, icon: String, title: String, body: String, action: Option<CString>, buttons: Vec<(CString,String)>, timeout: Option<Duration>, urgency: u8, image: Option<wallpaper::Image>, category: String, entry: String }
 
-enum Incoming { Show(Notice), Close(u32) }
+enum Incoming { Show(Box<Notice>), Close(u32) }
 enum Reply { Closed(u32,u32), Invoke(u32,CString) }
 
 fn timeout(ms: i32) -> Option<Duration> {
@@ -49,11 +49,12 @@ fn read_notice(msg: Ptr, next: &mut u32) -> Option<Notice> {
                 0 => break,
                 n if n < 0 => return None,
                 _ => {
+                    if key.is_null() { continue; }
                     let key = CStr::from_ptr(key);
                     if key.to_bytes().len() > 1024 { continue; }
                     if key == c"default" { action = Some(key.to_owned()); }
-                    else if buttons.len()<3 {
-                        buttons.push((key.to_owned(),CStr::from_ptr(label).to_string_lossy().chars().take(60).collect()));
+                    else if buttons.len() < 3 && !label.is_null() {
+                        buttons.push((key.to_owned(), CStr::from_ptr(label).to_string_lossy().chars().take(60).collect()));
                     }
                 }
             }
@@ -63,17 +64,18 @@ fn read_notice(msg: Ptr, next: &mut u32) -> Option<Notice> {
         let hints = bus::Value::read(&std::mem::ManuallyDrop::new(Message(msg)))?;
         if sd_bus_message_read(msg,c"i".as_ptr(),&mut ms) <= 0 { return None; }
         if id == 0 { *next = next.wrapping_add(1).max(1); id = *next; }
-        let short = |s: Str| CStr::from_ptr(s).to_string_lossy().chars().take(1024).collect::<String>();
+        let short = |s: Str| if s.is_null() { String::new() } else { CStr::from_ptr(s).to_string_lossy().chars().take(1024).collect::<String>() };
         let (name, mut icon) = (short(app), short(icon));
         if let Some(path) = ["image-path", "image_path"].iter().find_map(|k| hints.get(k)) { icon = path.text().chars().take(1024).collect(); }
         if icon.is_empty() && let Some(entry) = hints.get("desktop-entry") { icon = entry.text().chars().take(1024).collect(); }
         let image = ["image-data", "image_data", "icon_data"].iter().find_map(|k| hints.get(k)).and_then(picture);
         let urgency = hints.get("urgency").and_then(bus::Value::number).map_or(1, |n| n.clamp(0, 2) as u8);
         let hint = |key: &str| hints.get(key).map(|v| v.text().chars().take(256).collect::<String>()).unwrap_or_default();
-        let title = CStr::from_ptr(title);
-        let title = if title.is_empty() { CStr::from_ptr(app) } else { title };
+        let title_str = if title.is_null() { c"" } else { CStr::from_ptr(title) };
+        let title = if title_str.is_empty() { if app.is_null() { c"" } else { CStr::from_ptr(app) } } else { title_str };
+        let body_str = if body.is_null() { String::new() } else { CStr::from_ptr(body).to_string_lossy().chars().take(2048).collect() };
         Some(Notice { id, app: name, icon, title: title.to_string_lossy().chars().take(256).collect(),
-            category: hint("category"), entry: hint("desktop-entry"), body: plain(&CStr::from_ptr(body).to_string_lossy().chars().take(2048).collect::<String>()), action, buttons, timeout: timeout(ms), urgency, image })
+            category: hint("category"), entry: hint("desktop-entry"), body: plain(&body_str), action, buttons, timeout: timeout(ms), urgency, image })
     }
 }
 
@@ -99,7 +101,7 @@ fn receive(msg: Ptr, next: &mut u32, tx: &mpsc::SyncSender<Incoming>) {
         } else if called(c"Notify") {
             if let Some(notice) = read_notice(msg,next) {
                 let id = notice.id;
-                if tx.try_send(Incoming::Show(notice)).is_ok() {
+                if tx.try_send(Incoming::Show(Box::new(notice))).is_ok() {
                     sd_bus_reply_method_return(msg,c"u".as_ptr(),id);
                     return;
                 }
@@ -113,37 +115,50 @@ fn receive(msg: Ptr, next: &mut u32, tx: &mpsc::SyncSender<Incoming>) {
             } else {
                 sd_bus_reply_method_errorf(msg,c"org.freedesktop.DBus.Error.InvalidArgs".as_ptr(),c"Expected notification id".as_ptr());
             }
+        } else {
+            sd_bus_reply_method_errorf(msg, c"org.freedesktop.DBus.Error.UnknownMethod".as_ptr(), c"Unknown method".as_ptr());
         }
     }
 }
 
 fn serve(tx: mpsc::SyncSender<Incoming>, rx: Inbox<Reply>) {
-    let Some(bus) = Bus::user() else { return };
-    if unsafe { sd_bus_request_name(bus.0,NAME.as_ptr(),0) } < 0 {
+    let Some(bus) = Bus::user() else {
+        tracing::warn!("notification service could not open user D-Bus");
+        return;
+    };
+    if unsafe { sd_bus_request_name(bus.0, NAME.as_ptr(), 0) } < 0 {
         tracing::warn!("Notification service already owned or unavailable");
         return;
     }
     let mut next = 0;
     loop {
-        match rx.try_recv() {
-            Ok(reply) => unsafe {
-                match reply {
-                    Reply::Closed(id,reason) => sd_bus_emit_signal(bus.0,PATH.as_ptr(),NAME.as_ptr(),c"NotificationClosed".as_ptr(),c"uu".as_ptr(),id,reason),
-                    Reply::Invoke(id,key) => sd_bus_emit_signal(bus.0,PATH.as_ptr(),NAME.as_ptr(),c"ActionInvoked".as_ptr(),c"us".as_ptr(),id,key.as_ptr()),
-                };
+        loop {
+            match rx.try_recv() {
+                Ok(reply) => unsafe {
+                    match reply {
+                        Reply::Closed(id, reason) => sd_bus_emit_signal(bus.0, PATH.as_ptr(), NAME.as_ptr(), c"NotificationClosed".as_ptr(), c"uu".as_ptr(), id, reason),
+                        Reply::Invoke(id, key) => sd_bus_emit_signal(bus.0, PATH.as_ptr(), NAME.as_ptr(), c"ActionInvoked".as_ptr(), c"us".as_ptr(), id, key.as_ptr()),
+                    };
+                },
+                Err(mpsc::TryRecvError::Disconnected) => return,
+                Err(mpsc::TryRecvError::Empty) => break,
             }
-            Err(mpsc::TryRecvError::Disconnected) => return,
-            Err(_) => {}
         }
         let mut msg = ptr::null_mut();
-        let progress = unsafe { sd_bus_process(bus.0,&mut msg) };
-        if progress < 0 { return; }
+        let progress = unsafe { sd_bus_process(bus.0, &mut msg) };
+        if progress < 0 {
+            tracing::warn!(progress, "notification D-Bus loop failed");
+            return;
+        }
         if !msg.is_null() {
             let msg = Message(msg);
-            receive(msg.0,&mut next,&tx);
+            receive(msg.0, &mut next, &tx);
             listen::wake();
         }
-        if progress == 0 && !rx.wait(&bus) { return; }
+        if progress == 0 && !rx.wait(&bus) {
+            tracing::warn!("notification D-Bus poll failed");
+            return;
+        }
     }
 }
 

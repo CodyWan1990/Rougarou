@@ -935,9 +935,16 @@ impl ConfigWatcher {
         let Some(directory) = self.path.parent() else {
             return;
         };
-        for directory in [directory.to_path_buf(), directory.join(OVERLAY_DIR)] {
-            // A missing config.d/ is the normal case.
-            let _ = add_watch(&inotify, &directory, flags);
+        for (idx, directory) in [directory.to_path_buf(), directory.join(OVERLAY_DIR)]
+            .into_iter()
+            .enumerate()
+        {
+            // A missing config.d/ is the normal case; log other errors (e.g. ENOSPC).
+            if let Err(error) = add_watch(&inotify, &directory, flags)
+                && (idx == 0 || directory.exists())
+            {
+                tracing::warn!(?error, ?directory, "could not add inotify config watch");
+            }
         }
     }
 
@@ -998,8 +1005,11 @@ impl ConfigWatcher {
 /// else's broken hand edit. Only runs on failure, so the extra merges are free
 /// in the normal case.
 fn blame(layers: &[PathBuf], sources: &[String], error: String) -> io::Error {
+    let Some((first, last)) = layers.first().zip(layers.last()) else {
+        return io::Error::new(io::ErrorKind::InvalidData, error);
+    };
     if layers.len() <= 1 {
-        return invalid_data(&layers[0], error);
+        return invalid_data(first, error);
     }
     let mut document = fallback_document().clone();
     for (index, (layer, source)) in layers.iter().zip(sources).enumerate() {
@@ -1015,7 +1025,7 @@ fn blame(layers: &[PathBuf], sources: &[String], error: String) -> io::Error {
             return invalid_data(layer, error);
         }
     }
-    invalid_data(&layers[layers.len() - 1], error)
+    invalid_data(last, error)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1563,8 +1573,8 @@ pub fn load() -> io::Result<(Config, ConfigWatcher, Option<String>)> {
             tracing::error!(%error, "ignoring config.d/ and starting from config.toml");
             Ok((config, watcher, Some(error)))
         }
-        Err(_) => {
-            tracing::error!(%error, "starting with the default configuration");
+        Err(base_error) => {
+            tracing::error!(%error, %base_error, "starting with the default configuration");
             // What Rougarou is running, so a settings tool has something to show beside the
             // error rather than an empty document.
             watcher.document = fallback_document().clone();
@@ -1593,7 +1603,9 @@ fn config_path() -> io::Result<PathBuf> {
 }
 
 fn create_default(path: &Path) -> io::Result<()> {
-    let directory = path.parent().unwrap();
+    let directory = path.parent().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "config path has no parent directory")
+    })?;
     // Created even when the config already exists, so a settings GUI always has
     // somewhere to write and the drop-in mechanism is visible in a file manager.
     fs::create_dir_all(directory.join(OVERLAY_DIR))?;

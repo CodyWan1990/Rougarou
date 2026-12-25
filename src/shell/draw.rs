@@ -213,11 +213,16 @@ pub struct Icon(Ptr);
 
 impl Icon {
     pub fn from_image(image: &super::wallpaper::Image) -> Option<Self> {
-        // SAFETY: the surface is as large as the pixels copied in; 32-bit surfaces have no row padding.
+        let (Ok(w), Ok(h)) = (usize::try_from(image.w), usize::try_from(image.h)) else { return None };
+        let expected = w.checked_mul(h)?;
+        if expected == 0 || image.pixels.len() != expected { return None; }
+        // SAFETY: dimensions are validated positive and checked against `image.pixels.len()`;
+        // stride is verified to equal `image.w * 4` before copying.
         unsafe {
             let surface = Self(cairo_image_surface_create(0, image.w, image.h));
             let data = cairo_image_surface_get_data(surface.0).cast_mut();
-            if data.is_null() || image.pixels.len() != image.w as usize * image.h as usize { return None; }
+            let stride = cairo_image_surface_get_stride(surface.0);
+            if data.is_null() || stride != image.w.checked_mul(4)? { return None; }
             std::ptr::copy_nonoverlapping(image.pixels.as_ptr(), data.cast(), image.pixels.len());
             cairo_surface_mark_dirty(surface.0);
             Some(surface)
@@ -363,11 +368,21 @@ pub fn ink_crop(image:&mut super::wallpaper::Image, offset:(i32,i32), scale:(f64
 /// The font families installed.
 pub fn families() -> Vec<String> {
     let mut names = vec!["sans-serif".to_string()];
+    // SAFETY: `pango_font_map_list_families` allocates an array of `count` family pointers freed with `g_free`.
     unsafe {
         let (mut list, mut count) = (std::ptr::null_mut(), 0);
         pango_font_map_list_families(pango_cairo_font_map_get_default(), &mut list, &mut count);
-        for i in 0..count as usize { names.push(std::ffi::CStr::from_ptr(pango_font_family_get_name(*list.add(i))).to_string_lossy().into_owned()); }
-        g_free(list.cast());
+        if !list.is_null() && count > 0 {
+            for i in 0..count as usize {
+                let family = *list.add(i);
+                if family.is_null() { continue; }
+                let raw = pango_font_family_get_name(family);
+                if !raw.is_null() {
+                    names.push(std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned());
+                }
+            }
+        }
+        if !list.is_null() { g_free(list.cast()); }
     }
     names[1..].sort_by_key(|n| n.to_lowercase());
     names.dedup();
@@ -573,7 +588,7 @@ impl Canvas {
                 cache.push_front(Shadow { key, w: pw, h: ph, pixels });
                 cache.truncate(8);
             }
-            let entry = cache.iter_mut().find(|entry| entry.key == key).unwrap();
+            let Some(entry) = cache.iter_mut().find(|entry| entry.key == key) else { return };
             // SAFETY: the mask borrows the cached pixels only until it is destroyed below.
             unsafe {
                 let mask = cairo_image_surface_create_for_data(entry.pixels.as_mut_ptr().cast(), 0, entry.w, entry.h, entry.w * 4);
@@ -610,7 +625,7 @@ impl Canvas {
                 pango_layout_set_width(layout, (max.max(0.) * self.scale * 1024.) as i32);
                 pango_layout_set_ellipsize(layout, 3);
             }
-            pango_layout_set_text(layout, text.as_ptr().cast(), text.len() as i32);
+            pango_layout_set_text(layout, text.as_ptr().cast(), i32::try_from(text.len()).unwrap_or(i32::MAX));
             cairo_restore(self.ctx);
             layout
         }
@@ -620,10 +635,13 @@ impl Canvas {
     fn reach(layout: Ptr) -> Option<(f64, f64)> {
         // SAFETY: the description belongs to the layout, and the HarfBuzz font to the loaded one.
         unsafe {
-            let loaded = pango_context_load_font(pango_layout_get_context(layout), pango_layout_get_font_description(layout));
+            let desc = pango_layout_get_font_description(layout);
+            if desc.is_null() { return None; }
+            let loaded = pango_context_load_font(pango_layout_get_context(layout), desc);
             if loaded.is_null() { return None; }
-            let (mut up, mut down) = (0, 0);
             let shape = pango_font_get_hb_font(loaded);
+            if shape.is_null() { g_object_unref(loaded); return None; }
+            let (mut up, mut down) = (0, 0);
             hb_ot_metrics_get_position_with_fallback(shape, u32::from_be_bytes(*b"hcla"), &mut up);
             hb_ot_metrics_get_position_with_fallback(shape, u32::from_be_bytes(*b"hcld"), &mut down);
             g_object_unref(loaded);
@@ -690,7 +708,10 @@ impl Canvas {
             cairo_scale(self.ctx, 1. / self.scale, 1. / self.scale);
             cairo_move_to(self.ctx, (x * self.scale).round(), ((y + line.baseline) * self.scale).round());
             if line.wrapped { pango_cairo_show_layout(self.ctx, line.layout); }
-            else { pango_cairo_show_layout_line(self.ctx, pango_layout_get_line_readonly(line.layout, 0)); }
+            else {
+                let first = pango_layout_get_line_readonly(line.layout, 0);
+                if !first.is_null() { pango_cairo_show_layout_line(self.ctx, first); }
+            }
             cairo_restore(self.ctx);
         }
     }
@@ -712,7 +733,7 @@ impl Canvas {
         unsafe{
             cairo_move_to(self.ctx,x as f64,y as f64);
             pango_layout_set_width(self.layout,w*1024);
-            pango_layout_set_text(self.layout,s.as_ptr().cast(),s.len() as i32);
+            pango_layout_set_text(self.layout, s.as_ptr().cast(), i32::try_from(s.len()).unwrap_or(i32::MAX));
             pango_cairo_show_layout(self.ctx,self.layout);
         }
     }
@@ -764,10 +785,11 @@ impl Canvas {
     }
 
     pub fn picture(&self, icon: &Icon, x: f64, y: f64, size: f64, opacity: f64) {
+        // SAFETY: `icon.0` is a valid Cairo image surface.
         unsafe {
             let w = cairo_image_surface_get_width(icon.0) as f64;
             let h = cairo_image_surface_get_height(icon.0) as f64;
-            let scale = size / w.max(h);
+            let scale = size / w.max(h).max(1.);
             cairo_save(self.ctx);
             cairo_translate(self.ctx, x + (size - w * scale) / 2.,
                 y + (size - h * scale) / 2.);
@@ -836,10 +858,11 @@ impl Canvas {
     pub fn masked(&self, mask: &mut [u8], (mw, mh): (i32, i32), size: (f64, f64), draw: impl FnOnce()) {
         const A8: i32 = 2;
         const PAD: i32 = 3;
-        assert!(mw % 4 == 0 && mask.len() >= mw as usize * mh as usize);
+        let (Ok(w), Ok(h)) = (usize::try_from(mw), usize::try_from(mh)) else { return };
+        if w == 0 || h == 0 || mw % 4 != 0 || w.checked_mul(h).is_none_or(|n| mask.len() < n) { return; }
+        // SAFETY: `self.ctx` is valid; `mask` is checked to hold at least `mw * mh` bytes and stays borrowed until `cairo_surface_destroy`.
         unsafe { cairo_push_group(self.ctx); }
         draw();
-        // The mask is only borrowed, and released before this function returns.
         unsafe {
             cairo_pop_group_to_source(self.ctx);
             let surface = cairo_image_surface_create_for_data(mask.as_mut_ptr(), A8, mw, mh, mw);
@@ -864,9 +887,12 @@ impl Canvas {
 
     /// A picture at a scale across and down, with its corner at a point.
     pub fn paint_image(&self, image:&super::wallpaper::Image, [sx,sy,x,y]:[f64;4], beyond:Beyond, alpha:f64) {
-        // The borrowed pixels are only a source, released before this function returns.
+        let (Ok(w), Ok(h)) = (usize::try_from(image.w), usize::try_from(image.h)) else { return };
+        if w == 0 || h == 0 || w.checked_mul(h).is_none_or(|n| image.pixels.len() < n) { return; }
+        let Some(stride) = image.w.checked_mul(4) else { return };
+        // SAFETY: `image.pixels` is verified to cover `w * h` u32s and is read-only as a Cairo source until `cairo_surface_destroy`.
         unsafe {
-            let surface = cairo_image_surface_create_for_data(image.pixels.as_ptr().cast_mut().cast(),0,image.w,image.h,image.w*4);
+            let surface = cairo_image_surface_create_for_data(image.pixels.as_ptr().cast_mut().cast(), 0, image.w, image.h, stride);
             cairo_save(self.ctx);
             cairo_translate(self.ctx,x,y);
             cairo_scale(self.ctx,sx,sy);
@@ -905,7 +931,7 @@ pub(crate) fn preview_pixels(w:i32,h:i32,rgba:&[u8]) -> std::io::Result<Vec<u32>
     // GL returns bottom-up RGBA, Cairo RGB24 uses native-endian 0xffRRGGBB.
     let mut pixels = Vec::with_capacity(rgba.len() / 4);
     for row in rgba.rchunks_exact(stride as usize) {
-        pixels.extend(row.chunks_exact(4).map(|p| u32::from_be_bytes([255, p[0], p[1], p[2]])));
+        pixels.extend(row.as_chunks::<4>().0.iter().map(|p| u32::from_be_bytes([255, p[0], p[1], p[2]])));
     }
     Ok(pixels)
 }
@@ -1008,8 +1034,8 @@ mod tests {
             c.text(10,4,100,"PAW  12:34",0xffffffff);
         });
         assert_eq!(&pixels[..4],&[0;4]);
-        assert!(pixels.chunks_exact(4).any(|p|p==0xff123456u32.to_ne_bytes()));
-        assert!(pixels.chunks_exact(4).any(|p|p==[255;4]));
+        assert!(pixels.as_chunks::<4>().0.contains(&0xff123456u32.to_ne_bytes()));
+        assert!(pixels.as_chunks::<4>().0.contains(&[255; 4]));
     }
 }
 

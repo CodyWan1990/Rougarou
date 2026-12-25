@@ -618,13 +618,10 @@ impl Workspace {
             .position(|group| group.windows.contains(window))
         {
             let group = &self.tab_groups[group_index];
-            let active = group.windows[group.active].clone();
-            let next = group
-                .windows
-                .iter()
-                .position(|item| item == window)
-                .unwrap();
-            if active != *window
+            if let (Some(active), Some(next)) = (
+                group.windows.get(group.active).cloned(),
+                group.windows.iter().position(|item| item == window),
+            ) && active != *window
                 && let Some(tile) = self
                     .columns
                     .iter_mut()
@@ -636,16 +633,11 @@ impl Workspace {
             }
         }
         self.focused = self.window_index(window);
-        if let Some(column) = self
-            .columns
-            .iter_mut()
-            .find(|column| column.windows.contains(window))
-        {
-            column.focused = column
-                .windows
-                .iter()
-                .position(|item| item == window)
-                .unwrap();
+        if let Some((column, pos)) = self.columns.iter_mut().find_map(|column| {
+            let pos = column.windows.iter().position(|item| item == window)?;
+            Some((column, pos))
+        }) {
+            column.focused = pos;
         }
     }
 
@@ -657,17 +649,12 @@ impl Workspace {
     }
 
     fn remove_tile_from_column(&mut self, window: &Window) -> Option<Option<f64>> {
-        let column_index = self
-            .columns
-            .iter()
-            .position(|column| column.windows.contains(window))?;
+        let (column_index, row) = self.columns.iter().enumerate().find_map(|(ci, column)| {
+            let row = column.windows.iter().position(|item| item == window)?;
+            Some((ci, row))
+        })?;
         let column = &mut self.columns[column_index];
         let width = column.width;
-        let row = column
-            .windows
-            .iter()
-            .position(|item| item == window)
-            .unwrap();
         column.windows.remove(row);
         column.row_weights.remove(row);
         column.focused = focus_after_removal(Some(column.focused), row, column.windows.len())
@@ -690,8 +677,10 @@ impl Workspace {
             .windows
             .iter()
             .position(|item| item == window)?;
-        let active_window =
-            self.tab_groups[group_index].windows[self.tab_groups[group_index].active].clone();
+        let active_window = self.tab_groups[group_index]
+            .windows
+            .get(self.tab_groups[group_index].active)?
+            .clone();
         let active = member == self.tab_groups[group_index].active;
         let column_index = self
             .columns
@@ -781,8 +770,13 @@ impl Workspace {
 
     fn add_tab(&mut self, focused: Window, target: Window) -> bool {
         if let Some(group_index) = self.tab_group_index(&target) {
-            let old =
-                self.tab_groups[group_index].windows[self.tab_groups[group_index].active].clone();
+            let Some(old) = self.tab_groups[group_index]
+                .windows
+                .get(self.tab_groups[group_index].active)
+                .cloned()
+            else {
+                return false;
+            };
             self.tab_groups[group_index].windows.push(focused.clone());
             self.tab_groups[group_index].active = self.tab_groups[group_index].windows.len() - 1;
             if let Some(tile) = self
@@ -821,7 +815,9 @@ impl Workspace {
             .and_then(|index| self.windows.get(index))
             .cloned();
         for group in std::mem::take(&mut self.tab_groups) {
-            let active = group.windows[group.active].clone();
+            let Some(active) = group.windows.get(group.active).cloned() else {
+                continue;
+            };
             let Some(column) = self
                 .columns
                 .iter()
@@ -908,8 +904,11 @@ impl Workspace {
             }
         }
         for window in &windows {
-            let index = self.window_index(window).unwrap();
-            self.windows.remove(index);
+            if let Some(index) = self.window_index(window) {
+                self.windows.remove(index);
+            } else {
+                tracing::warn!(id = window.id(), "tab/column window missing from workspace window list");
+            }
         }
         let fullscreen = self
             .fullscreen
@@ -940,11 +939,17 @@ impl Workspace {
                 break;
             };
             self.focused = self.window_index(&window);
-            groups.push(self.take_focused_group().unwrap());
+            let Some(group) = self.take_focused_group() else {
+                break;
+            };
+            groups.push(group);
         }
         while !self.windows.is_empty() {
             self.focused = Some(0);
-            groups.push(self.take_focused_group().unwrap());
+            let Some(group) = self.take_focused_group() else {
+                break;
+            };
+            groups.push(group);
         }
         groups
     }
@@ -2110,9 +2115,7 @@ impl Rougarou {
             return;
         };
         self.scroller.set_focused_output(&name);
-        self.seat
-            .get_pointer()
-            .unwrap()
+        self.pointer()
             .set_location(geometry.loc.to_f64() + geometry.size.to_f64() / 2.0);
         self.sync_focus();
         tracing::info!(monitor = name, "focused startup monitor");
@@ -2383,10 +2386,10 @@ impl Rougarou {
             .scratchpads
             .iter_mut()
             .find_map(|(name, runtime)| {
-                runtime.window.as_ref().filter(|window| predicate(window))?;
+                let window = runtime.window.take_if(|window| predicate(window))?;
                 runtime.visible = false;
                 runtime.hiding = false;
-                Some((name.clone(), runtime.window.take().unwrap()))
+                Some((name.clone(), window))
             });
         if let Some((name, window)) = scratchpad {
             for monitor in &mut self.scroller.monitors {
@@ -2418,10 +2421,29 @@ impl Rougarou {
     }
 
     fn forget_window(&mut self, window: &Window) {
+        let id = window.id();
         self.capture_window_removed(window);
-        self.scroller.animations.remove(&window.id());
-        self.scroller.manual_floating.remove(&window.id());
-        self.scroller.unsized_windows.remove(&window.id());
+        self.scroller.animations.remove(&id);
+        self.scroller.manual_floating.remove(&id);
+        self.scroller.unsized_windows.remove(&id);
+        self.scroller.scratchpad_promises.retain(|_, promised| *promised != id);
+        if self.scroller.drag_preview == Some(id) {
+            self.scroller.drag_preview = None;
+        }
+        if self.scroller.hovered_bar_button.is_some_and(|(key, _)| key == id) {
+            self.scroller.hovered_bar_button = None;
+        }
+        if self.scroller.last_title_press.is_some_and(|(key, _)| key == id) {
+            self.scroller.last_title_press = None;
+        }
+        if let Some(overview) = self.scroller.overview.as_mut()
+            && overview.window == Some(id)
+        {
+            overview.window = None;
+        }
+        if self.scroller.shelf.drag.as_ref().is_some_and(|drag| drag.window == id) {
+            self.scroller.shelf.drag = None;
+        }
         self.relayout(true);
         self.sync_focus();
     }
@@ -3106,7 +3128,11 @@ impl Rougarou {
                         ),
                     )
                 {
-                    tracing::error!(?error, program = command[0], "failed to launch command");
+                    tracing::error!(
+                        ?error,
+                        program = command.first().map(String::as_str).unwrap_or(""),
+                        "failed to launch command"
+                    );
                 }
                 false
             }
@@ -4143,7 +4169,10 @@ impl Rougarou {
             else {
                 return false;
             };
-            commit_timer.lock().unwrap().signal_until(frame_target);
+            commit_timer
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .signal_until(frame_target);
             true
         });
     }
@@ -5161,13 +5190,16 @@ fn wayland_should_float(surface: &ToplevelSurface) -> bool {
     let (min_size, max_size, dialog) = with_states(surface.wl_surface(), |states| {
         let mut cached = states.cached_state.get::<SurfaceCachedState>();
         let cached = cached.current();
-        let role = states
+        let dialog = states
             .data_map
             .get::<XdgToplevelSurfaceData>()
-            .unwrap()
-            .lock()
-            .unwrap();
-        let dialog = role.dialog_hint != ToplevelDialogHint::Unknown;
+            .map(|data| {
+                data.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .dialog_hint
+                    != ToplevelDialogHint::Unknown
+            })
+            .unwrap_or(false);
         (cached.min_size, cached.max_size, dialog)
     });
     surface.parent().is_some()

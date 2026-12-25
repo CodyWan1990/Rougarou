@@ -262,7 +262,10 @@ impl IpcState {
     /// failure keeps the last parsed document; for a rejected monitor mode the
     /// document is the request and the output snapshot remains the actual state.
     pub fn publish_config(&mut self, document: &toml::Value, error: Option<String>) {
-        let values = serde_json::to_value(document).unwrap_or(serde_json::Value::Null);
+        let values = serde_json::to_value(document).unwrap_or_else(|err| {
+            tracing::warn!(?err, "could not serialize config document for IPC");
+            serde_json::Value::Null
+        });
         let default_bindings: Vec<DefaultBinding> = crate::config::default_bindings()
             .into_iter()
             .map(|(name, keys)| DefaultBinding { name, keys })
@@ -318,7 +321,9 @@ pub fn init(handle: &LoopHandle<'static, Rougarou>, state: &mut Rougarou) {
     // rather than inheriting it as an assumption. Before `insert_source`, so
     // Rougarou is never accepting on a socket anyone may connect to.
     if let Err(error) = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)) {
-        tracing::warn!(?error, ?path, "could not restrict the control socket");
+        tracing::warn!(?error, ?path, "could not restrict the control socket; disabling IPC");
+        let _ = std::fs::remove_file(&path);
+        return;
     }
 
     let registered = handle.insert_source(
@@ -353,13 +358,23 @@ pub fn init(handle: &LoopHandle<'static, Rougarou>, state: &mut Rougarou) {
     state.ipc.path = Some(path);
 }
 
+const MAX_IPC_CLIENTS: usize = 64;
+
 fn accept(state: &mut Rougarou, stream: UnixStream) {
+    if state.ipc.clients.len() >= MAX_IPC_CLIENTS {
+        tracing::warn!(limit = MAX_IPC_CLIENTS, "control socket client limit reached; rejecting connection");
+        return;
+    }
     if let Err(error) = stream.set_nonblocking(true) {
         tracing::warn!(?error, "could not accept a control client");
         return;
     }
-    let Ok(reader) = stream.try_clone() else {
-        return;
+    let reader = match stream.try_clone() {
+        Ok(reader) => reader,
+        Err(error) => {
+            tracing::warn!(?error, "could not clone control client stream");
+            return;
+        }
     };
     // Resolved here, once, while the peer is still the process that connected.
     let privileged =
@@ -428,7 +443,13 @@ fn take_lines(pending: &mut Vec<u8>) -> Vec<String> {
     };
     let lines = pending[..=last_newline]
         .split_inclusive(|byte| *byte == b'\n')
-        .filter_map(|slice| std::str::from_utf8(slice).ok().map(str::to_owned))
+        .filter_map(|slice| match std::str::from_utf8(slice) {
+            Ok(text) => Some(text.to_owned()),
+            Err(error) => {
+                tracing::warn!(?error, "ignoring non-UTF-8 control command");
+                None
+            }
+        })
         .collect();
     pending.drain(..=last_newline);
     lines
@@ -583,8 +604,12 @@ fn run(state: &mut Rougarou, line: &str, privileged: bool, client: u64) {
         Command::ToggleSlot { slot } => state.run_action(Action::ToggleNumberedScratchpad(slot)),
         Command::ReleaseSlot { slot } => state.release_slot(slot),
         Command::OfferShelf => {
+            if !privileged {
+                tracing::warn!("refused unprivileged offer-shelf request");
+                return;
+            }
             if let Some(client) = state.ipc.clients.iter_mut().find(|c| c.id == client) {
-                client.shelf = privileged;
+                client.shelf = true;
             }
         }
         Command::OverviewMatches { windows, selected } => state.match_overview(windows, selected),

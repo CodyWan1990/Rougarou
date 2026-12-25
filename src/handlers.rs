@@ -86,7 +86,10 @@ impl CompositorHandler for Rougarou {
         if let Some(state) = client.get_data::<XWaylandClientData>() {
             &state.compositor_state
         } else {
-            &client.get_data::<ClientState>().unwrap().compositor_state
+            &client
+                .get_data::<ClientState>()
+                .expect("every non-XWayland client is inserted with ClientState")
+                .compositor_state
         }
     }
 
@@ -137,10 +140,11 @@ impl CompositorHandler for Rougarou {
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
         let initial_layer_configure_sent = with_states(surface, |states| {
-            states
-                .data_map
-                .get::<LayerSurfaceData>()
-                .map(|data| data.lock().unwrap().initial_configure_sent)
+            states.data_map.get::<LayerSurfaceData>().map(|data| {
+                data.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .initial_configure_sent
+            })
         });
         if let Some(initial_configure_sent) = initial_layer_configure_sent {
             for output in self.outputs() {
@@ -241,16 +245,19 @@ fn unblock_on<S, E>(state: &mut Rougarou, client: Client, source: S) -> bool
 where
     S: smithay::reexports::calloop::EventSource<Ret = Result<(), E>> + 'static,
 {
-    state
-        .loop_handle
-        .insert_source(source, move |_, _, state| {
-            let display_handle = state.display_handle.clone();
-            state
-                .client_compositor_state(&client)
-                .blocker_cleared(state, &display_handle);
-            Ok(())
-        })
-        .is_ok()
+    match state.loop_handle.insert_source(source, move |_, _, state| {
+        let display_handle = state.display_handle.clone();
+        state
+            .client_compositor_state(&client)
+            .blocker_cleared(state, &display_handle);
+        Ok(())
+    }) {
+        Ok(_) => true,
+        Err(error) => {
+            tracing::warn!(%error, "could not register buffer blocker source");
+            false
+        }
+    }
 }
 
 impl BufferHandler for Rougarou {
@@ -273,7 +280,9 @@ impl DmabufHandler for Rougarou {
             .as_mut()
             .is_some_and(|backend| backend.renderer.import_dmabuf(&dmabuf, None).is_ok());
         if imported {
-            let _ = notifier.successful::<Self>();
+            if let Err(error) = notifier.successful::<Self>() {
+                tracing::debug!(?error, "dmabuf import notifier closed");
+            }
         } else {
             notifier.failed();
         }
@@ -410,7 +419,9 @@ impl XdgShellHandler for Rougarou {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
-        let _ = self.popups.track_popup(PopupKind::Xdg(surface));
+        if let Err(error) = self.popups.track_popup(PopupKind::Xdg(surface)) {
+            tracing::warn!(?error, "failed to track popup");
+        }
     }
 
     fn reposition_request(

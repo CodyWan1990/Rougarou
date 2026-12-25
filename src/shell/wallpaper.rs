@@ -98,9 +98,9 @@ impl Image {
 
 /// The pixels an output needs a picture to have.
 pub fn room(info: &smithay_client_toolkit::output::OutputInfo) -> (i32, i32) {
-    use wayland_client::protocol::wl_output::Transform::{_90, _270, Flipped90, Flipped270};
+    use wayland_client::protocol::wl_output::Transform;
     let (w, h) = info.modes.iter().find(|m| m.current).map_or((0, 0), |m| m.dimensions);
-    if matches!(info.transform, _90 | _270 | Flipped90 | Flipped270) { (h, w) } else { (w, h) }
+    if matches!(info.transform, Transform::_90 | Transform::_270 | Transform::Flipped90 | Transform::Flipped270) { (h, w) } else { (w, h) }
 }
 
 /// Shrinks a picture that has more pixels than any output shows of it.

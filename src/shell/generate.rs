@@ -137,14 +137,14 @@ type Pixels = Option<Option<Vec<u32>>>;
 static SEEN: Mutex<Option<HashMap<Key, Pixels>>> = Mutex::new(None);
 
 /// Whether a picture is being read.
-pub fn busy() -> bool { SEEN.lock().unwrap().as_ref().is_some_and(|all| all.values().any(Option::is_none)) }
+pub fn busy() -> bool { SEEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|all| all.values().any(Option::is_none)) }
 
 fn key(path: &Path) -> Key { (path.into(), path.metadata().and_then(|m| m.modified()).ok()) }
 
 /// The colours of a picture file. Without `wait` they may come later: ask again.
 pub fn of(path: &Path, name: &str, wait: bool) -> Option<Value> {
     let key = key(path);
-    let mut seen = SEEN.lock().unwrap();
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     let list = seen.get_or_insert_default();
     match list.get(&key) {
         Some(Some(pixels)) => return pixels.as_ref().map(|pixels| palette(pixels, name)),
@@ -155,7 +155,8 @@ pub fn of(path: &Path, name: &str, wait: bool) -> Option<Value> {
     drop(seen);
     let read = move || {
         let pixels = small(&key.0).map(|i| i.pixels);
-        if let Some(list) = SEEN.lock().unwrap().as_mut() { list.insert(key, Some(pixels.clone())); }
+        if let Some(list) = SEEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { list.insert(key, Some(pixels.clone())); }
+        super::listen::wake();
         pixels
     };
     if wait { return read().map(|pixels| palette(&pixels, name)); }

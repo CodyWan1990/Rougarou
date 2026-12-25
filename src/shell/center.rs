@@ -253,11 +253,28 @@ pub fn tip(action: &Action) -> Option<&'static str> {
 pub fn user() -> &'static (String, String, Option<std::path::PathBuf>) {
     static USER: OnceLock<(String, String, Option<std::path::PathBuf>)> = OnceLock::new();
     USER.get_or_init(|| {
-        let text = |p| unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned();
-        // SAFETY: the entry stays valid until the next lookup, and nothing else in the shell does one.
-        let (login, full) = unsafe {
-            let entry = libc::getpwuid(libc::getuid());
-            if entry.is_null() { ("user".into(), String::new()) } else { (text((*entry).pw_name), text((*entry).pw_gecos)) }
+        let text = |p: *const libc::c_char| {
+            if p.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned() }
+        };
+        let (login, full) = {
+            let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+            let mut result: *mut libc::passwd = std::ptr::null_mut();
+            let mut buf = vec![0u8; 4096];
+            loop {
+                // SAFETY: `pwd`, `buf`, and `result` are valid writable buffers for `getpwuid_r`.
+                let rc = unsafe {
+                    libc::getpwuid_r(libc::getuid(), &mut pwd, buf.as_mut_ptr().cast(), buf.len(), &mut result)
+                };
+                if rc == libc::ERANGE && buf.len() < 1024 * 1024 {
+                    buf.resize(buf.len() * 2, 0);
+                    continue;
+                }
+                if rc == 0 && !result.is_null() {
+                    let login = text(pwd.pw_name);
+                    break (if login.is_empty() { "user".into() } else { login }, text(pwd.pw_gecos));
+                }
+                break ("user".into(), String::new());
+            }
         };
         let name = full.split(',').next().filter(|s| !s.trim().is_empty()).unwrap_or(&login).to_owned();
         let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();

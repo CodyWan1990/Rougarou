@@ -34,11 +34,15 @@ fn desktop_theme() -> Option<String> {
         g_settings_schema_unref(schema);
         if !known { return None; }
         let settings = g_settings_new(id.as_ptr());
+        if settings.is_null() { return None; }
         let raw = g_settings_get_string(settings, key.as_ptr());
-        let name = CStr::from_ptr(raw).to_string_lossy().into_owned();
-        g_free(raw.cast());
+        let name = if raw.is_null() { None } else {
+            let text = CStr::from_ptr(raw).to_string_lossy().into_owned();
+            g_free(raw.cast());
+            Some(text)
+        };
         g_object_unref(settings);
-        Some(name)
+        name
     }
 }
 
@@ -128,8 +132,10 @@ fn bases() -> Vec<PathBuf> {
 /// The icon theme in use.
 pub fn theme() -> String { active(&bases()) }
 
+type IconPlan = (String, Vec<Dirs>, Vec<PathBuf>);
+
 pub fn load(name: &str, id: &str) -> Option<Icon> {
-    thread_local! { static PLAN: RefCell<Option<(String, Vec<Dirs>, Vec<PathBuf>)>> = const { RefCell::new(None) }; }
+    thread_local! { static PLAN: RefCell<Option<IconPlan>> = const { RefCell::new(None) }; }
     PLAN.with_borrow_mut(|kept| {
         // shortcut: icons already loaded keep the old theme until the application list is read again, watch the setting if that bothers anyone
         let bases = bases();
@@ -177,7 +183,7 @@ mod tests {
         Canvas::paint(&mut pixels, 64, 64, 1, |canvas| {
             canvas.icon(&icon, 16, 16, 32, 1.0);
         });
-        assert!(pixels.chunks_exact(4).any(|p| p[3] > 128));
+        assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 128));
         assert!(pixels[..16 * 64 * 4].iter().all(|b| *b == 0));
     }
 }

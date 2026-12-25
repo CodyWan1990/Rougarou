@@ -3,6 +3,7 @@ use super::*;
 pub fn page_size(_: &str) -> usize { 7 }
 
 #[derive(Clone)]
+#[allow(clippy::enum_variant_names)]
 pub enum Action{
     /// A bar widget, by its id.
     Widget(String),

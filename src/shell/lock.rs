@@ -66,6 +66,34 @@ pub fn places(value: Option<&toml::Value>) -> Vec<Place> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act { Submit, Reveal, Session(usize) }
 
+fn zeroize_bytes(bytes: &mut [u8]) {
+    for byte in bytes {
+        // SAFETY: `byte` is a valid, aligned mutable byte reference.
+        unsafe { ptr::write_volatile(byte, 0); }
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Thread-safe lookup of the current user's login name via `getpwuid_r`.
+fn current_login() -> Option<CString> {
+    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut result: *mut libc::passwd = ptr::null_mut();
+    let mut buf = vec![0u8; 4096];
+    loop {
+        // SAFETY: `pwd`, `buf`, and `result` are valid writable buffers for `getpwuid_r`.
+        let rc = unsafe {
+            libc::getpwuid_r(libc::getuid(), &mut pwd, buf.as_mut_ptr().cast(), buf.len(), &mut result)
+        };
+        if rc == libc::ERANGE && buf.len() < 1024 * 1024 {
+            buf.resize(buf.len() * 2, 0);
+            continue;
+        }
+        if rc != 0 || result.is_null() || pwd.pw_name.is_null() { return None; }
+        // SAFETY: `getpwuid_r` wrote a NUL-terminated `pw_name` inside `buf`.
+        return Some(unsafe { CStr::from_ptr(pwd.pw_name) }.to_owned());
+    }
+}
+
 /// What was typed, wiped from memory when it is no longer needed.
 struct Secret(String);
 
@@ -73,8 +101,8 @@ impl Secret {
     // Never grows, so no copies are left behind.
     fn new() -> Self { Self(String::with_capacity(LONGEST)) }
     fn cut(&mut self, at: usize) {
-        // SAFETY: zeros are valid text, and `at` is a character boundary.
-        for byte in unsafe { &mut self.0.as_mut_vec()[at..] } { unsafe { ptr::write_volatile(byte, 0); } }
+        // SAFETY: zeros are valid UTF-8, and `at` is a character boundary.
+        zeroize_bytes(unsafe { &mut self.0.as_mut_vec()[at..] });
         self.0.truncate(at);
     }
     fn push(&mut self, text: &str) {
@@ -102,7 +130,7 @@ pub struct Lock {
     password: Secret,
     compose: Option<xkb::compose::State>,
     reveal: bool,
-    checking: Option<Child>,
+    checking: Option<(Child, Instant)>,
     error: String,
     /// Suspend as soon as the screen is locked.
     suspend: bool,
@@ -162,7 +190,16 @@ const PAM_AUTHINFO_UNAVAIL: c_int = 9;
 const PAM_CONV_ERR: c_int = 19;
 const PAM_REFRESH_CRED: c_int = 0x10;
 
-struct Talk { password: CString, sent: bool, said: String }
+struct Talk { password: Option<CString>, sent: bool, said: String }
+
+impl Drop for Talk {
+    fn drop(&mut self) {
+        if let Some(password) = self.password.take() {
+            let mut bytes = password.into_bytes();
+            zeroize_bytes(&mut bytes);
+        }
+    }
+}
 
 /// Answers one password prompt. A second one would be for something else, such as a new password.
 extern "C" fn talk(count: c_int, messages: *const *const PamMessage, out: *mut *mut PamResponse, data: *mut c_void) -> c_int {
@@ -173,14 +210,27 @@ extern "C" fn talk(count: c_int, messages: *const *const PamMessage, out: *mut *
         let answers = libc::calloc(count as usize, size_of::<PamResponse>()).cast::<PamResponse>();
         if answers.is_null() { return PAM_BUF_ERR; }
         let fail = |code| {
-            for i in 0..count as usize { libc::free((*answers.add(i)).text.cast()); }
+            for i in 0..count as usize {
+                let p = (*answers.add(i)).text;
+                if !p.is_null() {
+                    let len = libc::strlen(p);
+                    zeroize_bytes(std::slice::from_raw_parts_mut(p.cast::<u8>(), len));
+                    libc::free(p.cast());
+                }
+            }
             libc::free(answers.cast());
             code
         };
         for i in 0..count as usize {
             let Some(message) = (*messages.add(i)).as_ref() else { return fail(PAM_CONV_ERR) };
             let answer = match message.style {
-                1 if !talk.sent => { talk.sent = true; talk.password.as_ptr() }
+                1 if !talk.sent => {
+                    talk.sent = true;
+                    match talk.password.as_ref() {
+                        Some(p) => p.as_ptr(),
+                        None => return fail(PAM_CONV_ERR),
+                    }
+                }
                 2 => c"".as_ptr(),
                 3 | 4 => { talk.said = text(message.text); continue; }
                 _ => return fail(PAM_CONV_ERR),
@@ -196,14 +246,12 @@ extern "C" fn talk(count: c_int, messages: *const *const PamMessage, out: *mut *
 
 /// Whether this is the current user's password, or why not. `dir` replaces the system's PAM configuration in tests.
 fn authenticate(password: CString, dir: Option<&CStr>) -> std::result::Result<(), String> {
-    let mut talking = Talk { password, sent: false, said: String::new() };
+    let mut talking = Talk { password: Some(password), sent: false, said: String::new() };
     let conv = PamConv { talk, data: (&raw mut talking).cast() };
     let mut pam = ptr::null_mut();
+    let Some(user) = current_login() else { return Err(tr("auth.pam.user-unavailable").into()) };
     // SAFETY: `conv` and `talking` outlive the handle, which is closed below.
     let (code, reason) = unsafe {
-        let user = libc::getpwuid(libc::getuid());
-        if user.is_null() { return Err(tr("auth.pam.user-unavailable").into()); }
-        let user = CStr::from_ptr((*user).pw_name).to_owned();
         if pam_start_confdir(SERVICE.as_ptr(), user.as_ptr(), &conv, dir.map_or(ptr::null(), CStr::as_ptr), &mut pam) != PAM_SUCCESS || pam.is_null() {
             return Err(tr("auth.pam.start-failed").into());
         }
@@ -213,14 +261,17 @@ fn authenticate(password: CString, dir: Option<&CStr>) -> std::result::Result<()
             let account = pam_acct_mgmt(pam, 0);
             if account != PAM_AUTHINFO_UNAVAIL { code = account; }
         }
-        if code == PAM_SUCCESS { pam_setcred(pam, PAM_REFRESH_CRED); }
+        if code == PAM_SUCCESS {
+            let cred = pam_setcred(pam, PAM_REFRESH_CRED);
+            if cred != PAM_SUCCESS { tracing::warn!(cred, "pam_setcred failed"); }
+        }
         let reason = text(pam_strerror(pam, code));
-        pam_end(pam, code);
+        let end = pam_end(pam, code);
+        if end != PAM_SUCCESS { tracing::warn!(end, "pam_end returned error"); }
         (code, reason)
     };
-    let Talk { password, said, .. } = talking;
-    let mut bytes = password.into_bytes();
-    for byte in &mut bytes { unsafe { ptr::write_volatile(byte, 0); } }
+    let said = std::mem::take(&mut talking.said);
+    drop(talking);
     match code {
         PAM_SUCCESS => Ok(()),
         _ if !said.is_empty() => Err(said),
@@ -231,11 +282,34 @@ fn authenticate(password: CString, dir: Option<&CStr>) -> std::result::Result<()
 
 /// `rougarou check-password`: reads a password and exits with 0 only if it is right.
 pub fn helper() -> ! {
-    crate::restrict_process_memory();
-    let mut bytes = Vec::with_capacity(LONGEST + 1);
-    let result = match std::io::stdin().take(LONGEST as u64 + 1).read_to_end(&mut bytes) {
-        Ok(n) if n <= LONGEST => CString::new(bytes).map_err(|_| String::new()).and_then(|password| authenticate(password, None)),
-        _ => Err(String::new()),
+    crate::restrict_process_memory_strict();
+    let mut buf = [0u8; LONGEST + 1];
+    let mut len = 0usize;
+    let read_ok = loop {
+        match std::io::stdin().read(&mut buf[len..]) {
+            Ok(0) => break true,
+            Ok(n) => {
+                len += n;
+                if len > LONGEST { break false; }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break false,
+        }
+    };
+    let result = if read_ok && len <= LONGEST {
+        match CString::new(&buf[..len]) {
+            Ok(password) => {
+                zeroize_bytes(&mut buf);
+                authenticate(password, None)
+            }
+            Err(_) => {
+                zeroize_bytes(&mut buf);
+                Err(String::new())
+            }
+        }
+    } else {
+        zeroize_bytes(&mut buf);
+        Err(String::new())
     };
     if let Err(reason) = &result { print!("{reason}"); let _ = std::io::stdout().flush(); }
     std::process::exit(i32::from(result.is_err()))
@@ -579,7 +653,7 @@ impl Shell {
             Act::Submit => {
                 if !lock.locked() || lock.password.0.is_empty() && !self.settings.lockscreen.allow_empty_password { return; }
                 match check(&lock.password.0) {
-                    Ok(child) => { lock.checking = Some(child); lock.error.clear(); }
+                    Ok(child) => { lock.checking = Some((child, Instant::now())); lock.error.clear(); }
                     Err(error) => lock.error = error.to_string(),
                 }
                 (lock.reveal, _) = (false, lock.password.cut(0));
@@ -594,26 +668,58 @@ impl Shell {
     }
 
     pub fn poll_lock(&mut self) {
+        let mut lock_failed = false;
         while let Some(Ok(event)) = self.guard.rx.as_ref().map(mpsc::Receiver::try_recv) {
             let result = match event {
                 Event::Sleep(false) => { self.idle.restart(); self.control.action(serde_json::json!({"cmd":"set-screens","on":true})); Ok(()) }
-                Event::Sleep(true) => { self.guard.sleeping = true; if self.settings.lockscreen.enabled && self.settings.lockscreen.lock_before_suspend { self.begin_lock() } else { Ok(()) } }
+                Event::Sleep(true) => {
+                    self.guard.sleeping = true;
+                    if self.settings.lockscreen.enabled && self.settings.lockscreen.lock_before_suspend {
+                        let res = self.begin_lock();
+                        if res.is_err() { lock_failed = true; }
+                        res
+                    } else { Ok(()) }
+                }
                 Event::Lock => self.lock_session(false),
                 // Only root and this user may send it, for instance from another console.
                 Event::Unlock => { self.unlock(); Ok(()) }
             };
-            if let Err(error) = result { self.notify("Lock unavailable".into(), error.to_string()); }
+            if let Err(error) = result {
+                tracing::error!(%error, "session lock action failed");
+                self.notify("Lock unavailable".into(), error.to_string());
+            }
         }
-        // Nothing is waiting for a lock, or it is in place.
-        if self.guard.sleeping && self.lock.as_ref().is_none_or(Lock::locked) { self.guard.release(); }
+        // Only release the sleep inhibitor once the lock is confirmed (or locking was not requested).
+        if self.guard.sleeping && !lock_failed && self.lock.as_ref().is_none_or(Lock::locked) { self.guard.release(); }
         let Some(lock) = &mut self.lock else { return };
         if let Some(job) = lock.loading.take_if(|job| job.is_finished()) { lock.picture = job.join().ok().flatten(); lock.dirty(); }
-        let status = match lock.checking.as_mut().map(Child::try_wait) {
+        const PAM_TIMEOUT: Duration = Duration::from_secs(30);
+        let timed_out = lock.checking.as_ref().is_some_and(|(_, started)| started.elapsed() >= PAM_TIMEOUT);
+        if timed_out {
+            if let Some((mut child, _)) = lock.checking.take() {
+                tracing::warn!("password check helper timed out; terminating");
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            lock.error = tr("auth.pam.authentication-failed").into();
+            lock.dirty();
+            return;
+        }
+        let status = match lock.checking.as_mut().map(|(child, _)| child.try_wait()) {
             None | Some(Ok(None)) => return,
             Some(Ok(Some(status))) => status.success(),
-            Some(Err(_)) => false,
+            Some(Err(err)) => {
+                tracing::warn!(%err, "password check helper wait failed");
+                if let Some((mut child, _)) = lock.checking.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                lock.error = tr("auth.pam.authentication-failed").into();
+                lock.dirty();
+                return;
+            }
         };
-        let child = lock.checking.take();
+        let child = lock.checking.take().map(|(c, _)| c);
         if status { return self.unlock(); }
         let mut reason = String::new();
         if let Some(out) = child.and_then(|c| c.stdout) { let _ = out.take(300).read_to_string(&mut reason); }

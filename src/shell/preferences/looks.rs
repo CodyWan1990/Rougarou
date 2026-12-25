@@ -40,6 +40,8 @@ struct Naming { id: Option<String>, name: String, bar: bool }
 
 struct Editor { name: String, was: Option<String>, palette: Value, light: bool }
 
+type PaletteCache = HashMap<(String, String), Option<Rc<Value>>>;
+
 #[derive(Default)]
 pub struct State {
     /// The monitor pictures are chosen for, or all of them.
@@ -50,7 +52,7 @@ pub struct State {
     naming: Option<Naming>,
     editor: Option<Editor>,
     pub undo: bool,
-    palettes: RefCell<HashMap<(String, String), Option<Rc<Value>>>>,
+    palettes: RefCell<PaletteCache>,
     names: [Vec<String>; 2],
     /// Whether a card waits for colours from its picture.
     waiting: Cell<bool>,
@@ -119,7 +121,7 @@ impl State {
     pub fn ready(&self) -> bool { self.waiting.get() && !generate::busy() }
 
     fn palette(&self, colors: &Colors, picture: Option<&Path>) -> Option<Rc<Value>> {
-        if colors.from_picture() {
+        if colors.is_from_picture() {
             let found = colors.palette(picture);
             if found.is_none() && generate::busy() { self.waiting.set(true); }
             return found.map(Rc::new);
@@ -348,6 +350,7 @@ impl Page {
     }
 
     /// Cards side by side. Only those in view are drawn. Returns where they end.
+    #[allow(clippy::too_many_arguments)]
     fn grid(&self, v: &mut View, [x, y, w]: [f64; 3], area: Rect, least: f64, name: f64, count: usize, mut card: impl FnMut(&mut View, usize, Rect)) -> f64 {
         let across = (((w + GAP) / (least + GAP)) as usize).max(1);
         let each = (w + GAP) / across as f64 - GAP;
@@ -360,6 +363,7 @@ impl Page {
     }
 
     /// A card with a small desktop. Its tools show while it is pointed at, the last one asking twice.
+    #[allow(clippy::too_many_arguments)]
     fn look_card(&self, v: &mut View, rect @ [x, y, w, h]: Rect, shown: Shown, on: bool, walls: &[&Path], tools: Vec<(&str, Do)>, choose: Act) {
         let settings = v.settings;
         let hot = v.over(rect);
@@ -477,7 +481,7 @@ impl Page {
             let shown = Shown { name: colors.title(), palette: self.looks.palette(colors, Some(&leading)), look, light: settings.light };
             let mut tools = vec![("pencil", Do::Look(Act::Edit(colors.source.clone(), colors.name.clone())))];
             if own { tools.push(("trash", Do::Confirm(format!("palette {}", colors.name), Rc::new(Do::Look(Act::Delete(colors.name.clone())))))); }
-            self.say(rect, &colors.title(), if colors.from_picture() { "Made from your wallpaper, and changes along with it." } else if own { "Your own. The pencil changes it." } else { "The pencil makes a copy for you to change." });
+            self.say(rect, &colors.title(), if colors.is_from_picture() { "Made from your wallpaper, and changes along with it." } else if own { "Your own. The pencil changes it." } else { "The pencil makes a copy for you to change." });
             let wall = settings.leading();
             self.look_card(v, rect, shown, now.source == colors.source && now.name == colors.name, &[&wall], tools, Act::Apply(format!("color-scheme-set {} {}", colors.source, colors.name)));
         })
@@ -608,7 +612,7 @@ impl Page {
                     Some(name) => { look.outputs.insert(name.clone(), entry.path.clone()); }
                     None => { look.outputs.clear(); (look.wallpapers, look.index) = (vec![entry.path.clone()], 0); }
                 }
-                let palette = if look.colors.from_picture() { self.looks.palette(&look.colors, look.leading()) } else { settings.palette.clone().map(Rc::new) };
+                let palette = if look.colors.is_from_picture() { self.looks.palette(&look.colors, look.leading()) } else { settings.palette.clone().map(Rc::new) };
                 self.looks.trying.replace(Some(Shown { name: entry.name.clone(), look, palette, light: settings.light }));
             }
         })
@@ -726,7 +730,7 @@ impl Shell {
                 let colors = Colors::new(&source, &name);
                 let palette = state.palette(&colors, Some(&self.settings.leading())).ok_or("These colors can't be read.")?;
                 let own = source == "custom";
-                let name = if own { name } else { free(&if colors.from_picture() { "From wallpaper".into() } else { format!("{name} copy") }, &state.names, None) };
+                let name = if own { name } else { free(&if colors.is_from_picture() { "From wallpaper".into() } else { format!("{name} copy") }, &state.names, None) };
                 state.editor = Some(Editor { was: own.then(|| name.clone()), name, palette: (*palette).clone(), light: self.settings.light });
                 page.scroll = 0.;
             }

@@ -116,6 +116,7 @@ impl Panel {
         h
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn draw(&self, c: &Canvas, body: Rect, settings: &Settings, store: &Store, query: &str, opacity: f64, pointer: Option<(f64, f64)>, hits: &mut Vec<Hit>) {
         let mut v = View { c, settings, pointer, hits };
         let shown = matches(store, query);
@@ -381,7 +382,8 @@ fn edit(command: &str, entry: &Entry) -> Result<()> {
     file.write_all(&entry.data)?;
     let quoted = format!("'{}'", path.display().to_string().replace('\'', r"'\''"));
     let stdin = if command.contains("{path}") && !command.contains("{stdin}") { std::process::Stdio::null() } else { std::fs::File::open(&path)?.into() };
-    std::process::Command::new("sh").arg("-c").arg(command.replace("{path}", &quoted).replace("{stdin}", "-")).stdin(stdin).spawn()?;
+    let child = std::process::Command::new("sh").arg("-c").arg(command.replace("{path}", &quoted).replace("{stdin}", "-")).stdin(stdin).spawn()?;
+    crate::push_child(child);
     Ok(())
 }
 

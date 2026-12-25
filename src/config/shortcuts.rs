@@ -142,11 +142,15 @@ fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
         ("numbered_scratchpads", "assign", "Assign to scratchpad"),
     ] {
         for i in 0..9 {
+            let keys = bindings.get(group).and_then(|v| v.get(field)).and_then(|v| v.get(i))
+                .ok_or("Missing numbered bindings")?.clone().try_into()?;
+            let default_keys = defaults.get(group).and_then(|v| v.get(field)).and_then(|v| v.get(i))
+                .ok_or("Missing default numbered bindings")?.clone().try_into()?;
             rows.push(Entry {
                 id: format!("{label} {}", i+1), group: "rougarou-keys-workspaces".into(), message: None,
                 own: false,
-                keys: bindings[group][field][i].clone().try_into()?,
-                defaults: defaults[group][field][i].clone().try_into()?,
+                keys,
+                defaults: default_keys,
                 kind: Kind::Numbered(group, field, i),
             });
         }
@@ -184,12 +188,16 @@ fn put(next: &mut Value, entry: &Entry, keys: Vec<String>) -> Result<()> {
     match &entry.kind {
         Kind::Action(name) => {
             let (table, field) = match name.split_once('.') {
-                Some((group, field)) => (&mut next[group], field),
+                Some((group, field)) => (next.get_mut(group).ok_or("Missing bindings")?, field),
                 None => (next, *name),
             };
             table.as_table_mut().ok_or("Missing bindings")?.insert(field.into(), Value::try_from(&keys)?);
         }
-        Kind::Numbered(group, field, i) => next[*group][*field][*i] = Value::try_from(&keys)?,
+        Kind::Numbered(group, field, i) => {
+            let slot = next.get_mut(*group).and_then(|v| v.get_mut(*field)).and_then(Value::as_array_mut)
+                .and_then(|arr| arr.get_mut(*i)).ok_or("Missing numbered bindings")?;
+            *slot = Value::try_from(&keys)?;
+        }
         Kind::Shell(argv) => {
             let map = map(next, "commands")?;
             for old in &entry.keys { map.remove(old); }
@@ -232,14 +240,14 @@ impl Editor {
 
     pub(super) fn read(path: PathBuf) -> Result<Self> {
         let (doc, _) = Self::load(&path)?;
-        let bindings = normalized(&doc["bindings"])?;
-        let editor = read(path, &doc["bindings"], bindings)?;
-        parse_value(doc)?;
-        Ok(editor)
+        parse_value(doc.clone())?;
+        let raw_bindings = doc.get("bindings").ok_or("Missing bindings")?;
+        let bindings = normalized(raw_bindings)?;
+        read(path, raw_bindings, bindings)
     }
 
     pub fn save(&mut self, index: usize, keys: Vec<String>) -> Result<()> {
-        let entry = self.rows[index].clone();
+        let entry = self.rows.get(index).ok_or("Unknown shortcut")?.clone();
         self.update(|next| put(next, &entry, keys))
     }
 

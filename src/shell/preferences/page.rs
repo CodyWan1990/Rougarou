@@ -291,6 +291,7 @@ impl Page {
         self.limits.borrow_mut()[0] = limit;
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn group(&self, v: &mut View, rows: &[&Row], id: &str, open: bool, x: f64, y: f64, w: f64) -> f64 {
         let settings = v.settings;
         let c = v.c;

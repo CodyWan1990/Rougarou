@@ -133,7 +133,13 @@ impl Place {
     }
 
     fn update(&self, wanted: &Wanted) -> Vec<(String, Outcome)> {
-        let _lock = self.lock().inspect_err(|e| tracing::warn!("theme: {e}"));
+        let _lock = match self.lock() {
+            Ok(lock) => lock,
+            Err(e) => {
+                tracing::warn!("theme lock failed: {e}");
+                return wanted.apps.iter().map(|id| (id.clone(), Err(format!("Could not lock theme state: {e}")))).collect();
+            }
+        };
         let Some(templates) = &self.templates else { return wanted.apps.iter().map(|id| (id.clone(), Err("Rougarou's theme files are from another version. Install it again.".into()))).collect() };
         let catalog = catalog();
         let mut done = vec![];
@@ -167,10 +173,27 @@ impl Place {
         })
     }
 
+    /// Runs `gsettings` directly without a shell so values cannot inject commands.
+    fn gsettings(&self, verb: &str, key: &str, value: Option<&str>) -> Result<String, String> {
+        let mut parts = key.split_whitespace();
+        let (Some(schema), Some(field), None) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(format!("Invalid gsettings key: {key}"));
+        };
+        let mut cmd = Command::new("timeout");
+        cmd.args(["-k", "2", LIMIT, "gsettings", verb, schema, field]);
+        if let Some(val) = value { cmd.arg(val); }
+        let out = cmd.envs(&self.env).env("LC_ALL", "C.UTF-8").stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+        if out.status.success() { return Ok(String::from_utf8_lossy(&out.stdout).trim_end().into()); }
+        let said = String::from_utf8_lossy(&out.stderr);
+        let last: String = said.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or_default().chars().take(300).collect();
+        Err(if last.is_empty() { "gsettings failed.".into() } else { last })
+    }
+
     fn hook(&self, app: &toml::Value, key: &str, mode: &str) -> Result<(String, String), String> {
         let Some(line) = app.get(key).and_then(toml::Value::as_str) else { return Ok(Default::default()) };
-        let templates = self.templates.as_deref().unwrap_or(Path::new("")).to_string_lossy();
-        self.run(&line.replace("{{ config_dir }}", &templates).replace("{{ mode }}", mode))
+        let templates = self.templates.as_deref().unwrap_or(Path::new("")).to_string_lossy().replace('\'', r"'\''");
+        let safe_mode = mode.replace('\'', r"'\''");
+        self.run(&line.replace("{{ config_dir }}", &templates).replace("{{ mode }}", &safe_mode))
     }
 
     fn apply(&self, id: &str, app: &toml::Value, templates: &Path, tokens: &HashMap<String, u32>, mode: &str) -> Outcome {
@@ -190,7 +213,12 @@ impl Place {
         let stamp = format!("{:x}", hasher.finish());
 
         let keep = self.keep.join(id);
-        let mut state: Value = fs::read_to_string(keep.join("state.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let state_path = keep.join("state.json");
+        let mut state: Value = match fs::read_to_string(&state_path) {
+            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("Backup state at {} is unreadable ({e}); refusing to overwrite backups.", state_path.display()))?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Value::Null,
+            Err(e) => return Err(format!("{}: {e}", state_path.display())),
+        };
         if own.is_some() && state["files"].as_array().is_some_and(|files| !files.is_empty()) {
             // An older version put the colours into the user's settings.
             self.undo(id, Some(app))?;
@@ -207,16 +235,16 @@ impl Place {
             let mut kept = vec![];
             for (i, (path, text)) in configs.iter().zip(&before).enumerate() {
                 let copy = format!("{}-{}", i + 1, path.file_name().unwrap_or_default().to_string_lossy());
-                if let Some(text) = text { fs::write(keep.join(&copy), text).map_err(wrong)?; }
+                if let Some(text) = text { crate::config::editor::write(&keep.join(&copy), text).map_err(wrong)?; }
                 kept.push(json!({"path": path, "copy": text.is_some().then_some(copy), "after": text}));
             }
-            state = json!({"files": kept, "setting": app.get("gsettings").and_then(|s| Some(json!({"key": s.as_str()?, "was": self.run(&format!("gsettings get {}", s.as_str()?)).ok()?.0})))});
+            state = json!({"files": kept, "setting": app.get("gsettings").and_then(|s| Some(json!({"key": s.as_str()?, "was": self.gsettings("get", s.as_str()?, None).ok()?})))});
         } else {
             for (file, now) in state["files"].as_array_mut().into_iter().flatten().zip(&before) { if file["after"].as_str() != now.as_deref() { file["edited"] = true.into(); } }
             state["stamp"] = Value::Null;
         }
         // First of all what it takes to put it back.
-        let save = |state: &Value| fs::write(keep.join("state.json"), state.to_string()).map_err(wrong);
+        let save = |state: &Value| crate::config::editor::write(&state_path, &state.to_string()).map_err(wrong);
         save(&state)?;
         // Off, it was a link to the user's, which nothing may be written through.
         if let Some((own, _)) = &own && own.is_symlink() { fs::remove_file(own).map_err(wrong)?; }
@@ -234,7 +262,12 @@ impl Place {
             }
             file["after"] = after.into();
         }
-        if let Some(key) = state["setting"]["key"].as_str().map(String::from) { state["setting"]["after"] = self.run(&format!("gsettings get {key}")).map(|o| o.0).unwrap_or_default().into(); }
+        if let Some(key) = state["setting"]["key"].as_str().map(String::from) {
+            match self.gsettings("get", &key, None) {
+                Ok(val) => state["setting"]["after"] = val.into(),
+                Err(err) => tracing::warn!(%err, key, "could not read post-apply gsettings value"),
+            }
+        }
         let outcome = ran.map(|(_, last)| last.strip_prefix("Warning: ").or(app.get("note").and_then(toml::Value::as_str)).unwrap_or_default().to_string());
         if let Ok(note) = &outcome { (state["stamp"], state["note"]) = (stamp.into(), note.clone().into()); }
         save(&state)?;
@@ -264,8 +297,10 @@ impl Place {
             if text != now { fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?; }
         }
         let setting = &state["setting"];
-        if let (Some(key), Some(was)) = (setting["key"].as_str(), setting["was"].as_str()) && self.run(&format!("gsettings get {key}"))?.0 == setting["after"].as_str().unwrap_or_default() {
-            self.run(&format!("gsettings set {key} \"$WAS\"").replace("$WAS", &was.replace(['"', '$', '`', '\\'], "")))?;
+        if let (Some(key), Some(was)) = (setting["key"].as_str(), setting["was"].as_str())
+            && self.gsettings("get", key, None)? == setting["after"].as_str().unwrap_or_default()
+        {
+            self.gsettings("set", key, Some(was))?;
         }
         // The copies stay, in case someone wants them.
         fs::remove_file(keep.join("state.json")).map_err(wrong)

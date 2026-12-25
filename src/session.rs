@@ -118,6 +118,28 @@ impl Rougarou {
         self.session.lock_surfaces.get(&output.name())
     }
 
+    /// Clean up lock state when an output disconnects so a pending lock never
+    /// waits forever on a vanished monitor.
+    pub(crate) fn session_output_removed(&mut self, output: &Output) {
+        let name = output.name();
+        self.session.lock_surfaces.remove(&name);
+        let blanked = if let LockStatus::Pending {
+            queued, presented, ..
+        } = &mut self.session.lock
+        {
+            queued.remove(&name);
+            presented.remove(&name);
+            self.scroller
+                .monitors_iter()
+                .all(|o| presented.contains(&o.name()))
+        } else {
+            false
+        };
+        if blanked {
+            self.confirm_lock();
+        }
+    }
+
     /// Size every lock surface to its output again, after a mode, scale or
     /// layout change.
     pub(crate) fn configure_lock_surfaces(&self) {

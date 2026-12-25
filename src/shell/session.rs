@@ -188,8 +188,8 @@ impl Shell {
         let command = if custom.is_empty() { own.trim() } else { custom };
         let mut run = if command.is_empty() { std::process::Command::new("systemctl") } else { std::process::Command::new("/bin/sh") };
         if command.is_empty() { run.arg(verb); } else { run.args(["-lc", command]); }
-        let mut child = run.spawn()?;
-        std::thread::spawn(move || { let _ = child.wait(); });
+        let child = run.spawn()?;
+        crate::push_child(child);
         Ok(())
     }
 

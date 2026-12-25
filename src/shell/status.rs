@@ -361,8 +361,7 @@ fn alerts_follow_workspace_transitions_and_resolve_window_ids() {
 
 #[test]
 fn dnd_keeps_bounded_history() {
-    let mut status = Status::default();
-    status.dnd = true;
+    let mut status = Status { dnd: true, ..Default::default() };
     for i in 0..60 { status.remember(&i.to_string(), "body"); }
     assert_eq!(status.history.len(), 50);
     assert_eq!(status.history[0].title, "59");

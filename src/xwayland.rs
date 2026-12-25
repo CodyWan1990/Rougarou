@@ -131,8 +131,10 @@ impl XwmHandler for Rougarou {
 
     fn unmapped_window(&mut self, _xwm: XwmId, window: X11Surface) {
         self.remove_x11_window(&window);
-        if !window.is_override_redirect() {
-            let _ = window.set_mapped(false);
+        if !window.is_override_redirect()
+            && let Err(error) = window.set_mapped(false)
+        {
+            tracing::debug!(?error, "failed to unmap X11 window");
         }
         crate::drm::redraw(self);
     }
@@ -157,7 +159,9 @@ impl XwmHandler for Rougarou {
             geometry.loc.y = y.unwrap_or(geometry.loc.y);
             geometry.size.w = width.map_or(geometry.size.w, |value| value as i32);
             geometry.size.h = height.map_or(geometry.size.h, |value| value as i32);
-            let _ = window.configure(geometry);
+            if let Err(error) = window.configure(geometry) {
+                tracing::debug!(?error, "failed to configure override-redirect X11 window");
+            }
         } else {
             self.configure_x11_window(&window, width, height);
         }

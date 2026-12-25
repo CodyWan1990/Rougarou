@@ -78,15 +78,15 @@ struct Emoji { emoji: String, name: String, keywords: Vec<String>, category: Str
 fn provided(provider:&str,arg:&str,state:&Value,status:&Status)->Vec<(String,Action)> {
     let browser=&status.launcher;
     match provider {
-        "/session" => return browser.session.iter().enumerate().filter(|(_,e)|e.words().contains(arg)).map(|(i,e)|(e.label().into(),Action::Session(i))).collect(),
+        "/session" => browser.session.iter().enumerate().filter(|(_,e)|e.words().contains(arg)).map(|(i,e)|(e.label().into(),Action::Session(i))).collect(),
         "/win" => {
             let mut found:Vec<_>=ui::windows(state).iter()
                 .map(|w|(ui::window_name(w),w["app_id"].as_str().unwrap_or_default(),w["id"].as_u64().unwrap_or_default()))
                 .filter(|(name,app,_)|score(&format!("{name} {app}"),arg).is_some()).collect();
             found.sort_by_key(|w|w.0.to_lowercase());
-            return found.into_iter().map(|(name,_,id)|(name,Action::Window(id))).collect();
+            found.into_iter().map(|(name,_,id)|(name,Action::Window(id))).collect()
         }
-        "/pan" => return browser.panels.iter().filter(|(name,..)|score(name,arg).is_some()).map(|&(name,_,id)|(name.into(),Action::Open(id))).collect(),
+        "/pan" => browser.panels.iter().filter(|(name,..)|score(name,arg).is_some()).map(|&(name,_,id)|(name.into(),Action::Open(id))).collect(),
         "/wall" => {
             let wanted=arg.to_lowercase();
             let mut choices:Vec<_>=status.browser.iter().filter(|c|c.label.to_lowercase().contains(&wanted)).map(|c|(c.label.clone(),Action::Run(c.command.clone()))).collect();
@@ -97,7 +97,7 @@ fn provided(provider:&str,arg:&str,state:&Value,status:&Status)->Vec<(String,Act
                     _=>std::cmp::Reverse(u64::MAX),
                 });
             }
-            return choices;
+            choices
         }
         "/emo" => {
             static EMOJI: OnceLock<Vec<Emoji>> = OnceLock::new();
@@ -110,9 +110,9 @@ fn provided(provider:&str,arg:&str,state:&Value,status:&Status)->Vec<(String,Act
                 Some((rank,e))
             }).collect();
             found.sort_by_key(|(rank,_)|*rank);
-            return found.into_iter().map(|(_,e)|(e.name.clone(),Action::Copy(e.emoji.clone()))).collect();
+            found.into_iter().map(|(_,e)|(e.name.clone(),Action::Copy(e.emoji.clone()))).collect()
         }
-        _ => return calculation(arg,browser).into_iter().collect(),
+        _ => calculation(arg,browser).into_iter().collect(),
     }
 }
 
@@ -122,7 +122,8 @@ fn calculation(text:&str,browser:&Browser)->Option<(String,Action)> {
 }
 
 pub fn results(query: &str, apps: &[App], state: &Value, status: &Status) -> Vec<(String, Action)> {
-    let q = query.trim();
+    let owned = query.trim().to_lowercase();
+    let q = owned.as_str();
     let browser=&status.launcher;
     let (provider,arg)=if q.is_empty() && !browser.view.is_empty() {(match browser.view.as_str() {"session"=>"/session","recent"=>"/recent","pinned"=>"/pinned",_=>""},"")} else {browser.target(q)};
     match provider {
@@ -361,7 +362,7 @@ impl Browser {
         let hidden=|id:&str|opts.panels.ignored.iter().any(|p|p==id);
         self.panels=[("Clipboard","clipboard","clipboard"),("Session","power","session"),("Themes","palette","themes"),("Wallpaper","wallpaper-selector","wallpapers")].into_iter()
             .filter(|p|(p.2!="clipboard" || settings.shell.clipboard_enabled) && !hidden(if p.2=="wallpapers" {"wallpaper"} else {p.2}))
-            .chain(super::center::list(settings).into_iter().filter(|_|!hidden("control-center"))).collect();
+            .chain(super::center::list(settings).filter(|_|!hidden("control-center"))).collect();
         self.panels.sort_by_key(|p|p.0);
         self.recent.clear();
         self.counts.clear();
@@ -554,7 +555,7 @@ impl View<'_> {
         let mut bottom=y+h-SPACE_MD;
         self.field(v,[x,if settings.search_bottom {bottom-FIELD} else {top},w,FIELD]);
         if settings.search_bottom {bottom-=FIELD+SPACE_MD;} else {top+=FIELD+SPACE_MD;}
-        let view=if overview {"providers"} else if !self.query.is_empty() {"all"} else if browser.view.is_empty() {"all"} else {&browser.view};
+        let view=if overview {"providers"} else if !self.query.is_empty() || browser.view.is_empty() {"all"} else {&browser.view};
         let mut tabs=vec![];
         if !browser.recent.is_empty() {tabs.push(("history","Recent",Action::Browse("recent",None)));}
         if !browser.pins.is_empty() {tabs.push(("pin-filled","Pinned",Action::Browse("pinned",None)));}
@@ -694,7 +695,7 @@ impl View<'_> {
         let (ink,soft,accent)=(settings.role("on_surface"),settings.role("on_surface_variant"),settings.role("primary"));
         let app=match action {
             Action::Launch(i)|Action::AppAction(i,_)=>self.apps.get(*i),
-            Action::Window(id)=>ui::windows(&self.state).iter().find(|w|w["id"].as_u64()==Some(*id))
+            Action::Window(id)=>ui::windows(self.state).iter().find(|w|w["id"].as_u64()==Some(*id))
                 .and_then(|w|App::find(self.apps,w["app_id"].as_str()?)).and_then(|i|self.apps.get(i)),
             _=>None,
         };
@@ -743,7 +744,7 @@ impl View<'_> {
         let title=c.line(v.font(FONT_BODY,600),label,Some(right-lead));
         let below=if settings.launcher.compact || self.menu.is_some() {String::new()} else {match action {
             Action::Launch(_)=>app.map_or(String::new(),|a|a.subtitle.clone()),
-            Action::Window(id)=>ui::windows(&self.state).iter().find(|w|w["id"].as_u64()==Some(*id)).and_then(|w|w["app_id"].as_str()).unwrap_or_default().into(),
+            Action::Window(id)=>ui::windows(self.state).iter().find(|w|w["id"].as_u64()==Some(*id)).and_then(|w|w["app_id"].as_str()).unwrap_or_default().into(),
             Action::Session(i)=>browser.session.get(*i).map_or("",|e|if e.action=="command" {"Run configured command"} else {"Run session action"}).into(),
             Action::Open(id) if center::tab(id).is_some()=>"Control Center".into(),
             Action::Copy(_) if label.starts_with("= ")=>browser.target(self.query).1.trim_start_matches('=').trim().into(),

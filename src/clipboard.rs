@@ -116,10 +116,29 @@ impl Rougarou {
             }
             SelectionOwner::Rougarou(text) => {
                 // A reader that never drains the pipe must not stall the
-                // compositor, so the write gets its own short-lived thread.
+                // compositor, so the write gets its own short-lived thread,
+                // capped to prevent thread exhaustion from a stalled peer.
+                static WRITERS: std::sync::atomic::AtomicUsize =
+                    std::sync::atomic::AtomicUsize::new(0);
+                const MAX_SELECTION_WRITERS: usize = 16;
+                let prev = WRITERS.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                if prev >= MAX_SELECTION_WRITERS {
+                    WRITERS.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                    tracing::warn!(limit = MAX_SELECTION_WRITERS, "too many concurrent selection writers; dropping request");
+                    return;
+                }
                 let text = Arc::clone(text);
                 std::thread::spawn(move || {
-                    let _ = std::fs::File::from(fd).write_all(&text);
+                    struct Guard;
+                    impl Drop for Guard {
+                        fn drop(&mut self) {
+                            WRITERS.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                        }
+                    }
+                    let _guard = Guard;
+                    if let Err(error) = std::fs::File::from(fd).write_all(&text) {
+                        tracing::debug!(?error, "selection write ended early");
+                    }
                 });
             }
         }
@@ -157,6 +176,7 @@ impl Rougarou {
                         Ok(PostAction::Remove)
                     }
                     Ok(read) if text.len() + read > MAX_COPIED_TEXT => {
+                        tracing::debug!(limit = MAX_COPIED_TEXT, "copy-on-select text exceeded limit; ignoring");
                         state.clipboard.pending_copy = None;
                         Ok(PostAction::Remove)
                     }
@@ -167,7 +187,8 @@ impl Rougarou {
                     Err(error) if error.kind() == ErrorKind::Interrupted => {
                         Ok(PostAction::Continue)
                     }
-                    Err(_) => {
+                    Err(error) => {
+                        tracing::debug!(?error, "copy-on-select pipe read failed");
                         state.clipboard.pending_copy = None;
                         Ok(PostAction::Remove)
                     }

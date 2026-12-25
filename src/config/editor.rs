@@ -1,16 +1,29 @@
 use super::*;
 use std::os::unix::fs::OpenOptionsExt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use toml::Value;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
 pub(crate) fn write(target: &Path, text: &str) -> io::Result<()> {
     if target.is_symlink() { return Err(io::Error::other("Cannot replace a symbolic link")); }
-    fs::create_dir_all(target.parent().unwrap())?;
-    let temp = target.with_extension(format!("tmp-{}", std::process::id()));
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp)?;
+    let parent = target.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing parent directory"))?;
+    fs::create_dir_all(parent)?;
+    let name = target.file_name().and_then(|s| s.to_str()).unwrap_or("config");
+    let pid = std::process::id();
+    let (temp, mut file) = loop {
+        let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".{name}.tmp-{pid}-{seq}"));
+        match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&candidate) {
+            Ok(file) => break (candidate, file),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    };
     if let Err(err) = file.write_all(text.as_bytes()).and_then(|_| file.sync_all()).and_then(|_| fs::rename(&temp, target)) {
-        let _ = fs::remove_file(temp);
+        let _ = fs::remove_file(&temp);
         return Err(err);
     }
     Ok(())
@@ -59,7 +72,7 @@ impl Editor {
     /// The configuration as it would be without this editor's own file.
     pub fn base(&self) -> Result<Value> {
         let watcher = ConfigWatcher { path: self.path.clone(), sources: vec![], document: Value::Table(Default::default()) };
-        let target = self.path.parent().unwrap().join(OVERLAY_DIR).join("shell.toml");
+        let target = self.path.parent().ok_or("Missing config directory")?.join(OVERLAY_DIR).join("shell.toml");
         let layers: Vec<_> = watcher.layers().into_iter().filter(|layer| *layer != target).collect();
         Ok(ConfigWatcher::read(&layers)?.0)
     }
@@ -83,12 +96,13 @@ impl Editor {
         if groups.iter().any(|g| doc.get(g) != self.document.get(g)) {
             return Err("Configuration changed. Reopen this page.".into());
         }
-        let target = self.path.parent().unwrap().join(OVERLAY_DIR).join("shell.toml");
+        let target = self.path.parent().ok_or("Missing config directory")?.join(OVERLAY_DIR).join("shell.toml");
         let mut overlay = Value::Table(Default::default());
         let mut slot = 1;
         for (i, path) in layers.iter().enumerate().skip(1) {
             if path <= &target { slot = i+1; }
             if path == &target {
+                if path.is_symlink() { return Err("Cannot replace a symbolic link".into()); }
                 overlay = toml::from_str(&sources[i])?;
                 if overlay.get("bindings").is_some() { return Err("Unexpected bindings in shell.toml".into()); }
                 slot = i;

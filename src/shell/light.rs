@@ -222,8 +222,8 @@ fn night_light_transitions_and_monotonic_channels() {
         // The brightest red, green and blue: warm light has less blue, cold light less red.
         let top = |channel: usize| u16::from_ne_bytes([bytes[channel * 512 + 510], bytes[channel * 512 + 511]]);
         assert!(if k <= 6500 { top(0) == 65535 && top(0) > top(1) && top(1) > top(2) } else { top(2) == 65535 && top(2) > top(1) && top(1) > top(0) }, "{k}");
-        for channel in bytes.chunks_exact(512) {
-            assert!(channel.chunks_exact(2).map(|b|u16::from_ne_bytes([b[0],b[1]])).is_sorted());
+        for channel in bytes.as_chunks::<512>().0 {
+            assert!(channel.as_chunks::<2>().0.iter().map(|b| u16::from_ne_bytes(*b)).is_sorted());
         }
     }
 }

@@ -111,18 +111,36 @@ impl Store {
     }
 
     pub fn load() -> Self {
-        let (files, saved) = settings::layers().unwrap_or_else(|_| (table(), table()));
-        let (paw, notice) = match Editor::open() {
-            Ok(editor) => (Some(editor), String::new()),
-            Err(err) => (None, err.to_string()),
+        let mut notices = Vec::new();
+        let (files, saved) = match settings::layers() {
+            Ok(layers) => layers,
+            Err(err) => {
+                tracing::warn!(%err, "could not read shell settings layers");
+                notices.push(err.to_string());
+                (table(), table())
+            }
         };
-        Self { notice, ..Self::new(files, saved, paw) }
+        let paw = match Editor::open() {
+            Ok(editor) => Some(editor),
+            Err(err) => {
+                tracing::warn!(%err, "could not open compositor config editor");
+                notices.push(err.to_string());
+                None
+            }
+        };
+        Self { notice: notices.join(" "), ..Self::new(files, saved, paw) }
     }
 
     fn compositor(&mut self) {
         let Some(editor) = &self.paw else { return };
-        self.paw_base = editor.base().unwrap_or_else(|_| table());
-        self.paw_values = crate::config::editor::effective(&editor.document).unwrap_or_else(|_| editor.document.clone());
+        self.paw_base = editor.base().unwrap_or_else(|err| {
+            tracing::warn!(%err, "could not load compositor base config");
+            table()
+        });
+        self.paw_values = crate::config::editor::effective(&editor.document).unwrap_or_else(|err| {
+            tracing::warn!(%err, "could not compute effective compositor config");
+            editor.document.clone()
+        });
     }
 
     /// The setting's value, whether set here, inherited or built in.

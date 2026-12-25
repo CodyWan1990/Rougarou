@@ -59,7 +59,7 @@ fn pixmap(value: Option<&Value>) -> Option<Arc<Pixmap>> {
         [w, h, Value::Bytes(argb)] => {
             let (w, h) = (i32::try_from(w.number()?).ok()?, i32::try_from(h.number()?).ok()?);
             let size = usize::try_from(w).ok()?.checked_mul(usize::try_from(h).ok()?)?.checked_mul(4)?;
-            (size > 0 && argb.len() >= size && w <= 1024 && h <= 1024).then(|| (size, w, h, argb))
+            (size > 0 && argb.len() >= size && w <= 1024 && h <= 1024).then_some((size, w, h, argb))
         }
         _ => None,
     }).max_by_key(|(size, ..)| *size).map(|(size, w, h, argb)| Arc::new(Pixmap { w, h, argb: argb[..size].to_vec() }))
@@ -334,7 +334,10 @@ impl Watcher {
 }
 
 fn serve(tx: mpsc::Sender<Event>, rx: Inbox<Command>) {
-    let Some(bus) = Bus::user() else { return };
+    let Some(bus) = Bus::user() else {
+        tracing::warn!("tray service could not open user D-Bus");
+        return;
+    };
     // shortcut: calls block this thread, so one stuck application delays the others by up to this long
     unsafe { sd_bus_set_method_call_timeout(bus.0, 1_500_000); }
     for rule in [
@@ -356,9 +359,15 @@ fn serve(tx: mpsc::Sender<Event>, rx: Inbox<Command>) {
         }
         let mut msg = ptr::null_mut();
         let progress = unsafe { sd_bus_process(watcher.bus.0, &mut msg) };
-        if progress < 0 { return; }
+        if progress < 0 {
+            tracing::warn!(progress, "tray D-Bus loop failed");
+            return;
+        }
         if !msg.is_null() { watcher.receive(&Message(msg)); }
-        if progress == 0 && !rx.wait(&watcher.bus) { return; }
+        if progress == 0 && !rx.wait(&watcher.bus) {
+            tracing::warn!("tray D-Bus poll failed");
+            return;
+        }
     }
 }
 

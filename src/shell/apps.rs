@@ -156,7 +156,8 @@ impl App {
             let id = if !id.is_null() { CStr::from_ptr(id).to_string_lossy().trim_end_matches(".desktop").to_owned() }
                 else if let Some(id) = unsaved { id.to_owned() }
                 else { g_object_unref(info); return None; };
-            let name = CStr::from_ptr(g_app_info_get_display_name(info)).to_string_lossy().into_owned();
+            let display_name = g_app_info_get_display_name(info);
+            let name = if display_name.is_null() { id.clone() } else { CStr::from_ptr(display_name).to_string_lossy().into_owned() };
             let mut subtitle=String::new();
             let mut path=id.clone();
             let mut category=None;
@@ -221,9 +222,12 @@ impl App {
             let list = g_app_info_get_recommended_for_type(kind.as_ptr());
             let mut node = list;
             while !node.is_null() {
-                let id = g_app_info_get_id((*node).data);
-                if !id.is_null() { ids.push(CStr::from_ptr(id).to_string_lossy().trim_end_matches(".desktop").to_owned()); }
-                g_object_unref((*node).data);
+                let data = (*node).data;
+                if !data.is_null() {
+                    let id = g_app_info_get_id(data);
+                    if !id.is_null() { ids.push(CStr::from_ptr(id).to_string_lossy().trim_end_matches(".desktop").to_owned()); }
+                    g_object_unref(data);
+                }
                 node = (*node).next;
             }
             g_list_free(list);
@@ -232,7 +236,9 @@ impl App {
     }
 
     pub fn make_default(&self, kind: &str) -> super::Result<()> {
+        if self.info.is_null() { return Err("This entry cannot be set as a default application.".into()); }
         let kind = CString::new(kind)?;
+        // SAFETY: `self.info` is non-null and `kind` is a valid C string.
         if unsafe { g_app_info_set_as_default_for_type(self.info, kind.as_ptr(), ptr::null_mut()) } == 0 { return Err("The list of default applications could not be written.".into()); }
         Ok(())
     }
@@ -324,8 +330,8 @@ impl App {
                 });
                 return Ok(());
             }
-            let mut child = spawn(&line, dir.as_deref())?;
-            std::thread::spawn(move || child.wait());
+            let child = spawn(&line, dir.as_deref())?;
+            crate::push_child(child);
             Ok(())
         };
         run().inspect_err(|error| tracing::warn!(app=self.id, %error, "could not launch application")).is_ok()
@@ -340,6 +346,7 @@ impl App {
             while !node.is_null() {
                 let info = (*node).data;
                 node = (*node).next;
+                if info.is_null() { continue; }
                 if g_app_info_should_show(info) == 0 { g_object_unref(info); continue; }
                 apps.extend(Self::read(info, None).filter(|app| !app.is_shell()));
             }
@@ -459,11 +466,18 @@ pub fn parse_command(text:&str) -> super::Result<Vec<String>> {
     let line = std::ffi::CString::new(text)?;
     let mut argv = ptr::null_mut();
     let mut count = 0;
+    // SAFETY: `line` is a valid C string; `g_shell_parse_argv` writes a `count`-element
+    // NUL-terminated array owned by us and freed via `g_strfreev`.
     unsafe {
-        if g_shell_parse_argv(line.as_ptr(),&mut count,&mut argv,ptr::null_mut()) == 0 {
+        if g_shell_parse_argv(line.as_ptr(), &mut count, &mut argv, ptr::null_mut()) == 0 {
             return Err("Enter a program and close any quotation marks".into());
         }
-        let parts = std::slice::from_raw_parts(argv,count as usize).iter()
+        if count <= 0 || argv.is_null() {
+            if !argv.is_null() { g_strfreev(argv); }
+            return Err("Enter a program and close any quotation marks".into());
+        }
+        let parts = std::slice::from_raw_parts(argv, count as usize).iter()
+            .filter(|arg| !arg.is_null())
             .map(|arg| CStr::from_ptr(*arg).to_string_lossy().into_owned()).collect();
         g_strfreev(argv);
         Ok(parts)

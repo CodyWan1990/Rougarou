@@ -84,6 +84,10 @@ pub struct Bar {
     pub dead_zone: Table,
 }
 
+fn finite_clamp(value: f64, min: f64, max: f64, fallback: f64) -> f64 {
+    if value.is_finite() { value.clamp(min, max) } else { fallback }
+}
+
 fn names(list: &[&str]) -> Vec<String> { list.iter().map(|s| (*s).into()).collect() }
 
 impl Default for Bar {
@@ -100,7 +104,7 @@ impl Default for Bar {
             end: names(&["media", "volume", "spacer", "wallpaper", "clipboard", "notifications", "spacer", "tray", "spacer", "session"]),
             capsule: false, capsule_fill: "surface_variant".into(), capsule_foreground: String::new(),
             color: String::new(), icon_color: String::new(), capsule_padding: 6., capsule_radius: None,
-            capsule_opacity: 1., capsule_border: String::new(), capsule_border_width: 1., hover_highlight: true, show_tooltip: true, auto_hide_delay_ms: 0, show_on_workspace_switch: false,
+            capsule_opacity: 1., capsule_border: String::new(), capsule_border_width: 1., hover_highlight: true, show_tooltip: true, auto_hide_delay_ms: 0, show_on_workspace_switch: true,
             compositor_blur: true, actions: Table::new(), dead_zone: Table::new(),
         }
     }
@@ -109,17 +113,20 @@ impl Default for Bar {
 impl Bar {
     pub fn lanes(&self) -> [&Vec<String>; 3] { [&self.start, &self.center, &self.end] }
     pub fn radii(&self) -> [f64; 4] {
+        let base = finite_clamp(self.radius, 0., 80., 0.);
         [self.radius_top_left, self.radius_top_right, self.radius_bottom_right, self.radius_bottom_left]
-            .map(|r| r.unwrap_or(self.radius).clamp(0., 80.))
+            .map(|r| finite_clamp(r.unwrap_or(base), 0., 80., base))
     }
     fn clamp(&mut self) {
-        self.thickness = self.thickness.clamp(10., 120.);
-        self.scale = self.scale.clamp(0.5, 4.);
-        self.font_scale = self.font_scale.clamp(0.5, 2.);
-        self.capsule_thickness = self.capsule_thickness.clamp(0.5, 1.);
-        self.capsule_padding = self.capsule_padding.clamp(0., 48.);
+        self.thickness = finite_clamp(self.thickness, 10., 120., 28.);
+        self.scale = finite_clamp(self.scale, 0.5, 4., 1.);
+        self.font_scale = finite_clamp(self.font_scale, 0.5, 2., 1.);
+        self.capsule_thickness = finite_clamp(self.capsule_thickness, 0.5, 1., 0.76);
+        self.capsule_padding = finite_clamp(self.capsule_padding, 0., 48., 6.);
+        self.background_opacity = finite_clamp(self.background_opacity, 0., 1., 1.);
+        self.capsule_opacity = finite_clamp(self.capsule_opacity, 0., 1., 1.);
         for n in [&mut self.margin_ends, &mut self.margin_edge, &mut self.margin_opposite_edge,
-            &mut self.padding, &mut self.widget_spacing] { *n = n.clamp(0., 1000.); }
+            &mut self.padding, &mut self.widget_spacing] { *n = finite_clamp(*n, 0., 1000., 0.); }
     }
 }
 
@@ -182,19 +189,23 @@ impl Default for Dock {
 
 impl Dock {
     pub fn radii(&self) -> [f64; 4] {
+        let base = finite_clamp(self.radius, 0., 80., 0.);
         [self.radius_top_left, self.radius_top_right, self.radius_bottom_right, self.radius_bottom_left]
-            .map(|r| r.unwrap_or(self.radius).clamp(0., 80.))
+            .map(|r| finite_clamp(r.unwrap_or(base), 0., 80., base))
     }
     pub fn hide(&self) -> super::settings::AutoHide {
         use super::settings::AutoHide::{Off, On, Smart};
         if self.smart_auto_hide { Smart } else if self.auto_hide { On } else { Off }
     }
     fn clamp(&mut self) {
-        self.icon_size = self.icon_size.clamp(16., 128.);
-        self.magnification_scale = self.magnification_scale.clamp(1., 2.5);
-        for n in [&mut self.active_scale, &mut self.inactive_scale] { *n = n.clamp(0.1, 2.); }
+        self.icon_size = finite_clamp(self.icon_size, 16., 128., 32.);
+        self.magnification_scale = finite_clamp(self.magnification_scale, 1., 2.5, 1.45);
+        self.background_opacity = finite_clamp(self.background_opacity, 0., 1., 0.5);
+        self.active_opacity = finite_clamp(self.active_opacity, 0., 1., 1.);
+        self.inactive_opacity = finite_clamp(self.inactive_opacity, 0., 1., 0.85);
+        for n in [&mut self.active_scale, &mut self.inactive_scale] { *n = finite_clamp(*n, 0.1, 2., 1.); }
         for n in [&mut self.main_axis_padding, &mut self.cross_axis_padding, &mut self.item_spacing,
-            &mut self.margin_ends, &mut self.margin_edge] { *n = n.clamp(0., 1000.); }
+            &mut self.margin_ends, &mut self.margin_edge] { *n = finite_clamp(*n, 0., 1000., 0.); }
     }
 }
 
@@ -216,7 +227,7 @@ pub struct HotCorners { pub enabled: bool, pub delay_ms: u64, pub top_left: HotC
 impl HotCorners {
     /// What a corner does, clockwise from the top left: a shell command, if anything.
     pub fn act(&self, corner: u8) -> Option<String> {
-        let c = [&self.top_left, &self.top_right, &self.bottom_right, &self.bottom_left][usize::from(corner)];
+        let c = *([&self.top_left, &self.top_right, &self.bottom_right, &self.bottom_left].get(usize::from(corner))?);
         Some(match c.action.as_str() {
             _ if !self.enabled => return None,
             "launcher" => "panel-toggle launcher".into(),

@@ -30,6 +30,7 @@ fn kebab(text: &str) -> String { text.replace(['.', '_'], "-") }
 pub enum Kind { Plain, Folder, File, Command, Glyph }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[allow(clippy::enum_variant_names)]
 pub enum Time { Time, Date, Clock, Vertical, Tooltip }
 
 #[derive(Clone, Debug, PartialEq)]

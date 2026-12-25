@@ -305,7 +305,11 @@ impl Rougarou {
     /// a bar almost never has the focus.
     pub fn note_keyboard_layout(&mut self) {
         let layout = self.keyboard().with_xkb_state(self, |context| {
-            context.xkb().lock().unwrap().active_layout()
+            context
+                .xkb()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .active_layout()
         });
         if layout != self.keyboard_layout {
             self.keyboard_layout = layout;
@@ -318,7 +322,7 @@ impl Rougarou {
         let keyboard = self.keyboard();
         let leds = keyboard.led_state();
         let (layout, layouts) = keyboard.with_xkb_state(self, |context| {
-            let xkb = context.xkb().lock().unwrap();
+            let xkb = context.xkb().lock().unwrap_or_else(|e| e.into_inner());
             (
                 xkb.layout_name(xkb.active_layout()).to_owned(),
                 xkb.layouts()

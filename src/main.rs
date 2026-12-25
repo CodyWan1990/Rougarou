@@ -81,10 +81,12 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
     // Key bindings run `rougarou msg`, also from a build that is not installed.
     let paths = std::env::var_os("PATH").unwrap_or_default();
     if let Ok(exe) = std::env::current_exe()
-        && !std::env::split_paths(&paths).any(|dir| dir.join("rougarou").is_file())
+        && let Some(dir) = exe.parent()
+        && !std::env::split_paths(&paths).any(|p| p.join("rougarou").is_file())
     {
-        let path = std::env::join_paths(std::iter::once(exe.parent().unwrap().to_owned())
-            .chain(std::env::split_paths(&paths)))?;
+        let path = std::env::join_paths(
+            std::iter::once(dir.to_owned()).chain(std::env::split_paths(&paths)),
+        )?;
         // SAFETY: session setup runs before any threads or clients start.
         unsafe { std::env::set_var("PATH", path) };
     }
@@ -148,18 +150,17 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
     }
     phase(&clock, "backend ready");
 
-    // SAFETY: Rougarou is single-threaded and sets the child environment before
-    // spawning a client or entering the event loop.
-    unsafe {
-        std::env::set_var("WAYLAND_DISPLAY", &state.socket_name);
-        if mode == Mode::Direct {
-            std::env::set_var("XDG_SESSION_TYPE", "wayland");
-            std::env::set_var("XDG_CURRENT_DESKTOP", "Rougarou");
-            std::env::set_var("XDG_SESSION_DESKTOP", "Rougarou");
-        }
+    // Record session environment for spawned children and D-Bus/systemd
+    // activation without mutating process `environ` after backend/EGL threads
+    // have already started.
+    set_session_env("WAYLAND_DISPLAY", OsString::from(&state.socket_name));
+    if mode == Mode::Direct {
+        set_session_env("XDG_SESSION_TYPE", OsString::from("wayland"));
+        set_session_env("XDG_CURRENT_DESKTOP", OsString::from("Rougarou"));
+        set_session_env("XDG_SESSION_DESKTOP", OsString::from("Rougarou"));
     }
     // Never let nested clients escape to the parent X server.
-    unsafe { std::env::remove_var("DISPLAY") };
+    remove_session_env("DISPLAY");
 
     // The direct backend has already put the first frame on screen, so the rest
     // of the session handshake - four `gsettings`, a keyring daemon, D-Bus and
@@ -173,7 +174,7 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
         initialize_keyring();
     }
     match xwayland::start(event_loop.handle(), &mut state) {
-        Ok(display) => unsafe { std::env::set_var("DISPLAY", format!(":{display}")) },
+        Ok(display) => set_session_env("DISPLAY", OsString::from(format!(":{display}"))),
         Err(error) => tracing::warn!(?error, "XWayland unavailable; continuing Wayland-only"),
     }
     if mode == Mode::Direct {
@@ -241,6 +242,51 @@ fn shutdown(mut state: Rougarou, event_loop: EventLoop<'static, Rougarou>, mode:
     }
 }
 
+/// Child-process environment overrides set after backend/worker threads start,
+/// avoiding unsound `std::env::set_var`/`remove_var` mutations in a
+/// multi-threaded process.
+static SESSION_ENV: Mutex<Vec<(&'static str, Option<OsString>)>> = Mutex::new(Vec::new());
+
+fn set_session_env(name: &'static str, value: OsString) {
+    let mut env = SESSION_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(entry) = env.iter_mut().find(|(k, _)| *k == name) {
+        entry.1 = Some(value);
+    } else {
+        env.push((name, Some(value)));
+    }
+}
+
+fn remove_session_env(name: &'static str) {
+    let mut env = SESSION_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(entry) = env.iter_mut().find(|(k, _)| *k == name) {
+        entry.1 = None;
+    } else {
+        env.push((name, None));
+    }
+}
+
+fn has_session_or_env(name: &str) -> bool {
+    let env = SESSION_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, value)) = env.iter().find(|(k, _)| *k == name) {
+        return value.is_some();
+    }
+    std::env::var_os(name).is_some()
+}
+
+fn apply_session_env(command: &mut std::process::Command) {
+    let env = SESSION_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    for (name, value) in env.iter() {
+        match value {
+            Some(v) => {
+                command.env(name, v);
+            }
+            None => {
+                command.env_remove(name);
+            }
+        }
+    }
+}
+
 /// The variables Rougarou exports to the systemd user manager and the D-Bus
 /// activation environment.
 ///
@@ -264,7 +310,7 @@ fn activation_environment() -> Vec<&'static str> {
         "QT_STYLE_OVERRIDE",
         "QT_QPA_PLATFORMTHEME",
     ] {
-        if std::env::var_os(name).is_some() {
+        if has_session_or_env(name) {
             variables.push(name);
         }
     }
@@ -397,12 +443,10 @@ fn run(command: &mut std::process::Command, step: &str) {
 }
 
 fn import_activation_environment() {
-    run(
-        std::process::Command::new("dbus-update-activation-environment")
-            .arg("--systemd")
-            .args(activation_environment()),
-        "import the portal activation environment",
-    );
+    let mut command = std::process::Command::new("dbus-update-activation-environment");
+    apply_session_env(&mut command);
+    command.arg("--systemd").args(activation_environment());
+    run(&mut command, "import the portal activation environment");
 }
 
 /// Runs on a config reload, so it is not waited for; the fallback poll reaps it.
@@ -443,8 +487,7 @@ fn initialize_keyring() {
         return;
     };
     if let Some(control) = keyring_control(stdout) {
-        // SAFETY: startup is single-threaded and no clients have been spawned yet.
-        unsafe { std::env::set_var("GNOME_KEYRING_CONTROL", control) };
+        set_session_env("GNOME_KEYRING_CONTROL", OsString::from(control));
     }
 }
 
@@ -628,6 +671,10 @@ fn theme_gsettings(theme: &config::ThemeConfig) -> Vec<(&'static str, String)> {
 /// could be reused by something else and signalled at shutdown.
 static CHILDREN: Mutex<Vec<std::process::Child>> = Mutex::new(Vec::new());
 
+pub(crate) fn push_child(child: std::process::Child) {
+    children().push(child);
+}
+
 fn children() -> MutexGuard<'static, Vec<std::process::Child>> {
     CHILDREN.lock().unwrap_or_else(|error| error.into_inner())
 }
@@ -649,6 +696,7 @@ fn supervise_shell(
     direct: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut command = std::process::Command::new(std::env::current_exe()?);
+    apply_session_env(&mut command);
     command.arg("shell").env("ROUGAROU_DIRECT", if direct { "1" } else { "0" }).envs(cursor.environment_values());
     if let Some(theme) = &state.config.theme.icon_theme {
         command.env("ROUGAROU_ICON_THEME", theme);
@@ -720,7 +768,9 @@ pub(crate) fn spawn<T: AsRef<OsStr>>(
             "command cannot be empty",
         ));
     };
-    let child = std::process::Command::new(program)
+    let mut cmd = std::process::Command::new(program);
+    apply_session_env(&mut cmd);
+    let child = cmd
         .args(args)
         .envs(cursor_settings.environment_values())
         .envs(shell::templates::environment())
@@ -770,19 +820,24 @@ extern "C" fn on_terminate(_signal: libc::c_int) {
 /// inherited, and would break `sudo` and `pkexec` in every such terminal.
 ///
 /// `ROUGAROU_DUMPABLE` is the escape hatch for attaching a debugger to Rougarou itself.
-fn restrict_process_memory() {
-    if std::env::var_os("ROUGAROU_DUMPABLE").is_some() {
-        tracing::warn!("ROUGAROU_DUMPABLE is set; core dumps and debugger attach are permitted");
-        return;
-    }
+/// Disable core dumps and same-user ptrace unconditionally (used by password helpers).
+pub(crate) fn restrict_process_memory_strict() {
     // SAFETY: `PR_SET_DUMPABLE` takes no pointers and touches only this
     // process's own credentials.
-    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0) } != 0 {
+    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
         tracing::warn!(
             error = %io::Error::last_os_error(),
             "could not disable core dumps and debugger attach"
         );
     }
+}
+
+fn restrict_process_memory() {
+    if std::env::var_os("ROUGAROU_DUMPABLE").is_some() {
+        tracing::warn!("ROUGAROU_DUMPABLE is set; core dumps and debugger attach are permitted");
+        return;
+    }
+    restrict_process_memory_strict();
 }
 
 /// A display manager ends the session with `SIGTERM`. Without a handler the

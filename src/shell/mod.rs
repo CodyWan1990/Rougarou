@@ -215,7 +215,7 @@ fn run()->Result<()>{
     });
     let colors = settings.theme.colors();
     // Without waiting, the shell would start in other colours.
-    if colors.from_picture() && let Some(palette) = generate::of(&settings.leading(), &colors.name, true) { (settings.palette, settings.palette_name) = (Some(palette), colors.title()); }
+    if colors.is_from_picture() && let Some(palette) = generate::of(&settings.leading(), &colors.name, true) { (settings.palette, settings.palette_name) = (Some(palette), colors.title()); }
     let revision = settings::revision().ok();
     let mut last_check = Instant::now();
     let mut status = Status::default();
@@ -648,7 +648,7 @@ impl Shell{
                 let dark = self.darkness();
                 let (w, h) = if s.extra.viewport.is_some() { (1, 1) } else { (s.size.0 as i32, s.size.1 as i32) };
                 let (buffer, data) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)?;
-                for pixel in data.chunks_exact_mut(4) { pixel.copy_from_slice(&((dark * 255.) as u32 * 0x100_0000).to_ne_bytes()); }
+                for pixel in data.as_chunks_mut::<4>().0 { pixel.copy_from_slice(&((dark * 255.) as u32 * 0x100_0000).to_ne_bytes()); }
                 let surface = s.layer.wl_surface();
                 // It must not take the pointer from what is below.
                 surface.set_input_region(Region::new(&self.compositor).ok().as_ref().map(Region::wl_region));
@@ -908,7 +908,10 @@ impl Shell{
     /// Runs a command from a button or gesture, reporting failures as a notification.
     fn command(&mut self, line: &str, output: Option<WlOutput>) {
         if let Some(command) = line.strip_prefix("exec ") {
-            if let Err(err) = std::process::Command::new("sh").args(["-lc", command]).envs(templates::environment()).stdin(std::process::Stdio::null()).spawn() { self.notify("Settings".into(), err.to_string()); }
+            match std::process::Command::new("sh").args(["-lc", command]).envs(templates::environment()).stdin(std::process::Stdio::null()).spawn() {
+                Ok(child) => crate::push_child(child),
+                Err(err) => self.notify("Settings".into(), err.to_string()),
+            }
             return;
         }
         if let Some((radio, request)) = radio::parse(line) { return self.request_radio(radio, request, None); }
@@ -981,7 +984,7 @@ impl Shell{
             ["panel-open"|"panel-toggle","clipboard",..] if !self.settings.shell.clipboard_enabled => return "error: clipboard history is off".into(),
             ["clipboard-clear"] => { self.history.store.clear_unpinned(); self.clip_changed(); }
             ["clipboard-copy",_,..] => {
-                let text = line.trim_start().strip_prefix("clipboard-copy").unwrap().trim_start();
+                let text = line.trim_start().strip_prefix("clipboard-copy").unwrap_or_default().trim_start();
                 if !clipboard::text(self,text) { return "error: clipboard access is not available".into(); }
             }
             ["clipboard-text"] => return self.history.text().unwrap_or_default(),
@@ -1009,7 +1012,7 @@ impl Shell{
                     return format!("error: {e}");
                 }};
                 // Until the new ones are ready, colours from the wallpaper stay.
-                if let Some(old) = coloured.filter(|_| self.settings.theme.colors().from_picture()) { (self.settings.palette, self.settings.palette_name) = old; }
+                if let Some(old) = coloured.filter(|_| self.settings.theme.colors().is_from_picture()) { (self.settings.palette, self.settings.palette_name) = old; }
                 self.go_offline();
                 if self.panel.as_deref()==Some("launcher") {
                     self.status.launcher.configure(&self.settings,&self.apps);
@@ -1064,7 +1067,7 @@ impl Shell{
                 self.show_osd(Shown::Level(device, level));
             }
             ["notification-show",_,..]=>{
-                let raw=line.trim_start().strip_prefix("notification-show").unwrap().trim_start();
+                let raw = line.trim_start().strip_prefix("notification-show").unwrap_or_default().trim_start();
                 if let Ok(v)=serde_json::from_str::<Value>(raw){
                     let Some(title)=v["summary"].as_str() else{return "error: missing summary".into()};
                     self.notify(title.into(),v["body"].as_str().unwrap_or("").into())
@@ -1072,8 +1075,8 @@ impl Shell{
             }
             ["notification-dnd-status"]=>return if self.status.dnd{"on"}else{"off"}.into(),
             ["notification-dnd-set","on"|"off"|"true"|"false"|"1"|"0"]=>self.status.dnd=matches!(words[1],"on"|"true"|"1"),
-            ["notification-dnd-toggle"]=>self.status.dnd=!self.status.dnd,
-            ["theme-toggle"|"theme-mode-toggle"]=>{ self.settings.auto_mode = false; self.settings.light=!self.settings.light; }
+            ["notification-dnd-toggle"] => self.status.dnd = !self.status.dnd,
+            ["theme-toggle"|"theme-mode-toggle"] => { self.settings.auto_mode = false; self.settings.light = !self.settings.light; }
             ["bar-layer-set", layer @ ("overlay" | "top")] => {
                 self.settings.bar_overlay = *layer == "overlay";
                 self.update_bars();

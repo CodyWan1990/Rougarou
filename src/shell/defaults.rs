@@ -53,11 +53,13 @@ impl Kind {
     }
 
     pub fn choose(&self, id: &str) -> Result<()> {
+        if id.is_empty() || id.contains(['\n', '\r', '\0', '/']) {
+            return Err("Invalid application identifier.".into());
+        }
         if self.id == TERMINAL {
-            let file = list_file();
+            let file = list_file()?;
             let text = match std::fs::read_to_string(&file) { Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(), text => text? };
-            std::fs::create_dir_all(file.parent().unwrap_or(&file))?;
-            return Ok(std::fs::write(file, put_first(&text, &format!("{id}.desktop")))?);
+            return Ok(crate::config::editor::write(&file, &put_first(&text, &format!("{id}.desktop")))?);
         }
         let app = if self.id == "text" && let Some(program) = id.strip_prefix("editor:") {
             EDITORS.iter().find(|e| e.0 == program).and_then(|&(exe, name)| App::terminal_editor(exe, name))
@@ -71,7 +73,11 @@ impl Kind {
     }
 }
 
-fn list_file() -> PathBuf { crate::dirs::base(&["XDG_CONFIG_HOME"], ".config").unwrap_or_default().join("xdg-terminals.list") }
+fn list_file() -> std::io::Result<PathBuf> {
+    crate::dirs::base(&["XDG_CONFIG_HOME"], ".config")
+        .map(|base| base.join("xdg-terminals.list"))
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no home directory"))
+}
 
 /// The entries of a terminal list, without the actions they may name.
 fn entries(text: &str) -> impl Iterator<Item = &str> {
@@ -89,7 +95,7 @@ fn put_first(text: &str, entry: &str) -> String {
 
 /// The chosen terminal, or else the first one there is.
 pub fn terminal() -> Option<App> {
-    let text = std::fs::read_to_string(list_file()).unwrap_or_default();
+    let text = list_file().ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
     entries(&text).filter_map(App::open).find(App::is_terminal).or_else(|| App::all().into_iter().find(App::is_terminal))
 }
 

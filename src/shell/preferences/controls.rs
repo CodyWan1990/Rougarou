@@ -21,6 +21,7 @@ pub fn unset(path: &[String]) -> Change {
 
 impl Page {
     /// A text input. What is typed goes to `commit` when it is done.
+    #[allow(clippy::too_many_arguments)]
     pub fn input(&self, v: &mut View, id: &str, [x, y, w, h]: Rect, value: &str, hint: &str, size: f64, commit: Rc<dyn Fn(&str) -> Act>) {
         let settings = v.settings;
         let focus = self.focus.as_ref().filter(|f| f.id == id);
@@ -678,7 +679,7 @@ impl Page {
     }
 
     /// Named texts, with an empty line at the end for another.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     fn map(&self, v: &mut View, [x, mut y, w]: [f64; 3], id: &str, rows: &[(String, String)], (key, value): (&str, &str), put: Rc<dyn Fn(&str, &str) -> Act>, take: Rc<dyn Fn(&str) -> Act>) -> f64 {
         let end = x + w - TALL - SPACE_SM;
         let half = (end - x - 24. - 2. * SPACE_SM) / 2.;

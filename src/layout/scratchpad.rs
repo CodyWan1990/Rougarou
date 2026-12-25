@@ -32,7 +32,14 @@ impl Rougarou {
         let path = scratchpad_state_path();
         self.scroller.scratchpad_geometry = path
             .as_ref()
-            .and_then(|path| fs::read(path).ok())
+            .and_then(|path| match fs::read(path) {
+                Ok(bytes) => Some(bytes),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => {
+                    tracing::warn!(?error, ?path, "could not open scratchpad state");
+                    None
+                }
+            })
             .and_then(|bytes| match serde_json::from_slice(&bytes) {
                 Ok(state) => Some(state),
                 Err(error) => {
@@ -439,10 +446,12 @@ impl Rougarou {
         self.ipc.touch();
         // A panel hears once more when the window should have been there.
         let timer = Timer::from_duration(SCRATCHPAD_PATIENCE);
-        let _ = self.loop_handle.insert_source(timer, |_, _, state| {
+        if let Err(error) = self.loop_handle.insert_source(timer, |_, _, state| {
             state.ipc.touch();
             TimeoutAction::Drop
-        });
+        }) {
+            tracing::warn!(%error, "could not schedule scratchpad patience timer");
+        }
     }
 
     /// Slides away the scratchpads that only stay while they are used, now
@@ -733,7 +742,9 @@ impl Rougarou {
         monitor.space.map_element(window.clone(), position, true);
         monitor.space.raise_element(&window, false);
 
-        let runtime = self.scroller.scratchpads.get_mut(name).unwrap();
+        let Some(runtime) = self.scroller.scratchpads.get_mut(name) else {
+            return;
+        };
         runtime.visible = true;
         runtime.hiding = false;
         runtime.output = Some(output);
@@ -792,7 +803,9 @@ impl Rougarou {
         if duration.is_none() {
             monitor.space.unmap_elem(&window);
         }
-        let runtime = self.scroller.scratchpads.get_mut(name).unwrap();
+        let Some(runtime) = self.scroller.scratchpads.get_mut(name) else {
+            return;
+        };
         runtime.hiding = duration.is_some();
         runtime.visible = duration.is_some();
         if self.scroller.focused_scratchpad.as_deref() == Some(name) {

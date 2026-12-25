@@ -41,17 +41,17 @@ impl Colors {
         }
     }
 
-    pub fn from_picture(&self) -> bool { self.source == "wallpaper" }
+    pub fn is_from_picture(&self) -> bool { self.source == "wallpaper" }
 
     /// What to call them.
     pub fn title(&self) -> String {
-        if !self.from_picture() { return self.name.clone(); }
+        if !self.is_from_picture() { return self.name.clone(); }
         format!("From wallpaper, {}", self.name)
     }
 
     /// The palette, taking `picture` when it leads. `None` when there is none, or not yet.
     pub fn palette(&self, picture: Option<&Path>) -> Option<Value> {
-        if self.from_picture() { return generate::of(picture?, &self.name, false); }
+        if self.is_from_picture() { return generate::of(picture?, &self.name, false); }
         settings::palette_from(&self.source, &self.name).ok()
     }
 
@@ -121,7 +121,7 @@ impl Themes {
             let index = item["wallpaperIndex"].as_u64().filter(|i| *i < wallpapers.len() as u64).unwrap_or(0) as usize;
             let word = |key: &str| item[key].as_str().unwrap_or_default();
             let mut colors = Colors::new(word("source"), word(if word("source") == "wallpaper" { "wallpaperScheme" } else { "palette" }));
-            if colors.from_picture() { colors.lead = word("wallpaperMonitor").into(); }
+            if colors.is_from_picture() { colors.lead = word("wallpaperMonitor").into(); }
             themes.presets.push(Preset { id: id.into(), title: title.into(), colors, wallpapers, index,
                 mode: Some(word("mode")).filter(|m| ["dark", "light", "auto"].contains(m)).map(Into::into),
                 outputs: item["outputs"].as_object().into_iter().flatten().filter_map(|(name, path)| Some((name.clone(), path.as_str().filter(|p| !p.is_empty())?.into()))).collect(),
@@ -172,15 +172,17 @@ impl Themes {
             themes.len() - 1
         });
         let item = &mut themes[i];
+        if !item.is_object() { *item = serde_json::json!({"id": name, "title": name}); }
         let (picture, mut all) = (Value::from(look.wallpapers.first().map(|p| p.to_string_lossy()).unwrap_or_default()), item["wallpapers"].as_array().cloned().unwrap_or_default());
         if all.is_empty() && item["wallpaperPath"].as_str().is_some_and(|p| !p.is_empty()) { all.push(item["wallpaperPath"].clone()); }
         // An older picture of the theme no longer shows how it looks.
         for (key, value) in [("source", look.colors.source.clone().into()), ("screenshotPath", "".into()), ("mode", look.mode.clone().into()),
             ("outputs", look.outputs.iter().map(|(name, path)| (name.clone(), Value::from(path.to_string_lossy()))).collect::<serde_json::Map<_, _>>().into()),
-            (if look.colors.from_picture() { "wallpaperScheme" } else { "palette" }, look.colors.name.clone().into())] { item[key] = value; }
-        let fields = item.as_object_mut().expect("a saved theme");
-        for (key, value) in [("wallpaperMonitor", Some(&look.colors.lead).filter(|l| !l.is_empty()).map(|l| l.clone().into())), ("bar", look.bar.clone())] {
-            match value { Some(value) => { fields.insert(key.into(), value); } None => { fields.remove(key); } }
+            (if look.colors.is_from_picture() { "wallpaperScheme" } else { "palette" }, look.colors.name.clone().into())] { item[key] = value; }
+        if let Some(fields) = item.as_object_mut() {
+            for (key, value) in [("wallpaperMonitor", Some(&look.colors.lead).filter(|l| !l.is_empty()).map(|l| l.clone().into())), ("bar", look.bar.clone())] {
+                match value { Some(value) => { fields.insert(key.into(), value); } None => { fields.remove(key); } }
+            }
         }
         let at = all.iter().position(|p| *p == picture).unwrap_or_else(|| { all.push(picture); all.len() - 1 });
         (item["wallpapers"], item["wallpaperIndex"]) = (all.into(), at.into());
@@ -259,7 +261,7 @@ impl Preset {
 
     /// What to save for the settings to become this look. A picture that is gone stops all of it.
     fn changes(&self, settings: &Settings) -> Result<Vec<Change>, String> {
-        if !self.colors.from_picture() && self.colors.palette(None).is_none() { return Err(format!("The colors \"{}\" of this look aren't there any more. Pick other ones and update it.", self.colors.name)); }
+        if !self.colors.is_from_picture() && self.colors.palette(None).is_none() { return Err(format!("The colors \"{}\" of this look aren't there any more. Pick other ones and update it.", self.colors.name)); }
         for path in self.picture().into_iter().chain(self.outputs.values().map(PathBuf::as_path)) { there(path)?; }
         let mut all = self.colors.changes();
         if let Some(mode) = &self.mode { all.push((key("theme.mode"), Some(mode.as_str().into()))); }
@@ -353,7 +355,7 @@ impl Settings {
                 let (source, name) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
                 if !["builtin", "custom", "wallpaper"].contains(&source) { return Err("expected builtin, custom or wallpaper".into()); }
                 let colors = Colors { lead: if source == "wallpaper" { self.theme.wallpaper_monitor.clone() } else { String::new() }, ..Colors::new(source, name.trim()) };
-                if !colors.from_picture() && colors.palette(None).is_none() { return Err("unknown palette".into()); }
+                if !colors.is_from_picture() && colors.palette(None).is_none() { return Err("unknown palette".into()); }
                 return Ok(Plan { changes: colors.changes(), themes: None });
             }
             "theme-apply" | "theme-next" | "theme-previous" => {

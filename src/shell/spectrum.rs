@@ -30,16 +30,24 @@ fn analyse(samples: &[f32]) -> [f64; BANDS] {
 
 impl Spectrum {
     pub fn start() -> Option<Self> {
-        let mut child = Command::new("pw-record")
-            .args(["-P", "{ stream.capture.sink=true node.name=rougarou-spectrum }", "--raw", "--format", "f32", "--rate", "44100", "--channels", "1", "-"])
-            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+        use std::os::unix::process::CommandExt;
+        let mut cmd = Command::new("pw-record");
+        cmd.args(["-P", "{ stream.capture.sink=true node.name=rougarou-spectrum }", "--raw", "--format", "f32", "--rate", "44100", "--channels", "1", "-"])
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+        // SAFETY: `prctl(PR_SET_PDEATHSIG, SIGTERM)` is async-signal-safe and ensures
+        // `pw-record` exits if the shell terminates unexpectedly.
+        unsafe { cmd.pre_exec(|| { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM, 0, 0, 0); Ok(()) }); }
+        let mut child = cmd.spawn().ok()?;
         let mut pipe = child.stdout.take()?;
         let heard = Arc::new(Mutex::new([0.; BANDS]));
         let out = Arc::downgrade(&heard);
         std::thread::spawn(move || {
             let mut bytes = [0; WINDOW * 4];
+            let mut samples = [0.0f32; WINDOW];
             while pipe.read_exact(&mut bytes).is_ok() {
-                let samples: Vec<_> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+                for (dst, chunk) in samples.iter_mut().zip(bytes.as_chunks::<4>().0) {
+                    *dst = f32::from_le_bytes(*chunk);
+                }
                 let Some(out) = out.upgrade() else { return };
                 if let Ok(mut out) = out.lock() { *out = analyse(&samples); };
             }
