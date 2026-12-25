@@ -1,5 +1,6 @@
 # Which apps can take the colors of the shell, and how. For each: the theme file to fill in, where it goes,
 # the settings its scripts may change (kept, so that they can be put back), and the scripts to turn it on and off.
+# Kitty and Starship have none to change: they get a config of Rougarou's own, made from the user's.
 
 [catalog.alacritty]
 name = "Alacritty"
@@ -115,9 +116,8 @@ post_hook = "bash '{{ config_dir }}/kde/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/kde/undo.sh'"
 
 [templates.kitty]
-config = "$XDG_CONFIG_HOME/kitty/kitty.conf"
 input_path = "./kitty/kitty.conf"
-output_path = "$XDG_CONFIG_HOME/kitty/themes/rougarou.conf"
+output_path = "$XDG_CONFIG_HOME/rougarou/kitty/rougarou.conf"
 post_hook = "bash '{{ config_dir }}/kitty/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/kitty/undo.sh'"
 
@@ -129,7 +129,6 @@ post_hook = "bash '{{ config_dir }}/qt/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/qt/undo.sh'"
 
 [templates.starship]
-config = "$STARSHIP_CONFIG"
 input_path = "./starship/starship.toml"
 output_path = "$XDG_CACHE_HOME/rougarou/starship-palette.toml"
 post_hook = "bash '{{ config_dir }}/starship/apply.sh'"

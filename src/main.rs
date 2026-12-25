@@ -723,6 +723,7 @@ pub(crate) fn spawn<T: AsRef<OsStr>>(
     let child = std::process::Command::new(program)
         .args(args)
         .envs(cursor_settings.environment_values())
+        .envs(shell::templates::environment())
         .spawn()?;
     children().push(child);
     Ok(())

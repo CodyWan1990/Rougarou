@@ -312,7 +312,7 @@ impl App {
             if line.is_empty() { return Err("There is nothing to run.".into()); }
             let spawn = |line: &[String], dir: Option<&str>| {
                 let mut run = std::process::Command::new(&line[0]);
-                run.args(&line[1..]).stdin(std::process::Stdio::null());
+                run.args(&line[1..]).envs(super::templates::environment()).stdin(std::process::Stdio::null());
                 if let Some(dir) = dir { run.current_dir(dir); }
                 run.spawn()
             };
@@ -428,6 +428,8 @@ fn service(id: &str, dir: Option<&str>, line: Vec<String>) -> Vec<String> {
     run.push(format!("--unit=app-rougarou-{name}-{now:x}.service"));
     // Without one it starts in the home folder.
     run.extend(dir.map(|dir| format!("--working-directory={dir}")));
+    // The service manager doesn't pass on what it isn't told.
+    run.extend(super::templates::environment().into_iter().map(|(name, _)| format!("--setenv={name}")));
     run.push("--".into());
     run.extend(line);
     run

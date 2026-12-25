@@ -1,7 +1,7 @@
 //! Gives other apps the shell's colours: fills in their theme files, runs their scripts, and puts everything back when one is turned off.
 use super::{Shell, generate::{hex, readable}, listen, settings};
 use serde_json::{Value, json};
-use std::{collections::{BTreeMap, HashMap, hash_map::DefaultHasher}, env, fs, hash::{Hash, Hasher}, io, os::unix::fs::DirBuilderExt, path::{Path, PathBuf}, process::{Command, Stdio}, thread::JoinHandle};
+use std::{collections::{BTreeMap, HashMap, hash_map::DefaultHasher}, env, fs, hash::{Hash, Hasher}, io, os::unix::fs::DirBuilderExt, path::{Path, PathBuf}, process::{Command, Stdio}, thread::JoinHandle, time::SystemTime};
 
 /// How it went: something worth knowing if it worked, or why it did not.
 pub type Outcome = Result<String, String>;
@@ -13,6 +13,34 @@ const LIMIT: &str = "30";
 /// Which apps there are, and how each takes colours.
 pub const CATALOG: &str = include_str!("../../assets/shell/templates/builtin.toml");
 
+/// Apps that read a config of Rougarou's own instead of the user's, which stays as it is for other
+/// desktops: the variable that leads them there, and its name both in `~/.config` and `~/.config/rougarou`.
+const OWN: [(&str, &str, &str); 2] = [("kitty", "KITTY_CONFIG_DIRECTORY", "kitty"), ("starship", "STARSHIP_CONFIG", "starship.toml")];
+
+/// Whether an app's colours also show on other desktops.
+pub fn shared(id: &str) -> bool { OWN.iter().all(|(own, ..)| *own != id) }
+
+fn config_home() -> PathBuf { crate::dirs::base(&["XDG_CONFIG_HOME"], ".config").unwrap_or_default() }
+
+/// The user's own settings of such an app. Inside the session the variable may lead to Rougarou's.
+fn theirs(var: &str, name: &str) -> PathBuf {
+    let (config, get) = (config_home(), |var: &str| env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute()));
+    get(&format!("ROUGAROU_USER_{var}")).or_else(|| get(var).filter(|p| *p != config.join("rougarou").join(name))).unwrap_or_else(|| config.join(name))
+}
+
+/// What to add to the environment of a program, so that it and those it starts have the colours.
+pub fn environment() -> Vec<(String, PathBuf)> {
+    let config = config_home();
+    OWN.iter().filter_map(|(_, var, name)| {
+        let own = config.join("rougarou").join(name);
+        // Turned off, it is a link to the user's.
+        if own.is_symlink() || !(own.is_file() || own.join("rougarou.conf").is_file()) { return None; }
+        let theirs = theirs(var, name);
+        let moved = (theirs != config.join(name)).then(|| (format!("ROUGAROU_USER_{var}"), theirs));
+        Some([Some((var.to_string(), own)), moved])
+    }).flatten().flatten().collect()
+}
+
 /// Where the scripts are that belong to this version. Others may not match what gets kept of an app's settings.
 fn scripts() -> Option<PathBuf> {
     ["/usr/share/rougarou", concat!(env!("CARGO_MANIFEST_DIR"), "/assets/shell")].iter().map(|p| Path::new(p).join("templates")).find(|dir| fs::read_to_string(dir.join("builtin.toml")).is_ok_and(|t| t == CATALOG))
@@ -20,7 +48,7 @@ fn scripts() -> Option<PathBuf> {
 
 /// What the apps should look like.
 #[derive(Clone, PartialEq)]
-struct Wanted { apps: Vec<String>, palette: Option<Value>, light: bool }
+struct Wanted { apps: Vec<String>, palette: Option<Value>, light: bool, edited: Vec<Option<SystemTime>> }
 
 #[derive(Default)]
 pub struct Apps {
@@ -46,8 +74,10 @@ impl Shell {
         if apps.job.is_some() { return; }
         let (theme, settings) = (&self.settings.theme, &self.settings);
         let list: Vec<String> = theme.apps.iter().cloned().chain(theme.sync_color_scheme.then(|| SCHEME.into())).collect();
-        if apps.last.as_ref().is_some_and(|l| l.light == settings.light && l.palette == settings.palette && l.apps == list) { return; }
-        let wanted = Wanted { apps: list, palette: settings.palette.clone(), light: settings.light };
+        // Rougarou's configs are made from the user's, so they follow those.
+        let edited: Vec<_> = OWN.iter().filter(|(id, ..)| list.iter().any(|app| app == id)).map(|(_, var, name)| fs::metadata(theirs(var, name)).and_then(|m| m.modified()).ok()).collect();
+        if apps.last.as_ref().is_some_and(|l| l.light == settings.light && l.edited == edited && l.palette == settings.palette && l.apps == list) { return; }
+        let wanted = Wanted { apps: list, palette: settings.palette.clone(), light: settings.light, edited };
         apps.last = Some(wanted.clone());
         let Some(place) = Place::here() else { return };
         apps.told.retain(|id, _| wanted.apps.contains(id));
@@ -65,7 +95,7 @@ impl Place {
         let home = env::var("HOME").ok()?;
         let of = |name, under: &str| (name, env::var(name).ok().filter(|p| p.starts_with('/')).unwrap_or_else(|| format!("{home}/{under}")));
         let mut all = BTreeMap::from([of("XDG_CONFIG_HOME", ".config"), of("XDG_DATA_HOME", ".local/share"), of("XDG_CACHE_HOME", ".cache")]);
-        all.insert("STARSHIP_CONFIG", env::var("STARSHIP_CONFIG").ok().filter(|p| p.starts_with('/')).unwrap_or_else(|| format!("{}/starship.toml", all["XDG_CONFIG_HOME"])));
+        for (_, var, name) in OWN { all.insert(var, theirs(var, name).to_string_lossy().into_owned()); }
         all.insert("HOME", home);
         Some(Self { env: all, keep: settings::root("STATE", ".local/state").ok()?.join("backups"), templates: scripts() })
     }
@@ -81,6 +111,18 @@ impl Place {
         let file = fs::File::create(self.keep.join("lock"))?;
         file.lock()?;
         Ok(file)
+    }
+
+    /// Rougarou's own config of an app that has one, and what it is made from.
+    fn own(&self, id: &str) -> Option<(PathBuf, String)> {
+        let (_, var, name) = OWN.iter().find(|(own, ..)| *own == id)?;
+        let theirs = &self.env[var];
+        let source = fs::read_to_string(theirs).unwrap_or_else(|_| {
+            let mut names: Vec<_> = fs::read_dir(theirs).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            names.sort();
+            names.join("\n")
+        });
+        Some((self.path("$XDG_CONFIG_HOME/rougarou").join(name), source))
     }
 
     fn update(&self, wanted: &Wanted) -> Vec<(String, Outcome)> {
@@ -131,16 +173,22 @@ impl Place {
             if path.is_empty() { return Err("It has no settings folder yet.".into()); }
             outputs.push(path.into());
         }
+        let own = self.own(id);
         let mut texts = vec![];
         for input in words(app, "input_path") { texts.push(fill(&fs::read_to_string(templates.join(input)).map_err(|e| format!("{input}: {e}"))?, tokens, mode)?); }
         // One file for several places, or one for each.
         let files: Vec<_> = outputs.iter().enumerate().filter_map(|(i, path)| Some((path, texts.get(i).or(texts.last())?))).collect();
         let mut hasher = DefaultHasher::new();
-        (&texts, mode, app.to_string()).hash(&mut hasher);
+        (&texts, mode, app.to_string(), &own).hash(&mut hasher);
         let stamp = format!("{:x}", hasher.finish());
 
         let keep = self.keep.join(id);
         let mut state: Value = fs::read_to_string(keep.join("state.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        if own.is_some() && state["files"].as_array().is_some_and(|files| !files.is_empty()) {
+            // An older version put the colours into the user's settings.
+            self.undo(id, Some(app))?;
+            state = Value::Null;
+        }
         // Signals can end an app that is just starting, so nothing runs without need.
         if state["stamp"] == stamp.as_str() && files.iter().all(|(path, _)| path.is_file()) { return Ok(state["note"].as_str().unwrap_or_default().into()); }
 
@@ -163,6 +211,8 @@ impl Place {
         // First of all what it takes to put it back.
         let save = |state: &Value| fs::write(keep.join("state.json"), state.to_string()).map_err(wrong);
         save(&state)?;
+        // Off, it was a link to the user's, which nothing may be written through.
+        if let Some((own, _)) = &own && own.is_symlink() { fs::remove_file(own).map_err(wrong)?; }
         for (path, text) in files {
             if fs::read(path).is_ok_and(|now| now == text.as_bytes()) { continue; }
             if let Some(dir) = path.parent() { fs::create_dir_all(dir).map_err(wrong)?; }
@@ -233,7 +283,7 @@ pub fn restore() -> super::Result<()> {
     let on = place.on();
     // Saved first, or a running desktop would colour them again.
     settings::save(&[("theme.apps", toml::Value::Array(vec![])), ("theme.sync_color_scheme", false.into())])?;
-    let failed = place.update(&Wanted { apps: vec![], palette: None, light: false });
+    let failed = place.update(&Wanted { apps: vec![], palette: None, light: false, edited: vec![] });
     if on.is_empty() { println!("No app has Rougarou's colors, so there is nothing to put back."); }
     for id in on.iter().filter(|id| failed.iter().all(|(other, _)| other != *id)) { println!("{id}: settings put back"); }
     for (id, outcome) in &failed { if let Err(error) = outcome { eprintln!("{id}: {error}"); } }
@@ -246,7 +296,7 @@ fn catalog() -> toml::Value { toml::from_str(CATALOG).expect("the bundled catalo
 /// Where the settings of apps lead that are links, such as into a dotfiles folder.
 pub fn links() -> BTreeMap<String, PathBuf> {
     let Some(place) = Place::here() else { return BTreeMap::new() };
-    catalog()["templates"].as_table().into_iter().flatten().filter_map(|(id, app)| Some((id.clone(), place.link(app)?))).collect()
+    catalog()["templates"].as_table().into_iter().flatten().filter(|(id, _)| shared(id)).filter_map(|(id, app)| Some((id.clone(), place.link(app)?))).collect()
 }
 
 /// One word or several.
@@ -376,7 +426,7 @@ mod tests {
         stand("gsettings", r#"f="$HOME/../set-$3"; case $1 in get) cat "$f" 2>/dev/null || echo "'old'";; set) echo "$4" | sed "s/^'*/'/; s/'*$/'/" >"$f";; list-schemas) echo org.gnome.desktop.interface;; esac"#);
         let home = root.join("home").to_str().unwrap().to_string();
         let env = BTreeMap::from([("PATH", format!("{}:/usr/bin:/bin", bin.display())), ("XDG_CONFIG_HOME", format!("{home}/.config")), ("XDG_DATA_HOME", format!("{home}/.local/share")), ("XDG_CACHE_HOME", format!("{home}/.cache")),
-            ("XDG_CONFIG_DIRS", format!("{home}/none")), ("STARSHIP_CONFIG", format!("{home}/.config/starship.toml")), ("HOME", home)]);
+            ("XDG_CONFIG_DIRS", format!("{home}/none")), ("STARSHIP_CONFIG", format!("{home}/.config/starship.toml")), ("KITTY_CONFIG_DIRECTORY", format!("{home}/.config/kitty")), ("HOME", home)]);
         Place { env, keep: root.join("backups"), templates: scripts() }
     }
 
@@ -385,12 +435,14 @@ mod tests {
         let mut all = BTreeMap::new();
         for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
             let path = entry.path();
+            // Rougarou's own configs, which are not the user's.
+            if path.ends_with(".config/rougarou") { continue; }
             if path.is_dir() { all.extend(tree(&path)); } else { all.insert(path.clone(), (fs::read_to_string(&path).unwrap(), fs::read_link(&path).ok())); }
         }
         all
     }
 
-    fn wanted(apps: &[&str], light: bool) -> Wanted { Wanted { apps: apps.iter().map(|a| a.to_string()).collect(), palette: Some(palette()), light } }
+    fn wanted(apps: &[&str], light: bool) -> Wanted { Wanted { apps: apps.iter().map(|a| a.to_string()).collect(), palette: Some(palette()), light, edited: vec![] } }
 
     /// Settings as people have them: with a theme of their own, and with more than one way to write it.
     const CONFIGS: [(&str, &[(&str, &str)]); 12] = [
@@ -449,17 +501,19 @@ mod tests {
                 let what = format!("{id} {i} linked:{linked}");
                 for light in [false, true] { assert_eq!(place.update(&wanted(&[id], light)), [(id.to_string(), Ok(String::new()))], "{what}"); }
                 let on = tree(&home);
-                assert_ne!(on, before, "{what}");
+                // What a script needs for itself is in the cache.
+                let theirs = |all: &BTreeMap<PathBuf, _>| all.clone().into_iter().filter(|(path, _)| !path.starts_with(home.join(".cache"))).collect::<BTreeMap<_, (String, Option<PathBuf>)>>();
+                assert_eq!(theirs(&on) == before, !shared(id), "{what}");
                 if id == "alacritty" {
                     let text = &on[&config.join(files[0].0)].0;
                     let doc: toml::Value = text.parse::<toml::Table>().unwrap_or_else(|e| panic!("{what}: {e}\n{text}")).into();
                     assert!(doc["general"]["import"].as_array().unwrap().last().unwrap().as_str().unwrap().ends_with("rougarou.toml"), "{text}");
                 }
-                assert_eq!(place.link(&catalog()["templates"][id]).is_some(), linked && id != "emacs", "{what}");
+                assert_eq!(place.link(&catalog()["templates"][id]).is_some(), linked && id != "emacs" && shared(id), "{what}");
                 assert_eq!(place.update(&wanted(&[], true)), [], "{what}");
                 assert_eq!(tree(&home), before, "{what}");
                 // With a change in between, that stays and the rest comes back.
-                if id == "emacs" { fs::remove_dir_all(place.keep.parent().unwrap()).unwrap(); continue; }
+                if id == "emacs" || !shared(id) { fs::remove_dir_all(place.keep.parent().unwrap()).unwrap(); continue; }
                 place.update(&wanted(&[id], false));
                 for (name, _) in files { let path = config.join(name); let text = fs::read_to_string(&path).unwrap(); fs::write(path, format!("# my own line\n{text}")).unwrap(); }
                 place.update(&wanted(&[id], true));
@@ -499,6 +553,53 @@ mod tests {
         assert_eq!(tree(&home), BTreeMap::new());
         assert_eq!(set("color-scheme").trim(), "'old'");
         assert!(place.on().is_empty());
+        fs::remove_dir_all(place.keep.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn kitty_and_starship_leave_the_users_config_alone() {
+        let place = place("own");
+        let config = PathBuf::from(&place.env["XDG_CONFIG_HOME"]);
+        let (theirs, own) = (config.join("kitty"), config.join("rougarou/kitty"));
+        let (star, own_star) = (config.join("starship.toml"), config.join("rougarou/starship.toml"));
+        fs::create_dir_all(theirs.join("scripts")).unwrap();
+        let old = "font_size 11\n";
+        fs::write(theirs.join("kitty.conf"), format!("{old}include themes/rougarou.conf\n")).unwrap();
+        fs::write(theirs.join("tab_bar.py"), "# mine\n").unwrap();
+        fs::write(&star, "add_newline = false\npalette = \"mine\"\n").unwrap();
+        // As a version left it that wrote into the user's file.
+        fs::create_dir_all(place.keep.join("kitty")).unwrap();
+        fs::write(place.keep.join("kitty/1-kitty.conf"), old).unwrap();
+        fs::write(place.keep.join("kitty/state.json"), json!({"stamp": "old", "files": [{"path": theirs.join("kitty.conf"), "copy": "1-kitty.conf", "lost": [], "after": format!("{old}include themes/rougarou.conf\n")}]}).to_string()).unwrap();
+
+        let good = [("kitty".to_string(), Ok(String::new())), ("starship".to_string(), Ok(String::new()))];
+        assert_eq!(place.update(&wanted(&["kitty", "starship"], false)), good);
+        assert_eq!(fs::read_to_string(theirs.join("kitty.conf")).unwrap(), old);
+        let made = fs::read_to_string(own.join("kitty.conf")).unwrap();
+        let line = |text: &str| made.lines().position(|l| l == text).unwrap();
+        assert!(line(&format!("include {}", theirs.join("kitty.conf").display())) < line("include rougarou.conf"));
+        assert!(fs::read_to_string(own.join("rougarou.conf")).unwrap().contains("background #"));
+        assert_eq!(fs::read_link(own.join("tab_bar.py")).unwrap(), theirs.join("tab_bar.py"));
+        assert!(own.join("scripts").is_dir());
+        let prompt = || fs::read_to_string(&own_star).unwrap().parse::<toml::Table>().unwrap();
+        assert_eq!((prompt()["palette"].as_str(), prompt()["add_newline"].as_bool()), (Some("rougarou"), Some(false)));
+
+        // An edit of the user's arrives, and a file that is gone does not stay.
+        fs::write(&star, "add_newline = true\n").unwrap();
+        fs::remove_file(theirs.join("tab_bar.py")).unwrap();
+        fs::write(theirs.join("open-actions.conf"), "").unwrap();
+        assert_eq!(place.update(&wanted(&["kitty", "starship"], false)), good);
+        assert_eq!(prompt()["add_newline"].as_bool(), Some(true));
+        assert!(!own.join("tab_bar.py").is_symlink() && own.join("open-actions.conf").is_symlink());
+
+        // Off, whatever still looks there finds the user's, and on again does not write into it.
+        for _ in 0..2 {
+            assert_eq!(place.update(&wanted(&[], false)), []);
+            assert_eq!((fs::read_link(&own).unwrap(), fs::read_link(&own_star).unwrap()), (theirs.clone(), star.clone()));
+            place.update(&wanted(&["kitty", "starship"], true));
+            assert!(!own.is_symlink() && !own_star.is_symlink() && !theirs.join("rougarou.conf").exists());
+            assert_eq!(fs::read_to_string(&star).unwrap(), "add_newline = true\n");
+        }
         fs::remove_dir_all(place.keep.parent().unwrap()).unwrap();
     }
 }

@@ -8,7 +8,7 @@ mod screen_time;
 mod spectrum;
 mod frame;
 mod pictures;
-mod templates;
+pub mod templates;
 mod themes;
 mod wallpapers;
 mod icons;
@@ -908,7 +908,7 @@ impl Shell{
     /// Runs a command from a button or gesture, reporting failures as a notification.
     fn command(&mut self, line: &str, output: Option<WlOutput>) {
         if let Some(command) = line.strip_prefix("exec ") {
-            if let Err(err) = std::process::Command::new("sh").args(["-lc", command]).stdin(std::process::Stdio::null()).spawn() { self.notify("Settings".into(), err.to_string()); }
+            if let Err(err) = std::process::Command::new("sh").args(["-lc", command]).envs(templates::environment()).stdin(std::process::Stdio::null()).spawn() { self.notify("Settings".into(), err.to_string()); }
             return;
         }
         if let Some((radio, request)) = radio::parse(line) { return self.request_radio(radio, request, None); }

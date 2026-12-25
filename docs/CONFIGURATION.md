@@ -85,7 +85,9 @@ sync_color_scheme = false      # tell GTK apps and browsers about dark and light
 
 Saved looks are in `~/.local/state/rougarou/themes.json`. `rougarou msg theme-apply NAME`, `color-scheme-set builtin|custom|wallpaper NAME` and `wallpaper-set PATH` change the look from a script, and are saved like a click on the page.
 
-`[theme.templates]` from paw2-shell is ignored, so an update never starts to change your apps. Starship's settings are found through `STARSHIP_CONFIG` if the session has it, and otherwise at `~/.config/starship.toml`.
+`[theme.templates]` from paw2-shell is ignored, so an update never starts to change your apps.
+
+Kitty and Starship get a config of Rougarou's own: `~/.config/rougarou/kitty/` and `~/.config/rougarou/starship.toml`. Both are made from yours and are overwritten, so don't edit them. Yours are found through `KITTY_CONFIG_DIRECTORY` and `STARSHIP_CONFIG` if the session has them, and otherwise in `~/.config`. Rougarou points these variables at its own files for the programs it launches. If your shell sets one of them itself, that wins and the app keeps your own colors.
 
 ## Hooks
 

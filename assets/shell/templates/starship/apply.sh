@@ -5,24 +5,25 @@ palette_file="${XDG_CACHE_HOME:-$HOME/.cache}/rougarou/starship-palette.toml"
 marker_begin="# >>> ROUGAROU STARSHIP PALETTE >>>"
 marker_end="# <<< ROUGAROU STARSHIP PALETTE <<<"
 
-config_file="${STARSHIP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml}"
+# Starship can't load one config from another, so Rougarou keeps a copy with the colors.
+theirs="${STARSHIP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml}"
+own="${XDG_CONFIG_HOME:-$HOME/.config}/rougarou/starship.toml"
 
 if [ ! -f "$palette_file" ]; then
     echo "Error: Starship palette file not found at $palette_file" >&2
     exit 1
 fi
 
-mkdir -p "$(dirname "$config_file")"
+mkdir -p "$(dirname "$own")"
 
-tmp_file="$(mktemp "${config_file}.tmp.XXXXXX")"
+tmp_file="$(mktemp "${own}.tmp.XXXXXX")"
 cleanup() {
     rm -f "$tmp_file"
 }
 trap cleanup EXIT
 
 # Build the desired starship.toml into a temp file (never sed -i the live path).
-# ! -f covers a missing path and a dangling symlink (write-through creates the target).
-if [ ! -f "$config_file" ]; then
+if [ ! -f "$theirs" ]; then
     {
         echo 'palette = "rougarou"'
         echo ""
@@ -32,7 +33,7 @@ if [ ! -f "$config_file" ]; then
     } >"$tmp_file"
 else
     # Strip the previous rougarou palette block and any palette= line, keep the rest.
-    body_file="$(mktemp "${config_file}.body.XXXXXX")"
+    body_file="$(mktemp "${own}.body.XXXXXX")"
     cleanup_body() {
         rm -f "$tmp_file" "$body_file"
     }
@@ -48,12 +49,13 @@ else
         }
         /^palette[[:space:]]*=/ { next }
         { print }
-    ' "$config_file" >"$body_file"
+    ' "$theirs" >"$body_file"
 
     # Drop trailing blank lines so the leading newline below does not accumulate.
     sed -i -e :a -e '/^\n*$/{$d;N;ba}' "$body_file"
 
     {
+        echo "# Made by Rougarou for the terminals it opens. Edit $theirs instead."
         if grep -qE '^"\$schema"' "$body_file"; then
             awk '
                 /^"\$schema"/ {
@@ -80,11 +82,5 @@ else
     trap cleanup EXIT
 fi
 
-# Only touch the live path when content actually changes. Write through a symlink
-# instead of replacing it with a regular file via mv/sed -i.
-if [ ! -e "$config_file" ] && [ ! -L "$config_file" ]; then
-    mv "$tmp_file" "$config_file"
-    trap - EXIT
-elif ! cmp -s "$config_file" "$tmp_file"; then
-    cat "$tmp_file" >"$config_file"
-fi
+mv "$tmp_file" "$own"
+trap - EXIT

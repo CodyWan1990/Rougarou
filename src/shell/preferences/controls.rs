@@ -1,5 +1,5 @@
 //! The controls that change a setting, drawn at the right of its row or below it.
-use super::super::{clipboard, draw::Rect, style::{self, *}, ui::Action, view::{Variant, View}};
+use super::super::{clipboard, draw::Rect, style::{self, *}, templates, ui::Action, view::{Variant, View}};
 use super::{Act, Change, Field, Grab, Page, Record, Slide, catalog::{self, Control, Kind, Row, Time, tr}, popups, store::{self, Path, number, text, trimmed}};
 use std::rc::Rc;
 use toml::Value;
@@ -583,7 +583,8 @@ impl Page {
                         None => (category.as_str(), "Click to give it Rougarou's colors."),
                     };
                     let link = state.links.get(id).map(|to| format!("Its settings are a link, so turning it on changes {}.", to.display()));
-                    let words: Vec<&str> = [more, link.as_deref().unwrap_or_default()].into_iter().filter(|t| !t.is_empty()).collect();
+                    let shared = if templates::shared(id) { "Other desktops show these colors too." } else { "Your own config stays as it is for other desktops." };
+                    let words: Vec<&str> = [more, shared, link.as_deref().unwrap_or_default()].into_iter().filter(|t| !t.is_empty()).collect();
                     // Before what the whole card says.
                     self.tips.borrow_mut().insert(0, super::cards::Tip { at: rect, title: name.clone(), text: words.join("  ·  ") });
                     let ink = settings.role(if checked { "on_primary" } else if v.over(rect) { "on_hover" } else { "on_surface" });
