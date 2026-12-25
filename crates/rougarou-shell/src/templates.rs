@@ -37,7 +37,7 @@ const OWN: [(&str, &str, &str); 3] = [
 
 /// Whether an app's colours also show on other desktops.
 pub fn shared(id: &str) -> bool {
-    OWN.iter().all(|(own, ..)| *own != id)
+    id != "rougarou" && OWN.iter().all(|(own, ..)| *own != id)
 }
 
 fn config_home() -> PathBuf {
@@ -1367,6 +1367,38 @@ mod tests {
         assert_eq!(tree(&home), BTreeMap::new());
         assert_eq!(set("color-scheme").trim(), "'old'");
         assert!(place.on().is_empty());
+        fs::remove_dir_all(place.keep.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn window_borders_follow_the_palette() {
+        let place = place("borders");
+        let path =
+            PathBuf::from(&place.env["XDG_CONFIG_HOME"]).join("rougarou/config.d/theme.toml");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // As paw2-shell left it.
+        let old = "[colors]\nfocus_ring = '#BD93F9'\n";
+        fs::write(&path, old).unwrap();
+        for light in [false, true] {
+            assert_eq!(
+                place.update(&wanted(&["rougarou"], light)),
+                [("rougarou".to_string(), Ok(String::new()))]
+            );
+            let doc: toml::Table = fs::read_to_string(&path).unwrap().parse().unwrap();
+            let mode = if light { "light" } else { "dark" };
+            assert!(
+                doc["colors"]["focus_ring"]
+                    .as_str()
+                    .unwrap()
+                    .eq_ignore_ascii_case(palette()[mode]["mPrimary"].as_str().unwrap())
+            );
+        }
+        assert_eq!(
+            fs::read_to_string(place.keep.join("rougarou/1-theme.toml")).unwrap(),
+            old
+        );
+        assert_eq!(place.update(&wanted(&[], false)), []);
+        assert!(!path.exists());
         fs::remove_dir_all(place.keep.parent().unwrap()).unwrap();
     }
 

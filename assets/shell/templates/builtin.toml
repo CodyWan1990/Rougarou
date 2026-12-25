@@ -46,6 +46,10 @@ category = "terminal"
 name = "Qt"
 category = "system"
 
+[catalog.rougarou]
+name = "Window borders"
+category = "system"
+
 [catalog.starship]
 name = "Starship"
 category = "terminal"
@@ -127,6 +131,13 @@ input_path = "./qt/qtct.conf"
 output_path = ["$XDG_CONFIG_HOME/qt5ct/colors/rougarou.conf", "$XDG_CONFIG_HOME/qt6ct/colors/rougarou.conf"]
 post_hook = "bash '{{ config_dir }}/qt/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/qt/undo.sh'"
+
+# The compositor's own colors. Listed as config too, so that a file already there is kept in the backups.
+[templates.rougarou]
+config = "$XDG_CONFIG_HOME/rougarou/config.d/theme.toml"
+input_path = "./rougarou/theme.toml"
+output_path = "$XDG_CONFIG_HOME/rougarou/config.d/theme.toml"
+undo_hook = 'rm -f -- "$XDG_CONFIG_HOME/rougarou/config.d/theme.toml"'
 
 [templates.starship]
 input_path = "./starship/starship.toml"
