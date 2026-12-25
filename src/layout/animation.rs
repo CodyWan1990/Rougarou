@@ -11,12 +11,16 @@ pub(super) struct WindowAnimation {
     pub(super) fade_in: bool,
 }
 
+fn elapsed_progress(start: Duration, duration: Duration, now: Duration) -> f64 {
+    if duration.is_zero() {
+        return 1.0;
+    }
+    (now.saturating_sub(start).as_secs_f64() / duration.as_secs_f64()).clamp(0.0, 1.0)
+}
+
 impl WindowAnimation {
     pub(super) fn progress(&self, now: Duration) -> f64 {
-        if self.duration.is_zero() {
-            return 1.0;
-        }
-        (now.saturating_sub(self.start).as_secs_f64() / self.duration.as_secs_f64()).clamp(0.0, 1.0)
+        elapsed_progress(self.start, self.duration, now)
     }
 
     pub(super) fn finished(&self, now: Duration) -> bool {
@@ -53,9 +57,9 @@ impl Tween {
         if self.duration.is_zero() {
             return self.to;
         }
-        let progress = (now.saturating_sub(self.start).as_secs_f64() / self.duration.as_secs_f64())
-            .clamp(0.0, 1.0);
-        self.from + (self.to - self.from) * ease_out_cubic(progress)
+        self.from
+            + (self.to - self.from)
+                * ease_out_cubic(elapsed_progress(self.start, self.duration, now))
     }
 
     pub(super) fn finished(&self, now: Duration) -> bool {

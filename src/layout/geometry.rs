@@ -204,7 +204,21 @@ pub(super) fn layout_rectangles(
     requested_gap: i32,
     config: &LayoutConfig,
 ) -> Vec<Rectangle<i32, Logical>> {
+    layout_rectangles_with_cuts(workspace, area, count, requested_gap, config, None)
+}
+
+pub(super) fn layout_rectangles_with_cuts(
+    workspace: &Workspace,
+    area: Rectangle<i32, Logical>,
+    count: usize,
+    requested_gap: i32,
+    config: &LayoutConfig,
+    dwindle_vertical: Option<&mut Vec<bool>>,
+) -> Vec<Rectangle<i32, Logical>> {
     if count == 0 {
+        if let Some(out) = dwindle_vertical {
+            out.clear();
+        }
         return Vec::new();
     }
     let gap = effective_gap(requested_gap, area.size.w, area.size);
@@ -250,6 +264,9 @@ pub(super) fn layout_rectangles(
                 &workspace.dwindle_ratios,
                 &config.dwindle,
             );
+            if let Some(out) = dwindle_vertical {
+                *out = cuts.iter().map(|cut| cut.vertical).collect();
+            }
             let last = cuts.last().map_or(inner, |cut| cut.rest);
             cuts.iter()
                 .map(|cut| cut.first)
@@ -563,39 +580,47 @@ pub(super) fn distribute(available: i32, weights: &[f64], minimum: i32) -> Vec<i
         .collect()
 }
 
+fn build_rows(
+    area: Rectangle<i32, Logical>,
+    weights: &[f64],
+    requested_gap: i32,
+    outer_gaps: bool,
+    requested_minimum: i32,
+) -> Vec<Rectangle<i32, Logical>> {
+    if weights.is_empty() {
+        return Vec::new();
+    }
+    let count = weights.len() as i32;
+    let gap_slots = if outer_gaps { count + 1 } else { count - 1 };
+    let gap = if gap_slots == 0 {
+        0
+    } else {
+        requested_gap.min(((area.size.h - count) / gap_slots).max(0))
+    };
+    let available = (area.size.h - gap * gap_slots).max(count);
+    let minimum = requested_minimum.min(available / count).max(1);
+    let mut y = area.loc.y + if outer_gaps { gap } else { 0 };
+    distribute(available, weights, minimum)
+        .into_iter()
+        .map(|row_height| {
+            let rectangle =
+                Rectangle::new((area.loc.x, y).into(), (area.size.w, row_height).into());
+            y += row_height + gap;
+            rectangle
+        })
+        .collect()
+}
+
 pub(super) fn weighted_rows(
     rectangle: Rectangle<i32, Logical>,
     count: usize,
     requested_gap: i32,
     weights: &[f64],
 ) -> Vec<Rectangle<i32, Logical>> {
-    if count == 0 {
-        return Vec::new();
-    }
-    let rows = count as i32;
-    // Gaps sit between the rows only; the caller owns the outer margin.
-    let gap = if rows == 1 {
-        0
-    } else {
-        requested_gap.min(((rectangle.size.h - rows) / (rows - 1)).max(0))
-    };
-    let available = (rectangle.size.h - gap * (rows - 1)).max(rows);
-    let minimum = MIN_ROW_HEIGHT.min(available / rows).max(1);
     let weights = (0..count)
         .map(|index| weights.get(index).copied().unwrap_or(1.0))
         .collect::<Vec<_>>();
-    let mut y = rectangle.loc.y;
-    distribute(available, &weights, minimum)
-        .into_iter()
-        .map(|height| {
-            let result = Rectangle::new(
-                (rectangle.loc.x, y).into(),
-                (rectangle.size.w, height).into(),
-            );
-            y += height + gap;
-            result
-        })
-        .collect()
+    build_rows(rectangle, &weights, requested_gap, false, MIN_ROW_HEIGHT)
 }
 
 #[cfg(test)]
@@ -626,20 +651,11 @@ pub(super) fn stacked_rows(
     requested_gap: i32,
     requested_minimum: i32,
 ) -> Vec<Rectangle<i32, Logical>> {
-    if weights.is_empty() {
-        return Vec::new();
-    }
-    let count = weights.len() as i32;
-    let gap = requested_gap.min(((output_height - count) / (count + 1)).max(0));
-    let available = (output_height - gap * (count + 1)).max(count);
-    let minimum = requested_minimum.min(available / count).max(1);
-    let mut y = output_y + gap;
-    distribute(available, weights, minimum)
-        .into_iter()
-        .map(|row_height| {
-            let rectangle = Rectangle::new((0, y).into(), (0, row_height).into());
-            y += row_height + gap;
-            rectangle
-        })
-        .collect()
+    build_rows(
+        Rectangle::new((0, output_y).into(), (0, output_height).into()),
+        weights,
+        requested_gap,
+        true,
+        requested_minimum,
+    )
 }

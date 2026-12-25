@@ -7,7 +7,6 @@ mod dirs;
 mod drm;
 mod gamma;
 mod handlers;
-mod import;
 mod input;
 mod ipc;
 mod layout;
@@ -105,7 +104,6 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
         // SAFETY: session setup runs before any threads or clients start.
         unsafe { std::env::set_var("PATH", path) };
     }
-    import::run();
     let cursor_defaults = cursor::CursorSettings::environment();
     let (config, config_watcher, config_error) = config::load()?;
     phase(&clock, "config loaded");
@@ -402,10 +400,11 @@ fn reload_config(state: &mut Rougarou, config_watcher: &mut config::ConfigWatche
     match config_watcher.reload() {
         Ok(Some(config)) => {
             let mut errors = drm::apply_monitor_changes(state, &config.monitors);
-            let desktop_theme_changes = changed(DESKTOP_KEYS, &state.config.theme, &config.theme);
-            let cursor_changes = changed(CURSOR_KEYS, &state.config.theme, &config.theme);
-            let cursor_changed = state.config.theme.cursor_theme != config.theme.cursor_theme
-                || state.config.theme.cursor_size != config.theme.cursor_size;
+            let desktop_theme_changes =
+                changed_theme_gsettings(DESKTOP_KEYS, &state.config.theme, &config.theme);
+            let cursor_changes =
+                changed_theme_gsettings(CURSOR_KEYS, &state.config.theme, &config.theme);
+            let cursor_changed = !cursor_changes.is_empty();
             if cursor_changed {
                 match drm::reload_cursor(state, &config.theme) {
                     Ok(()) => {
@@ -633,55 +632,40 @@ fn theme_environment(theme: &config::ThemeConfig) -> Vec<(&'static str, String)>
     variables
 }
 
-/// An `org.gnome.desktop.interface` key and where its value comes from.
-type ThemeKey = (&'static str, fn(&config::ThemeConfig) -> Option<String>);
+const CURSOR_KEYS: std::ops::Range<usize> = 0..2;
+const DESKTOP_KEYS: std::ops::Range<usize> = 2..4;
 
-/// Cursor keys are their own list because a live change to one also has to
-/// reload the compositor's own cursor and re-export `XCURSOR_*` to the
-/// activation environment - see the reload timer in `main`.
-const CURSOR_KEYS: &[ThemeKey] = &[
-    ("cursor-theme", |theme| theme.cursor_theme.clone()),
-    ("cursor-size", |theme| {
-        theme.cursor_size.map(|size| size.to_string())
-    }),
-];
-
-const DESKTOP_KEYS: &[ThemeKey] = &[
-    ("icon-theme", |theme| theme.icon_theme.clone()),
-    ("gtk-theme", |theme| theme.gtk_theme.clone()),
-];
-
-/// Set once at startup and deliberately absent from the reload path: a font
-/// change is restart-only, which `config::theme_requires_restart` decides and
-/// the reload warning tells the user.
-const STARTUP_ONLY_KEYS: &[ThemeKey] = &[("font-name", |theme| theme.font.clone())];
-
-/// Every key in `keys` the theme has a value for.
-fn settings(keys: &[ThemeKey], theme: &config::ThemeConfig) -> Vec<(&'static str, String)> {
-    keys.iter()
-        .filter_map(|(key, read)| read(theme).map(|value| (*key, value)))
-        .collect()
+/// `org.gnome.desktop.interface` keys: `[0..2]` cursor (live + cursor reload),
+/// `[2..4]` desktop (live), `[4..]` startup-only (`font-name` is restart-only).
+fn theme_gsettings_pairs(theme: &config::ThemeConfig) -> [(&'static str, Option<String>); 5] {
+    [
+        ("cursor-theme", theme.cursor_theme.clone()),
+        ("cursor-size", theme.cursor_size.map(|s| s.to_string())),
+        ("icon-theme", theme.icon_theme.clone()),
+        ("gtk-theme", theme.gtk_theme.clone()),
+        ("font-name", theme.font.clone()),
+    ]
 }
 
-/// Every key in `keys` whose value differs, paired with the new one - `None`
-/// meaning the key should be reset rather than set.
-fn changed(
-    keys: &[ThemeKey],
+fn changed_theme_gsettings(
+    range: std::ops::Range<usize>,
     current: &config::ThemeConfig,
     updated: &config::ThemeConfig,
 ) -> Vec<(&'static str, Option<String>)> {
-    keys.iter()
-        .filter_map(|(key, read)| {
-            let value = read(updated);
-            (read(current) != value).then_some((*key, value))
-        })
+    let old = theme_gsettings_pairs(current);
+    let new = theme_gsettings_pairs(updated);
+    old[range.clone()]
+        .iter()
+        .zip(&new[range])
+        .filter(|((_, old), (_, new))| old != new)
+        .map(|(_, (key, new))| (*key, new.clone()))
         .collect()
 }
 
 fn theme_gsettings(theme: &config::ThemeConfig) -> Vec<(&'static str, String)> {
-    [CURSOR_KEYS, DESKTOP_KEYS, STARTUP_ONLY_KEYS]
+    theme_gsettings_pairs(theme)
         .into_iter()
-        .flat_map(|keys| settings(keys, theme))
+        .filter_map(|(key, value)| value.map(|value| (key, value)))
         .collect()
 }
 
@@ -1091,25 +1075,25 @@ mod tests {
         );
         assert_eq!(theme_gsettings(&theme).len(), 5);
         assert_eq!(
-            changed(CURSOR_KEYS, &config::ThemeConfig::default(), &theme),
+            changed_theme_gsettings(CURSOR_KEYS, &config::ThemeConfig::default(), &theme),
             [
                 ("cursor-theme", Some("Cursor".into())),
                 ("cursor-size", Some("32".into())),
             ]
         );
         assert_eq!(
-            changed(CURSOR_KEYS, &theme, &config::ThemeConfig::default()),
+            changed_theme_gsettings(CURSOR_KEYS, &theme, &config::ThemeConfig::default()),
             [("cursor-theme", None), ("cursor-size", None)]
         );
         assert_eq!(
-            changed(DESKTOP_KEYS, &config::ThemeConfig::default(), &theme),
+            changed_theme_gsettings(DESKTOP_KEYS, &config::ThemeConfig::default(), &theme),
             [
                 ("icon-theme", Some("Icons".into())),
                 ("gtk-theme", Some("Gtk".into())),
             ]
         );
         assert_eq!(
-            changed(DESKTOP_KEYS, &theme, &config::ThemeConfig::default()),
+            changed_theme_gsettings(DESKTOP_KEYS, &theme, &config::ThemeConfig::default()),
             [("icon-theme", None), ("gtk-theme", None)]
         );
     }

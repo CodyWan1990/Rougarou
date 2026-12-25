@@ -3470,25 +3470,10 @@ impl Rougarou {
             .map(|monitor| &monitor.space)
     }
 
-    /// The workspace strip this output draws: one card per visible workspace,
-    /// each carrying its windows at their real, unscaled positions plus the zoom
-    /// the renderer should apply to them.
-    pub(crate) fn overview_workspaces(&self, output: &Output) -> Vec<OverviewWorkspace> {
-        let Some(monitor) = self.scroller.monitor_for(output) else {
-            return Vec::new();
-        };
-        let Some(output_geometry) = monitor.space.output_geometry(output) else {
-            return Vec::new();
-        };
+    /// Computes the visible overview workspace cards for `monitor` / `output`.
+    fn overview_strip(&self, monitor: &Scroller, output: &Output) -> Option<OverviewStrip> {
+        let output_geometry = monitor.space.output_geometry(output)?;
         let visible = self.overview_list(monitor);
-        let selection = self
-            .scroller
-            .overview
-            .as_ref()
-            .filter(|selection| selection.output == monitor.name);
-        // Only one strip scrolls: the one holding the selection, or the focused
-        // one while the overview closes. Every other monitor sits on its own
-        // active workspace, which is not moving.
         let scrolling = match &self.scroller.overview {
             Some(selection) => selection.output == monitor.name,
             None => self.scroller.focused_output.as_deref() == Some(monitor.name.as_str()),
@@ -3504,6 +3489,41 @@ impl Rougarou {
                 .unwrap_or_default() as f64
         };
         let progress = self.overview_progress();
+        let cards = overview_cards(
+            output_geometry.size,
+            &visible,
+            center,
+            progress,
+            self.config.overview.zoom,
+            self.shelf_shift(output),
+        );
+        Some(OverviewStrip {
+            geometry: output_geometry,
+            progress,
+            cards,
+        })
+    }
+
+    /// The workspace strip this output draws: one card per visible workspace,
+    /// each carrying its windows at their real, unscaled positions plus the zoom
+    /// the renderer should apply to them.
+    pub(crate) fn overview_workspaces(&self, output: &Output) -> Vec<OverviewWorkspace> {
+        let Some(monitor) = self.scroller.monitor_for(output) else {
+            return Vec::new();
+        };
+        let Some(OverviewStrip {
+            geometry: output_geometry,
+            progress,
+            cards,
+        }) = self.overview_strip(monitor, output)
+        else {
+            return Vec::new();
+        };
+        let selection = self
+            .scroller
+            .overview
+            .as_ref()
+            .filter(|selection| selection.output == monitor.name);
         let zoom = overview_zoom(progress, self.config.overview.zoom);
         let pan = self
             .scroller
@@ -3514,59 +3534,52 @@ impl Rougarou {
             output_geometry,
             layer_map_for_output(output).non_exclusive_zone(),
         );
-        overview_cards(
-            output_geometry.size,
-            &visible,
-            center,
-            progress,
-            self.config.overview.zoom,
-            self.shelf_shift(output),
-        )
-        .into_iter()
-        .map(|(index, card)| {
-            let workspace = &monitor.workspaces[index];
-            let selected = selection.filter(|selection| selection.workspace == index);
-            let selected_window = selected.and_then(|selection| selection.window);
-            // Only the workspace being navigated pans; the rest are not moving,
-            // so they keep showing their real scroll position.
-            let offset = match selected {
-                Some(_) => pan,
-                None => workspace.offset,
-            };
-            let windows = overview_window_placements(
-                workspace,
-                area,
-                output_geometry,
-                offset,
-                &self.config,
-                &self.scroller.manual_floating,
-            )
+        cards
             .into_iter()
-            .filter_map(|(window, mut geometry)| {
-                // Placements are global; the renderer works output-local.
-                geometry.loc -= output_geometry.loc;
-                let selected = selected_window == Some(window.id());
-                // The selection is never culled. Panning should always have
-                // revealed it, and a selection you cannot see is the exact
-                // failure this pan exists to prevent.
-                (selected
-                    || overview_screen_rect(geometry, card, zoom)
-                        .overlaps(Rectangle::from_size(output_geometry.size)))
-                .then_some(OverviewWindow {
-                    selected,
-                    window,
-                    geometry,
+            .map(|(index, card)| {
+                let workspace = &monitor.workspaces[index];
+                let selected = selection.filter(|selection| selection.workspace == index);
+                let selected_window = selected.and_then(|selection| selection.window);
+                // Only the workspace being navigated pans; the rest are not moving,
+                // so they keep showing their real scroll position.
+                let offset = match selected {
+                    Some(_) => pan,
+                    None => workspace.offset,
+                };
+                let windows = overview_window_placements(
+                    workspace,
+                    area,
+                    output_geometry,
+                    offset,
+                    &self.config,
+                    &self.scroller.manual_floating,
+                )
+                .into_iter()
+                .filter_map(|(window, mut geometry)| {
+                    // Placements are global; the renderer works output-local.
+                    geometry.loc -= output_geometry.loc;
+                    let selected = selected_window == Some(window.id());
+                    // The selection is never culled. Panning should always have
+                    // revealed it, and a selection you cannot see is the exact
+                    // failure this pan exists to prevent.
+                    (selected
+                        || overview_screen_rect(geometry, card, zoom)
+                            .overlaps(Rectangle::from_size(output_geometry.size)))
+                    .then_some(OverviewWindow {
+                        selected,
+                        window,
+                        geometry,
+                    })
                 })
+                .collect();
+                OverviewWorkspace {
+                    workspace: index,
+                    card,
+                    zoom,
+                    windows,
+                }
             })
-            .collect();
-            OverviewWorkspace {
-                workspace: index,
-                card,
-                zoom,
-                windows,
-            }
-        })
-        .collect()
+            .collect()
     }
 
     /// Every window an output draws or previews.
@@ -3718,6 +3731,61 @@ impl Rougarou {
         (pointer, windows)
     }
 
+    /// Visits every bar source on `monitor`: tab groups, ungrouped windows, and
+    /// any window dragged in from another monitor.
+    fn visit_bars<T>(
+        &self,
+        monitor: &Scroller,
+        mut visit: impl FnMut(&Workspace, BarKey, &[Window], usize) -> std::ops::ControlFlow<T>,
+    ) -> Option<T> {
+        let workspace = monitor.active();
+        for group in &workspace.tab_groups {
+            if let std::ops::ControlFlow::Break(value) = visit(
+                workspace,
+                BarKey::TabGroup(group.id),
+                &group.windows,
+                group.active,
+            ) {
+                return Some(value);
+            }
+        }
+        for window in &workspace.windows {
+            if workspace.tab_group_index(window).is_none()
+                && let std::ops::ControlFlow::Break(value) = visit(
+                    workspace,
+                    BarKey::Window(window.id()),
+                    std::slice::from_ref(window),
+                    0,
+                )
+            {
+                return Some(value);
+            }
+        }
+        if let Some((window, home)) = self.dragged_from_elsewhere(monitor) {
+            let flow = match home.tab_group_index(window) {
+                Some(index) => {
+                    let group = &home.tab_groups[index];
+                    visit(
+                        home,
+                        BarKey::TabGroup(group.id),
+                        &group.windows,
+                        group.active,
+                    )
+                }
+                None => visit(
+                    home,
+                    BarKey::Window(window.id()),
+                    std::slice::from_ref(window),
+                    0,
+                ),
+            };
+            if let std::ops::ControlFlow::Break(value) = flow {
+                return Some(value);
+            }
+        }
+        None
+    }
+
     /// Every bar on `output`'s active workspace: one per tab group, and one per
     /// other window with a titlebar.
     pub(crate) fn title_bars(&self, output: &Output) -> Vec<TitleBar> {
@@ -3734,7 +3802,6 @@ impl Rougarou {
         else {
             return Vec::new();
         };
-        let workspace = monitor.active();
         let height = bar_height(&self.config);
         let buttons = self.config.appearance.titlebars;
         let focused = self.focused_window_render_state(output).map(|(_, id)| id);
@@ -3743,71 +3810,34 @@ impl Rougarou {
             let (title, app_id) = crate::screencopy::window_metadata(window);
             if title.is_empty() { app_id } else { title }
         };
-        let bar = |workspace: &Workspace, key: BarKey, windows: &[Window], active: usize| {
-            let shown = windows.get(active)?;
-            if !has_bar(workspace, shown, &self.config) {
-                return None;
+        let mut bars = Vec::new();
+        self.visit_bars(monitor, |workspace, key, windows, active| {
+            if let Some(shown) = windows.get(active)
+                && has_bar(workspace, shown, &self.config)
+                && let Some(surface) = window_surface(shown)
+                && let Some(element_geo) = monitor.space.element_geometry(shown)
+            {
+                let root = Id::from_wayland_resource(&surface);
+                let mut geometry = bar_outer_rectangle(element_geo, height);
+                geometry.size.h = height;
+                geometry.loc -= output_location;
+                let hovered = hovered
+                    .filter(|(id, _)| buttons && *id == shown.id())
+                    .map(|(_, part)| part);
+                bars.push(TitleBar {
+                    key,
+                    focused: focused.as_ref() == Some(&root),
+                    root,
+                    geometry,
+                    titles: windows.iter().map(title).collect(),
+                    active,
+                    buttons,
+                    hovered,
+                });
             }
-            let root = Id::from_wayland_resource(&window_surface(shown)?);
-            let mut geometry = bar_outer_rectangle(monitor.space.element_geometry(shown)?, height);
-            geometry.size.h = height;
-            geometry.loc -= output_location;
-            let hovered = hovered
-                .filter(|(id, _)| buttons && *id == shown.id())
-                .map(|(_, part)| part);
-            Some(TitleBar {
-                key,
-                focused: focused.as_ref() == Some(&root),
-                root,
-                geometry,
-                titles: windows.iter().map(title).collect(),
-                active,
-                buttons,
-                hovered,
-            })
-        };
-
-        let grouped = workspace.tab_groups.iter().filter_map(|group| {
-            bar(
-                workspace,
-                BarKey::TabGroup(group.id),
-                &group.windows,
-                group.active,
-            )
+            std::ops::ControlFlow::<()>::Continue(())
         });
-        let single = workspace
-            .windows
-            .iter()
-            .filter(|window| workspace.tab_group_index(window).is_none())
-            .filter_map(|window| {
-                bar(
-                    workspace,
-                    BarKey::Window(window.id()),
-                    std::slice::from_ref(window),
-                    0,
-                )
-            });
-        // A window dragged in from another monitor brings its bar along.
-        let dragged = self
-            .dragged_from_elsewhere(monitor)
-            .and_then(|(window, home)| match home.tab_group_index(window) {
-                Some(index) => {
-                    let group = &home.tab_groups[index];
-                    bar(
-                        home,
-                        BarKey::TabGroup(group.id),
-                        &group.windows,
-                        group.active,
-                    )
-                }
-                None => bar(
-                    home,
-                    BarKey::Window(window.id()),
-                    std::slice::from_ref(window),
-                    0,
-                ),
-            });
-        grouped.chain(single).chain(dragged).collect()
+        bars
     }
 
     /// The window being dragged, when `monitor` shows it but another monitor's
@@ -3864,7 +3894,6 @@ impl Rougarou {
             return None;
         }
         let monitor = self.monitor_at(position)?;
-        let workspace = monitor.active();
         let height = bar_height(&self.config);
         let buttons = self.config.appearance.titlebars;
         let covering = monitor
@@ -3872,62 +3901,37 @@ impl Rougarou {
             .element_under(position)
             .map(|(window, _)| window);
 
-        let check = |ws: &Workspace,
-                     windows: &[Window],
-                     active: usize|
-         -> Option<Option<(Window, BarPart)>> {
-            let shown = windows.get(active)?;
+        self.visit_bars(monitor, |ws, _, windows, active| {
+            let Some(shown) = windows.get(active) else {
+                return std::ops::ControlFlow::Continue(());
+            };
             if !has_bar(ws, shown, &self.config) {
-                return None;
+                return std::ops::ControlFlow::Continue(());
             }
-            let mut geometry = bar_outer_rectangle(monitor.space.element_geometry(shown)?, height);
+            let Some(element_geo) = monitor.space.element_geometry(shown) else {
+                return std::ops::ControlFlow::Continue(());
+            };
+            let mut geometry = bar_outer_rectangle(element_geo, height);
             geometry.size.h = height;
             if !geometry.to_f64().contains(position) {
-                return None;
+                return std::ops::ControlFlow::Continue(());
             }
             if covering.is_some_and(|window| !windows.contains(window)) {
-                return Some(None);
+                return std::ops::ControlFlow::Break(None);
             }
             let relative = (position.x - f64::from(geometry.loc.x)).max(0.0);
             let titles_width = geometry.size.w - bar_buttons_width(buttons, geometry.size.h);
             if relative >= f64::from(titles_width) {
                 let part = bar_button_at(relative - f64::from(titles_width), geometry.size.h);
-                return Some(Some((shown.clone(), part)));
+                return std::ops::ControlFlow::Break(Some((shown.clone(), part)));
             }
-            let index = tab_index_at(relative, titles_width, windows.len())?;
-            Some(
-                windows
-                    .get(index)
-                    .cloned()
-                    .map(|window| (window, BarPart::Title)),
-            )
-        };
-
-        for group in &workspace.tab_groups {
-            if let Some(hit) = check(workspace, &group.windows, group.active) {
-                return hit;
-            }
-        }
-        for window in &workspace.windows {
-            if workspace.tab_group_index(window).is_none()
-                && let Some(hit) = check(workspace, std::slice::from_ref(window), 0)
-            {
-                return hit;
-            }
-        }
-        if let Some((window, home)) = self.dragged_from_elsewhere(monitor) {
-            let hit = match home.tab_group_index(window) {
-                Some(index) => {
-                    let group = &home.tab_groups[index];
-                    check(home, &group.windows, group.active)
-                }
-                None => check(home, std::slice::from_ref(window), 0),
-            };
-            if let Some(hit) = hit {
-                return hit;
-            }
-        }
-        None
+            let hit = tab_index_at(relative, titles_width, windows.len())
+                .and_then(|index| windows.get(index))
+                .cloned()
+                .map(|window| (window, BarPart::Title));
+            std::ops::ControlFlow::Break(hit)
+        })
+        .flatten()
     }
 
     /// Light up the titlebar button under `position`. Nothing lights up while
@@ -4665,38 +4669,18 @@ impl Rougarou {
                 place_columns(&workspace.columns, geometry, &widths, gap, workspace.offset)
             } else {
                 workspace.offset = 0;
-                let rects = if workspace.layout == LayoutMode::Dwindle && !tiled.is_empty() {
-                    let gap = effective_gap(
-                        workspace_gap(workspace, &self.config),
-                        geometry.size.w,
-                        geometry.size,
-                    );
-                    let area = inset_rectangle(geometry, gap);
-                    let cuts = dwindle_cuts(
-                        area,
-                        tiled.len(),
-                        gap,
-                        &workspace.dwindle_ratios,
-                        &self.config.layout.dwindle,
-                    );
-                    workspace.dwindle_vertical = cuts.iter().map(|cut| cut.vertical).collect();
-                    let last = cuts.last().map_or(area, |cut| cut.rest);
-                    cuts.iter()
-                        .map(|cut| cut.first)
-                        .chain(std::iter::once(last))
-                        .collect()
-                } else {
-                    if workspace.layout == LayoutMode::Dwindle {
-                        workspace.dwindle_vertical.clear();
-                    }
-                    layout_rectangles(
-                        workspace,
-                        geometry,
-                        tiled.len(),
-                        workspace_gap(workspace, &self.config),
-                        &self.config.layout,
-                    )
-                };
+                let mut cuts = Vec::new();
+                let rects = layout_rectangles_with_cuts(
+                    workspace,
+                    geometry,
+                    tiled.len(),
+                    workspace_gap(workspace, &self.config),
+                    &self.config.layout,
+                    Some(&mut cuts),
+                );
+                if workspace.layout == LayoutMode::Dwindle {
+                    workspace.dwindle_vertical = cuts;
+                }
                 rects
                     .into_iter()
                     .zip(tiled)
@@ -5754,6 +5738,12 @@ fn tile_placements(
         .map(|(rectangle, window)| (window, rectangle))
         .collect()
     }
+}
+
+struct OverviewStrip {
+    geometry: Rectangle<i32, Logical>,
+    progress: f64,
+    cards: Vec<(usize, Rectangle<i32, Logical>)>,
 }
 
 /// Which of the `marked` tiles stays maximized. It ends when another tile gets

@@ -325,42 +325,33 @@ impl Rougarou {
             return;
         };
         let popup_offset = get_popup_toplevel_coords(&popup_kind);
+        let outputs = self.outputs();
 
-        if let Some(root_location) = self.window_location(&root)
-            && let Some(output_geometry) = self
-                .outputs()
-                .into_iter()
-                .filter_map(|output| self.output_geometry(&output))
-                .find(|geometry| geometry.contains(root_location))
-        {
-            let target = popup_constraint_geometry(output_geometry, root_location, popup_offset);
-            popup.with_pending_state(|state| {
-                state.geometry = target;
+        let anchor = self
+            .window_location(&root)
+            .and_then(|root_location| {
+                outputs
+                    .iter()
+                    .filter_map(|output| self.output_geometry(output))
+                    .find(|geometry| geometry.contains(root_location))
+                    .map(|output_geometry| (output_geometry, root_location))
+            })
+            .or_else(|| {
+                outputs.iter().find_map(|output| {
+                    let output_geometry = self.output_geometry(output)?;
+                    let layers = layer_map_for_output(output);
+                    let layer = layers.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL)?;
+                    let layer_geo = layers.layer_geometry(layer)?;
+                    Some((output_geometry, output_geometry.loc + layer_geo.loc))
+                })
             });
-            return;
-        }
 
-        for output in self.outputs() {
-            let Some(output_geometry) = self.output_geometry(&output) else {
-                continue;
-            };
-            let layer_location = {
-                let layers = layer_map_for_output(&output);
-                let Some(layer) = layers.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL)
-                else {
-                    continue;
-                };
-                let Some(layer_geo) = layers.layer_geometry(layer) else {
-                    continue;
-                };
-                output_geometry.loc + layer_geo.loc
-            };
-            let target = popup_constraint_geometry(output_geometry, layer_location, popup_offset);
+        if let Some((output_geometry, root_location)) = anchor {
+            let target = popup_constraint_geometry(output_geometry, root_location, popup_offset);
             popup.with_pending_state(|state| {
                 let geometry = state.positioner.get_unconstrained_geometry(target);
                 state.geometry = fit_popup_geometry(geometry, target);
             });
-            return;
         }
     }
     fn start_client_drag(
@@ -649,68 +640,30 @@ impl WaylandFocus for KeyboardFocus {
     }
 }
 
-/// Every method just picks the arm; the real work lives in smithay's
-/// `KeyboardTarget` impls, and the `X11Surface` one forwards to its own
-/// `wl_surface` after touching the X server, so `wl_keyboard` clients see
-/// exactly what they saw before.
-impl KeyboardTarget<Rougarou> for KeyboardFocus {
-    fn enter(
-        &self,
-        seat: &Seat<Rougarou>,
-        data: &mut Rougarou,
-        keys: Vec<KeysymHandle<'_>>,
-        serial: Serial,
-    ) {
-        match self {
-            Self::Surface(surface) => KeyboardTarget::enter(surface, seat, data, keys, serial),
-            Self::X11 { surface, .. } => {
-                KeyboardTarget::enter(&**surface, seat, data, keys, serial)
-            }
+macro_rules! delegate_keyboard_target {
+    ($(fn $method:ident(&self, $($arg:ident: $ty:ty),* $(,)?);)+) => {
+        impl KeyboardTarget<Rougarou> for KeyboardFocus {
+            $(
+                fn $method(&self, $($arg: $ty),*) {
+                    match self {
+                        Self::Surface(surface) => KeyboardTarget::$method(surface, $($arg),*),
+                        Self::X11 { surface, .. } => KeyboardTarget::$method(&**surface, $($arg),*),
+                    }
+                }
+            )+
         }
-    }
+    };
+}
 
-    fn leave(&self, seat: &Seat<Rougarou>, data: &mut Rougarou, serial: Serial) {
-        match self {
-            Self::Surface(surface) => KeyboardTarget::leave(surface, seat, data, serial),
-            Self::X11 { surface, .. } => KeyboardTarget::leave(&**surface, seat, data, serial),
-        }
-    }
-
-    fn key(
-        &self,
-        seat: &Seat<Rougarou>,
-        data: &mut Rougarou,
-        key: KeysymHandle<'_>,
-        state: KeyState,
-        serial: Serial,
-        time: u32,
-    ) {
-        match self {
-            Self::Surface(surface) => {
-                KeyboardTarget::key(surface, seat, data, key, state, serial, time)
-            }
-            Self::X11 { surface, .. } => {
-                KeyboardTarget::key(&**surface, seat, data, key, state, serial, time)
-            }
-        }
-    }
-
-    fn modifiers(
-        &self,
-        seat: &Seat<Rougarou>,
-        data: &mut Rougarou,
-        modifiers: ModifiersState,
-        serial: Serial,
-    ) {
-        match self {
-            Self::Surface(surface) => {
-                KeyboardTarget::modifiers(surface, seat, data, modifiers, serial)
-            }
-            Self::X11 { surface, .. } => {
-                KeyboardTarget::modifiers(&**surface, seat, data, modifiers, serial)
-            }
-        }
-    }
+// Every method just picks the arm; the real work lives in smithay's
+// `KeyboardTarget` impls, and the `X11Surface` one forwards to its own
+// `wl_surface` after touching the X server, so `wl_keyboard` clients see
+// exactly what they saw before.
+delegate_keyboard_target! {
+    fn enter(&self, seat: &Seat<Rougarou>, data: &mut Rougarou, keys: Vec<KeysymHandle<'_>>, serial: Serial);
+    fn leave(&self, seat: &Seat<Rougarou>, data: &mut Rougarou, serial: Serial);
+    fn key(&self, seat: &Seat<Rougarou>, data: &mut Rougarou, key: KeysymHandle<'_>, state: KeyState, serial: Serial, time: u32);
+    fn modifiers(&self, seat: &Seat<Rougarou>, data: &mut Rougarou, modifiers: ModifiersState, serial: Serial);
 }
 
 impl SeatHandler for Rougarou {

@@ -433,35 +433,13 @@ impl Rougarou {
         if monitor.output != *output {
             return None;
         }
-        let screen = monitor.space.output_geometry(&monitor.output)?;
-        let local = drag.at - screen.loc.to_f64();
-        let visible = self.overview_list(monitor);
-        let scrolling = match &self.scroller.overview {
-            Some(selection) => selection.output == monitor.name,
-            None => self.scroller.focused_output.as_deref() == Some(monitor.name.as_str()),
-        };
-        let center = if scrolling {
-            self.scroller
-                .overview_scroll
-                .value(self.start_time.elapsed())
-        } else {
-            visible
-                .iter()
-                .position(|workspace| *workspace == monitor.active_workspace)
-                .unwrap_or_default() as f64
-        };
-        let progress = self.overview_progress();
-        overview_cards(
-            screen.size,
-            &visible,
-            center,
-            progress,
-            self.config.overview.zoom,
-            self.shelf_shift(output),
-        )
-        .into_iter()
-        .find(|(_, card)| card.to_f64().contains(local))
-        .map(|(workspace, _)| workspace)
+        let strip = self.overview_strip(monitor, output)?;
+        let local = drag.at - strip.geometry.loc.to_f64();
+        strip
+            .cards
+            .into_iter()
+            .find(|(_, card)| card.to_f64().contains(local))
+            .map(|(workspace, _)| workspace)
     }
 
     fn move_window_to(&mut self, id: usize, output: &str, workspace: usize) {
