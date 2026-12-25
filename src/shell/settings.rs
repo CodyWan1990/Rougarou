@@ -1,4 +1,8 @@
-use std::{env, fs, io, path::{Path, PathBuf}, time::SystemTime};
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 use toml::Value;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -66,7 +70,11 @@ pub struct Settings {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum AutoHide { Off, On, Smart }
+pub enum AutoHide {
+    Off,
+    On,
+    Smart,
+}
 
 impl AutoHide {
     pub fn parse(value: &str) -> Option<Self> {
@@ -84,10 +92,20 @@ impl AutoHide {
 }
 
 pub(super) fn root(kind: &str, fallback: &str) -> io::Result<PathBuf> {
-    let path = crate::dirs::base(&[&format!("ROUGAROU_{kind}_HOME"), &format!("XDG_{kind}_HOME")], fallback)
-        .ok_or_else(|| io::Error::other("no home directory"))?;
+    let path = crate::dirs::base(
+        &[
+            &format!("ROUGAROU_{kind}_HOME"),
+            &format!("XDG_{kind}_HOME"),
+        ],
+        fallback,
+    )
+    .ok_or_else(|| io::Error::other("no home directory"))?;
     // The compositor's own files are in the folder above.
-    Ok(path.join(if kind == "CONFIG" { "rougarou/shell" } else { "rougarou" }))
+    Ok(path.join(if kind == "CONFIG" {
+        "rougarou/shell"
+    } else {
+        "rougarou"
+    }))
 }
 
 pub fn asset(name: &str) -> PathBuf {
@@ -95,13 +113,17 @@ pub fn asset(name: &str) -> PathBuf {
     if installed.is_file() {
         installed
     } else {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/shell").join(name)
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets/shell")
+            .join(name)
     }
 }
 
 /// A configured path, with a leading `~/` meaning the home directory.
 pub fn expand(text: &str) -> PathBuf {
-    text.strip_prefix("~/").and_then(|tail| env::home_dir().map(|home| home.join(tail))).unwrap_or_else(|| text.into())
+    text.strip_prefix("~/")
+        .and_then(|tail| env::home_dir().map(|home| home.join(tail)))
+        .unwrap_or_else(|| text.into())
 }
 
 pub(super) fn merge(base: &mut Value, other: Value) {
@@ -145,17 +167,24 @@ fn files(path: Option<&Path>) -> io::Result<Vec<PathBuf>> {
 }
 
 pub fn revision() -> io::Result<Vec<(PathBuf, SystemTime)>> {
-    files(None)?.into_iter().map(|p| {
-        let modified = fs::metadata(&p)?.modified()?;
-        Ok((p, modified))
-    }).collect()
+    files(None)?
+        .into_iter()
+        .map(|p| {
+            let modified = fs::metadata(&p)?.modified()?;
+            Ok((p, modified))
+        })
+        .collect()
 }
 
 fn read_values(path: Option<&Path>) -> io::Result<Value> {
     let mut values = Value::Table(Default::default());
     for file in files(path)? {
-        let layer = toml::from_str::<Value>(&fs::read_to_string(&file)?)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}", file.display())))?;
+        let layer = toml::from_str::<Value>(&fs::read_to_string(&file)?).map_err(|e| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}: {e}", file.display()),
+            )
+        })?;
         merge(&mut values, layer);
     }
     Ok(values)
@@ -164,10 +193,27 @@ fn read_values(path: Option<&Path>) -> io::Result<Value> {
 /// Every setting's built-in value, for the bars `user` names.
 pub fn defaults(user: &Value) -> Value {
     static DEFAULTS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    let mut doc = DEFAULTS.get_or_init(|| toml::from_str(include_str!("../../assets/shell/defaults.toml")).expect("built-in settings")).clone();
-    let names: Vec<&String> = user.get("bar").and_then(Value::as_table).into_iter().flatten().filter(|(_, bar)| bar.is_table()).map(|(name, _)| name).collect();
-    if !names.is_empty() && let Some(bars) = doc.get_mut("bar").and_then(Value::as_table_mut) && let Some(bar) = bars.remove("default") {
-        for name in names { bars.insert(name.clone(), bar.clone()); }
+    let mut doc = DEFAULTS
+        .get_or_init(|| {
+            toml::from_str(include_str!("../../assets/shell/defaults.toml"))
+                .expect("built-in settings")
+        })
+        .clone();
+    let names: Vec<&String> = user
+        .get("bar")
+        .and_then(Value::as_table)
+        .into_iter()
+        .flatten()
+        .filter(|(_, bar)| bar.is_table())
+        .map(|(name, _)| name)
+        .collect();
+    if !names.is_empty()
+        && let Some(bars) = doc.get_mut("bar").and_then(Value::as_table_mut)
+        && let Some(bar) = bars.remove("default")
+    {
+        for name in names {
+            bars.insert(name.clone(), bar.clone());
+        }
         bars.remove("order");
     }
     doc
@@ -176,10 +222,18 @@ pub fn defaults(user: &Value) -> Value {
 /// The user's settings files, and what this shell saved over them.
 pub fn layers() -> io::Result<(Value, Value)> {
     let state = root("STATE", ".local/state")?.join("settings.toml");
-    let (mut base, mut saved) = (Value::Table(Default::default()), Value::Table(Default::default()));
+    let (mut base, mut saved) = (
+        Value::Table(Default::default()),
+        Value::Table(Default::default()),
+    );
     for file in files(None)? {
-        let layer = toml::from_str::<Value>(&fs::read_to_string(&file)?).map_err(|e| io::Error::other(format!("{}: {e}", file.display())))?;
-        if file == state { saved = layer; } else { merge(&mut base, layer); }
+        let layer = toml::from_str::<Value>(&fs::read_to_string(&file)?)
+            .map_err(|e| io::Error::other(format!("{}: {e}", file.display())))?;
+        if file == state {
+            saved = layer;
+        } else {
+            merge(&mut base, layer);
+        }
     }
     Ok((base, saved))
 }
@@ -187,8 +241,12 @@ pub fn layers() -> io::Result<(Value, Value)> {
 pub fn export(full: bool) -> super::Result<String> {
     let user = read_values(None)?;
     Settings::from_values(&user)?;
-    let mut doc = if full { defaults(&user) } else { Value::Table(Default::default()) };
-    merge(&mut doc,user);
+    let mut doc = if full {
+        defaults(&user)
+    } else {
+        Value::Table(Default::default())
+    };
+    merge(&mut doc, user);
     Ok(toml::to_string_pretty(&doc)?)
 }
 
@@ -198,8 +256,8 @@ pub const DEFAULT_PALETTE: &str = "Tokyo-Night";
 impl Settings {
     pub fn load(path: Option<&Path>) -> io::Result<Self> {
         let mut values = read_values(path)?;
-        if crate::config::editor::get(&values,"theme.builtin").is_none() {
-            crate::config::editor::set(&mut values,"theme.builtin",Some(DEFAULT_PALETTE.into()))
+        if crate::config::editor::get(&values, "theme.builtin").is_none() {
+            crate::config::editor::set(&mut values, "theme.builtin", Some(DEFAULT_PALETTE.into()))
                 .map_err(|err| io::Error::other(err.to_string()))?;
         }
         let mut settings = Self::from_values(&values)?;
@@ -217,44 +275,72 @@ impl Settings {
                 }
             };
             settings.themes = super::appearance::Themes::read(&doc);
-            let untouched = settings.wallpaper.is_none() && settings.palette_name == DEFAULT_PALETTE;
-            settings.themes.offer_default(untouched && doc["lastAppliedId"].is_null());
+            let untouched =
+                settings.wallpaper.is_none() && settings.palette_name == DEFAULT_PALETTE;
+            settings
+                .themes
+                .offer_default(untouched && doc["lastAppliedId"].is_null());
         }
         Ok(settings)
     }
 
     /// The settings a file with this text gives.
     #[cfg(test)]
-    pub fn read(text: &str) -> Self { Self::from_values(&toml::from_str(text).unwrap()).unwrap() }
+    pub fn read(text: &str) -> Self {
+        Self::from_values(&toml::from_str(text).unwrap()).unwrap()
+    }
 
     pub fn from_values(v: &Value) -> io::Result<Self> {
-        let get = |key: &str| key.split('.').try_fold(v, |v,k| v.get(k));
+        let get = |key: &str| key.split('.').try_fold(v, |v, k| v.get(k));
         let flag = |key: &str, default| match get(key) {
             None => Ok(default),
-            Some(v) => v.as_bool().ok_or_else(|| io::Error::other(format!("{key} must be a boolean"))),
+            Some(v) => v
+                .as_bool()
+                .ok_or_else(|| io::Error::other(format!("{key} must be a boolean"))),
         };
-        let bar = if get("bar.default").is_none() && get("bar.main").is_some() { "bar.main" } else { "bar.default" };
+        let bar = if get("bar.default").is_none() && get("bar.main").is_some() {
+            "bar.main"
+        } else {
+            "bar.default"
+        };
         let bar_flag = |key: &str, default| flag(&format!("{bar}.{key}"), default);
-        let path = |key: &str| get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(expand);
+        let path = |key: &str| {
+            get(key)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(expand)
+        };
         let light = match get("theme.mode").map(Value::as_str) {
             Some(Some("light")) => true,
             Some(Some("dark" | "auto")) | None => false,
             _ => return Err(io::Error::other("invalid theme.mode")),
         };
-        let theme: super::look::Theme = get("theme").map_or_else(|| Ok(Default::default()), |v| v.clone().try_into().map_err(io::Error::other))?;
+        let theme: super::look::Theme = get("theme").map_or_else(
+            || Ok(Default::default()),
+            |v| v.clone().try_into().map_err(io::Error::other),
+        )?;
         // Colours taken from a picture come later, and a palette of the user's own can be gone.
-        let own = Some(theme.colors()).filter(|c| c.source == "custom").and_then(|c| Some((c.palette(None)?, c.name)));
+        let own = Some(theme.colors())
+            .filter(|c| c.source == "custom")
+            .and_then(|c| Some((c.palette(None)?, c.name)));
         let (palette, palette_name) = match own {
             Some((palette, name)) => (Some(palette), name),
-            None => palette_from("builtin", &theme.builtin).map_or((None, "default".into()), |p| (Some(p), theme.builtin.clone())),
+            None => palette_from("builtin", &theme.builtin).map_or((None, "default".into()), |p| {
+                (Some(p), theme.builtin.clone())
+            }),
         };
         let osd_delay_ms = match get("osd.hide_delay_ms") {
-            Some(value) => value.as_integer().filter(|n| (250..=10000).contains(n))
-                .ok_or_else(|| io::Error::other("osd.hide_delay_ms must be 250 to 10000"))? as u64,
+            Some(value) => value
+                .as_integer()
+                .filter(|n| (250..=10000).contains(n))
+                .ok_or_else(|| io::Error::other("osd.hide_delay_ms must be 250 to 10000"))?
+                as u64,
             None => 1400,
         };
         let number = |key: &str, default: i64, min: i64, max: i64| match get(key) {
-            Some(value) => value.as_integer().filter(|v| (min..=max).contains(v))
+            Some(value) => value
+                .as_integer()
+                .filter(|v| (min..=max).contains(v))
                 .ok_or_else(|| io::Error::other(format!("{key} must be {min} to {max}"))),
             None => Ok(default),
         };
@@ -263,23 +349,41 @@ impl Settings {
         let show_bar = bars.all().any(|b| b.enabled);
         let show_dock = docks.all().any(|d| d.enabled);
         let mut widgets = Value::Table(super::look::widgets());
-        if let Some(user) = get("widget") { merge(&mut widgets, user.clone()); }
+        if let Some(user) = get("widget") {
+            merge(&mut widgets, user.clone());
+        }
         let coord = |key: &str, limit: f64| -> io::Result<Option<f64>> {
-            let Some(value) = get(key) else { return Ok(None) };
-            let number = value.as_float().or_else(|| value.as_integer().map(|n| n as f64));
-            number.filter(|f| f.abs() <= limit).map(Some).ok_or_else(|| io::Error::other(format!("Invalid {key}")))
+            let Some(value) = get(key) else {
+                return Ok(None);
+            };
+            let number = value
+                .as_float()
+                .or_else(|| value.as_integer().map(|n| n as f64));
+            number
+                .filter(|f| f.abs() <= limit)
+                .map(Some)
+                .ok_or_else(|| io::Error::other(format!("Invalid {key}")))
         };
         let volume = flag("osd.kinds.volume", true)?;
         let mut osd_texts = [true; super::events::KINDS.len()];
-        for (on, name) in osd_texts.iter_mut().zip(super::events::KINDS) { *on = flag(&format!("osd.kinds.{name}"), true)?; }
-        fn section<T: Default + serde::de::DeserializeOwned>(value: Option<&Value>) -> io::Result<T> {
-            value.map_or_else(|| Ok(T::default()), |v| v.clone().try_into().map_err(io::Error::other))
+        for (on, name) in osd_texts.iter_mut().zip(super::events::KINDS) {
+            *on = flag(&format!("osd.kinds.{name}"), true)?;
+        }
+        fn section<T: Default + serde::de::DeserializeOwned>(
+            value: Option<&Value>,
+        ) -> io::Result<T> {
+            value.map_or_else(
+                || Ok(T::default()),
+                |v| v.clone().try_into().map_err(io::Error::other),
+            )
         }
         let mut settings = Self {
             center: super::center::Config::read(get("control_center"))?,
             themes: Default::default(),
-            bar: show_bar, dock: show_dock,
-            bars, docks,
+            bar: show_bar,
+            dock: show_dock,
+            bars,
+            docks,
             shell: section(get("shell"))?,
             lockscreen: section(get("lockscreen"))?,
             login_boxes: super::lock::places(get("lockscreen_widgets.widget")),
@@ -288,40 +392,88 @@ impl Settings {
             osd: section(get("osd"))?,
             notification: section(get("notification"))?,
             auto_locate: flag("location.auto_locate", false)?,
-            address: get("location.address").and_then(Value::as_str).unwrap_or_default().trim().into(),
-            minimum_brightness: get("brightness.minimum_brightness").and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64))).filter(|f| f.is_finite()).unwrap_or(0.).clamp(0., 1.),
+            address: get("location.address")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .into(),
+            minimum_brightness: get("brightness.minimum_brightness")
+                .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)))
+                .filter(|f| f.is_finite())
+                .unwrap_or(0.)
+                .clamp(0., 1.),
             overdrive: flag("audio.enable_overdrive", false)?,
             shadow: section(get("shell.shadow"))?,
-            font_family: get("shell.font_family").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).unwrap_or("sans-serif").into(),
-            animation_speed: get("shell.animation.speed").and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)))
-                .filter(|f| f.is_finite()).unwrap_or(1.).clamp(0.1, 4.),
+            font_family: get("shell.font_family")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("sans-serif")
+                .into(),
+            animation_speed: get("shell.animation.speed")
+                .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)))
+                .filter(|f| f.is_finite())
+                .unwrap_or(1.)
+                .clamp(0.1, 4.),
             widgets: widgets.as_table().cloned().unwrap_or_default(),
             bar_id: bar.into(),
             launcher: super::launcher::Options::read(get("shell.launcher"))?,
             launcher_width: number("shell.launcher.width", 760, 560, 1200)? as u32,
-            launcher_grid: flag("shell.launcher.app_grid",false)?,
-            search_bottom: get("shell.launcher.search_position").and_then(Value::as_str) != Some("top"),
+            launcher_grid: flag("shell.launcher.app_grid", false)?,
+            search_bottom: get("shell.launcher.search_position").and_then(Value::as_str)
+                != Some("top"),
             launcher_pins: section(get("shell.launcher.pinned"))?,
             launcher_simple: get("shell.launcher.layout").and_then(Value::as_str) == Some("simple"),
             auto_mode: get("theme.mode").and_then(Value::as_str) == Some("auto"),
-            transition_ms: if get("wallpaper.transition").and_then(Value::as_array).is_some_and(Vec::is_empty) { 0 }
-                else { number("wallpaper.transition_duration",1500,0,60000)? as u64 },
-            animations: flag("shell.animation.enabled",true)?,
-            coordinates: [coord("location.latitude",90.)?,coord("location.longitude",180.)?],
+            transition_ms: if get("wallpaper.transition")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty)
+            {
+                0
+            } else {
+                number("wallpaper.transition_duration", 1500, 0, 60000)? as u64
+            },
+            animations: flag("shell.animation.enabled", true)?,
+            coordinates: [
+                coord("location.latitude", 90.)?,
+                coord("location.longitude", 180.)?,
+            ],
             custom_schedule: flag("location.custom_schedule", false)?,
-            sun: [get("location.sunrise").and_then(Value::as_str).unwrap_or("07:30").into(),
-                get("location.sunset").and_then(Value::as_str).unwrap_or("20:30").into()],
-            night: [flag("nightlight.enabled", false)?, flag("nightlight.force", false)?],
-            kelvin: [number("nightlight.temperature_day", 6500, 1000, 10000)? as u16,
-                number("nightlight.temperature_night", 4000, 1000, 10000)? as u16],
-            palette_name, theme,
-            wall_dirs: ["wallpaper.directory", "wallpaper.directory_light", "wallpaper.directory_dark"]
-                .map(path),
+            sun: [
+                get("location.sunrise")
+                    .and_then(Value::as_str)
+                    .unwrap_or("07:30")
+                    .into(),
+                get("location.sunset")
+                    .and_then(Value::as_str)
+                    .unwrap_or("20:30")
+                    .into(),
+            ],
+            night: [
+                flag("nightlight.enabled", false)?,
+                flag("nightlight.force", false)?,
+            ],
+            kelvin: [
+                number("nightlight.temperature_day", 6500, 1000, 10000)? as u16,
+                number("nightlight.temperature_night", 4000, 1000, 10000)? as u16,
+            ],
+            palette_name,
+            theme,
+            wall_dirs: [
+                "wallpaper.directory",
+                "wallpaper.directory_light",
+                "wallpaper.directory_dark",
+            ]
+            .map(path),
             bar_overlay: get(&format!("{bar}.layer")).and_then(Value::as_str) == Some("overlay"),
             bar_reserve: bar_flag("reserve_space", true)?,
-            bar_hide: if bar_flag("smart_auto_hide", false)? { AutoHide::Smart }
-                else if bar_flag("auto_hide", false)? { AutoHide::On } else { AutoHide::Off },
-            daemon: flag("notification.enable_daemon",true)?,
+            bar_hide: if bar_flag("smart_auto_hide", false)? {
+                AutoHide::Smart
+            } else if bar_flag("auto_hide", false)? {
+                AutoHide::On
+            } else {
+                AutoHide::Off
+            },
+            daemon: flag("notification.enable_daemon", true)?,
             monitor: flag("system.monitor.enabled", true)?,
             osd_delay_ms,
             osd_kinds: [
@@ -336,31 +488,56 @@ impl Settings {
             sounds: section(get("audio"))?,
             hot_corners: section(get("hot_corners"))?,
             hooks: section(get("hooks"))?,
-            light, palette,
+            light,
+            palette,
             wallpaper: path("wallpaper.default.path"),
-            favorites: get("wallpaper.favorite").and_then(Value::as_array).into_iter().flatten()
-                .filter_map(|f| f.as_table().filter(|t| t.get("path").is_some_and(Value::is_str)).cloned()).collect(),
+            favorites: get("wallpaper.favorite")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|f| {
+                    f.as_table()
+                        .filter(|t| t.get("path").is_some_and(Value::is_str))
+                        .cloned()
+                })
+                .collect(),
         };
-        settings.walls = settings.wall.outputs.iter().filter(|(_, m)| !m.path.is_empty()).map(|(name, m)| (name.clone(), expand(&m.path))).collect();
-        if settings.auto_mode { settings.light = super::light::daylight(&settings); }
+        settings.walls = settings
+            .wall
+            .outputs
+            .iter()
+            .filter(|(_, m)| !m.path.is_empty())
+            .map(|(name, m)| (name.clone(), expand(&m.path)))
+            .collect();
+        if settings.auto_mode {
+            settings.light = super::light::daylight(&settings);
+        }
         Ok(settings)
     }
 
     pub fn color(&self, key: &str, fallback: u32) -> u32 {
-        let Some(palette) = &self.palette else { return fallback };
+        let Some(palette) = &self.palette else {
+            return fallback;
+        };
         color(palette, self.light, key, fallback)
     }
 }
 
 pub fn color(palette: &serde_json::Value, light: bool, key: &str, fallback: u32) -> u32 {
     let mode = if light { "light" } else { "dark" };
-    palette[mode][key].as_str().and_then(super::style::parse_hex).unwrap_or(fallback)
+    palette[mode][key]
+        .as_str()
+        .and_then(super::style::parse_hex)
+        .unwrap_or(fallback)
 }
 
 #[test]
 fn overrides_preserve_siblings() {
     let mut v = toml::from_str("dock.enabled=false\ndock.pinned=['kitty']").unwrap();
-    merge(&mut v, toml::from_str("dock.enabled=true\ntheme.mode='light'").unwrap());
+    merge(
+        &mut v,
+        toml::from_str("dock.enabled=true\ntheme.mode='light'").unwrap(),
+    );
     let s = Settings::from_values(&v).unwrap();
     assert!(s.light && s.dock);
     assert_eq!(s.docks.base.pinned, ["kitty"]);
@@ -369,9 +546,15 @@ fn overrides_preserve_siblings() {
 
 pub fn list_templates() -> super::Result<()> {
     let doc: Value = toml::from_str(super::templates::CATALOG)?;
-    let catalog = doc.get("catalog").and_then(Value::as_table).ok_or("missing catalog")?;
+    let catalog = doc
+        .get("catalog")
+        .and_then(Value::as_table)
+        .ok_or("missing catalog")?;
     for (id, template) in catalog {
-        let category = template.get("category").and_then(Value::as_str).unwrap_or("-");
+        let category = template
+            .get("category")
+            .and_then(Value::as_str)
+            .unwrap_or("-");
         let name = template.get("name").and_then(Value::as_str).unwrap_or(id);
         println!("{id:24}  {category:12}  {name}");
     }
@@ -379,21 +562,44 @@ pub fn list_templates() -> super::Result<()> {
 }
 
 /// Where the user's own palettes are.
-pub fn own_palettes() -> io::Result<PathBuf> { Ok(root("CONFIG", ".config")?.join("palettes")) }
+pub fn own_palettes() -> io::Result<PathBuf> {
+    Ok(root("CONFIG", ".config")?.join("palettes"))
+}
 
 /// A bundled palette, or with the source `custom` one of the user's own.
 pub fn palette_from(source: &str, name: &str) -> io::Result<serde_json::Value> {
-    if name.contains('/') || name.is_empty() { return Err(io::Error::other("invalid palette name")); }
-    let file = if source == "custom" { own_palettes()?.join(format!("{name}.json")) } else { asset(&format!("palettes/{name}.json")) };
+    if name.contains('/') || name.is_empty() {
+        return Err(io::Error::other("invalid palette name"));
+    }
+    let file = if source == "custom" {
+        own_palettes()?.join(format!("{name}.json"))
+    } else {
+        asset(&format!("palettes/{name}.json"))
+    };
     let palette: serde_json::Value = serde_json::from_slice(&fs::read(file)?)?;
-    if palette["dark"].is_object() && palette["light"].is_object() { Ok(palette) } else { Err(io::Error::other("not a palette")) }
+    if palette["dark"].is_object() && palette["light"].is_object() {
+        Ok(palette)
+    } else {
+        Err(io::Error::other("not a palette"))
+    }
 }
 
 /// The names of the bundled palettes or the user's own, in order.
 pub fn palettes(own: bool) -> Vec<String> {
-    let dir = if own { own_palettes().ok() } else { asset("palettes/One.json").parent().map(Path::to_owned) };
-    let mut all: Vec<String> = dir.and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|s| s == "json")).filter_map(|p| Some(p.file_stem()?.to_str()?.into())).collect();
+    let dir = if own {
+        own_palettes().ok()
+    } else {
+        asset("palettes/One.json").parent().map(Path::to_owned)
+    };
+    let mut all: Vec<String> = dir
+        .and_then(|d| fs::read_dir(d).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|s| s == "json"))
+        .filter_map(|p| Some(p.file_stem()?.to_str()?.into()))
+        .collect();
     all.sort_by_key(|name| name.to_lowercase());
     all
 }
@@ -404,14 +610,23 @@ pub fn bar_copy(bar_id: &str) -> super::Result<serde_json::Value> {
     let mut all = defaults(&user);
     merge(&mut all, user.clone());
     let bar = crate::config::editor::get(&all, bar_id).ok_or("The bar has no settings.")?;
-    let lanes = ["start", "center", "end"].into_iter().filter_map(|lane| bar.get(lane)?.as_array()).flatten().filter_map(Value::as_str);
-    let widgets: toml::Table = lanes.filter_map(|id| Some((id.to_owned(), user.get("widget")?.get(id)?.clone()))).collect();
+    let lanes = ["start", "center", "end"]
+        .into_iter()
+        .filter_map(|lane| bar.get(lane)?.as_array())
+        .flatten()
+        .filter_map(Value::as_str);
+    let widgets: toml::Table = lanes
+        .filter_map(|id| Some((id.to_owned(), user.get("widget")?.get(id)?.clone())))
+        .collect();
     Ok(serde_json::json!({"settings": bar, "widgets": widgets}))
 }
 
 #[test]
 fn osd_preferences_preserve_per_device_switches() {
-    let config = toml::from_str("osd.kinds.volume_input=false\nosd.hide_delay_ms=900\nsystem.monitor.enabled=false").unwrap();
+    let config = toml::from_str(
+        "osd.kinds.volume_input=false\nosd.hide_delay_ms=900\nsystem.monitor.enabled=false",
+    )
+    .unwrap();
     let settings = Settings::from_values(&config).unwrap();
     assert_eq!(settings.osd_kinds, [true, false, true, true]);
     assert_eq!(settings.osd_delay_ms, 900);
@@ -421,7 +636,9 @@ fn osd_preferences_preserve_per_device_switches() {
 
 #[test]
 fn smart_bar_hides_only_on_occupied_workspaces_and_reveals_on_hover() {
-    let config = toml::from_str("[bar.default]\nsmart_auto_hide=true\nreserve_space=false\nlayer='overlay'").unwrap();
+    let config =
+        toml::from_str("[bar.default]\nsmart_auto_hide=true\nreserve_space=false\nlayer='overlay'")
+            .unwrap();
     let s = Settings::from_values(&config).unwrap();
     assert!(s.bar_overlay && !s.bar_reserve);
     assert!(!s.bar_hide.hidden(false, false));
@@ -434,7 +651,15 @@ fn smart_bar_hides_only_on_occupied_workspaces_and_reveals_on_hover() {
 }
 
 pub fn save(changes: &[(&str, Value)]) -> super::Result<()> {
-    let changes: Vec<_> = changes.iter().map(|(key, value)| (key.split('.').map(String::from).collect(), Some(value.clone()))).collect();
+    let changes: Vec<_> = changes
+        .iter()
+        .map(|(key, value)| {
+            (
+                key.split('.').map(String::from).collect(),
+                Some(value.clone()),
+            )
+        })
+        .collect();
     edit(&changes)
 }
 
@@ -444,16 +669,28 @@ pub fn edit(changes: &[super::preferences::Change]) -> super::Result<()> {
     save_overrides(&path, layers()?.0, changes)
 }
 
-fn save_overrides(path: &Path, mut base: Value, changes: &[super::preferences::Change]) -> super::Result<()> {
+fn save_overrides(
+    path: &Path,
+    mut base: Value,
+    changes: &[super::preferences::Change],
+) -> super::Result<()> {
     let mut overlay = if path.try_exists()? {
         toml::from_str(&fs::read_to_string(path)?)?
-    } else { Value::Table(Default::default()) };
+    } else {
+        Value::Table(Default::default())
+    };
     for (key, value) in changes {
         crate::config::editor::put(&mut overlay, key, value.clone())?;
         // Taking back the last value of a table leaves nothing worth keeping.
         for depth in (1..key.len()).rev() {
-            let empty = key[..depth].iter().try_fold(&overlay, |v, k| v.get(k)).and_then(Value::as_table).is_some_and(toml::Table::is_empty);
-            if value.is_none() && empty { crate::config::editor::put(&mut overlay, &key[..depth], None)?; }
+            let empty = key[..depth]
+                .iter()
+                .try_fold(&overlay, |v, k| v.get(k))
+                .and_then(Value::as_table)
+                .is_some_and(toml::Table::is_empty);
+            if value.is_none() && empty {
+                crate::config::editor::put(&mut overlay, &key[..depth], None)?;
+            }
         }
     }
     merge(&mut base, overlay.clone());
@@ -467,7 +704,13 @@ fn settings_writes_keep_unrelated_values_and_reject_invalid_changes() {
     let root = crate::dirs::Tree::new("overrides");
     let path = root.join("settings.toml");
     fs::write(&path, "custom.script='test'\n[dock]\npinned=['kitty']\n").unwrap();
-    let save = |key: &str, value| save_overrides(&path, Value::Table(Default::default()), &[(key.split('.').map(String::from).collect(), value)]);
+    let save = |key: &str, value| {
+        save_overrides(
+            &path,
+            Value::Table(Default::default()),
+            &[(key.split('.').map(String::from).collect(), value)],
+        )
+    };
     save("dock.enabled", Some(false.into())).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
     let doc: Value = toml::from_str(&saved).unwrap();
@@ -478,5 +721,8 @@ fn settings_writes_keep_unrelated_values_and_reject_invalid_changes() {
     assert_eq!(fs::read_to_string(&path).unwrap(), saved);
     save("dock.enabled", None).unwrap();
     save("dock.pinned", None).unwrap();
-    assert_eq!(fs::read_to_string(&path).unwrap().trim(), "[custom]\nscript = \"test\"");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap().trim(),
+        "[custom]\nscript = \"test\""
+    );
 }

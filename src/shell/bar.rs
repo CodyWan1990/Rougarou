@@ -18,12 +18,25 @@ pub struct Place {
 }
 
 fn anchor(edge: Edge) -> Anchor {
-    match edge { Edge::Top => Anchor::TOP, Edge::Bottom => Anchor::BOTTOM, Edge::Left => Anchor::LEFT, Edge::Right => Anchor::RIGHT }
+    match edge {
+        Edge::Top => Anchor::TOP,
+        Edge::Bottom => Anchor::BOTTOM,
+        Edge::Left => Anchor::LEFT,
+        Edge::Right => Anchor::RIGHT,
+    }
 }
 
 /// Lays out an edge strip. `length` is `None` to span the output; `grow` is spare room on the
 /// inward side, which grows icons on the dock, and `ends` the same at both ends.
-pub fn strip(edge: Edge, thickness: f64, length: Option<f64>, margin: (f64, f64), bleed: [f64; 4], (ends, grow): (f64, f64), reserve: bool) -> Place {
+pub fn strip(
+    edge: Edge,
+    thickness: f64,
+    length: Option<f64>,
+    margin: (f64, f64),
+    bleed: [f64; 4],
+    (ends, grow): (f64, f64),
+    reserve: bool,
+) -> Place {
     let (margin_edge, margin_ends) = margin;
     // Bleed towards the screen edge, inwards, and before/after along the strip.
     let (outer, inner, before, after) = match edge {
@@ -35,22 +48,66 @@ pub fn strip(edge: Edge, thickness: f64, length: Option<f64>, margin: (f64, f64)
     let gap = margin_edge.min(outer);
     let cross = gap + thickness + inner + grow;
     let main = length.map(|l| l + before + after + 2. * ends);
-    let start = if length.is_some() { before + ends } else { margin_ends.min(before) };
-    let along = if length.is_some() { (margin_ends, margin_ends) } else { ((margin_ends - before).max(0.), (margin_ends - after).max(0.)) };
-    let body_cross = if matches!(edge, Edge::Top | Edge::Left) { gap } else { inner + grow };
+    let start = if length.is_some() {
+        before + ends
+    } else {
+        margin_ends.min(before)
+    };
+    let along = if length.is_some() {
+        (margin_ends, margin_ends)
+    } else {
+        (
+            (margin_ends - before).max(0.),
+            (margin_ends - after).max(0.),
+        )
+    };
+    let body_cross = if matches!(edge, Edge::Top | Edge::Left) {
+        gap
+    } else {
+        inner + grow
+    };
     // A spanning body's length is only known once the surface is configured; see `Place::body`.
     let span = length.unwrap_or(-(margin_ends.min(before) + margin_ends.min(after)));
     let away = (margin_edge - outer).max(0.) as i32;
-    let side = |e: Edge| if e == edge { away } else if e.vertical() == edge.vertical() { 0 }
-        else if matches!(e, Edge::Top | Edge::Left) { along.0 as i32 } else { along.1 as i32 };
+    let side = |e: Edge| {
+        if e == edge {
+            away
+        } else if e.vertical() == edge.vertical() {
+            0
+        } else if matches!(e, Edge::Top | Edge::Left) {
+            along.0 as i32
+        } else {
+            along.1 as i32
+        }
+    };
     let main_size = main.map_or(0, |m| m as u32);
     let mut anchor = anchor(edge);
-    if length.is_none() { anchor |= if edge.vertical() { Anchor::TOP | Anchor::BOTTOM } else { Anchor::LEFT | Anchor::RIGHT }; }
+    if length.is_none() {
+        anchor |= if edge.vertical() {
+            Anchor::TOP | Anchor::BOTTOM
+        } else {
+            Anchor::LEFT | Anchor::RIGHT
+        };
+    }
     Place {
-        anchor, zone: if reserve { (gap + thickness) as i32 } else { 0 },
-        size: if edge.vertical() { (cross as u32, main_size) } else { (main_size, cross as u32) },
-        margin: [side(Edge::Top), side(Edge::Right), side(Edge::Bottom), side(Edge::Left)],
-        body: if edge.vertical() { [body_cross, start, thickness, span] } else { [start, body_cross, span, thickness] },
+        anchor,
+        zone: if reserve { (gap + thickness) as i32 } else { 0 },
+        size: if edge.vertical() {
+            (cross as u32, main_size)
+        } else {
+            (main_size, cross as u32)
+        },
+        margin: [
+            side(Edge::Top),
+            side(Edge::Right),
+            side(Edge::Bottom),
+            side(Edge::Left),
+        ],
+        body: if edge.vertical() {
+            [body_cross, start, thickness, span]
+        } else {
+            [start, body_cross, span, thickness]
+        },
     }
 }
 
@@ -58,7 +115,12 @@ impl Place {
     /// The body in a surface of the configured size.
     pub fn body(&self, w: f64, h: f64) -> Rect {
         let [x, y, bw, bh] = self.body;
-        [x, y, if bw <= 0. { w + bw } else { bw }, if bh <= 0. { h + bh } else { bh }]
+        [
+            x,
+            y,
+            if bw <= 0. { w + bw } else { bw },
+            if bh <= 0. { h + bh } else { bh },
+        ]
     }
 }
 
@@ -66,31 +128,75 @@ pub fn place(cfg: &look::Bar, shadow: &look::Shadow, reserve: bool, hides: bool)
     let mut bleed = if cfg.shadow { shadow.bleed() } else { [0.; 4] };
     if hides {
         // The surface has to reach the screen edge for the pointer to bring it back.
-        let side = match cfg.position { Edge::Left => 0, Edge::Top => 1, Edge::Right => 2, Edge::Bottom => 3 };
+        let side = match cfg.position {
+            Edge::Left => 0,
+            Edge::Top => 1,
+            Edge::Right => 2,
+            Edge::Bottom => 3,
+        };
         bleed[side] = bleed[side].max(cfg.margin_edge);
     }
-    let mut place = strip(cfg.position, cfg.thickness, None, (cfg.margin_edge, cfg.margin_ends), bleed, (0., 0.), reserve);
-    if reserve { place.zone += cfg.margin_opposite_edge as i32; }
+    let mut place = strip(
+        cfg.position,
+        cfg.thickness,
+        None,
+        (cfg.margin_edge, cfg.margin_ends),
+        bleed,
+        (0., 0.),
+        reserve,
+    );
+    if reserve {
+        place.zone += cfg.margin_opposite_edge as i32;
+    }
     place
 }
 
 /// The background and shadow every edge strip shares.
-pub fn chrome(c: &Canvas, settings: &Settings, body: Rect, radii: [f64; 4], opacity: f64, shadow: Option<&look::Shadow>, border: (&str, f64)) {
+pub fn chrome(
+    c: &Canvas,
+    settings: &Settings,
+    body: Rect,
+    radii: [f64; 4],
+    opacity: f64,
+    shadow: Option<&look::Shadow>,
+    border: (&str, f64),
+) {
     if let Some(shadow) = shadow {
-        c.shadow(body, radii, shadow.size, shadow.offset(), style::alpha(0xff000000, shadow.alpha.clamp(0., 1.) * opacity.clamp(0., 1.)));
+        c.shadow(
+            body,
+            radii,
+            shadow.size,
+            shadow.offset(),
+            style::alpha(
+                0xff000000,
+                shadow.alpha.clamp(0., 1.) * opacity.clamp(0., 1.),
+            ),
+        );
     }
     c.fill(body, radii, style::alpha(settings.role("surface"), opacity));
-    if border.1 > 0. { c.border(body, radii, border.1, settings.spec(border.0).unwrap_or(0)); }
+    if border.1 > 0. {
+        c.border(body, radii, border.1, settings.spec(border.0).unwrap_or(0));
+    }
 }
 
 struct Options<'a>(Option<&'a toml::Table>);
 
 impl<'a> Options<'a> {
-    fn get(&self, key: &str) -> Option<&'a toml::Value> { self.0?.get(key) }
-    fn str(&self, key: &str) -> &'a str { self.get(key).and_then(toml::Value::as_str).unwrap_or("") }
-    fn on(&self, key: &str, default: bool) -> bool { self.get(key).and_then(toml::Value::as_bool).unwrap_or(default) }
+    fn get(&self, key: &str) -> Option<&'a toml::Value> {
+        self.0?.get(key)
+    }
+    fn str(&self, key: &str) -> &'a str {
+        self.get(key).and_then(toml::Value::as_str).unwrap_or("")
+    }
+    fn on(&self, key: &str, default: bool) -> bool {
+        self.get(key)
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(default)
+    }
     fn num(&self, key: &str) -> Option<f64> {
-        self.get(key).and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64))).filter(|n| n.is_finite())
+        self.get(key)
+            .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)))
+            .filter(|n| n.is_finite())
     }
 }
 
@@ -109,9 +215,15 @@ struct Capsule {
 }
 
 fn capsule(settings: &Settings, bar: &look::Bar, o: &Options, kind: &str) -> Option<Capsule> {
-    let accent = settings.spec(o.str("color")).unwrap_or(settings.role("primary"));
+    let accent = settings
+        .spec(o.str("color"))
+        .unwrap_or(settings.role("primary"));
     // Workspaces draw `style` per pill, so there it is not a whole-widget preset.
-    let preset = if kind == "workspaces" { "" } else { o.str("style") };
+    let preset = if kind == "workspaces" {
+        ""
+    } else {
+        o.str("style")
+    };
     let (enabled, fill, border, radius, underline) = match preset {
         "none" => (Some(false), None, None, None, None),
         "capsule" | "pill" => (Some(true), None, None, None, None),
@@ -119,18 +231,50 @@ fn capsule(settings: &Settings, bar: &look::Bar, o: &Options, kind: &str) -> Opt
         "underline" => (Some(true), Some(0), None, None, Some(accent)),
         _ => (None, None, settings.spec(&bar.capsule_border), None, None),
     };
-    let underline = if o.get("underline").is_some() { settings.spec(o.str("underline")) } else { underline };
+    let underline = if o.get("underline").is_some() {
+        settings.spec(o.str("underline"))
+    } else {
+        underline
+    };
     let explicit = o.get("capsule").and_then(toml::Value::as_bool);
     let enabled = explicit.or(enabled).unwrap_or(bar.capsule);
-    if !enabled && (underline.is_none() || explicit.is_some()) { return None; }
-    let fill = settings.spec(o.str("capsule_fill")).or(fill)
-        .unwrap_or_else(|| if enabled { settings.spec(&bar.capsule_fill).unwrap_or(0) } else { 0 });
-    let border = if o.get("capsule_border").is_some() { settings.spec(o.str("capsule_border")) } else { border.filter(|_| enabled) };
+    if !enabled && (underline.is_none() || explicit.is_some()) {
+        return None;
+    }
+    let fill = settings
+        .spec(o.str("capsule_fill"))
+        .or(fill)
+        .unwrap_or_else(|| {
+            if enabled {
+                settings.spec(&bar.capsule_fill).unwrap_or(0)
+            } else {
+                0
+            }
+        });
+    let border = if o.get("capsule_border").is_some() {
+        settings.spec(o.str("capsule_border"))
+    } else {
+        border.filter(|_| enabled)
+    };
     Some(Capsule {
-        fill: style::alpha(fill, o.num("capsule_opacity").unwrap_or(bar.capsule_opacity)),
-        border: border.map(|color| (color, o.num("capsule_border_width").unwrap_or(bar.capsule_border_width))),
-        radius: o.num("capsule_radius").or(radius).or(bar.capsule_radius).map(|r| r.clamp(0., 80.)),
-        underline: underline.map(|color| (color, o.num("underline_width").unwrap_or(2.).clamp(0., 8.))),
+        fill: style::alpha(
+            fill,
+            o.num("capsule_opacity").unwrap_or(bar.capsule_opacity),
+        ),
+        border: border.map(|color| {
+            (
+                color,
+                o.num("capsule_border_width")
+                    .unwrap_or(bar.capsule_border_width),
+            )
+        }),
+        radius: o
+            .num("capsule_radius")
+            .or(radius)
+            .or(bar.capsule_radius)
+            .map(|r| r.clamp(0., 80.)),
+        underline: underline
+            .map(|color| (color, o.num("underline_width").unwrap_or(2.).clamp(0., 8.))),
     })
 }
 
@@ -140,12 +284,23 @@ enum Art<'a> {
     Picture(std::path::PathBuf),
     App(&'a App),
     /// A workspace: a filled pill, or with no fill a bare label with an optional underline.
-    Pill { text: Line, fill: u32, ink: u32, line: f64, key: String },
+    Pill {
+        text: Line,
+        fill: u32,
+        ink: u32,
+        line: f64,
+        key: String,
+    },
     Gauge(f64, u32),
     Tray(&'a str),
 }
 
-struct Piece<'a> { art: Art<'a>, w: f64, h: f64, action: Option<Action> }
+struct Piece<'a> {
+    art: Art<'a>,
+    w: f64,
+    h: f64,
+    action: Option<Action>,
+}
 
 struct Widget<'a> {
     id: &'a str,
@@ -194,14 +349,31 @@ pub fn rate(n: f64) -> String {
 
 /// What a sysmon widget shows: glyph, text and how full its gauge is.
 fn reading(status: &Status, stat: &str) -> (&'static str, String, f64) {
-    let percent = |n: Option<u64>| n.map_or(("--".into(), 0.), |n| (format!("{n}%"), n as f64 / 100.));
+    let percent =
+        |n: Option<u64>| n.map_or(("--".into(), 0.), |n| (format!("{n}%"), n as f64 / 100.));
     let rate = |n: Option<f64>| n.map_or("--".into(), rate);
     let ((text, level), glyph) = match stat {
-        "ram_used" => ((status.memory_used.map_or("--".into(), |mib| if mib >= 1024 { format!("{:.1} GiB", mib as f64 / 1024.) } else { format!("{mib} MiB") }),
-            status.memory.unwrap_or(0) as f64 / 100.), "memory"),
+        "ram_used" => (
+            (
+                status.memory_used.map_or("--".into(), |mib| {
+                    if mib >= 1024 {
+                        format!("{:.1} GiB", mib as f64 / 1024.)
+                    } else {
+                        format!("{mib} MiB")
+                    }
+                }),
+                status.memory.unwrap_or(0) as f64 / 100.,
+            ),
+            "memory",
+        ),
         "ram_pct" => (percent(status.memory), "memory"),
         "swap_pct" => (percent(status.swap), "memory"),
-        "cpu_temp" => (status.cpu_temp.map_or(("--".into(), 0.), |c| (format!("{c:.0}°C"), (c - 30.) / 70.)), "cpu-temperature"),
+        "cpu_temp" => (
+            status.cpu_temp.map_or(("--".into(), 0.), |c| {
+                (format!("{c:.0}°C"), (c - 30.) / 70.)
+            }),
+            "cpu-temperature",
+        ),
         "net_rx" => ((rate(status.network.map(|n| n.0)), 0.), "download"),
         "net_tx" => ((rate(status.network.map(|n| n.1)), 0.), "upload"),
         _ => (percent(status.cpu), "cpu-usage"),
@@ -210,105 +382,222 @@ fn reading(status: &Status, stat: &str) -> (&'static str, String, f64) {
 }
 
 impl<'a> Bar<'a> {
-    fn cfg(&self) -> &'a look::Bar { self.settings.bars.get(self.output) }
+    fn cfg(&self) -> &'a look::Bar {
+        self.settings.bars.get(self.output)
+    }
 
     fn widget(&self, c: &Canvas, id: &'a str) -> Option<Widget<'a>> {
         let (settings, status, cfg) = (self.settings, self.status, self.cfg());
         let (o, kind) = options(settings, id);
-        if !o.on("enabled", true) { return None; }
+        if !o.on("enabled", true) {
+            return None;
+        }
         let vertical = cfg.position.vertical();
         let scale = cfg.scale * o.num("scale").unwrap_or(1.).clamp(0.2, 2.5);
         let text_scale = scale * cfg.font_scale * o.num("font_scale").unwrap_or(1.).clamp(0.2, 2.5);
         let capsule = capsule(settings, cfg, &o, kind);
-        let foreground = settings.spec(o.str("color"))
-            .or_else(|| settings.spec(o.str("capsule_foreground")).or(settings.spec(&cfg.capsule_foreground)).filter(|_| capsule.is_some()))
+        let foreground = settings
+            .spec(o.str("color"))
+            .or_else(|| {
+                settings
+                    .spec(o.str("capsule_foreground"))
+                    .or(settings.spec(&cfg.capsule_foreground))
+                    .filter(|_| capsule.is_some())
+            })
             .or(settings.spec(&cfg.color));
         let ink = foreground.unwrap_or(settings.role("on_surface"));
-        let icon_ink = settings.spec(o.str("icon_color")).or(settings.spec(&cfg.icon_color)).or(foreground)
-            .unwrap_or_else(|| settings.role(match kind { "control-center" => "primary", "session" => "secondary", _ => "on_surface" }));
+        let icon_ink = settings
+            .spec(o.str("icon_color"))
+            .or(settings.spec(&cfg.icon_color))
+            .or(foreground)
+            .unwrap_or_else(|| {
+                settings.role(match kind {
+                    "control-center" => "primary",
+                    "session" => "secondary",
+                    _ => "on_surface",
+                })
+            });
         let muted = settings.role("on_surface_variant");
-        let family = [o.str("font_family"), &cfg.font_family].into_iter().find(|s| !s.is_empty()).unwrap_or(&settings.font_family);
-        let font = |size: f64| Font { family, size: size * text_scale, weight: o.num("font_weight").map_or(cfg.font_weight, |w| w as i32) };
+        let family = [o.str("font_family"), &cfg.font_family]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .unwrap_or(&settings.font_family);
+        let font = |size: f64| Font {
+            family,
+            size: size * text_scale,
+            weight: o.num("font_weight").map_or(cfg.font_weight, |w| w as i32),
+        };
         let body = if vertical { 13. } else { FONT_BODY };
 
         let glyph = |name: &str, color: u32| {
             let size = (GLYPH * scale).round();
-            Piece { art: Art::Glyph(style::glyph(name), color), w: size, h: size, action: None }
+            Piece {
+                art: Art::Glyph(style::glyph(name), color),
+                w: size,
+                h: size,
+                action: None,
+            }
         };
         let label = |text: &str, color: u32, max: Option<f64>| {
             let max = if vertical { Some(cfg.thickness) } else { max };
             let line = c.line(font(body), text, max);
-            Piece { w: max.map_or(line.w, |m| line.w.min(m.ceil())), h: line.h, art: Art::Text(line, color), action: None }
+            Piece {
+                w: max.map_or(line.w, |m| line.w.min(m.ceil())),
+                h: line.h,
+                art: Art::Text(line, color),
+                action: None,
+            }
         };
         // A glyph button, or the configured image in its place.
         let button = |fallback: &str| {
             let path = o.str("custom_image");
             if !path.is_empty() {
-                let path = if path.contains('/') { settings::expand(path) } else { settings::asset(path) };
-                return Piece { art: Art::Picture(path), w: GLYPH * scale, h: GLYPH * scale, action: None };
+                let path = if path.contains('/') {
+                    settings::expand(path)
+                } else {
+                    settings::asset(path)
+                };
+                return Piece {
+                    art: Art::Picture(path),
+                    w: GLYPH * scale,
+                    h: GLYPH * scale,
+                    action: None,
+                };
             }
-            glyph(if o.str("glyph").is_empty() { fallback } else { o.str("glyph") }, icon_ink)
+            glyph(
+                if o.str("glyph").is_empty() {
+                    fallback
+                } else {
+                    o.str("glyph")
+                },
+                icon_ink,
+            )
         };
 
-        let monitor = self.state["outputs"].as_array().and_then(|list| list.iter().find(|m| m["name"] == self.output));
+        let monitor = self.state["outputs"]
+            .as_array()
+            .and_then(|list| list.iter().find(|m| m["name"] == self.output));
         let windows = ui::windows(self.state);
-        let app = |w: &Value| App::find(self.apps, w["app_id"].as_str()?).and_then(|i| self.apps.get(i));
+        let app =
+            |w: &Value| App::find(self.apps, w["app_id"].as_str()?).and_then(|i| self.apps.get(i));
         let (mut pieces, mut gap, mut limits, mut dot) = (vec![], SPACE_XS, (0., f64::MAX), false);
         match kind {
             "workspaces" => {
                 gap = 4. * scale;
                 let monitor = monitor?;
-                let height = (16. * scale * o.num("pill_scale").unwrap_or(1.).clamp(0.2, 2.)).round();
+                let height =
+                    (16. * scale * o.num("pill_scale").unwrap_or(1.).clamp(0.2, 2.)).round();
                 let focused = monitor["focused"] == true || !o.on("focused_output_only", false);
                 // `minimal` and `underline` draw bare labels, sized like the bar's other text.
                 // shortcut: focus_hint draws as regular pills, add its dots and app icon if someone uses it
                 let style = o.str("style");
                 let bare = matches!(style, "minimal" | "underline");
-                let line = if style == "underline" { o.num("underline_width").unwrap_or(2.) * scale } else { 0. };
-                for (i, busy) in monitor["occupied"].as_array().into_iter().flatten().enumerate() {
+                let line = if style == "underline" {
+                    o.num("underline_width").unwrap_or(2.) * scale
+                } else {
+                    0.
+                };
+                for (i, busy) in monitor["occupied"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                {
                     let active = monitor["active"] == i;
                     let busy = *busy == true;
-                    if o.on("hide_when_empty", false) && !busy && !active { continue; }
+                    if o.on("hide_when_empty", false) && !busy && !active {
+                        continue;
+                    }
                     let (role, opacity) = match () {
                         _ if active => (if focused { "primary" } else { "secondary" }, 1.),
                         _ if status.alerts.contains(&i) => ("error", 1.),
                         _ if busy => ("secondary", if bare { 1. } else { 0.24 }),
                         _ => ("on_surface_variant", if bare { 0.8 } else { 0.12 }),
                     };
-                    let shown = o.on("show_labels", true) && (busy || active || !o.on("labels_only_when_occupied", false));
-                    let text = c.line(font(if bare { FONT_BODY } else { FONT_MINI }), &if shown { (i + 1).to_string() } else { String::new() }, None);
-                    let least = height * if active { o.num("active_pill_size").unwrap_or(2.2) } else { o.num("inactive_pill_size").unwrap_or(1.) };
+                    let shown = o.on("show_labels", true)
+                        && (busy || active || !o.on("labels_only_when_occupied", false));
+                    let text = c.line(
+                        font(if bare { FONT_BODY } else { FONT_MINI }),
+                        &if shown {
+                            (i + 1).to_string()
+                        } else {
+                            String::new()
+                        },
+                        None,
+                    );
+                    let least = height
+                        * if active {
+                            o.num("active_pill_size").unwrap_or(2.2)
+                        } else {
+                            o.num("inactive_pill_size").unwrap_or(1.)
+                        };
                     let w = match (bare, shown) {
                         (true, true) => height.max(text.w + 2. * SPACE_XS * scale),
                         (true, false) => height,
                         (false, true) => least.max(text.w + height * 0.6),
                         (false, false) => least,
                     };
-                    let height = if bare { (text.h.max(FONT_BODY * text_scale) + SPACE_XS * scale).round() } else { height };
+                    let height = if bare {
+                        (text.h.max(FONT_BODY * text_scale) + SPACE_XS * scale).round()
+                    } else {
+                        height
+                    };
                     let fill = style::alpha(settings.role(role), opacity);
                     pieces.push(Piece {
-                        w: if vertical { height } else { w }, h: if vertical { w } else { height },
-                        art: Art::Pill { text, fill: if bare { 0 } else { fill }, ink: if bare { fill } else if opacity < 1. { settings.role(role) } else { settings.role(&format!("on_{role}")) },
-                            line: if active { line } else { 0. }, key: format!("{id}/{i}") },
-                        action: Some(Action::Command(json!({"cmd":"focus-workspace","index":i,"output":self.output}))),
+                        w: if vertical { height } else { w },
+                        h: if vertical { w } else { height },
+                        art: Art::Pill {
+                            text,
+                            fill: if bare { 0 } else { fill },
+                            ink: if bare {
+                                fill
+                            } else if opacity < 1. {
+                                settings.role(role)
+                            } else {
+                                settings.role(&format!("on_{role}"))
+                            },
+                            line: if active { line } else { 0. },
+                            key: format!("{id}/{i}"),
+                        },
+                        action: Some(Action::Command(
+                            json!({"cmd":"focus-workspace","index":i,"output":self.output}),
+                        )),
                     });
                 }
             }
-            "taskbar" => for w in windows.iter().filter(|w| w["output"] == self.output) {
-                let size = o.num("icon_size").unwrap_or(GLYPH) * scale;
-                let mut piece = app(w).filter(|a| a.icon().is_some())
-                    .map_or_else(|| glyph("app-window", icon_ink), |a| Piece { art: Art::App(a), w: size, h: size, action: None });
-                piece.action = Some(Action::Command(json!({"cmd":"focus-window","id":w["id"]})));
-                pieces.push(piece);
-            },
+            "taskbar" => {
+                for w in windows.iter().filter(|w| w["output"] == self.output) {
+                    let size = o.num("icon_size").unwrap_or(GLYPH) * scale;
+                    let mut piece = app(w).filter(|a| a.icon().is_some()).map_or_else(
+                        || glyph("app-window", icon_ink),
+                        |a| Piece {
+                            art: Art::App(a),
+                            w: size,
+                            h: size,
+                            action: None,
+                        },
+                    );
+                    piece.action =
+                        Some(Action::Command(json!({"cmd":"focus-window","id":w["id"]})));
+                    pieces.push(piece);
+                }
+            }
             "active_window" => {
                 let w = windows.iter().find(|w| w["focused"] == true)?;
                 let size = o.num("icon_size").unwrap_or(FONT_BODY) * scale;
-                let (min, max) = (o.num("min_length").unwrap_or(80.) * scale, o.num("max_length").unwrap_or(260.) * scale);
+                let (min, max) = (
+                    o.num("min_length").unwrap_or(80.) * scale,
+                    o.num("max_length").unwrap_or(260.) * scale,
+                );
                 let display = o.str("display");
                 if display != "text_only" || vertical {
                     pieces.push(match app(w).filter(|a| a.icon().is_some()) {
-                        Some(a) => Piece { art: Art::App(a), w: size, h: size, action: None },
+                        Some(a) => Piece {
+                            art: Art::App(a),
+                            w: size,
+                            h: size,
+                            action: None,
+                        },
                         None => glyph("app-window", icon_ink),
                     });
                 }
@@ -316,13 +605,23 @@ impl<'a> Bar<'a> {
                     let room = max - pieces.first().map_or(0., |p| p.w + SPACE_XS);
                     pieces.push(label(&ui::window_name(w), ink, Some(room)));
                 }
-                if !vertical { limits = (min.min(max), max); }
+                if !vertical {
+                    limits = (min.min(max), max);
+                }
             }
             "clock" => {
-                let format = if vertical { [o.str("vertical_format"), "{:%H}\n{:%M}"] } else { [o.str("format"), "{:%H:%M}"] };
+                let format = if vertical {
+                    [o.str("vertical_format"), "{:%H}\n{:%M}"]
+                } else {
+                    [o.str("format"), "{:%H:%M}"]
+                };
                 let text = style::time(format.into_iter().find(|f| !f.is_empty()).unwrap());
-                if vertical { gap = 0.; pieces.extend(text.lines().map(|line| label(line, ink, None))); }
-                else { pieces.push(label(&text.replace('\n', " "), ink, None)); }
+                if vertical {
+                    gap = 0.;
+                    pieces.extend(text.lines().map(|line| label(line, ink, None)));
+                } else {
+                    pieces.push(label(&text.replace('\n', " "), ink, None));
+                }
             }
             "control-center" => pieces.push(button("paw")),
             "launcher" => pieces.push(button("search")),
@@ -332,84 +631,227 @@ impl<'a> Bar<'a> {
             "wallpaper" => pieces.push(button("wallpaper-selector")),
             "clipboard" => pieces.push(button("clipboard")),
             "screenshot" => pieces.push(button("screenshot")),
-            "theme_mode" => pieces.push(glyph("theme-mode", if settings.light { settings.role("primary") } else { icon_ink })),
-            "nightlight" => pieces.push(glyph(match settings.night { [_, true] => "nightlight-forced", [true, _] => "nightlight-on", _ => "nightlight-off" }, icon_ink)),
-            "caffeine" => pieces.push(glyph(if status.caffeine { "caffeine-on" } else { "caffeine-off" }, icon_ink)),
-            "power_profile" => pieces.push(glyph(match status.devices[devices::Panel::Power as usize].as_str() {
-                "performance" => "performance", "power-saver" => "powersaver", _ => "balanced" }, icon_ink)),
-            "network" => pieces.push(glyph(if status.radios[0] == Some(false) { "wifi-off" } else { "wifi" }, icon_ink)),
-            "bluetooth" => pieces.push(glyph(if status.radios[1] == Some(false) { "bluetooth-off" } else { "bluetooth" }, icon_ink)),
+            "theme_mode" => pieces.push(glyph(
+                "theme-mode",
+                if settings.light {
+                    settings.role("primary")
+                } else {
+                    icon_ink
+                },
+            )),
+            "nightlight" => pieces.push(glyph(
+                match settings.night {
+                    [_, true] => "nightlight-forced",
+                    [true, _] => "nightlight-on",
+                    _ => "nightlight-off",
+                },
+                icon_ink,
+            )),
+            "caffeine" => pieces.push(glyph(
+                if status.caffeine {
+                    "caffeine-on"
+                } else {
+                    "caffeine-off"
+                },
+                icon_ink,
+            )),
+            "power_profile" => pieces.push(glyph(
+                match status.devices[devices::Panel::Power as usize].as_str() {
+                    "performance" => "performance",
+                    "power-saver" => "powersaver",
+                    _ => "balanced",
+                },
+                icon_ink,
+            )),
+            "network" => pieces.push(glyph(
+                if status.radios[0] == Some(false) {
+                    "wifi-off"
+                } else {
+                    "wifi"
+                },
+                icon_ink,
+            )),
+            "bluetooth" => pieces.push(glyph(
+                if status.radios[1] == Some(false) {
+                    "bluetooth-off"
+                } else {
+                    "bluetooth"
+                },
+                icon_ink,
+            )),
             "notifications" => {
-                if status.unread == 0 && o.on("hide_when_no_unread", false) { return None; }
-                pieces.push(glyph(if status.dnd { "bell-off" } else { "bell" }, icon_ink));
+                if status.unread == 0 && o.on("hide_when_no_unread", false) {
+                    return None;
+                }
+                pieces.push(glyph(
+                    if status.dnd { "bell-off" } else { "bell" },
+                    icon_ink,
+                ));
                 dot = status.unread > 0 && !status.dnd;
             }
             "rougarou_layout" => {
                 let name = monitor.and_then(|m| m["layout"].as_str())?;
                 let text = o.on("show_label", true) && !vertical;
                 if o.on("show_glyph", true) || !text {
-                    pieces.push(glyph(match name { "scrolling" => "layout-columns", "dwindle" => "layout-dashboard",
-                        "master_stack" => "layout-sidebar", "monocle" => "square", "floating" => "app-window", _ => "layout" }, icon_ink));
+                    pieces.push(glyph(
+                        match name {
+                            "scrolling" => "layout-columns",
+                            "dwindle" => "layout-dashboard",
+                            "master_stack" => "layout-sidebar",
+                            "monocle" => "square",
+                            "floating" => "app-window",
+                            _ => "layout",
+                        },
+                        icon_ink,
+                    ));
                 }
-                if text { pieces.push(label(name, ink, None)); }
+                if text {
+                    pieces.push(label(name, ink, None));
+                }
             }
             "volume" | "brightness" => {
                 let input = o.str("device") == "input";
-                let index = if kind == "brightness" { 2 } else { usize::from(input) };
+                let index = if kind == "brightness" {
+                    2
+                } else {
+                    usize::from(input)
+                };
                 let level = status.levels[index];
-                let level = if kind == "brightness" { Some(level?) } else { level };
-                let shown = level.unwrap_or(Level { percent: 0, muted: true });
-                pieces.push(glyph(if index == 2 { "brightness-high" } else { volume_glyph(shown, input) }, icon_ink));
-                if o.on("show_label", true) { pieces.push(label(&format!("{}%", shown.percent), ink, None)); }
+                let level = if kind == "brightness" {
+                    Some(level?)
+                } else {
+                    level
+                };
+                let shown = level.unwrap_or(Level {
+                    percent: 0,
+                    muted: true,
+                });
+                pieces.push(glyph(
+                    if index == 2 {
+                        "brightness-high"
+                    } else {
+                        volume_glyph(shown, input)
+                    },
+                    icon_ink,
+                ));
+                if o.on("show_label", true) {
+                    pieces.push(label(&format!("{}%", shown.percent), ink, None));
+                }
             }
             "battery" => {
                 let n = status.battery?;
-                pieces.push(glyph(match n { 0..=12 => "battery-0", 13..=37 => "battery-1", 38..=62 => "battery-2", 63..=87 => "battery-3", _ => "battery-4" }, icon_ink));
+                pieces.push(glyph(
+                    match n {
+                        0..=12 => "battery-0",
+                        13..=37 => "battery-1",
+                        38..=62 => "battery-2",
+                        63..=87 => "battery-3",
+                        _ => "battery-4",
+                    },
+                    icon_ink,
+                ));
                 pieces.push(label(&format!("{n}%"), ink, None));
             }
             "media" => {
                 let track = status.media.as_ref();
-                if track.is_none() && o.on("hide_when_no_media", false) || !track.is_some_and(|t| t.playing) && o.on("hide_when_idle", false) { return None; }
-                let color = if track.is_some_and(|t| t.playing) { ink } else { muted };
-                let art = track.and_then(|t| t.art.as_deref()).filter(|p| draw::with_image(p, |_| ()).is_some());
+                if track.is_none() && o.on("hide_when_no_media", false)
+                    || !track.is_some_and(|t| t.playing) && o.on("hide_when_idle", false)
+                {
+                    return None;
+                }
+                let color = if track.is_some_and(|t| t.playing) {
+                    ink
+                } else {
+                    muted
+                };
+                let art = track
+                    .and_then(|t| t.art.as_deref())
+                    .filter(|p| draw::with_image(p, |_| ()).is_some());
                 let only = vertical || o.on("album_art_only", false);
                 if !o.on("hide_album_art", false) || vertical {
                     pieces.push(match art {
-                        Some(path) => { let size = o.num("art_size").unwrap_or(16.) * scale; Piece { art: Art::Picture(path.into()), w: size, h: size, action: None } }
+                        Some(path) => {
+                            let size = o.num("art_size").unwrap_or(16.) * scale;
+                            Piece {
+                                art: Art::Picture(path.into()),
+                                w: size,
+                                h: size,
+                                action: None,
+                            }
+                        }
                         None => glyph(if track.is_some() { "disc" } else { "music-off" }, muted),
                     });
                 }
                 if !only {
-                    let text = track.map_or("Nothing Playing".into(), |t| t.label(o.on("hide_artist", false), o.on("artist_first", false)));
-                    let (min, max) = (o.num("min_length").unwrap_or(80.) * scale, o.num("max_length").unwrap_or(220.) * scale);
-                    pieces.push(label(&text, color, Some(max - pieces.first().map_or(0., |p| p.w + SPACE_XS))));
+                    let text = track.map_or("Nothing Playing".into(), |t| {
+                        t.label(o.on("hide_artist", false), o.on("artist_first", false))
+                    });
+                    let (min, max) = (
+                        o.num("min_length").unwrap_or(80.) * scale,
+                        o.num("max_length").unwrap_or(220.) * scale,
+                    );
+                    pieces.push(label(
+                        &text,
+                        color,
+                        Some(max - pieces.first().map_or(0., |p| p.w + SPACE_XS)),
+                    ));
                     limits = (min.min(max), max);
                 }
             }
             "sysmon" => {
                 gap = SPACE_XS * scale;
-                let (name, text, level) = reading(status, if o.str("stat").is_empty() { "cpu_usage" } else { o.str("stat") });
-                if o.on("show_glyph", true) { pieces.push(button(name)); }
+                let (name, text, level) = reading(
+                    status,
+                    if o.str("stat").is_empty() {
+                        "cpu_usage"
+                    } else {
+                        o.str("stat")
+                    },
+                );
+                if o.on("show_glyph", true) {
+                    pieces.push(button(name));
+                }
                 // shortcut: `graph` draws the gauge, add sample history with the System tab
                 if o.str("visualization") != "none" && !vertical {
                     let base = FONT_BODY * scale;
                     let stem = (base * if pieces.is_empty() { 1.2 } else { 0.85 }).round();
-                    pieces.push(Piece { art: Art::Gauge(level, ink), w: (base * 0.3).round().max(3.), h: stem, action: None });
+                    pieces.push(Piece {
+                        art: Art::Gauge(level, ink),
+                        w: (base * 0.3).round().max(3.),
+                        h: stem,
+                        action: None,
+                    });
                 }
-                if o.on("show_value", true) { pieces.push(label(&text, ink, None)); }
-                if o.str("glyph_position") == "after" { pieces.reverse(); }
+                if o.on("show_value", true) {
+                    pieces.push(label(&text, ink, None));
+                }
+                if o.str("glyph_position") == "after" {
+                    pieces.reverse();
+                }
             }
             "weather" => {
-                let now = self.weather.filter(|_| settings.weather.enabled).map(|w| (w.now(settings), w.doc["current"]["weather_code"].as_i64().unwrap_or(-1)));
-                pieces.push(glyph(now.as_ref().map_or("weather-cloud", |n| n.0.0), icon_ink));
+                let now = self.weather.filter(|_| settings.weather.enabled).map(|w| {
+                    (
+                        w.now(settings),
+                        w.doc["current"]["weather_code"].as_i64().unwrap_or(-1),
+                    )
+                });
+                pieces.push(glyph(
+                    now.as_ref().map_or("weather-cloud", |n| n.0.0),
+                    icon_ink,
+                ));
                 let text = match now {
                     _ if !settings.weather.enabled => "Weather off".into(),
                     _ if !super::feed::located(settings) => "No location".into(),
-                    Some(((_, degrees), code)) if o.on("show_condition", true) => format!("{degrees} {}", super::feed::Weather::describe(code, true)),
+                    Some(((_, degrees), code)) if o.on("show_condition", true) => {
+                        format!("{degrees} {}", super::feed::Weather::describe(code, true))
+                    }
                     Some(((_, degrees), _)) => degrees,
                     None => "--".into(),
                 };
-                if !vertical { pieces.push(label(&text, ink, None)); }
+                if !vertical {
+                    pieces.push(label(&text, ink, None));
+                }
             }
             "keyboard_layout" => {
                 pieces.push(glyph("keyboard", icon_ink));
@@ -417,49 +859,131 @@ impl<'a> Bar<'a> {
             }
             "lock_keys" => {
                 pieces.push(glyph("lock", icon_ink));
-                for (key, text, default) in [("caps_lock", "C", true), ("num_lock", "N", true), ("scroll_lock", "S", false)] {
+                for (key, text, default) in [
+                    ("caps_lock", "C", true),
+                    ("num_lock", "N", true),
+                    ("scroll_lock", "S", false),
+                ] {
                     if o.on(&format!("show_{key}"), default) {
-                        pieces.push(label(text, if self.state["keyboard"][key] == true { settings.role("primary") } else { muted }, None));
+                        pieces.push(label(
+                            text,
+                            if self.state["keyboard"][key] == true {
+                                settings.role("primary")
+                            } else {
+                                muted
+                            },
+                            None,
+                        ));
                     }
                 }
             }
             "tray" => {
                 gap = SPACE_XS * scale;
-                let hidden: Vec<&str> = o.get("hidden").and_then(toml::Value::as_array).into_iter().flatten().filter_map(toml::Value::as_str).collect();
+                let hidden: Vec<&str> = o
+                    .get("hidden")
+                    .and_then(toml::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(toml::Value::as_str)
+                    .collect();
                 let size = GLYPH * scale;
-                pieces.extend(self.tray.shown(&hidden, !o.on("hide_passive", true)).map(|(item, _)| Piece {
-                    art: Art::Tray(&item.id), w: size, h: size, action: Some(Action::Tray(item.id.clone())),
-                }));
+                pieces.extend(self.tray.shown(&hidden, !o.on("hide_passive", true)).map(
+                    |(item, _)| Piece {
+                        art: Art::Tray(&item.id),
+                        w: size,
+                        h: size,
+                        action: Some(Action::Tray(item.id.clone())),
+                    },
+                ));
             }
-            "text" => pieces.push(label(o.get("text").and_then(toml::Value::as_str).filter(|t| !t.is_empty())?, ink, None)),
+            "text" => pieces.push(label(
+                o.get("text")
+                    .and_then(toml::Value::as_str)
+                    .filter(|t| !t.is_empty())?,
+                ink,
+                None,
+            )),
             "spacer" => limits.0 = o.num("length").unwrap_or(20.) * scale,
             _ => return None,
         }
-        if pieces.is_empty() && kind != "spacer" { return None; }
+        if pieces.is_empty() && kind != "spacer" {
+            return None;
+        }
         let along = |p: &Piece| if vertical { p.h } else { p.w };
-        let main = pieces.iter().map(along).sum::<f64>() + gap * pieces.len().saturating_sub(1) as f64;
-        let cross = pieces.iter().map(|p| if vertical { p.w } else { p.h }).fold(0., f64::max);
-        let pad = if kind == "spacer" { 0. } else { o.num("capsule_padding").unwrap_or(cfg.capsule_padding).clamp(0., 48.) * scale };
-        Some(Widget { id, kind, pieces, gap, scale, pad, main: main.clamp(limits.0, limits.1), cross, capsule, ink, dot })
+        let main =
+            pieces.iter().map(along).sum::<f64>() + gap * pieces.len().saturating_sub(1) as f64;
+        let cross = pieces
+            .iter()
+            .map(|p| if vertical { p.w } else { p.h })
+            .fold(0., f64::max);
+        let pad = if kind == "spacer" {
+            0.
+        } else {
+            o.num("capsule_padding")
+                .unwrap_or(cfg.capsule_padding)
+                .clamp(0., 48.)
+                * scale
+        };
+        Some(Widget {
+            id,
+            kind,
+            pieces,
+            gap,
+            scale,
+            pad,
+            main: main.clamp(limits.0, limits.1),
+            cross,
+            capsule,
+            ink,
+            dot,
+        })
     }
 
     pub fn draw(&self, c: &Canvas, place: &Place, motion: &mut Motion, hits: &mut Vec<Hit>) {
         let (settings, cfg) = (self.settings, self.cfg());
         let body = place.body(c.w.into(), c.h.into());
-        chrome(c, settings, body, cfg.radii(), cfg.background_opacity, cfg.shadow.then_some(&settings.shadow), (&cfg.border, cfg.border_width));
+        chrome(
+            c,
+            settings,
+            body,
+            cfg.radii(),
+            cfg.background_opacity,
+            cfg.shadow.then_some(&settings.shadow),
+            (&cfg.border, cfg.border_width),
+        );
 
         let vertical = cfg.position.vertical();
-        let lanes = cfg.lanes().map(|ids| ids.iter().filter_map(|id| self.widget(c, id)).collect::<Vec<_>>());
+        let lanes = cfg.lanes().map(|ids| {
+            ids.iter()
+                .filter_map(|id| self.widget(c, id))
+                .collect::<Vec<_>>()
+        });
         let extent = |w: &Widget| w.main + if w.capsule.is_some() { 2. * w.pad } else { 0. };
         // Spacers are the gap: nothing is added around them.
-        let gap = |pair: &[Widget]| if pair.iter().any(|w| w.kind == "spacer") { 0. } else { cfg.widget_spacing * cfg.scale };
-        let length = |lane: &[Widget]| lane.iter().map(extent).sum::<f64>() + lane.windows(2).map(gap).sum::<f64>();
+        let gap = |pair: &[Widget]| {
+            if pair.iter().any(|w| w.kind == "spacer") {
+                0.
+            } else {
+                cfg.widget_spacing * cfg.scale
+            }
+        };
+        let length = |lane: &[Widget]| {
+            lane.iter().map(extent).sum::<f64>() + lane.windows(2).map(gap).sum::<f64>()
+        };
         let [start, center, end] = lanes.each_ref().map(|lane| length(lane));
-        let (from, total) = if vertical { (body[1], body[3]) } else { (body[0], body[2]) };
+        let (from, total) = if vertical {
+            (body[1], body[3])
+        } else {
+            (body[0], body[2])
+        };
         let middle = from + ((total - center) / 2.).round();
         let last = from + total - cfg.padding - end;
         let first = from + cfg.padding;
-        let (low, high) = if cfg.margin_ends == 0. { (from, from + total) } else { (first, from + total - cfg.padding) };
+        let (low, high) = if cfg.margin_ends == 0. {
+            (from, from + total)
+        } else {
+            (first, from + total - cfg.padding)
+        };
         let bounds = if center > 0. {
             // The outer lanes give way right at the centre one.
             [(low, middle), (from, from + total), (middle + center, high)]
@@ -471,33 +995,77 @@ impl<'a> Bar<'a> {
         let ends = [first + start, middle + center, last + end];
         for (i, lane) in lanes.iter().enumerate() {
             let (lo, hi) = bounds[i];
-            if lane.is_empty() || hi <= lo { continue; }
-            let clip = if vertical { [body[0], lo, body[2], hi - lo] } else { [lo, body[1], hi - lo, body[3]] };
+            if lane.is_empty() || hi <= lo {
+                continue;
+            }
+            let clip = if vertical {
+                [body[0], lo, body[2], hi - lo]
+            } else {
+                [lo, body[1], hi - lo, body[3]]
+            };
             let mut targets = vec![];
             c.clip(clip, [0.; 4], || {
                 let mut at = starts[i];
                 for (n, w) in lane.iter().enumerate() {
-                    self.item(c, w, at, body, motion, &mut targets, (at <= first && i == 0, i == 2 && at + extent(w) >= ends[2] - 0.5));
+                    self.item(
+                        c,
+                        w,
+                        at,
+                        body,
+                        motion,
+                        &mut targets,
+                        (
+                            at <= first && i == 0,
+                            i == 2 && at + extent(w) >= ends[2] - 0.5,
+                        ),
+                    );
                     at += extent(w) + lane.get(n..n + 2).map_or(0., gap);
                 }
             });
             // Whatever the neighbouring lane covers cannot be clicked.
             hits.extend(targets.into_iter().filter_map(|h: Hit| {
-                let (x, y) = (h.x.max(clip[0].ceil() as i32), h.y.max(clip[1].ceil() as i32));
-                let (r, b) = ((h.x + h.w).min((clip[0] + clip[2]) as i32), (h.y + h.h).min((clip[1] + clip[3]) as i32));
-                (r > x && b > y).then_some(Hit { x, y, w: r - x, h: b - y, action: h.action })
+                let (x, y) = (
+                    h.x.max(clip[0].ceil() as i32),
+                    h.y.max(clip[1].ceil() as i32),
+                );
+                let (r, b) = (
+                    (h.x + h.w).min((clip[0] + clip[2]) as i32),
+                    (h.y + h.h).min((clip[1] + clip[3]) as i32),
+                );
+                (r > x && b > y).then_some(Hit {
+                    x,
+                    y,
+                    w: r - x,
+                    h: b - y,
+                    action: h.action,
+                })
             }));
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn item(&self, c: &Canvas, w: &Widget, at: f64, body: Rect, motion: &mut Motion, hits: &mut Vec<Hit>, (leading, trailing): (bool, bool)) {
-        if w.kind == "spacer" { return; }
+    fn item(
+        &self,
+        c: &Canvas,
+        w: &Widget,
+        at: f64,
+        body: Rect,
+        motion: &mut Motion,
+        hits: &mut Vec<Hit>,
+        (leading, trailing): (bool, bool),
+    ) {
+        if w.kind == "spacer" {
+            return;
+        }
         let (settings, cfg) = (self.settings, self.cfg());
         let vertical = cfg.position.vertical();
         // Swaps axes for bars on the left and right edges.
         let rect = |main: f64, cross: f64, length: f64, depth: f64| -> Rect {
-            if vertical { [body[0] + cross, main, depth, length] } else { [main, body[1] + cross, length, depth] }
+            if vertical {
+                [body[0] + cross, main, depth, length]
+            } else {
+                [main, body[1] + cross, length, depth]
+            }
         };
         let depth = (cfg.thickness * cfg.capsule_thickness).round().max(1.);
         let inset = ((cfg.thickness - depth) / 2.).floor();
@@ -505,57 +1073,114 @@ impl<'a> Bar<'a> {
         let shell = rect(content - w.pad, inset, w.main + 2. * w.pad, depth);
         let radius = |r: Rect| {
             let half = r[2].min(r[3]) / 2.;
-            w.capsule.as_ref().and_then(|s| s.radius).or(cfg.capsule_radius).map_or(half, |v| (v * w.scale).min(half))
+            w.capsule
+                .as_ref()
+                .and_then(|s| s.radius)
+                .or(cfg.capsule_radius)
+                .map_or(half, |v| (v * w.scale).min(half))
         };
         // Outer widgets stay clickable out to the end of the screen.
         let (mut from, mut to) = (content - w.pad, content + w.main + w.pad);
         if cfg.margin_ends == 0. {
-            let (lo, len) = if vertical { (body[1], body[3]) } else { (body[0], body[2]) };
-            if leading { from = lo; }
-            if trailing { to = lo + len; }
+            let (lo, len) = if vertical {
+                (body[1], body[3])
+            } else {
+                (body[0], body[2])
+            };
+            if leading {
+                from = lo;
+            }
+            if trailing {
+                to = lo + len;
+            }
         }
         let zone = rect(from, 0., to - from, cfg.thickness);
-        let inside = |r: Rect| self.pointer.is_some_and(|(x, y)| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]);
+        let inside = |r: Rect| {
+            self.pointer
+                .is_some_and(|(x, y)| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3])
+        };
 
         if let Some(style) = &w.capsule {
             c.fill(shell, [radius(shell); 4], style.fill);
-            if let Some((color, width)) = style.border { c.border(shell, [radius(shell); 4], width * w.scale, color); }
+            if let Some((color, width)) = style.border {
+                c.border(shell, [radius(shell); 4], width * w.scale, color);
+            }
             if let Some((color, width)) = style.underline {
                 let t = (width * w.scale).min(depth);
                 let [x, y, sw, sh] = shell;
-                c.fill(match cfg.position {
-                    Edge::Left => [x + sw - t, y, t, sh],
-                    Edge::Right => [x, y, t, sh],
-                    _ => [x, y + sh - t, sw, t],
-                }, [t / 2.; 4], color);
+                c.fill(
+                    match cfg.position {
+                        Edge::Left => [x + sw - t, y, t, sh],
+                        Edge::Right => [x, y, t, sh],
+                        _ => [x, y + sh - t, sw, t],
+                    },
+                    [t / 2.; 4],
+                    color,
+                );
             }
         }
         if cfg.hover_highlight && !matches!(w.kind, "workspaces" | "tray") {
-            let glow = motion.ease(&format!("{}/hover/{at}", w.id), f64::from(u8::from(inside(zone))), style::ANIM_FAST);
-            c.fill(shell, [radius(shell); 4], style::alpha(settings.role("primary"), 0.16 * glow));
+            let glow = motion.ease(
+                &format!("{}/hover/{at}", w.id),
+                f64::from(u8::from(inside(zone))),
+                style::ANIM_FAST,
+            );
+            c.fill(
+                shell,
+                [radius(shell); 4],
+                style::alpha(settings.role("primary"), 0.16 * glow),
+            );
         }
 
         let mut main = content;
         for piece in &w.pieces {
-            let (length, across) = if vertical { (piece.h, piece.w) } else { (piece.w, piece.h) };
+            let (length, across) = if vertical {
+                (piece.h, piece.w)
+            } else {
+                (piece.w, piece.h)
+            };
             // Pieces are centred in the content row, and the row in the bar.
             let top = (cfg.thickness - w.cross) / 2. + ((w.cross - across) / 2.).round();
             let mut r = rect(main, top, length, across);
             match &piece.art {
-                Art::Glyph(ch, color) => { c.glyph(*ch, GLYPH * w.scale, r[0] + r[2] / 2., r[1] + r[3] / 2., *color); }
+                Art::Glyph(ch, color) => {
+                    c.glyph(
+                        *ch,
+                        GLYPH * w.scale,
+                        r[0] + r[2] / 2.,
+                        r[1] + r[3] / 2.,
+                        *color,
+                    );
+                }
                 Art::Text(line, color) => c.write(line, r[0], r[1], *color),
                 Art::Picture(path) => {
                     let round = if w.kind == "media" { r[2] / 2. } else { 0. };
-                    draw::with_image(path, |icon| c.clip(r, [round; 4], || c.picture(icon, r[0], r[1], r[2], 1.)));
+                    draw::with_image(path, |icon| {
+                        c.clip(r, [round; 4], || c.picture(icon, r[0], r[1], r[2], 1.))
+                    });
                 }
-                Art::App(app) => if let Some(icon) = app.icon() { c.picture(icon, r[0], r[1], r[2], 1.); },
+                Art::App(app) => {
+                    if let Some(icon) = app.icon() {
+                        c.picture(icon, r[0], r[1], r[2], 1.);
+                    }
+                }
                 Art::Tray(id) => self.tray.draw(c, settings, id, r, w.ink),
                 Art::Gauge(level, color) => {
                     c.fill(r, [r[2] / 2.; 4], style::alpha(*color, 0.25));
                     let filled = r[3] * level;
-                    c.fill([r[0], r[1] + r[3] - filled, r[2], filled], [r[2] / 2.; 4], *color);
+                    c.fill(
+                        [r[0], r[1] + r[3] - filled, r[2], filled],
+                        [r[2] / 2.; 4],
+                        *color,
+                    );
                 }
-                Art::Pill { text, fill, ink, line, key } => {
+                Art::Pill {
+                    text,
+                    fill,
+                    ink,
+                    line,
+                    key,
+                } => {
                     let grown = motion.ease(key, length, style::ANIM_NORMAL);
                     r = rect(main, top, grown, across);
                     main += grown - length;
@@ -567,12 +1192,29 @@ impl<'a> Bar<'a> {
                         true => (settings.role("hover"), settings.role("on_hover")),
                     };
                     c.fill(r, [radius(r); 4], fill);
-                    let strip = if vertical { [r[0] + r[2] - line, r[1], *line, r[3]] } else { [r[0], r[1] + r[3] - line, r[2], *line] };
+                    let strip = if vertical {
+                        [r[0] + r[2] - line, r[1], *line, r[3]]
+                    } else {
+                        [r[0], r[1] + r[3] - line, r[2], *line]
+                    };
                     c.fill(strip, [line / 2.; 4], settings.role("primary"));
-                    c.write(text, r[0] + (r[2] - text.w) / 2., r[1] + (r[3] - text.h) / 2., ink);
+                    c.write(
+                        text,
+                        r[0] + (r[2] - text.w) / 2.,
+                        r[1] + (r[3] - text.h) / 2.,
+                        ink,
+                    );
                     if bare {
-                        let glow = motion.ease(&format!("{key}/hover"), f64::from(u8::from(hot)), style::ANIM_FAST);
-                        c.fill(r, [radius(r); 4], style::alpha(settings.role("primary"), 0.16 * glow));
+                        let glow = motion.ease(
+                            &format!("{key}/hover"),
+                            f64::from(u8::from(hot)),
+                            style::ANIM_FAST,
+                        );
+                        c.fill(
+                            r,
+                            [radius(r); 4],
+                            style::alpha(settings.role("primary"), 0.16 * glow),
+                        );
                     }
                 }
             }
@@ -585,7 +1227,11 @@ impl<'a> Bar<'a> {
         if w.dot {
             let size = 6. * w.scale;
             let [x, y, sw, _] = rect(content, (cfg.thickness - w.cross) / 2., w.main, w.cross);
-            c.fill([x + sw - size, y, size, size], [size / 2.; 4], settings.role("primary"));
+            c.fill(
+                [x + sw - size, y, size, size],
+                [size / 2.; 4],
+                settings.role("primary"),
+            );
         }
         hits.push(hit(zone, Action::Widget(w.id.into())));
     }
@@ -593,120 +1239,226 @@ impl<'a> Bar<'a> {
 
 pub fn hit([x, y, w, h]: Rect, action: Action) -> Hit {
     let (left, top) = (x.round() as i32, y.round() as i32);
-    Hit { x: left, y: top, w: (x + w).round() as i32 - left, h: (y + h).round() as i32 - top, action }
+    Hit {
+        x: left,
+        y: top,
+        w: (x + w).round() as i32 - left,
+        h: (y + h).round() as i32 - top,
+        action,
+    }
 }
 
 /// The command a mouse gesture runs where the bar has no widget.
 pub fn dead_zone(settings: &Settings, output: &str, gesture: &str) -> Option<String> {
-    let own = settings.bars.get(output).dead_zone.get("actions").and_then(|a| a.get(gesture)?.as_str());
-    own.or((gesture == "right").then_some("panel-toggle control-center home")).filter(|c| !c.is_empty()).map(String::from)
+    let own = settings
+        .bars
+        .get(output)
+        .dead_zone
+        .get("actions")
+        .and_then(|a| a.get(gesture)?.as_str());
+    own.or((gesture == "right").then_some("panel-toggle control-center home"))
+        .filter(|c| !c.is_empty())
+        .map(String::from)
 }
 
 /// The command a mouse gesture runs on a widget: its own `actions`, the bar's, then the defaults.
 pub fn gesture(settings: &Settings, output: &str, id: &str, gesture: &str) -> Option<String> {
     let (o, kind) = options(settings, id);
-    if !o.on("interactive", true) { return None; }
+    if !o.on("interactive", true) {
+        return None;
+    }
     let own = Options(o.get("actions").and_then(toml::Value::as_table));
     let shared = Options(Some(&settings.bars.get(output).actions));
-    if let Some(command) = own.get(gesture).or(shared.get(gesture)).and_then(toml::Value::as_str) {
+    if let Some(command) = own
+        .get(gesture)
+        .or(shared.get(gesture))
+        .and_then(toml::Value::as_str)
+    {
         return (!command.is_empty()).then(|| command.into());
     }
     let mic = o.str("device") == "input";
-    Some(match (kind, gesture) {
-        ("tray", "left" | "right") | ("workspaces" | "taskbar", "left") => return None,
-        ("battery", "left") => "panel-toggle control-center power",
-        ("bluetooth", "left") => "panel-toggle control-center bluetooth",
-        ("bluetooth", "right") => "bluetooth-toggle",
-        ("brightness", "left") => "panel-toggle control-center monitor",
-        ("brightness", "scroll_up") => "brightness-up",
-        ("brightness", "scroll_down") => "brightness-down",
-        ("clipboard", "left") => "panel-toggle clipboard",
-        ("clock", "left") => "panel-toggle control-center calendar",
-        ("control-center", "left") => "panel-toggle control-center home",
-        ("launcher", "left") => "panel-toggle launcher",
-        ("network", "left") => "panel-toggle control-center network",
-        ("network", "right") => "wifi-toggle",
-        ("caffeine", "left") => "caffeine-toggle",
-        ("keyboard_layout", "left") => "keyboard-layout-cycle",
-        ("rougarou_layout", "left" | "scroll_down") => "rougarou-layout next",
-        ("rougarou_layout", "right" | "scroll_up") => "rougarou-layout prev",
-        ("media", "left") => "panel-toggle control-center media",
-        ("media", "right") => "media toggle",
-        ("media", "back" | "scroll_down") => "media previous",
-        ("media", "forward" | "scroll_up") => "media next",
-        ("nightlight", "left") => "nightlight-toggle",
-        ("nightlight", "right") => "nightlight-force-toggle",
-        ("notifications", "left") => "panel-toggle control-center notifications",
-        ("notifications", "right") => "notification-dnd-toggle",
-        ("power_profile", "left" | "scroll_up") => "power-cycle next",
-        ("power_profile", "right" | "scroll_down") => "power-cycle prev",
-        ("screenshot", "left") => "screenshot-region",
-        ("session", "left") => "panel-toggle session",
-        ("taskbar", "scroll_up") => "taskbar-cycle prev",
-        ("taskbar", "scroll_down") => "taskbar-cycle next",
-        ("workspaces", "scroll_up") => "workspace-switch prev",
-        ("workspaces", "scroll_down") => "workspace-switch next",
-        ("settings", "left") => "settings-open",
-        ("sysmon", "left") => "panel-toggle control-center system",
-        ("wallpaper", "left") => "panel-toggle wallpaper",
-        ("theme_mode", "left") => "theme-mode-toggle",
-        ("themes", "left") => "panel-toggle themes",
-        ("themes", "right") => "panel-toggle themes wallpapers",
-        ("themes", "scroll_up") => "theme-wallpaper-previous",
-        ("themes", "scroll_down") => "theme-wallpaper-next",
-        ("volume", "left") => "panel-toggle control-center audio",
-        ("volume", "right") => if mic { "mic-mute" } else { "volume-mute" },
-        ("volume", "scroll_up") => if mic { "mic-volume-up" } else { "volume-up" },
-        ("volume", "scroll_down") => if mic { "mic-volume-down" } else { "volume-down" },
-        ("weather", "left") => "panel-toggle control-center weather",
-        (_, "middle") => return Some(format!("settings-open-widget {id}")),
-        _ => return None,
-    }.into())
+    Some(
+        match (kind, gesture) {
+            ("tray", "left" | "right") | ("workspaces" | "taskbar", "left") => return None,
+            ("battery", "left") => "panel-toggle control-center power",
+            ("bluetooth", "left") => "panel-toggle control-center bluetooth",
+            ("bluetooth", "right") => "bluetooth-toggle",
+            ("brightness", "left") => "panel-toggle control-center monitor",
+            ("brightness", "scroll_up") => "brightness-up",
+            ("brightness", "scroll_down") => "brightness-down",
+            ("clipboard", "left") => "panel-toggle clipboard",
+            ("clock", "left") => "panel-toggle control-center calendar",
+            ("control-center", "left") => "panel-toggle control-center home",
+            ("launcher", "left") => "panel-toggle launcher",
+            ("network", "left") => "panel-toggle control-center network",
+            ("network", "right") => "wifi-toggle",
+            ("caffeine", "left") => "caffeine-toggle",
+            ("keyboard_layout", "left") => "keyboard-layout-cycle",
+            ("rougarou_layout", "left" | "scroll_down") => "rougarou-layout next",
+            ("rougarou_layout", "right" | "scroll_up") => "rougarou-layout prev",
+            ("media", "left") => "panel-toggle control-center media",
+            ("media", "right") => "media toggle",
+            ("media", "back" | "scroll_down") => "media previous",
+            ("media", "forward" | "scroll_up") => "media next",
+            ("nightlight", "left") => "nightlight-toggle",
+            ("nightlight", "right") => "nightlight-force-toggle",
+            ("notifications", "left") => "panel-toggle control-center notifications",
+            ("notifications", "right") => "notification-dnd-toggle",
+            ("power_profile", "left" | "scroll_up") => "power-cycle next",
+            ("power_profile", "right" | "scroll_down") => "power-cycle prev",
+            ("screenshot", "left") => "screenshot-region",
+            ("session", "left") => "panel-toggle session",
+            ("taskbar", "scroll_up") => "taskbar-cycle prev",
+            ("taskbar", "scroll_down") => "taskbar-cycle next",
+            ("workspaces", "scroll_up") => "workspace-switch prev",
+            ("workspaces", "scroll_down") => "workspace-switch next",
+            ("settings", "left") => "settings-open",
+            ("sysmon", "left") => "panel-toggle control-center system",
+            ("wallpaper", "left") => "panel-toggle wallpaper",
+            ("theme_mode", "left") => "theme-mode-toggle",
+            ("themes", "left") => "panel-toggle themes",
+            ("themes", "right") => "panel-toggle themes wallpapers",
+            ("themes", "scroll_up") => "theme-wallpaper-previous",
+            ("themes", "scroll_down") => "theme-wallpaper-next",
+            ("volume", "left") => "panel-toggle control-center audio",
+            ("volume", "right") => {
+                if mic {
+                    "mic-mute"
+                } else {
+                    "volume-mute"
+                }
+            }
+            ("volume", "scroll_up") => {
+                if mic {
+                    "mic-volume-up"
+                } else {
+                    "volume-up"
+                }
+            }
+            ("volume", "scroll_down") => {
+                if mic {
+                    "mic-volume-down"
+                } else {
+                    "volume-down"
+                }
+            }
+            ("weather", "left") => "panel-toggle control-center weather",
+            (_, "middle") => return Some(format!("settings-open-widget {id}")),
+            _ => return None,
+        }
+        .into(),
+    )
 }
 
 /// What resting the pointer on a widget shows.
-pub fn tooltip(settings: &Settings, status: &Status, state: &Value, output: &str, id: &str) -> Option<Tip> {
+pub fn tooltip(
+    settings: &Settings,
+    status: &Status,
+    state: &Value,
+    output: &str,
+    id: &str,
+) -> Option<Tip> {
     let (o, kind) = options(settings, id);
-    if !o.on("show_tooltip", settings.bars.get(output).show_tooltip) { return None; }
+    if !o.on("show_tooltip", settings.bars.get(output).show_tooltip) {
+        return None;
+    }
     let custom = o.str("tooltip");
-    if !custom.is_empty() { return Some(Tip::Text(custom.into())); }
+    if !custom.is_empty() {
+        return Some(Tip::Text(custom.into()));
+    }
     Some(match kind {
-        "clock" => Tip::Text(style::time(Some(o.str("tooltip_format")).filter(|f| !f.is_empty())?)),
+        "clock" => Tip::Text(style::time(
+            Some(o.str("tooltip_format")).filter(|f| !f.is_empty())?,
+        )),
         "volume" => {
             let input = o.str("device") == "input";
             let level = status.levels[usize::from(input)]?;
             // shortcut: no device name, add it when the Audio tab brings a device list
-            Tip::Table(vec![(if input { "Mic" } else { "Volume" }, format!("{}%", level.percent))])
+            Tip::Table(vec![(
+                if input { "Mic" } else { "Volume" },
+                format!("{}%", level.percent),
+            )])
         }
-        "brightness" => Tip::Table(vec![("Brightness", format!("{}%", status.levels[2]?.percent))]),
+        "brightness" => Tip::Table(vec![(
+            "Brightness",
+            format!("{}%", status.levels[2]?.percent),
+        )]),
         "sysmon" => {
-            let own = if o.str("stat").is_empty() { "cpu_usage" } else { o.str("stat") };
-            let stats = [("cpu_usage", "CPU"), ("cpu_temp", "CPU Temp"), ("ram_used", "RAM"), ("swap_pct", "Swap"), ("net_rx", "Download"), ("net_tx", "Upload")];
+            let own = if o.str("stat").is_empty() {
+                "cpu_usage"
+            } else {
+                o.str("stat")
+            };
+            let stats = [
+                ("cpu_usage", "CPU"),
+                ("cpu_temp", "CPU Temp"),
+                ("ram_used", "RAM"),
+                ("swap_pct", "Swap"),
+                ("net_rx", "Download"),
+                ("net_tx", "Upload"),
+            ];
             let own = if own == "ram_pct" { "ram_used" } else { own };
             // The widget's own reading comes first.
-            let (first, rest): (Vec<_>, Vec<_>) = stats.into_iter().partition(|(stat, _)| *stat == own);
-            Tip::Table(first.into_iter().chain(rest).map(|(stat, name)| (name, reading(status, stat).1)).filter(|(_, value)| value != "--").collect())
+            let (first, rest): (Vec<_>, Vec<_>) =
+                stats.into_iter().partition(|(stat, _)| *stat == own);
+            Tip::Table(
+                first
+                    .into_iter()
+                    .chain(rest)
+                    .map(|(stat, name)| (name, reading(status, stat).1))
+                    .filter(|(_, value)| value != "--")
+                    .collect(),
+            )
         }
-        "active_window" => Tip::Text(ui::window_name(state["windows"].as_array()?.iter().find(|w| w["focused"] == true)?)),
+        "active_window" => Tip::Text(ui::window_name(
+            state["windows"]
+                .as_array()?
+                .iter()
+                .find(|w| w["focused"] == true)?,
+        )),
         "media" => Tip::Text(status.media.as_ref()?.label(false, false)),
-        "rougarou_layout" => Tip::Text(state["outputs"].as_array()?.iter().find(|m| m["name"] == output)?["layout"].as_str()?.into()),
-        "keyboard_layout" if !o.on("show_label", true) => Tip::Text(state["keyboard"]["layout"].as_str()?.into()),
+        "rougarou_layout" => Tip::Text(
+            state["outputs"]
+                .as_array()?
+                .iter()
+                .find(|m| m["name"] == output)?["layout"]
+                .as_str()?
+                .into(),
+        ),
+        "keyboard_layout" if !o.on("show_label", true) => {
+            Tip::Text(state["keyboard"]["layout"].as_str()?.into())
+        }
         _ => return None,
     })
 }
 
 /// Every clock on any bar, so bars repaint exactly when one of them changes.
 pub fn clocks(settings: &Settings) -> String {
-    settings.widgets.iter().filter(|(id, _)| options(settings, id).1 == "clock").map(|(id, _)| {
-        let o = options(settings, id).0;
-        let format = o.str("format");
-        style::time(if format.is_empty() { "{:%H:%M}" } else { format }) + "\n"
-    }).collect()
+    settings
+        .widgets
+        .iter()
+        .filter(|(id, _)| options(settings, id).1 == "clock")
+        .map(|(id, _)| {
+            let o = options(settings, id).0;
+            let format = o.str("format");
+            style::time(if format.is_empty() {
+                "{:%H:%M}"
+            } else {
+                format
+            }) + "\n"
+        })
+        .collect()
 }
 
 /// Whether any bar shows a widget of this kind.
 pub fn shows(settings: &Settings, kinds: &[&str]) -> bool {
-    settings.bars.base.lanes().into_iter().flatten().any(|id| kinds.contains(&options(settings, id).1))
+    settings
+        .bars
+        .base
+        .lanes()
+        .into_iter()
+        .flatten()
+        .any(|id| kinds.contains(&options(settings, id).1))
 }
 
 #[cfg(test)]
@@ -716,7 +1468,17 @@ pub(super) fn paint(toml: &str, state: &Value, status: &Status, width: i32) -> (
     let height = place.size.1 as i32;
     let (mut hits, mut data) = (vec![], vec![0; (width * height * 4) as usize]);
     Canvas::paint(&mut data, width, height, 1, |c| {
-        Bar { output: "DP-1", settings: &settings, state, apps: &[], status, tray: &super::tray::Tray::idle(), weather: None, pointer: None }.draw(c, &place, &mut Motion::default(), &mut hits);
+        Bar {
+            output: "DP-1",
+            settings: &settings,
+            state,
+            apps: &[],
+            status,
+            tray: &super::tray::Tray::idle(),
+            weather: None,
+            pointer: None,
+        }
+        .draw(c, &place, &mut Motion::default(), &mut hits);
     });
     (hits, data)
 }
@@ -724,16 +1486,26 @@ pub(super) fn paint(toml: &str, state: &Value, status: &Status, width: i32) -> (
 #[test]
 fn configured_lanes_keep_monitor_actions_and_hide_empty_notifications() {
     let state = json!({"outputs":[{"name":"DP-1","active":1,"occupied":[false,true,false]}]});
-    let (hits, _) = paint("[bar.main]\nstart=['launcher','workspaces']\ncenter=['clock']\nend=['notifications','caffeine','volume','settings']\n[widget.notifications]\nhide_when_no_unread=true\n[widget.workspaces]\nstyle='regular'",
-        &state, &Status::default(), 1024);
-    let widget = |id: &str| hits.iter().find(|h| matches!(&h.action, Action::Widget(w) if w == id));
+    let (hits, _) = paint(
+        "[bar.main]\nstart=['launcher','workspaces']\ncenter=['clock']\nend=['notifications','caffeine','volume','settings']\n[widget.notifications]\nhide_when_no_unread=true\n[widget.workspaces]\nstyle='regular'",
+        &state,
+        &Status::default(),
+        1024,
+    );
+    let widget = |id: &str| {
+        hits.iter()
+            .find(|h| matches!(&h.action, Action::Widget(w) if w == id))
+    };
     assert!(widget("caffeine").is_some());
     assert!(widget("notifications").is_none());
     // The first and last widgets reach the screen's ends.
     assert_eq!(widget("launcher").unwrap().x, 0);
     let last = widget("settings").unwrap();
     assert_eq!(last.x + last.w, 1024);
-    let pills: Vec<_> = hits.iter().filter(|h| matches!(&h.action, Action::Command(cmd) if cmd["output"] == "DP-1")).collect();
+    let pills: Vec<_> = hits
+        .iter()
+        .filter(|h| matches!(&h.action, Action::Command(cmd) if cmd["output"] == "DP-1"))
+        .collect();
     assert_eq!(pills.len(), 3);
     // 16 px * 1.2 rounds to 19: active 2.2x, the rest at least square.
     assert_eq!(pills[1].w, 42);
@@ -744,49 +1516,114 @@ fn configured_lanes_keep_monitor_actions_and_hide_empty_notifications() {
 fn surfaces_reserve_only_the_bar_itself() {
     let settings = Settings::read("");
     let place = place(&settings.bars.base, &settings.shadow, true, false);
-    assert_eq!((place.size, place.zone, place.margin), ((0, 42), 28, [0; 4]));
+    assert_eq!(
+        (place.size, place.zone, place.margin),
+        ((0, 42), 28, [0; 4])
+    );
     assert_eq!(place.body(800., 42.), [0., 0., 800., 28.]);
-    let floating = strip(Edge::Left, 30., None, (20., 6.), [12., 12., 14., 14.], (0., 0.), true);
-    assert_eq!((floating.size, floating.zone, floating.margin), ((56, 0), 42, [0, 0, 0, 8]));
+    let floating = strip(
+        Edge::Left,
+        30.,
+        None,
+        (20., 6.),
+        [12., 12., 14., 14.],
+        (0., 0.),
+        true,
+    );
+    assert_eq!(
+        (floating.size, floating.zone, floating.margin),
+        ((56, 0), 42, [0, 0, 0, 8])
+    );
     assert_eq!(floating.body(56., 500.), [12., 6., 30., 488.]);
 }
 
 #[test]
 fn gestures_prefer_the_users_bindings() {
-    let settings = Settings::read("[widget.clock.actions]\nleft='panel-toggle launcher'\nright=''\n[bar.main.actions]\nmiddle='settings-open'");
+    let settings = Settings::read(
+        "[widget.clock.actions]\nleft='panel-toggle launcher'\nright=''\n[bar.main.actions]\nmiddle='settings-open'",
+    );
     let run = |id, name| gesture(&settings, "DP-1", id, name);
-    assert_eq!(run("clock", "left").as_deref(), Some("panel-toggle launcher"));
+    assert_eq!(
+        run("clock", "left").as_deref(),
+        Some("panel-toggle launcher")
+    );
     assert_eq!(run("clock", "right"), None);
     assert_eq!(run("clock", "middle").as_deref(), Some("settings-open"));
-    assert_eq!(run("input_volume", "scroll_up").as_deref(), Some("mic-volume-up"));
+    assert_eq!(
+        run("input_volume", "scroll_up").as_deref(),
+        Some("mic-volume-up")
+    );
     assert_eq!(run("spacer", "middle"), None);
-    assert_eq!(dead_zone(&settings, "DP-1", "right").as_deref(), Some("panel-toggle control-center home"));
-    let own = Settings::read("[bar.default.dead_zone.actions]\nleft='panel-toggle launcher'\nright=''");
-    assert_eq!((dead_zone(&own, "DP-1", "left").as_deref(), dead_zone(&own, "DP-1", "right")), (Some("panel-toggle launcher"), None));
+    assert_eq!(
+        dead_zone(&settings, "DP-1", "right").as_deref(),
+        Some("panel-toggle control-center home")
+    );
+    let own =
+        Settings::read("[bar.default.dead_zone.actions]\nleft='panel-toggle launcher'\nright=''");
+    assert_eq!(
+        (
+            dead_zone(&own, "DP-1", "left").as_deref(),
+            dead_zone(&own, "DP-1", "right")
+        ),
+        (Some("panel-toggle launcher"), None)
+    );
 }
 
 #[test]
 fn tooltips_say_what_the_widget_leaves_out() {
-    let settings = Settings::read("[widget.clock]\ntooltip_format='at {:%%}'\n[widget.cpu]\nstat='cpu_usage'");
+    let settings =
+        Settings::read("[widget.clock]\ntooltip_format='at {:%%}'\n[widget.cpu]\nstat='cpu_usage'");
     let mut status = Status::default();
     let state = json!({"outputs":[{"name":"DP-1","layout":"dwindle"}],"windows":[{"title":"Notes","focused":true}]});
     let tip = |status: &Status, id| tooltip(&settings, status, &state, "DP-1", id);
-    assert_eq!((tip(&status, "clock"), tip(&status, "date")), (Some(Tip::Text("at %".into())), None));
-    assert_eq!((tip(&status, "active_window"), tip(&status, "rougarou_layout")), (Some(Tip::Text("Notes".into())), Some(Tip::Text("dwindle".into()))));
+    assert_eq!(
+        (tip(&status, "clock"), tip(&status, "date")),
+        (Some(Tip::Text("at %".into())), None)
+    );
+    assert_eq!(
+        (
+            tip(&status, "active_window"),
+            tip(&status, "rougarou_layout")
+        ),
+        (
+            Some(Tip::Text("Notes".into())),
+            Some(Tip::Text("dwindle".into()))
+        )
+    );
     assert_eq!(tip(&status, "output_volume"), None);
-    status.levels[0] = Some(Level { percent: 30, muted: false });
+    status.levels[0] = Some(Level {
+        percent: 30,
+        muted: false,
+    });
     (status.cpu, status.swap) = (Some(4), Some(0));
-    assert_eq!(tip(&status, "output_volume"), Some(Tip::Table(vec![("Volume", "30%".into())])));
-    assert_eq!(tip(&status, "cpu"), Some(Tip::Table(vec![("CPU", "4%".into()), ("Swap", "0%".into())])));
+    assert_eq!(
+        tip(&status, "output_volume"),
+        Some(Tip::Table(vec![("Volume", "30%".into())]))
+    );
+    assert_eq!(
+        tip(&status, "cpu"),
+        Some(Tip::Table(vec![
+            ("CPU", "4%".into()),
+            ("Swap", "0%".into())
+        ]))
+    );
 }
 
 #[test]
 fn outer_lanes_stop_at_the_centre_and_the_end_lane_goes_first() {
-    let clip = |center: &str| paint(&format!("[bar.main]\nstart=['a','a','a']\ncenter=[{center}]\nend=['b','b']\n[widget.a]\ntype='text'\ntext='a long label on the left'\n[widget.b]\ntype='text'\ntext='right'\n[widget.c]\ntype='text'\ntext='mid'"),
-        &json!({}), &Status::default(), 420).0;
+    let clip = |center: &str| {
+        paint(&format!("[bar.main]\nstart=['a','a','a']\ncenter=[{center}]\nend=['b','b']\n[widget.a]\ntype='text'\ntext='a long label on the left'\n[widget.b]\ntype='text'\ntext='right'\n[widget.c]\ntype='text'\ntext='mid'"),
+        &json!({}), &Status::default(), 420).0
+    };
     let edges = |hits: &[Hit], id: &str| {
-        let of: Vec<_> = hits.iter().filter(|h| matches!(&h.action, Action::Widget(w) if w == id)).collect();
-        (of.iter().map(|h| h.x).min().unwrap(), of.iter().map(|h| h.x + h.w).max().unwrap())
+        let of: Vec<_> = hits
+            .iter()
+            .filter(|h| matches!(&h.action, Action::Widget(w) if w == id))
+            .collect();
+        (
+            of.iter().map(|h| h.x).min().unwrap(),
+            of.iter().map(|h| h.x + h.w).max().unwrap(),
+        )
     };
     let crowded = clip("");
     // The start lane is cut where the end lane begins.

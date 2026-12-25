@@ -106,12 +106,22 @@ const FIRST_RUN_KEYS: &[(&str, &str)] = &[
 /// The `config.toml` a first run writes: the fallback, `FIRST_RUN_KEYS` and one of the compositor's own.
 fn first_run_config() -> String {
     let table = "[bindings.commands]\n";
-    let keys: String = FIRST_RUN_KEYS.iter()
-        .map(|(key, message)| format!("\"{key}\" = [\"rougarou\", \"msg\", \"{}\"]\n", message.replace(' ', "\", \"")))
+    let keys: String = FIRST_RUN_KEYS
+        .iter()
+        .map(|(key, message)| {
+            format!(
+                "\"{key}\" = [\"rougarou\", \"msg\", \"{}\"]\n",
+                message.replace(' ', "\", \"")
+            )
+        })
         .collect();
     FALLBACK_CONFIG
         .replacen(table, &format!("{table}{keys}"), 1)
-        .replacen("[bindings]\n", "[bindings]\ntoggle_maximize = [\"Super+m\"]\n", 1)
+        .replacen(
+            "[bindings]\n",
+            "[bindings]\ntoggle_maximize = [\"Super+m\"]\n",
+            1,
+        )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1097,19 +1107,18 @@ impl Binding {
                 break;
             }
 
-            let modifier = if part.eq_ignore_ascii_case("ctrl")
-                || part.eq_ignore_ascii_case("control")
-            {
-                &mut ctrl
-            } else if part.eq_ignore_ascii_case("alt") {
-                &mut alt
-            } else if part.eq_ignore_ascii_case("shift") {
-                &mut shift
-            } else if part.eq_ignore_ascii_case("super") || part.eq_ignore_ascii_case("logo") {
-                &mut logo
-            } else {
-                return Err(format!("unknown modifier `{part}` in binding `{value}`"));
-            };
+            let modifier =
+                if part.eq_ignore_ascii_case("ctrl") || part.eq_ignore_ascii_case("control") {
+                    &mut ctrl
+                } else if part.eq_ignore_ascii_case("alt") {
+                    &mut alt
+                } else if part.eq_ignore_ascii_case("shift") {
+                    &mut shift
+                } else if part.eq_ignore_ascii_case("super") || part.eq_ignore_ascii_case("logo") {
+                    &mut logo
+                } else {
+                    return Err(format!("unknown modifier `{part}` in binding `{value}`"));
+                };
             if std::mem::replace(modifier, true) {
                 return Err(format!("duplicate modifier `{part}` in binding `{value}`"));
             }
@@ -1608,7 +1617,10 @@ fn config_path() -> io::Result<PathBuf> {
 
 fn create_default(path: &Path) -> io::Result<()> {
     let directory = path.parent().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "config path has no parent directory")
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "config path has no parent directory",
+        )
     })?;
     // Created even when the config already exists, so a settings GUI always has
     // somewhere to write and the drop-in mechanism is visible in a file manager.

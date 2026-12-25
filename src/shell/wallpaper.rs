@@ -1,22 +1,26 @@
 use super::*;
 use draw::{Beyond, g_object_unref};
 use look::Fill;
-use std::{ffi::{CString, c_char, c_void}, path::{Path,PathBuf}, thread::JoinHandle};
+use std::{
+    ffi::{CString, c_char, c_void},
+    path::{Path, PathBuf},
+    thread::JoinHandle,
+};
 
 type Ptr = *mut c_void;
-#[link(name="gdk_pixbuf-2.0")]
-#[link(name="gio-2.0")]
+#[link(name = "gdk_pixbuf-2.0")]
+#[link(name = "gio-2.0")]
 unsafe extern "C" {
-    fn gdk_pixbuf_get_file_info(file:*const c_char, w:*mut i32, h:*mut i32) -> Ptr;
-    fn gdk_pixbuf_new_from_file(file:*const c_char, error:*mut Ptr) -> Ptr;
-    fn g_memory_input_stream_new_from_data(data:*const c_void, len:isize, destroy:Ptr) -> Ptr;
-    fn gdk_pixbuf_new_from_stream(stream:Ptr, cancel:Ptr, error:*mut Ptr) -> Ptr;
-    fn gdk_pixbuf_apply_embedded_orientation(image:Ptr) -> Ptr;
-    fn gdk_pixbuf_get_width(image:Ptr) -> i32;
-    fn gdk_pixbuf_get_height(image:Ptr) -> i32;
-    fn gdk_pixbuf_get_rowstride(image:Ptr) -> i32;
-    fn gdk_pixbuf_get_n_channels(image:Ptr) -> i32;
-    fn gdk_pixbuf_read_pixels(image:Ptr) -> *const u8;
+    fn gdk_pixbuf_get_file_info(file: *const c_char, w: *mut i32, h: *mut i32) -> Ptr;
+    fn gdk_pixbuf_new_from_file(file: *const c_char, error: *mut Ptr) -> Ptr;
+    fn g_memory_input_stream_new_from_data(data: *const c_void, len: isize, destroy: Ptr) -> Ptr;
+    fn gdk_pixbuf_new_from_stream(stream: Ptr, cancel: Ptr, error: *mut Ptr) -> Ptr;
+    fn gdk_pixbuf_apply_embedded_orientation(image: Ptr) -> Ptr;
+    fn gdk_pixbuf_get_width(image: Ptr) -> i32;
+    fn gdk_pixbuf_get_height(image: Ptr) -> i32;
+    fn gdk_pixbuf_get_rowstride(image: Ptr) -> i32;
+    fn gdk_pixbuf_get_n_channels(image: Ptr) -> i32;
+    fn gdk_pixbuf_read_pixels(image: Ptr) -> *const u8;
 }
 
 pub struct Image {
@@ -25,29 +29,48 @@ pub struct Image {
     pub h: i32,
 }
 
-fn valid(w:i32,h:i32) -> bool { w>0 && h>0 && w<=32767 && h<=32767 && i64::from(w)*i64::from(h) <= 40_000_000 }
+fn valid(w: i32, h: i32) -> bool {
+    w > 0 && h > 0 && w <= 32767 && h <= 32767 && i64::from(w) * i64::from(h) <= 40_000_000
+}
 
 impl Image {
     /// Decodes an image held in memory.
     pub fn from_bytes(data: &[u8]) -> Option<Self> {
-        use std::{io::Write, os::fd::{AsRawFd, FromRawFd}};
+        use std::{
+            io::Write,
+            os::fd::{AsRawFd, FromRawFd},
+        };
         // Sizes are only checked up front for files, so the header is read from an unnamed one.
         let (mut w, mut h) = (0, 0);
         unsafe {
             let fd = libc::memfd_create(c"paw-image".as_ptr(), libc::MFD_CLOEXEC);
-            if fd < 0 { return None; }
+            if fd < 0 {
+                return None;
+            }
             let mut file = std::fs::File::from_raw_fd(fd);
             file.write_all(data).ok()?;
             let path = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()?;
             // Cairo reads the usual clipboard format itself, without starting a loader process.
             if data.starts_with(b"\x89PNG") {
-                let side = |at: usize| Some(i32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?));
-                return if valid(side(16)?, side(20)?) { draw::png_pixels(&path) } else { None };
+                let side =
+                    |at: usize| Some(i32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?));
+                return if valid(side(16)?, side(20)?) {
+                    draw::png_pixels(&path)
+                } else {
+                    None
+                };
             }
-            if gdk_pixbuf_get_file_info(path.as_ptr(),&mut w,&mut h).is_null() || !valid(w,h) { return None; }
+            if gdk_pixbuf_get_file_info(path.as_ptr(), &mut w, &mut h).is_null() || !valid(w, h) {
+                return None;
+            }
             // The stream borrows `data`, and ends before this returns.
-            let stream = g_memory_input_stream_new_from_data(data.as_ptr().cast(), data.len() as isize, std::ptr::null_mut());
-            let raw = gdk_pixbuf_new_from_stream(stream,std::ptr::null_mut(),std::ptr::null_mut());
+            let stream = g_memory_input_stream_new_from_data(
+                data.as_ptr().cast(),
+                data.len() as isize,
+                std::ptr::null_mut(),
+            );
+            let raw =
+                gdk_pixbuf_new_from_stream(stream, std::ptr::null_mut(), std::ptr::null_mut());
             g_object_unref(stream);
             Self::from_pixbuf(raw)
         }
@@ -55,43 +78,63 @@ impl Image {
 
     pub fn load(path: &Path) -> Option<Self> {
         let file = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
-        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("png")) {
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        {
             return draw::png_pixels(&file);
         }
         let mut w = 0;
         let mut h = 0;
         unsafe {
-            if gdk_pixbuf_get_file_info(file.as_ptr(),&mut w,&mut h).is_null() || !valid(w,h) { return None; }
-            Self::from_pixbuf(gdk_pixbuf_new_from_file(file.as_ptr(),std::ptr::null_mut()))
+            if gdk_pixbuf_get_file_info(file.as_ptr(), &mut w, &mut h).is_null() || !valid(w, h) {
+                return None;
+            }
+            Self::from_pixbuf(gdk_pixbuf_new_from_file(
+                file.as_ptr(),
+                std::ptr::null_mut(),
+            ))
         }
     }
 
     /// Takes over a decoded pixbuf, which may be null.
     unsafe fn from_pixbuf(raw: Ptr) -> Option<Self> {
         unsafe {
-            if raw.is_null() { return None; }
+            if raw.is_null() {
+                return None;
+            }
             let image = gdk_pixbuf_apply_embedded_orientation(raw);
             g_object_unref(raw);
-            if image.is_null() { return None; }
-            let (w,h) = (gdk_pixbuf_get_width(image),gdk_pixbuf_get_height(image));
+            if image.is_null() {
+                return None;
+            }
+            let (w, h) = (gdk_pixbuf_get_width(image), gdk_pixbuf_get_height(image));
             let stride = gdk_pixbuf_get_rowstride(image);
             let count = gdk_pixbuf_get_n_channels(image);
             let data = gdk_pixbuf_read_pixels(image);
-            if !valid(w,h) || !matches!(count,3|4) || stride<w*count || data.is_null() {
+            if !valid(w, h) || !matches!(count, 3 | 4) || stride < w * count || data.is_null() {
                 g_object_unref(image);
                 return None;
             }
-            let mut pixels = Vec::with_capacity((w*h) as usize);
+            let mut pixels = Vec::with_capacity((w * h) as usize);
             for y in 0..h {
-                let row = std::slice::from_raw_parts(data.add(y as usize*stride as usize),(w*count) as usize);
+                let row = std::slice::from_raw_parts(
+                    data.add(y as usize * stride as usize),
+                    (w * count) as usize,
+                );
                 for pixel in row.chunks_exact(count as usize) {
                     let a = pixel.get(3).copied().unwrap_or(255);
-                    let premul = |v:u8| ((u16::from(v)*u16::from(a)+127)/255) as u8;
-                    pixels.push(u32::from_be_bytes([a,premul(pixel[0]),premul(pixel[1]),premul(pixel[2])]));
+                    let premul = |v: u8| ((u16::from(v) * u16::from(a) + 127) / 255) as u8;
+                    pixels.push(u32::from_be_bytes([
+                        a,
+                        premul(pixel[0]),
+                        premul(pixel[1]),
+                        premul(pixel[2]),
+                    ]));
                 }
             }
             g_object_unref(image);
-            Some(Self { pixels,w,h })
+            Some(Self { pixels, w, h })
         }
     }
 }
@@ -99,47 +142,100 @@ impl Image {
 /// The pixels an output needs a picture to have.
 pub fn room(info: &smithay_client_toolkit::output::OutputInfo) -> (i32, i32) {
     use wayland_client::protocol::wl_output::Transform;
-    let (w, h) = info.modes.iter().find(|m| m.current).map_or((0, 0), |m| m.dimensions);
-    if matches!(info.transform, Transform::_90 | Transform::_270 | Transform::Flipped90 | Transform::Flipped270) { (h, w) } else { (w, h) }
+    let (w, h) = info
+        .modes
+        .iter()
+        .find(|m| m.current)
+        .map_or((0, 0), |m| m.dimensions);
+    if matches!(
+        info.transform,
+        Transform::_90 | Transform::_270 | Transform::Flipped90 | Transform::Flipped270
+    ) {
+        (h, w)
+    } else {
+        (w, h)
+    }
 }
 
 /// Shrinks a picture that has more pixels than any output shows of it.
 fn reduce(image: Image, room: (i32, i32)) -> Image {
-    let scale = (f64::from(room.0) / f64::from(image.w)).max(f64::from(room.1) / f64::from(image.h));
+    let scale =
+        (f64::from(room.0) / f64::from(image.w)).max(f64::from(room.1) / f64::from(image.h));
     resize(&image, scale).unwrap_or(image)
 }
 
 /// The whole picture made small enough for a box, unless it is already.
-pub fn shrink(image: &Image, w: f64, h: f64) -> Option<Image> { resize(image, (w / f64::from(image.w)).min(h / f64::from(image.h))) }
+pub fn shrink(image: &Image, w: f64, h: f64) -> Option<Image> {
+    resize(image, (w / f64::from(image.w)).min(h / f64::from(image.h)))
+}
 
 fn resize(image: &Image, scale: f64) -> Option<Image> {
-    if scale >= 1. { return None; }
-    let (w, h) = ((f64::from(image.w) * scale).round().max(1.) as i32, (f64::from(image.h) * scale).round().max(1.) as i32);
+    if scale >= 1. {
+        return None;
+    }
+    let (w, h) = (
+        (f64::from(image.w) * scale).round().max(1.) as i32,
+        (f64::from(image.h) * scale).round().max(1.) as i32,
+    );
     let mut bytes = vec![0; w as usize * h as usize * 4];
     Canvas::paint(&mut bytes, w, h, 1, |c| c.background(image, 1.));
-    Some(Image { pixels: bytes.as_chunks::<4>().0.iter().map(|p| u32::from_ne_bytes(*p)).collect(), w, h })
+    Some(Image {
+        pixels: bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| u32::from_ne_bytes(*p))
+            .collect(),
+        w,
+        h,
+    })
 }
 
 /// A picture's scale across and down and where its corner goes. `span` is a screen's place on the whole desktop and the desktop's size.
-pub fn fitted(fill: Fill, (iw, ih): (f64, f64), (w, h): (f64, f64), span: Option<[f64; 4]>) -> [f64; 4] {
-    let middle = |sx: f64, sy: f64, w: f64, h: f64| [sx, sy, ((w - iw * sx) / 2.).round(), ((h - ih * sy) / 2.).round()];
+pub fn fitted(
+    fill: Fill,
+    (iw, ih): (f64, f64),
+    (w, h): (f64, f64),
+    span: Option<[f64; 4]>,
+) -> [f64; 4] {
+    let middle = |sx: f64, sy: f64, w: f64, h: f64| {
+        [
+            sx,
+            sy,
+            ((w - iw * sx) / 2.).round(),
+            ((h - ih * sy) / 2.).round(),
+        ]
+    };
     match (fill, span) {
         (Fill::Center, _) => middle(1., 1., w, h),
         (Fill::Repeat, _) => [1., 1., 0., 0.],
         (Fill::Stretch, _) => [w / iw, h / ih, 0., 0.],
-        (Fill::Fit, _) => { let s = (w / iw).min(h / ih); middle(s, s, w, h) }
+        (Fill::Fit, _) => {
+            let s = (w / iw).min(h / ih);
+            middle(s, s, w, h)
+        }
         (Fill::Span, Some([x, y, all, high])) => {
             let s = (all / iw).max(high / ih);
             let [_, _, dx, dy] = middle(s, s, all, high);
             [s, s, dx - x, dy - y]
         }
-        _ => { let s = (w / iw).max(h / ih); middle(s, s, w, h) }
+        _ => {
+            let s = (w / iw).max(h / ih);
+            middle(s, s, w, h)
+        }
     }
 }
 
 /// How one picture gives way to the next.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Effect { Fade, Zoom, Wipe(u8), Disc([f64; 2]), Stripes(f64, f64), Honeycomb(f64, [f64; 2]) }
+pub enum Effect {
+    Fade,
+    Zoom,
+    Wipe(u8),
+    Disc([f64; 2]),
+    Stripes(f64, f64),
+    Honeycomb(f64, [f64; 2]),
+}
 
 fn between(from: f64, to: f64) -> f64 {
     use std::hash::{BuildHasher, RandomState};
@@ -155,16 +251,28 @@ fn step(edge: f64, soft: f64, x: f64) -> f64 {
 impl Effect {
     /// One of those allowed, with its details left to chance.
     pub fn pick(names: &[String]) -> Option<Self> {
-        let known: Vec<_> = names.iter().filter(|n| ["fade", "zoom", "wipe", "disc", "stripes", "honeycomb"].contains(&n.as_str())).collect();
+        let known: Vec<_> = names
+            .iter()
+            .filter(|n| {
+                ["fade", "zoom", "wipe", "disc", "stripes", "honeycomb"].contains(&n.as_str())
+            })
+            .collect();
         let spot = || [between(0.2, 0.8), between(0.2, 0.8)];
-        Some(match known.get(between(0., known.len() as f64) as usize)?.as_str() {
-            "wipe" => Self::Wipe(between(0., 4.) as u8),
-            "disc" => Self::Disc(spot()),
-            "stripes" => Self::Stripes(between(4., 24.).round(), between(0., 360.).to_radians()),
-            "honeycomb" => Self::Honeycomb(between(0.02, 0.06), spot()),
-            "zoom" => Self::Zoom,
-            _ => Self::Fade,
-        })
+        Some(
+            match known
+                .get(between(0., known.len() as f64) as usize)?
+                .as_str()
+            {
+                "wipe" => Self::Wipe(between(0., 4.) as u8),
+                "disc" => Self::Disc(spot()),
+                "stripes" => {
+                    Self::Stripes(between(4., 24.).round(), between(0., 360.).to_radians())
+                }
+                "honeycomb" => Self::Honeycomb(between(0.02, 0.06), spot()),
+                "zoom" => Self::Zoom,
+                _ => Self::Fade,
+            },
+        )
     }
 
     /// Fills a `wide x high` A8 transition mask without recomputing trig/corner bounds per pixel.
@@ -195,7 +303,18 @@ impl Effect {
                 let u = (f64::from(x) + 0.5) * inv_w;
                 let cover = match self {
                     Self::Fade | Self::Zoom => part,
-                    Self::Wipe(side) => 1. - step(part * (1. + 2. * s_half) - s_half, s_half, match side { 0 => 1. - u, 1 => u, 2 => 1. - v, _ => v }),
+                    Self::Wipe(side) => {
+                        1. - step(
+                            part * (1. + 2. * s_half) - s_half,
+                            s_half,
+                            match side {
+                                0 => 1. - u,
+                                1 => u,
+                                2 => 1. - v,
+                                _ => v,
+                            },
+                        )
+                    }
                     Self::Disc([cx, cy]) => {
                         let d = (u * aspect - cx * aspect).hypot(v - cy);
                         1. - step(part * (disc_most + 2. * s_half) - s_half, s_half, d)
@@ -205,17 +324,31 @@ impl Effect {
                         let (q, r) = (px * 2. / 3. / size, (v * sqrt3 - px) / 3. / size);
                         let (mut a, b, mut c) = (q.round(), (-q - r).round(), r.round());
                         let (da, db, dc) = ((a - q).abs(), (b + q + r).abs(), (c - r).abs());
-                        if da > db && da > dc { a = -b - c; } else if dc >= db { c = -a - b; }
-                        let d = (a * 1.5 * size - cx * aspect).hypot((a / 2. + c) * sqrt3 * size - cy);
+                        if da > db && da > dc {
+                            a = -b - c;
+                        } else if dc >= db {
+                            c = -a - b;
+                        }
+                        let d =
+                            (a * 1.5 * size - cx * aspect).hypot((a / 2. + c) * sqrt3 * size - cy);
                         1. - step(part * (disc_most + 2. * s_half) - s_half, s_half, d)
                     }
                     Self::Stripes(count, _) => {
                         let px = u * aspect;
                         let along = (px * cos + v * sin) * count / (aspect * cos.abs() + sin.abs());
-                        let delay = ((v * cos - px * sin) / (aspect * sin.abs() + cos.abs())).abs() * 0.3;
+                        let delay =
+                            ((v * cos - px * sin) / (aspect * sin.abs() + cos.abs())).abs() * 0.3;
                         let at = ((part - delay) / (1. - delay)).clamp(0., 1.);
                         let inside = along - along.floor();
-                        1. - step(at * (1. + 2. * s_stripes) - s_stripes, s_stripes, if along.floor().rem_euclid(2.) > 0.5 { 1. - inside } else { inside })
+                        1. - step(
+                            at * (1. + 2. * s_stripes) - s_stripes,
+                            s_stripes,
+                            if along.floor().rem_euclid(2.) > 0.5 {
+                                1. - inside
+                            } else {
+                                inside
+                            },
+                        )
                     }
                 };
                 mask.push((cover * 255.).round() as u8);
@@ -231,7 +364,10 @@ impl Effect {
         // A circle growing from a spot until it reaches the farthest corner.
         let ring = |[cx, cy]: [f64; 2], x: f64, y: f64, more: f64| {
             let far = |x: f64, y: f64| (x - cx * aspect).hypot(y - cy);
-            let most = [(0., 0.), (aspect, 0.), (0., 1.), (aspect, 1.)].into_iter().map(|(x, y)| far(x, y)).fold(more, |a, b| a.max(b + more));
+            let most = [(0., 0.), (aspect, 0.), (0., 1.), (aspect, 1.)]
+                .into_iter()
+                .map(|(x, y)| far(x, y))
+                .fold(more, |a, b| a.max(b + more));
             let s = soft(0.5);
             1. - step(part * (most + 2. * s) - s, s, far(x, y))
         };
@@ -239,7 +375,16 @@ impl Effect {
             Self::Fade | Self::Zoom => part,
             Self::Wipe(side) => {
                 let s = soft(0.5);
-                1. - step(part * (1. + 2. * s) - s, s, match side { 0 => 1. - u, 1 => u, 2 => 1. - v, _ => v })
+                1. - step(
+                    part * (1. + 2. * s) - s,
+                    s,
+                    match side {
+                        0 => 1. - u,
+                        1 => u,
+                        2 => 1. - v,
+                        _ => v,
+                    },
+                )
             }
             Self::Disc(at) => ring(at, u * aspect, v, 0.),
             Self::Honeycomb(size, at) => {
@@ -247,7 +392,11 @@ impl Effect {
                 let (q, r) = (x * 2. / 3. / size, (y * 3_f64.sqrt() - x) / 3. / size);
                 let (mut a, b, mut c) = (q.round(), (-q - r).round(), r.round());
                 let (da, db, dc) = ((a - q).abs(), (b + q + r).abs(), (c - r).abs());
-                if da > db && da > dc { a = -b - c; } else if dc >= db { c = -a - b; }
+                if da > db && da > dc {
+                    a = -b - c;
+                } else if dc >= db {
+                    c = -a - b;
+                }
                 // The middle of a cell can be outside the screen.
                 ring(at, a * 1.5 * size, (a / 2. + c) * 3_f64.sqrt() * size, size)
             }
@@ -259,7 +408,15 @@ impl Effect {
                 let at = ((part - delay) / (1. - delay)).clamp(0., 1.);
                 let inside = along - along.floor();
                 // Neighbours open in opposite directions.
-                1. - step(at * (1. + 2. * s) - s, s, if along.floor().rem_euclid(2.) > 0.5 { 1. - inside } else { inside })
+                1. - step(
+                    at * (1. + 2. * s) - s,
+                    s,
+                    if along.floor().rem_euclid(2.) > 0.5 {
+                        1. - inside
+                    } else {
+                        inside
+                    },
+                )
             }
         }
     }
@@ -271,36 +428,65 @@ pub struct Background {
     worker: Option<JoinHandle<Option<Image>>>,
     current: Option<Image>,
     /// What the current picture replaces, if anything, and how.
-    previous: Option<(Option<Image>,Instant,Effect)>,
+    previous: Option<(Option<Image>, Instant, Effect)>,
 }
 
 impl Background {
-    pub fn busy(&self) -> bool { self.worker.is_some() || self.previous.is_some() }
-    pub fn changing(&self) -> bool { self.previous.is_some() }
+    pub fn busy(&self) -> bool {
+        self.worker.is_some() || self.previous.is_some()
+    }
+    pub fn changing(&self) -> bool {
+        self.previous.is_some()
+    }
 
     /// `room` is what the largest outputs need. `effect` is also for the very first picture if `first` says so.
-    pub fn update(&mut self, path:&Path, room:(i32,i32), effect:Option<Effect>, first:bool) -> bool {
+    pub fn update(
+        &mut self,
+        path: &Path,
+        room: (i32, i32),
+        effect: Option<Effect>,
+        first: bool,
+    ) -> bool {
         let mut changed = false;
-        if self.worker.as_ref().is_some_and(|job|job.is_finished()) {
+        if self.worker.as_ref().is_some_and(|job| job.is_finished()) {
             let result = self.worker.take().unwrap().join().ok().flatten();
             if self.request.as_ref().is_some_and(|(old, _)| old == path) {
                 if let Some(next) = result {
                     let old = self.current.replace(next);
-                    self.previous = effect.filter(|_| old.is_some() || first).map(|effect| (old, Instant::now(), effect));
+                    self.previous = effect
+                        .filter(|_| old.is_some() || first)
+                        .map(|effect| (old, Instant::now(), effect));
                     changed = true;
-                } else { tracing::warn!(?path,"Wallpaper could not be decoded"); }
+                } else {
+                    tracing::warn!(?path, "Wallpaper could not be decoded");
+                }
             }
         }
         // Nothing to size it for yet.
-        if room.0 <= 0 || room.1 <= 0 { return changed; }
-        if self.worker.is_none() && self.request.as_ref().is_none_or(|(old, had)| old != path || had.0 < room.0 || had.1 < room.1) {
+        if room.0 <= 0 || room.1 <= 0 {
+            return changed;
+        }
+        if self.worker.is_none()
+            && self
+                .request
+                .as_ref()
+                .is_none_or(|(old, had)| old != path || had.0 < room.0 || had.1 < room.1)
+        {
             self.request = Some((path.into(), room));
             let source = path.to_path_buf();
             let first = self.current.is_none();
-            self.worker = Some(std::thread::spawn(move || Image::load(&source).or_else(|| {
-                let fallback = default_asset();
-                if first && source != fallback { Image::load(&fallback) } else { None }
-            }).map(|image| reduce(image, room))));
+            self.worker = Some(std::thread::spawn(move || {
+                Image::load(&source)
+                    .or_else(|| {
+                        let fallback = default_asset();
+                        if first && source != fallback {
+                            Image::load(&fallback)
+                        } else {
+                            None
+                        }
+                    })
+                    .map(|image| reduce(image, room))
+            }));
         }
         changed
     }
@@ -313,46 +499,93 @@ impl Background {
         shrink(image, WIDE, high).map(std::rc::Rc::new)
     }
 
-    pub fn card(&self,c:&Canvas,rect:draw::Rect) {
-        let [x,y,w,h]=rect.map(|n|n.round() as i32);
-        if let Some(image)=&self.current { c.image_area(image,x,y,w,h,1.); }
+    pub fn card(&self, c: &Canvas, rect: draw::Rect) {
+        let [x, y, w, h] = rect.map(|n| n.round() as i32);
+        if let Some(image) = &self.current {
+            c.image_area(image, x, y, w, h, 1.);
+        }
     }
 
     /// Fills a canvas of `size` pixels. `color` shows wherever the picture does not reach.
-    pub fn draw(&self, c:&Canvas, size:(f64,f64), wall:&look::Wall, color:u32, span:Option<[f64;4]>, duration:u64) -> bool {
-        if self.current.is_none() { return false; }
+    pub fn draw(
+        &self,
+        c: &Canvas,
+        size: (f64, f64),
+        wall: &look::Wall,
+        color: u32,
+        span: Option<[f64; 4]>,
+        duration: u64,
+    ) -> bool {
+        if self.current.is_none() {
+            return false;
+        }
         let fill = wall.fill_mode;
         let layer = |image: Option<&Image>, zoom: f64, alpha: f64| {
             let whole = matches!(fill, Fill::Crop | Fill::Stretch | Fill::Span);
             let paint = |alpha| {
-                if alpha >= 1. { c.rect(0,0,size.0 as i32,size.1 as i32,0,color); }
+                if alpha >= 1. {
+                    c.rect(0, 0, size.0 as i32, size.1 as i32, 0, color);
+                }
                 let Some(image) = image else { return };
-                let [sx,sy,x,y] = fitted(fill,(image.w.into(),image.h.into()),size,span);
+                let [sx, sy, x, y] = fitted(fill, (image.w.into(), image.h.into()), size, span);
                 let around = |at: f64, middle: f64| middle + (at - middle) * zoom;
-                c.paint_image(image,[sx*zoom,sy*zoom,around(x,size.0/2.),around(y,size.1/2.)],if whole { Beyond::Edge } else if fill==Fill::Repeat { Beyond::Repeat } else { Beyond::Nothing },alpha);
+                c.paint_image(
+                    image,
+                    [
+                        sx * zoom,
+                        sy * zoom,
+                        around(x, size.0 / 2.),
+                        around(y, size.1 / 2.),
+                    ],
+                    if whole {
+                        Beyond::Edge
+                    } else if fill == Fill::Repeat {
+                        Beyond::Repeat
+                    } else {
+                        Beyond::Nothing
+                    },
+                    alpha,
+                );
             };
             // A picture that covers everything can fade by itself.
-            if whole { paint(alpha); } else { c.transition(alpha,|| paint(1.)); }
+            if whole {
+                paint(alpha);
+            } else {
+                c.transition(alpha, || paint(1.));
+            }
         };
         let current = self.current.as_ref();
-        c.scaled(0.,0.,1./c.scale,|| {
-            let Some((old,start,effect)) = &self.previous else { return layer(current,1.,1.) };
-            let part = (start.elapsed().as_secs_f64()*1000./duration.max(1) as f64).min(1.);
-            if part >= 1. { return layer(current,1.,1.); }
+        c.scaled(0., 0., 1. / c.scale, || {
+            let Some((old, start, effect)) = &self.previous else {
+                return layer(current, 1., 1.);
+            };
+            let part = (start.elapsed().as_secs_f64() * 1000. / duration.max(1) as f64).min(1.);
+            if part >= 1. {
+                return layer(current, 1., 1.);
+            }
             let grow = if *effect == Effect::Zoom { 0.15 } else { 0. };
-            layer(old.as_ref(),1.+grow*part,1.);
-            if matches!(effect,Effect::Fade|Effect::Zoom) { return layer(current,1.+grow*(1.-part),part); }
+            layer(old.as_ref(), 1. + grow * part, 1.);
+            if matches!(effect, Effect::Fade | Effect::Zoom) {
+                return layer(current, 1. + grow * (1. - part), part);
+            }
             const WIDE: i32 = 320;
             let aspect = size.0 / size.1;
             let high = ((f64::from(WIDE) / aspect).round() as i32).clamp(1, 2 * WIDE);
-            let mut mask = effect.fill_mask(wall.edge_smoothness.clamp(0., 1.), aspect, part, WIDE, high);
+            let mut mask =
+                effect.fill_mask(wall.edge_smoothness.clamp(0., 1.), aspect, part, WIDE, high);
             c.masked(&mut mask, (WIDE, high), size, || layer(current, 1., 1.));
         });
         true
     }
 
-    pub fn animating(&mut self, duration:u64) -> bool {
-        if self.previous.as_ref().is_some_and(|(_,t,_)|t.elapsed()<Duration::from_millis(duration)) { return true; }
+    pub fn animating(&mut self, duration: u64) -> bool {
+        if self
+            .previous
+            .as_ref()
+            .is_some_and(|(_, t, _)| t.elapsed() < Duration::from_millis(duration))
+        {
+            return true;
+        }
         self.previous = None;
         false
     }
@@ -361,70 +594,145 @@ impl Background {
 /// Bundled default wallpaper path, resolved once.
 pub fn default_asset() -> PathBuf {
     static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    PATH.get_or_init(|| settings::asset("rougarou-default-bg.png")).clone()
+    PATH.get_or_init(|| settings::asset("rougarou-default-bg.png"))
+        .clone()
 }
 
 /// The background an output shows: its own once that is there, or the general one.
-pub fn shown<'a>(own: &'a std::collections::BTreeMap<String, Background>, general: &'a Background, output: &str) -> &'a Background {
-    own.get(output).filter(|b| b.current.is_some()).unwrap_or(general)
+pub fn shown<'a>(
+    own: &'a std::collections::BTreeMap<String, Background>,
+    general: &'a Background,
+    output: &str,
+) -> &'a Background {
+    own.get(output)
+        .filter(|b| b.current.is_some())
+        .unwrap_or(general)
 }
 
 /// An output's place on the desktop and the desktop's size, in the output's own pixels.
 pub fn span(outputs: &OutputState, output: &WlOutput) -> Option<[f64; 4]> {
-    let areas: Vec<_> = outputs.outputs().filter_map(|o| { let i = outputs.info(&o)?; Some((o, i.logical_position?, i.logical_size?)) }).collect();
+    let areas: Vec<_> = outputs
+        .outputs()
+        .filter_map(|o| {
+            let i = outputs.info(&o)?;
+            Some((o, i.logical_position?, i.logical_size?))
+        })
+        .collect();
     let (_, at, size) = areas.iter().find(|a| a.0 == *output)?;
     let real = f64::from(room(&outputs.info(output)?).0) / f64::from(size.0.max(1));
-    let (left, top) = (areas.iter().map(|a| a.1.0).min()?, areas.iter().map(|a| a.1.1).min()?);
-    let (right, bottom) = (areas.iter().map(|a| a.1.0 + a.2.0).max()?, areas.iter().map(|a| a.1.1 + a.2.1).max()?);
+    let (left, top) = (
+        areas.iter().map(|a| a.1.0).min()?,
+        areas.iter().map(|a| a.1.1).min()?,
+    );
+    let (right, bottom) = (
+        areas.iter().map(|a| a.1.0 + a.2.0).max()?,
+        areas.iter().map(|a| a.1.1 + a.2.1).max()?,
+    );
     Some([at.0 - left, at.1 - top, right - left, bottom - top].map(|n| f64::from(n) * real))
 }
 
 impl Shell {
-    pub fn walls_busy(&self) -> bool { self.background.busy() || self.own_walls.values().any(Background::busy) }
+    pub fn walls_busy(&self) -> bool {
+        self.background.busy() || self.own_walls.values().any(Background::busy)
+    }
     pub fn walls_animate(&mut self) -> bool {
         let ms = self.settings.transition_ms;
-        self.own_walls.values_mut().fold(self.background.animating(ms), |all, b| b.animating(ms) || all)
+        self.own_walls
+            .values_mut()
+            .fold(self.background.animating(ms), |all, b| {
+                b.animating(ms) || all
+            })
     }
 
     /// Changes the pictures when their time is up, and loads those that show.
     pub fn poll_walls(&mut self) {
         let every = Duration::from_secs(self.settings.wall.automation.interval_seconds.max(1));
         let ready = self.surfaces.iter().any(|s| s.kind == Kind::Background);
-        if self.settings.wall.automation.enabled && ready && self.lock.is_none() && self.turned.is_none_or(|at| at.elapsed() >= every) {
+        if self.settings.wall.automation.enabled
+            && ready
+            && self.lock.is_none()
+            && self.turned.is_none_or(|at| at.elapsed() >= every)
+        {
             self.turned = Some(Instant::now());
-            let how = if self.settings.wall.automation.order == "alphabetical" { "next" } else { "random" };
-            if let Err(error) = self.turn_walls(how) { tracing::warn!(error, "wallpaper rotation"); }
+            let how = if self.settings.wall.automation.order == "alphabetical" {
+                "next"
+            } else {
+                "random"
+            };
+            if let Err(error) = self.turn_walls(how) {
+                tracing::warn!(error, "wallpaper rotation");
+            }
         }
         let default = default_asset();
-        let mut rooms: Vec<_> = self.outputs.outputs().filter_map(|o| {
-            let info = self.outputs.info(&o)?;
-            // Pictures that keep their size, or cover several screens, may not be made smaller for one.
-            let need = match self.settings.wall.fill_mode {
-                Fill::Center | Fill::Repeat => (i32::MAX, i32::MAX),
-                Fill::Span => span(&self.outputs, &o).map_or(room(&info), |s| (s[2] as i32, s[3] as i32)),
-                _ => room(&info),
-            };
-            Some((info.name.unwrap_or_default(), need))
-        }).collect();
+        let mut rooms: Vec<_> =
+            self.outputs
+                .outputs()
+                .filter_map(|o| {
+                    let info = self.outputs.info(&o)?;
+                    // Pictures that keep their size, or cover several screens, may not be made smaller for one.
+                    let need = match self.settings.wall.fill_mode {
+                        Fill::Center | Fill::Repeat => (i32::MAX, i32::MAX),
+                        Fill::Span => span(&self.outputs, &o)
+                            .map_or(room(&info), |s| (s[2] as i32, s[3] as i32)),
+                        _ => room(&info),
+                    };
+                    Some((info.name.unwrap_or_default(), need))
+                })
+                .collect();
         let s = &self.settings;
-        let effect = if s.animations && s.transition_ms > 0 { Effect::pick(&s.wall.transition) } else { None };
+        let effect = if s.animations && s.transition_ms > 0 {
+            Effect::pick(&s.wall.transition)
+        } else {
+            None
+        };
         let first = s.wall.transition_on_startup;
-        self.own_walls.retain(|name, _| s.walls.contains_key(name) && rooms.iter().any(|r| r.0 == *name));
+        self.own_walls
+            .retain(|name, _| s.walls.contains_key(name) && rooms.iter().any(|r| r.0 == *name));
         let mut changed = vec![];
         for (name, need) in &rooms {
-            if let Some(path) = s.walls.get(name) && self.own_walls.entry(name.clone()).or_default().update(path, *need, effect, first) { changed.push(name.clone()); }
+            if let Some(path) = s.walls.get(name)
+                && self
+                    .own_walls
+                    .entry(name.clone())
+                    .or_default()
+                    .update(path, *need, effect, first)
+            {
+                changed.push(name.clone());
+            }
         }
         // The general picture also shows in Control Center and Settings.
-        if rooms.iter().any(|r| !s.walls.contains_key(&r.0)) { rooms.retain(|r| !s.walls.contains_key(&r.0)); }
-        let need = rooms.iter().fold((0, 0), |a, b| (a.0.max(b.1.0), a.1.max(b.1.1)));
-        let general = self.background.update(s.wallpaper.as_deref().unwrap_or(&default), need, effect, first);
-        if general && let Some(w) = &mut self.preferences { w.wallpaper(self.background.small()); }
-        for s in self.surfaces.iter_mut().filter(|s| s.kind == Kind::Background) { s.dirty |= general || changed.contains(&output_name(&self.outputs, &s.output)); }
+        if rooms.iter().any(|r| !s.walls.contains_key(&r.0)) {
+            rooms.retain(|r| !s.walls.contains_key(&r.0));
+        }
+        let need = rooms
+            .iter()
+            .fold((0, 0), |a, b| (a.0.max(b.1.0), a.1.max(b.1.1)));
+        let general = self.background.update(
+            s.wallpaper.as_deref().unwrap_or(&default),
+            need,
+            effect,
+            first,
+        );
+        if general && let Some(w) = &mut self.preferences {
+            w.wallpaper(self.background.small());
+        }
+        for s in self
+            .surfaces
+            .iter_mut()
+            .filter(|s| s.kind == Kind::Background)
+        {
+            s.dirty |= general || changed.contains(&output_name(&self.outputs, &s.output));
+        }
     }
 
     /// Shows the next, previous or a random picture of the folder, or of each monitor's own.
     pub fn turn_walls(&mut self, how: &str) -> std::result::Result<(), &'static str> {
-        let names: Vec<_> = self.outputs.outputs().map(|o| output_name(&self.outputs, &o)).filter(|n| !n.is_empty()).collect();
+        let names: Vec<_> = self
+            .outputs
+            .outputs()
+            .map(|o| output_name(&self.outputs, &o))
+            .filter(|n| !n.is_empty())
+            .collect();
         let saved = (self.settings.wallpaper.clone(), self.settings.walls.clone());
         self.settings.turn(how, &names)?;
         // Not saved, but it outlasts a change of other settings.
@@ -441,36 +749,96 @@ fn pictures_fit_screens_in_every_way() {
     assert_eq!(at(Fill::Stretch, None), [0.25, 0.5, 0., 0.]);
     assert_eq!(at(Fill::Center, None), [1., 1., -150., -50.]);
     // The right one of two screens gets the right half.
-    assert_eq!(at(Fill::Span, Some([100., 0., 200., 100.])), [0.5, 0.5, -100., 0.]);
+    assert_eq!(
+        at(Fill::Span, Some([100., 0., 200., 100.])),
+        [0.5, 0.5, -100., 0.]
+    );
 }
 
 #[test]
 fn effects_start_with_the_old_picture_and_end_with_the_new() {
-    let all = [Effect::Fade, Effect::Zoom, Effect::Wipe(0), Effect::Wipe(3), Effect::Disc([0.2, 0.7]), Effect::Stripes(9., 1.), Effect::Stripes(4., 5.), Effect::Honeycomb(0.05, [0.5, 0.5])];
+    let all = [
+        Effect::Fade,
+        Effect::Zoom,
+        Effect::Wipe(0),
+        Effect::Wipe(3),
+        Effect::Disc([0.2, 0.7]),
+        Effect::Stripes(9., 1.),
+        Effect::Stripes(4., 5.),
+        Effect::Honeycomb(0.05, [0.5, 0.5]),
+    ];
     for effect in all {
         for smooth in [0., 0.3, 1.] {
-            let row = |part: f64| (0..100).map(|i| effect.cover(smooth, 16. / 9., part, f64::from(i % 10) / 9., f64::from(i / 10) / 9.)).collect::<Vec<_>>();
+            let row = |part: f64| {
+                (0..100)
+                    .map(|i| {
+                        effect.cover(
+                            smooth,
+                            16. / 9.,
+                            part,
+                            f64::from(i % 10) / 9.,
+                            f64::from(i / 10) / 9.,
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            };
             let near = |list: Vec<f64>, to: f64| list.iter().all(|n| (n - to).abs() < 0.02);
-            assert!(near(row(0.), 0.) && near(row(1.), 1.), "{effect:?} {smooth}");
+            assert!(
+                near(row(0.), 0.) && near(row(1.), 1.),
+                "{effect:?} {smooth}"
+            );
             let half: f64 = row(0.5).iter().sum();
             assert!((10. ..90.).contains(&half), "{effect:?} {smooth} {half}");
         }
     }
     assert!(Effect::pick(&["sparkle".into()]).is_none());
-    assert!(matches!(Effect::pick(&["sparkle".into(), "disc".into()]), Some(Effect::Disc(_))));
+    assert!(matches!(
+        Effect::pick(&["sparkle".into(), "disc".into()]),
+        Some(Effect::Disc(_))
+    ));
 }
 
 #[test]
 fn a_picture_that_does_not_fill_the_screen_leaves_the_colour() {
-    let image = Image { pixels: vec![0xffffffff; 4], w: 2, h: 2 };
-    let background = Background { current: Some(image), previous: Some((None, Instant::now() - Duration::from_millis(500), Effect::Wipe(1))), ..Default::default() };
+    let image = Image {
+        pixels: vec![0xffffffff; 4],
+        w: 2,
+        h: 2,
+    };
+    let background = Background {
+        current: Some(image),
+        previous: Some((
+            None,
+            Instant::now() - Duration::from_millis(500),
+            Effect::Wipe(1),
+        )),
+        ..Default::default()
+    };
     let draw = |fill, duration| {
         let mut data = vec![0; 40 * 20 * 4];
-        Canvas::paint(&mut data, 40, 20, 1, |c| { background.draw(c, (40., 20.), &look::Wall { fill_mode: fill, edge_smoothness: 0., ..Default::default() }, 0xff102030, None, duration); });
-        move |x: usize, y: usize| u32::from_ne_bytes(data[(y * 40 + x) * 4..][..4].try_into().unwrap())
+        Canvas::paint(&mut data, 40, 20, 1, |c| {
+            background.draw(
+                c,
+                (40., 20.),
+                &look::Wall {
+                    fill_mode: fill,
+                    edge_smoothness: 0.,
+                    ..Default::default()
+                },
+                0xff102030,
+                None,
+                duration,
+            );
+        });
+        move |x: usize, y: usize| {
+            u32::from_ne_bytes(data[(y * 40 + x) * 4..][..4].try_into().unwrap())
+        }
     };
     let fit = draw(Fill::Fit, 1);
-    assert_eq!((fit(2, 10), fit(20, 10), fit(38, 10)), (0xff102030, 0xffffffff, 0xff102030));
+    assert_eq!(
+        (fit(2, 10), fit(20, 10), fit(38, 10)),
+        (0xff102030, 0xffffffff, 0xff102030)
+    );
     let center = draw(Fill::Center, 1);
     assert_eq!((center(20, 10), center(24, 10)), (0xffffffff, 0xff102030));
     assert_eq!(draw(Fill::Repeat, 1)(39, 19), 0xffffffff);
@@ -481,7 +849,25 @@ fn a_picture_that_does_not_fill_the_screen_leaves_the_colour() {
 
 #[test]
 fn large_pictures_shrink_to_what_the_outputs_need() {
-    let half = reduce(Image { pixels: (0..800).map(|i| if i % 40 < 20 { 0xff000000 } else { 0xffffffff }).collect(), w: 40, h: 20 }, (10, 10));
-    assert_eq!((half.w, half.h, half.pixels.len(), half.pixels[0], half.pixels[19]), (20, 10, 200, 0xff000000, 0xffffffff));
+    let half = reduce(
+        Image {
+            pixels: (0..800)
+                .map(|i| if i % 40 < 20 { 0xff000000 } else { 0xffffffff })
+                .collect(),
+            w: 40,
+            h: 20,
+        },
+        (10, 10),
+    );
+    assert_eq!(
+        (
+            half.w,
+            half.h,
+            half.pixels.len(),
+            half.pixels[0],
+            half.pixels[19]
+        ),
+        (20, 10, 200, 0xff000000, 0xffffffff)
+    );
     assert_eq!(reduce(half, (30, 2)).w, 20, "never enlarged");
 }

@@ -57,12 +57,34 @@ fn console_key(modifiers: &ModifiersState, keysym: Keysym) -> Option<i32> {
 
 #[test]
 fn consoles_need_ctrl_and_alt_alone() {
-    let held = ModifiersState { ctrl: true, alt: true, ..Default::default() };
+    let held = ModifiersState {
+        ctrl: true,
+        alt: true,
+        ..Default::default()
+    };
     assert_eq!(console_key(&held, Keysym::F3), Some(3));
     assert_eq!(console_key(&held, Keysym::F12), Some(12));
     assert_eq!(console_key(&held, Keysym::a), None);
-    assert_eq!(console_key(&ModifiersState { alt: true, ..Default::default() }, Keysym::F3), None);
-    assert_eq!(console_key(&ModifiersState { shift: true, ..held }, Keysym::F3), None);
+    assert_eq!(
+        console_key(
+            &ModifiersState {
+                alt: true,
+                ..Default::default()
+            },
+            Keysym::F3
+        ),
+        None
+    );
+    assert_eq!(
+        console_key(
+            &ModifiersState {
+                shift: true,
+                ..held
+            },
+            Keysym::F3
+        ),
+        None
+    );
 }
 
 /// The keys that move through the workspaces. Letters without Ctrl are left
@@ -587,7 +609,11 @@ impl Rougarou {
                             utime: event.time(),
                         },
                     );
-                    let under = if self.overview_motion(location) { None } else { self.shelf_surface_under(location) };
+                    let under = if self.overview_motion(location) {
+                        None
+                    } else {
+                        self.shelf_surface_under(location)
+                    };
                     self.send_motion(&pointer, location, under, event.time_msec());
                     return;
                 }
@@ -659,7 +685,11 @@ impl Rougarou {
                 let location = event.position_transformed(geometry.size) + geometry.loc.to_f64();
                 let pointer = self.pointer();
                 if self.overview_active() {
-                    let under = if self.overview_motion(location) { None } else { self.shelf_surface_under(location) };
+                    let under = if self.overview_motion(location) {
+                        None
+                    } else {
+                        self.shelf_surface_under(location)
+                    };
                     self.send_motion(&pointer, location, under, event.time_msec());
                     return;
                 }
@@ -877,24 +907,53 @@ mod tests {
     fn overview_maps_navigation_keys_and_modifiers() {
         let none = ModifiersState::default();
         let ctrl = ModifiersState { ctrl: true, ..none };
-        let shift = ModifiersState { shift: true, ..none };
+        let shift = ModifiersState {
+            shift: true,
+            ..none
+        };
         let logo = ModifiersState { logo: true, ..none };
         let alt = ModifiersState { alt: true, ..none };
         let key = |held: &ModifiersState, key: u32| overview_key(held, key.into());
-        assert!(matches!(key(&none, keysyms::KEY_Left), Some(OverviewKey::Column(-1))));
-        assert!(matches!(key(&none, keysyms::KEY_Tab), Some(OverviewKey::Row(1))));
-        assert!(matches!(key(&shift, keysyms::KEY_ISO_Left_Tab), Some(OverviewKey::Row(-1))));
-        assert!(matches!(key(&none, keysyms::KEY_Return), Some(OverviewKey::Confirm)));
-        assert!(matches!(key(&logo, keysyms::KEY_Down), Some(OverviewKey::Workspace(1))));
-        assert!(matches!(key(&ctrl, keysyms::KEY_Right), Some(OverviewKey::Monitor(1))));
-        assert!(matches!(key(&ctrl, keysyms::KEY_l), Some(OverviewKey::Column(1))));
-        assert!(matches!(key(&ctrl, keysyms::KEY_j), Some(OverviewKey::Workspace(1))));
+        assert!(matches!(
+            key(&none, keysyms::KEY_Left),
+            Some(OverviewKey::Column(-1))
+        ));
+        assert!(matches!(
+            key(&none, keysyms::KEY_Tab),
+            Some(OverviewKey::Row(1))
+        ));
+        assert!(matches!(
+            key(&shift, keysyms::KEY_ISO_Left_Tab),
+            Some(OverviewKey::Row(-1))
+        ));
+        assert!(matches!(
+            key(&none, keysyms::KEY_Return),
+            Some(OverviewKey::Confirm)
+        ));
+        assert!(matches!(
+            key(&logo, keysyms::KEY_Down),
+            Some(OverviewKey::Workspace(1))
+        ));
+        assert!(matches!(
+            key(&ctrl, keysyms::KEY_Right),
+            Some(OverviewKey::Monitor(1))
+        ));
+        assert!(matches!(
+            key(&ctrl, keysyms::KEY_l),
+            Some(OverviewKey::Column(1))
+        ));
+        assert!(matches!(
+            key(&ctrl, keysyms::KEY_j),
+            Some(OverviewKey::Workspace(1))
+        ));
         assert!(key(&alt, keysyms::KEY_Left).is_none());
         // A letter searches, a shortcut does not.
         assert!(key(&none, keysyms::KEY_j).is_none());
         assert!(types(&none, keysyms::KEY_j.into()) && types(&shift, keysyms::KEY_J.into()));
         assert!(!types(&ctrl, keysyms::KEY_j.into()) && !types(&logo, keysyms::KEY_j.into()));
-        assert!(!types(&none, keysyms::KEY_F5.into()) && !types(&none, keysyms::KEY_BackSpace.into()));
+        assert!(
+            !types(&none, keysyms::KEY_F5.into()) && !types(&none, keysyms::KEY_BackSpace.into())
+        );
     }
 
     #[test]

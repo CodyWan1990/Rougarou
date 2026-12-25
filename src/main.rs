@@ -1,16 +1,14 @@
-#![allow(irrefutable_let_patterns)]
-
 mod backend;
 mod clipboard;
 mod config;
-mod dirs;
 mod cursor;
 mod decoration;
+mod dirs;
 mod drm;
 mod gamma;
 mod handlers;
-mod input;
 mod import;
+mod input;
 mod ipc;
 mod layout;
 mod render;
@@ -56,7 +54,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     args.next();
     let mut args = args.peekable();
     let first = args.peek().and_then(|s| s.to_str());
-    if matches!(first, Some("shell" | "msg" | "completions" | "config" | "theme" | "dmenu" | "check-password" | "--version" | "-v")) {
+    if matches!(
+        first,
+        Some(
+            "shell"
+                | "msg"
+                | "completions"
+                | "config"
+                | "theme"
+                | "dmenu"
+                | "check-password"
+                | "--version"
+                | "-v"
+        )
+    ) {
         return shell::cli(args.collect());
     }
     let desktop = first != Some("compositor");
@@ -64,7 +75,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         args.next();
     }
     // Inside another desktop it opens in a window. The login entry says `--session`.
-    if args.peek().is_none() && ["WAYLAND_DISPLAY", "DISPLAY"].iter().any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty())) {
+    if args.peek().is_none()
+        && ["WAYLAND_DISPLAY", "DISPLAY"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
+    {
         return start(Mode::Nested(Vec::new()), desktop);
     }
 
@@ -183,7 +198,14 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let cursor_settings = state.cursor_settings(&state.config.theme);
-    if desktop && let Err(error) = supervise_shell(&event_loop.handle(), &mut state, &cursor_settings, mode == Mode::Direct) {
+    if desktop
+        && let Err(error) = supervise_shell(
+            &event_loop.handle(),
+            &mut state,
+            &cursor_settings,
+            mode == Mode::Direct,
+        )
+    {
         tracing::error!(%error, "could not start desktop shell");
     }
     for command in &state.config.autostart {
@@ -680,9 +702,16 @@ fn children() -> MutexGuard<'static, Vec<std::process::Child>> {
 }
 
 fn shell_startup(command: &[String]) -> bool {
-    let Some((program, args)) = command.split_first() else { return false };
-    match std::path::Path::new(program).file_name().and_then(OsStr::to_str) {
-        Some("rougarou") => matches!(args, [arg] if matches!(arg.as_str(), "shell" | "--daemon" | "-d")),
+    let Some((program, args)) = command.split_first() else {
+        return false;
+    };
+    match std::path::Path::new(program)
+        .file_name()
+        .and_then(OsStr::to_str)
+    {
+        Some("rougarou") => {
+            matches!(args, [arg] if matches!(arg.as_str(), "shell" | "--daemon" | "-d"))
+        }
         // The original's shell would draw a second bar.
         Some("paw2-shell") => args.is_empty() || args == ["--daemon"] || args == ["-d"],
         _ => false,
@@ -697,7 +726,10 @@ fn supervise_shell(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut command = std::process::Command::new(std::env::current_exe()?);
     apply_session_env(&mut command);
-    command.arg("shell").env("ROUGAROU_DIRECT", if direct { "1" } else { "0" }).envs(cursor.environment_values());
+    command
+        .arg("shell")
+        .env("ROUGAROU_DIRECT", if direct { "1" } else { "0" })
+        .envs(cursor.environment_values());
     if let Some(theme) = &state.config.theme.icon_theme {
         command.env("ROUGAROU_ICON_THEME", theme);
     }
@@ -705,55 +737,61 @@ fn supervise_shell(
     state.shell = Some(child.id());
     let mut started = Instant::now();
     let mut retries = 0;
-    handle.insert_source(Timer::from_duration(Duration::from_secs(1)), move |_, _, state| {
-        let exited = child.try_wait();
-        if !matches!(exited, Ok(None)) {
-            state.shell = None;
-        }
-        match exited {
-            Ok(None) => return TimeoutAction::ToDuration(Duration::from_secs(1)),
-            Ok(Some(status)) if status.success() && !direct => {
-                state.begin_shutdown();
+    handle.insert_source(
+        Timer::from_duration(Duration::from_secs(1)),
+        move |_, _, state| {
+            let exited = child.try_wait();
+            if !matches!(exited, Ok(None)) {
+                state.shell = None;
+            }
+            match exited {
+                Ok(None) => return TimeoutAction::ToDuration(Duration::from_secs(1)),
+                Ok(Some(status)) if status.success() && !direct => {
+                    state.begin_shutdown();
+                    return TimeoutAction::Drop;
+                }
+                Ok(Some(status)) => tracing::warn!(%status, "desktop shell exited"),
+                Err(error) => {
+                    tracing::error!(%error, "lost shell process");
+                    return TimeoutAction::Drop;
+                }
+            }
+            if started.elapsed() >= Duration::from_secs(60) {
+                retries = 0;
+            }
+            // Without a shell nobody could unlock, so a locked session never gives up.
+            let locked = state.session_locked();
+            if locked {
+                command.env(LOCKED, "1");
+            } else {
+                command.env_remove(LOCKED);
+            }
+            if retries >= 3 && !locked {
+                tracing::error!("shell restart limit reached");
                 return TimeoutAction::Drop;
             }
-            Ok(Some(status)) => tracing::warn!(%status, "desktop shell exited"),
-            Err(error) => {
-                tracing::error!(%error, "lost shell process");
-                return TimeoutAction::Drop;
+            retries += 1;
+            match command.spawn() {
+                Ok(next) => {
+                    state.shell = Some(next.id());
+                    child = next;
+                }
+                Err(error) => {
+                    tracing::error!(%error, "shell restart failed");
+                    return TimeoutAction::Drop;
+                }
             }
-        }
-        if started.elapsed() >= Duration::from_secs(60) {
-            retries = 0;
-        }
-        // Without a shell nobody could unlock, so a locked session never gives up.
-        let locked = state.session_locked();
-        if locked { command.env(LOCKED, "1"); } else { command.env_remove(LOCKED); }
-        if retries >= 3 && !locked {
-            tracing::error!("shell restart limit reached");
-            return TimeoutAction::Drop;
-        }
-        retries += 1;
-        match command.spawn() {
-            Ok(next) => {
-                state.shell = Some(next.id());
-                child = next;
-            }
-            Err(error) => {
-                tracing::error!(%error, "shell restart failed");
-                return TimeoutAction::Drop;
-            }
-        }
-        started = Instant::now();
-        TimeoutAction::ToDuration(Duration::from_secs(1))
-    })?;
+            started = Instant::now();
+            TimeoutAction::ToDuration(Duration::from_secs(1))
+        },
+    )?;
     Ok(())
 }
 
 /// Drop the children that have already exited.
 ///
-/// Called from the config-reload timer, which is running twice a second
-/// anyway. That is what replaced a thread per child whose only job was to sit
-/// in `wait`.
+/// Called from the config-reload fallback timer, which replaced spawning a
+/// dedicated thread per child whose only job was to sit in `wait`.
 fn reap_children() {
     children().retain_mut(|child| matches!(child.try_wait(), Ok(None)));
 }
@@ -886,7 +924,9 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> io::Result<Option<Mod
 }
 
 fn print_usage() {
-    println!("Usage:\n  rougarou\n  rougarou --session\n  rougarou compositor [--nested [COMMAND [ARG...]]]\n  rougarou shell\n  rougarou msg COMMAND [ARG...]\n  rougarou config validate [PATH]\n  rougarou config export [merged|full]\n  rougarou completions bash|fish|zsh\n  rougarou dmenu [-p PROMPT]\n  rougarou theme --list-templates | --restore\n  rougarou --nested [COMMAND [ARG...]]\n  rougarou --capture-preview\n  rougarou --help");
+    println!(
+        "Usage:\n  rougarou\n  rougarou --session\n  rougarou compositor [--nested [COMMAND [ARG...]]]\n  rougarou shell\n  rougarou msg COMMAND [ARG...]\n  rougarou config validate [PATH]\n  rougarou config export [merged|full]\n  rougarou completions bash|fish|zsh\n  rougarou dmenu [-p PROMPT]\n  rougarou theme --list-templates | --restore\n  rougarou --nested [COMMAND [ARG...]]\n  rougarou --capture-preview\n  rougarou --help"
+    );
 }
 
 /// Startup phase timing, so a slow login is legible in the session log instead
@@ -899,17 +939,20 @@ pub(crate) fn phase(clock: &Instant, name: &str) {
     );
 }
 
-type LogFilter = tracing_subscriber::reload::Handle<tracing_subscriber::EnvFilter, tracing_subscriber::Registry>;
+type LogFilter =
+    tracing_subscriber::reload::Handle<tracing_subscriber::EnvFilter, tracing_subscriber::Registry>;
 static LOG_FILTER: std::sync::OnceLock<LogFilter> = std::sync::OnceLock::new();
 
 fn log_level(level: Option<&str>) -> Result<String, Box<dyn std::error::Error>> {
     let filter = LOG_FILTER.get().ok_or("Logging unavailable")?;
     if let Some(level) = level {
-        if !matches!(level, "debug"|"info"|"warn"|"error") {return Err("Expected debug, info, warn or error".into());}
+        if !matches!(level, "debug" | "info" | "warn" | "error") {
+            return Err("Expected debug, info, warn or error".into());
+        }
         filter.reload(tracing_subscriber::EnvFilter::new(level))?;
         Ok("ok\n".into())
     } else {
-        Ok(filter.with_current(|f|format!("{f}\n"))?)
+        Ok(filter.with_current(|f| format!("{f}\n"))?)
     }
 }
 
@@ -921,9 +964,11 @@ fn init_logging() {
     // this is the difference between a startup failure being diagnosable and
     // being invisible.
     use tracing_subscriber::prelude::*;
-    let (layer,handle) = tracing_subscriber::reload::Layer::new(filter);
-    tracing_subscriber::registry().with(layer)
-        .with(tracing_subscriber::fmt::layer().with_writer(io::stderr)).init();
+    let (layer, handle) = tracing_subscriber::reload::Layer::new(filter);
+    tracing_subscriber::registry()
+        .with(layer)
+        .with(tracing_subscriber::fmt::layer().with_writer(io::stderr))
+        .init();
     let _ = LOG_FILTER.set(handle);
 }
 
@@ -975,19 +1020,35 @@ mod tests {
 
     #[test]
     fn shell_autostart_does_not_swallow_commands() {
-        assert!(shell_startup(&["/usr/bin/paw2-shell".into(), "--daemon".into()]));
+        assert!(shell_startup(&[
+            "/usr/bin/paw2-shell".into(),
+            "--daemon".into()
+        ]));
         assert!(shell_startup(&["rougarou".into(), "shell".into()]));
-        assert!(shell_startup(&["/usr/bin/rougarou".into(), "--daemon".into()]));
-        assert!(!shell_startup(&["rougarou".into(), "msg".into(), "status".into()]));
+        assert!(shell_startup(&[
+            "/usr/bin/rougarou".into(),
+            "--daemon".into()
+        ]));
+        assert!(!shell_startup(&[
+            "rougarou".into(),
+            "msg".into(),
+            "status".into()
+        ]));
         assert!(!shell_startup(&["waybar".into()]));
     }
 
     #[test]
     fn parses_cli() {
         assert_eq!(parse_args([]).unwrap(), Some(Mode::Direct));
-        assert_eq!(parse_args(["--session".into()]).unwrap(), Some(Mode::Direct));
+        assert_eq!(
+            parse_args(["--session".into()]).unwrap(),
+            Some(Mode::Direct)
+        );
         assert!(parse_args(["--session".into(), "extra".into()]).is_err());
-        assert_eq!(parse_args(["--capture-preview".into()]).unwrap(), Some(Mode::CapturePreview));
+        assert_eq!(
+            parse_args(["--capture-preview".into()]).unwrap(),
+            Some(Mode::CapturePreview)
+        );
         assert!(parse_args(["--capture-preview".into(), "extra".into()]).is_err());
         assert_eq!(
             parse_args(["--nested".into(), "kitty".into()]).unwrap(),

@@ -34,14 +34,19 @@ struct KdeServerSide(Cell<bool>);
 
 fn set_kde_server_side(surface: &WlSurface, server_side: bool) -> bool {
     compositor::with_states(surface, |states| {
-        let flag = states.data_map.get_or_insert(|| KdeServerSide(Cell::new(false)));
+        let flag = states
+            .data_map
+            .get_or_insert(|| KdeServerSide(Cell::new(false)));
         flag.0.replace(server_side) != server_side
     })
 }
 
 fn kde_server_side(surface: &WlSurface) -> bool {
     compositor::with_states(surface, |states| {
-        states.data_map.get::<KdeServerSide>().is_some_and(|flag| flag.0.get())
+        states
+            .data_map
+            .get::<KdeServerSide>()
+            .is_some_and(|flag| flag.0.get())
     })
 }
 

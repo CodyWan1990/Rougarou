@@ -135,4 +135,3 @@ pub(super) fn start_motion(
     );
     current
 }
-

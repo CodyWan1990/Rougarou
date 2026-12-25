@@ -185,7 +185,10 @@ impl Rougarou {
             });
         }
         // It has no edge that borders on another tile.
-        if workspace.maximized(&self.scroller.manual_floating).is_some() {
+        if workspace
+            .maximized(&self.scroller.manual_floating)
+            .is_some()
+        {
             return self.begin_tiled_drag(window, location, false);
         }
         if workspace.layout != LayoutMode::Scrolling {
@@ -848,7 +851,9 @@ impl Rougarou {
                 self.scroller.focused_output = Some(self.scroller.monitors[target].name.clone());
                 if self.scroller.monitors[target].active().layout == LayoutMode::Floating {
                     // It stays where it was dropped, at the size it had.
-                    let dropped = self.scroller.monitors[target].space.element_location(dragged);
+                    let dropped = self.scroller.monitors[target]
+                        .space
+                        .element_location(dragged);
                     let own = self
                         .scroller
                         .manual_floating

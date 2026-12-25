@@ -1,6 +1,9 @@
 use std::{
     collections::{HashMap, HashSet},
-    fs, path::PathBuf, time::Duration};
+    fs,
+    path::PathBuf,
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -37,12 +40,12 @@ use smithay::{
     xwayland::xwm::WmWindowType,
 };
 
+mod animation;
 mod drag;
+mod geometry;
 mod minimize;
 mod overview;
 mod scratchpad;
-mod animation;
-mod geometry;
 use animation::*;
 use geometry::*;
 
@@ -285,11 +288,7 @@ const SNAP_PULL: i32 = 12;
 impl Snap {
     const FULL: Self = Self { x: None, y: None };
 
-    fn rectangle(
-        self,
-        area: Rectangle<i32, Logical>,
-        config: &Config,
-    ) -> Rectangle<i32, Logical> {
+    fn rectangle(self, area: Rectangle<i32, Logical>, config: &Config) -> Rectangle<i32, Logical> {
         let gap = tiled_gap(
             usize::from(self == Self::FULL),
             config.appearance.gaps,
@@ -402,8 +401,16 @@ fn magnetic_location(
     let meets = |a: (i32, i32), b: (i32, i32)| a.0 < b.0 + b.1 + reach && b.0 < a.0 + a.1 + reach;
     let across = |r: &Rectangle<i32, Logical>| (r.loc.x, r.size.w);
     let down = |r: &Rectangle<i32, Logical>| (r.loc.y, r.size.h);
-    let beside: Vec<_> = others.iter().filter(|o| meets(down(&frame), down(o))).map(across).collect();
-    let above: Vec<_> = others.iter().filter(|o| meets(across(&frame), across(o))).map(down).collect();
+    let beside: Vec<_> = others
+        .iter()
+        .filter(|o| meets(down(&frame), down(o)))
+        .map(across)
+        .collect();
+    let above: Vec<_> = others
+        .iter()
+        .filter(|o| meets(across(&frame), across(o)))
+        .map(down)
+        .collect();
     (
         axis(frame.loc.x, frame.size.w, across(&area), &beside),
         axis(frame.loc.y, frame.size.h, down(&area), &above),
@@ -909,7 +916,10 @@ impl Workspace {
             if let Some(index) = self.window_index(window) {
                 self.windows.remove(index);
             } else {
-                tracing::warn!(id = window.id(), "tab/column window missing from workspace window list");
+                tracing::warn!(
+                    id = window.id(),
+                    "tab/column window missing from workspace window list"
+                );
             }
         }
         let fullscreen = self
@@ -1206,7 +1216,10 @@ impl Workspace {
         let group = focused.and_then(|window| self.tab_group_index(window));
         let keep = keep_maximized(&marked, focused.map(Window::id), |id| {
             group.is_some_and(|group| {
-                self.tab_groups[group].windows.iter().any(|window| window.id() == id)
+                self.tab_groups[group]
+                    .windows
+                    .iter()
+                    .any(|window| window.id() == id)
             })
         });
         for id in marked.into_iter().chain(keep) {
@@ -2115,7 +2128,9 @@ impl Rougarou {
     }
 
     pub(crate) fn focus_settings(&mut self) {
-        if let Some(window) = self.find_window(|w| crate::screencopy::window_metadata(w).1 == crate::shell::SETTINGS_ID) {
+        if let Some(window) = self
+            .find_window(|w| crate::screencopy::window_metadata(w).1 == crate::shell::SETTINGS_ID)
+        {
             self.focus_window_by_id(window.id());
         }
     }
@@ -2164,7 +2179,12 @@ impl Rougarou {
     }
 
     fn add_managed_window(&mut self, window: Window, fullscreen: bool, floating: bool) {
-        tracing::debug!(id = window.id(), fullscreen, floating, "adding managed window");
+        tracing::debug!(
+            id = window.id(),
+            fullscreen,
+            floating,
+            "adding managed window"
+        );
         self.capture_window_added(&window);
         if self.claim_scratchpad(&window) {
             self.ipc.touch();
@@ -2202,7 +2222,9 @@ impl Rougarou {
 
     pub fn refresh_wayland_floating(&mut self, surface: &ToplevelSurface) {
         if let Some(window) = self.window_for_surface(surface.wl_surface()).cloned() {
-            let floating = self.scroller.should_float(&window, wayland_should_float(surface));
+            let floating = self
+                .scroller
+                .should_float(&window, wayland_should_float(surface));
             let changed = self.scroller.set_floating(&window, floating);
             let became_sized = self.scroller.unsized_windows.contains(&window.id())
                 && !floating_size(&window).is_empty();
@@ -2297,14 +2319,24 @@ impl Rougarou {
         self.scroller.animations.remove(&id);
         self.scroller.manual_floating.remove(&id);
         self.scroller.unsized_windows.remove(&id);
-        self.scroller.scratchpad_promises.retain(|_, promised| *promised != id);
+        self.scroller
+            .scratchpad_promises
+            .retain(|_, promised| *promised != id);
         if self.scroller.drag_preview == Some(id) {
             self.scroller.drag_preview = None;
         }
-        if self.scroller.hovered_bar_button.is_some_and(|(key, _)| key == id) {
+        if self
+            .scroller
+            .hovered_bar_button
+            .is_some_and(|(key, _)| key == id)
+        {
             self.scroller.hovered_bar_button = None;
         }
-        if self.scroller.last_title_press.is_some_and(|(key, _)| key == id) {
+        if self
+            .scroller
+            .last_title_press
+            .is_some_and(|(key, _)| key == id)
+        {
             self.scroller.last_title_press = None;
         }
         if let Some(overview) = self.scroller.overview.as_mut()
@@ -2312,7 +2344,13 @@ impl Rougarou {
         {
             overview.window = None;
         }
-        if self.scroller.shelf.drag.as_ref().is_some_and(|drag| drag.window == id) {
+        if self
+            .scroller
+            .shelf
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.window == id)
+        {
             self.scroller.shelf.drag = None;
         }
         self.relayout(true);
@@ -2513,8 +2551,8 @@ impl Rougarou {
 
         if (source_monitor, source_workspace) != (target_monitor, target_workspace) {
             // Read before the move: leaving the column is what floating means.
-            let floating = !self.scroller.monitors[source_monitor].workspaces[source_workspace]
-                .tiles(&window);
+            let floating =
+                !self.scroller.monitors[source_monitor].workspaces[source_workspace].tiles(&window);
             let source = &mut self.scroller.monitors[source_monitor];
             let workspace = &mut source.workspaces[source_workspace];
             let window = workspace.windows.remove(source_window);
@@ -2652,10 +2690,14 @@ impl Rougarou {
     /// it is not. Reports whether that changed anything.
     fn change_maximized(&mut self, window: &Window, to: Option<bool>) -> bool {
         let Some((monitor_index, workspace)) =
-            self.scroller.monitors.iter().enumerate().find_map(|(index, monitor)| {
-                let holds = |workspace: &&Workspace| workspace.windows.contains(window);
-                Some((index, monitor.workspaces.iter().find(holds)?))
-            })
+            self.scroller
+                .monitors
+                .iter()
+                .enumerate()
+                .find_map(|(index, monitor)| {
+                    let holds = |workspace: &&Workspace| workspace.windows.contains(window);
+                    Some((index, monitor.workspaces.iter().find(holds)?))
+                })
         else {
             return false;
         };
@@ -2672,7 +2714,11 @@ impl Rougarou {
                 }
             });
         }
-        let own = self.scroller.manual_floating.entry(window.id()).or_default();
+        let own = self
+            .scroller
+            .manual_floating
+            .entry(window.id())
+            .or_default();
         let to = to.unwrap_or(!own.maximized);
         std::mem::replace(&mut own.maximized, to) != to
     }
@@ -2806,7 +2852,11 @@ impl Rougarou {
         }
         if swap {
             let horizontal = matches!(direction, Direction::Left | Direction::Right);
-            let delta = if matches!(direction, Direction::Left | Direction::Up) { -1 } else { 1 };
+            let delta = if matches!(direction, Direction::Left | Direction::Up) {
+                -1
+            } else {
+                1
+            };
             return self.change_snap(monitor_index, &focused, |now| {
                 Snap::step(now, horizontal, delta)
             });
@@ -3126,7 +3176,10 @@ impl Rougarou {
             return false;
         };
         // A maximized tile hides the others, so it is about where they would be.
-        let geometries = if workspace.maximized(&self.scroller.manual_floating).is_some() {
+        let geometries = if workspace
+            .maximized(&self.scroller.manual_floating)
+            .is_some()
+        {
             monitor.work_area().map(|area| {
                 tile_placements(workspace, area, workspace.offset, &self.config)
                     .into_iter()
@@ -3568,7 +3621,9 @@ impl Rougarou {
             .is_some_and(|runtime| runtime.visible);
         !scratchpad_focused
             && (workspace.tiled_count() == 1
-                || workspace.maximized(&self.scroller.manual_floating).is_some())
+                || workspace
+                    .maximized(&self.scroller.manual_floating)
+                    .is_some())
             && workspace
                 .focused
                 .and_then(|index| workspace.windows.get(index))
@@ -3725,7 +3780,12 @@ impl Rougarou {
             .iter()
             .filter(|window| workspace.tab_group_index(window).is_none())
             .filter_map(|window| {
-                bar(workspace, BarKey::Window(window.id()), std::slice::from_ref(window), 0)
+                bar(
+                    workspace,
+                    BarKey::Window(window.id()),
+                    std::slice::from_ref(window),
+                    0,
+                )
             });
         // A window dragged in from another monitor brings its bar along.
         let dragged = self
@@ -3733,9 +3793,19 @@ impl Rougarou {
             .and_then(|(window, home)| match home.tab_group_index(window) {
                 Some(index) => {
                     let group = &home.tab_groups[index];
-                    bar(home, BarKey::TabGroup(group.id), &group.windows, group.active)
+                    bar(
+                        home,
+                        BarKey::TabGroup(group.id),
+                        &group.windows,
+                        group.active,
+                    )
                 }
-                None => bar(home, BarKey::Window(window.id()), std::slice::from_ref(window), 0),
+                None => bar(
+                    home,
+                    BarKey::Window(window.id()),
+                    std::slice::from_ref(window),
+                    0,
+                ),
             });
         grouped.chain(single).chain(dragged).collect()
     }
@@ -3802,7 +3872,10 @@ impl Rougarou {
             .element_under(position)
             .map(|(window, _)| window);
 
-        let check = |ws: &Workspace, windows: &[Window], active: usize| -> Option<Option<(Window, BarPart)>> {
+        let check = |ws: &Workspace,
+                     windows: &[Window],
+                     active: usize|
+         -> Option<Option<(Window, BarPart)>> {
             let shown = windows.get(active)?;
             if !has_bar(ws, shown, &self.config) {
                 return None;
@@ -3822,7 +3895,12 @@ impl Rougarou {
                 return Some(Some((shown.clone(), part)));
             }
             let index = tab_index_at(relative, titles_width, windows.len())?;
-            Some(windows.get(index).cloned().map(|window| (window, BarPart::Title)))
+            Some(
+                windows
+                    .get(index)
+                    .cloned()
+                    .map(|window| (window, BarPart::Title)),
+            )
         };
 
         for group in &workspace.tab_groups {
@@ -4205,7 +4283,11 @@ impl Rougarou {
         }
         if self.is_scratchpad_window(window) {
             // Hidden, or never shown yet.
-            return self.scroller.monitors.first().map(|monitor| monitor.output.clone());
+            return self
+                .scroller
+                .monitors
+                .first()
+                .map(|monitor| monitor.output.clone());
         }
         self.scroller.monitors.iter().find_map(|monitor| {
             monitor
@@ -4648,23 +4730,22 @@ impl Rougarou {
             });
             {
                 // Sizes the window, then glides it from wherever it currently sits.
-                let mut place =
-                    |window: &Window,
-                     rectangle: Rectangle<i32, Logical>,
-                     client_sized: bool,
-                     fresh: bool| {
-                        configure_window(window, rectangle, client_sized);
-                        let current = space.element_location(window).filter(|_| !fresh);
-                        let position = start_motion(
-                            animations,
-                            window.id(),
-                            current,
-                            rectangle.loc,
-                            now,
-                            duration,
-                        );
-                        space.map_element(window.clone(), position, false);
-                    };
+                let mut place = |window: &Window,
+                                 rectangle: Rectangle<i32, Logical>,
+                                 client_sized: bool,
+                                 fresh: bool| {
+                    configure_window(window, rectangle, client_sized);
+                    let current = space.element_location(window).filter(|_| !fresh);
+                    let position = start_motion(
+                        animations,
+                        window.id(),
+                        current,
+                        rectangle.loc,
+                        now,
+                        duration,
+                    );
+                    space.map_element(window.clone(), position, false);
+                };
 
                 for (window, rectangle) in &placements {
                     let rectangle = if workspace.fullscreen.as_ref() == Some(window) {
@@ -4695,7 +4776,11 @@ impl Rougarou {
                         floating_rectangle(
                             window,
                             geometry,
-                            if barred.contains(&window.id()) { bar } else { 0 },
+                            if barred.contains(&window.id()) {
+                                bar
+                            } else {
+                                0
+                            },
                             override_.as_ref(),
                             current,
                             &self.config,
@@ -4727,13 +4812,11 @@ impl Rougarou {
                         if !size.is_empty() {
                             let own = manual_floating.entry(window.id()).or_default();
                             own.location = Some(rectangle.loc);
-                            own.size =
-                                (!window_is_fixed_size(window)).then_some(rectangle.size);
+                            own.size = (!window_is_fixed_size(window)).then_some(rectangle.size);
                         }
                     }
-                    let sized = override_.is_some_and(|own| {
-                        own.size.is_some() || own.snap.is_some()
-                    });
+                    let sized =
+                        override_.is_some_and(|own| own.size.is_some() || own.snap.is_some());
                     place(window, rectangle, !fullscreen && !sized, fresh);
                 }
             }
@@ -4804,10 +4887,6 @@ impl Rougarou {
         }
     }
 
-    /// Re-maps every animating window at its position for the current instant.
-    /// Progress comes from absolute time, so calling this repeatedly within one
-    /// frame - once per output, and again per screencopy capture - is a no-op
-    /// beyond the first.
     /// How long a motion should take, or `None` when animation is off - which
     /// `start_motion` reads as "go straight there".
     fn animation_duration(&self) -> Option<Duration> {
@@ -4817,6 +4896,10 @@ impl Rougarou {
             .then_some(self.config.animations.duration)
     }
 
+    /// Re-maps every animating window at its position for the current instant.
+    /// Progress comes from absolute time, so calling this repeatedly within one
+    /// frame - once per output, and again per screencopy capture - is a no-op
+    /// beyond the first.
     pub fn advance_animations(&mut self) {
         if self.scroller.animations.is_empty() {
             return;
@@ -5102,17 +5185,13 @@ fn wayland_should_float(surface: &ToplevelSurface) -> bool {
             .data_map
             .get::<XdgToplevelSurfaceData>()
             .map(|data| {
-                data.lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .dialog_hint
+                data.lock().unwrap_or_else(|e| e.into_inner()).dialog_hint
                     != ToplevelDialogHint::Unknown
             })
             .unwrap_or(false);
         (cached.min_size, cached.max_size, dialog)
     });
-    surface.parent().is_some()
-        || dialog
-        || fixed_size(min_size, max_size)
+    surface.parent().is_some() || dialog || fixed_size(min_size, max_size)
 }
 
 fn x11_should_float(surface: &smithay::xwayland::X11Surface) -> bool {
@@ -5553,7 +5632,8 @@ fn overview_cards(
     let step = size.h + gap;
     let aside = |shift: i32| (f64::from(shift) * progress).round() as i32;
     let x = (output.w - size.w) / 2 + aside(shift.x);
-    let start_y = (output.h - size.h) / 2 + aside(shift.y) - (center * f64::from(step)).round() as i32;
+    let start_y =
+        (output.h - size.h) / 2 + aside(shift.y) - (center * f64::from(step)).round() as i32;
     workspaces
         .iter()
         .enumerate()
@@ -5625,7 +5705,11 @@ fn overview_window_placements(
             .iter()
             .filter(|window| workspace.is_floating(window))
             .map(|window| {
-                let bar = if has_bar(workspace, window, config) { bar } else { 0 };
+                let bar = if has_bar(workspace, window, config) {
+                    bar
+                } else {
+                    0
+                };
                 let own = manual_floating.get(&window.id());
                 (
                     window.clone(),
@@ -5681,7 +5765,10 @@ fn keep_maximized(
     grouped: impl Fn(usize) -> bool,
 ) -> Option<usize> {
     match focused {
-        Some(id) => marked.iter().any(|other| *other == id || grouped(*other)).then_some(id),
+        Some(id) => marked
+            .iter()
+            .any(|other| *other == id || grouped(*other))
+            .then_some(id),
         None => marked.first().copied(),
     }
 }

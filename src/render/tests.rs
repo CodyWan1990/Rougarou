@@ -75,9 +75,9 @@ fn resolves_and_clips_blur_regions() {
     };
     let rectangles = region_rectangles(&region, (20, 20).into());
     assert!(
-        rectangles.iter().all(|rectangle| {
-            Rectangle::from_size((20, 20).into()).contains_rect(*rectangle)
-        })
+        rectangles
+            .iter()
+            .all(|rectangle| { Rectangle::from_size((20, 20).into()).contains_rect(*rectangle) })
     );
     assert!(
         !rectangles

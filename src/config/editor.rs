@@ -8,21 +8,37 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn write(target: &Path, text: &str) -> io::Result<()> {
-    if target.is_symlink() { return Err(io::Error::other("Cannot replace a symbolic link")); }
-    let parent = target.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing parent directory"))?;
+    if target.is_symlink() {
+        return Err(io::Error::other("Cannot replace a symbolic link"));
+    }
+    let parent = target
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing parent directory"))?;
     fs::create_dir_all(parent)?;
-    let name = target.file_name().and_then(|s| s.to_str()).unwrap_or("config");
+    let name = target
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("config");
     let pid = std::process::id();
     let (temp, mut file) = loop {
         let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let candidate = parent.join(format!(".{name}.tmp-{pid}-{seq}"));
-        match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&candidate) {
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&candidate)
+        {
             Ok(file) => break (candidate, file),
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(err) => return Err(err),
         }
     };
-    if let Err(err) = file.write_all(text.as_bytes()).and_then(|_| file.sync_all()).and_then(|_| fs::rename(&temp, target)) {
+    if let Err(err) = file
+        .write_all(text.as_bytes())
+        .and_then(|_| file.sync_all())
+        .and_then(|_| fs::rename(&temp, target))
+    {
         let _ = fs::remove_file(&temp);
         return Err(err);
     }
@@ -42,10 +58,24 @@ pub fn put(doc: &mut Value, path: &[impl AsRef<str>], value: Option<Value>) -> R
     let table = doc.as_table_mut().ok_or("Expected a configuration table")?;
     match path {
         [] => return Err("Empty configuration key".into()),
-        [last] => { if let Some(v) = value { table.insert(last.as_ref().into(), v); } else { table.remove(last.as_ref()); } }
+        [last] => {
+            if let Some(v) = value {
+                table.insert(last.as_ref().into(), v);
+            } else {
+                table.remove(last.as_ref());
+            }
+        }
         [first, rest @ ..] => {
-            if value.is_none() && !table.contains_key(first.as_ref()) { return Ok(()); }
-            put(table.entry(first.as_ref()).or_insert_with(|| Value::Table(Default::default())), rest, value)?;
+            if value.is_none() && !table.contains_key(first.as_ref()) {
+                return Ok(());
+            }
+            put(
+                table
+                    .entry(first.as_ref())
+                    .or_insert_with(|| Value::Table(Default::default())),
+                rest,
+                value,
+            )?;
         }
     }
     Ok(())
@@ -57,10 +87,17 @@ pub struct Editor {
 }
 
 impl Editor {
-    pub fn open() -> Result<Self> { Self::read(config_path()?) }
+    pub fn open() -> Result<Self> {
+        Self::read(config_path()?)
+    }
 
     #[cfg(test)]
-    pub fn sample(document: Value) -> Self { Self { path: "/missing/config.toml".into(), document } }
+    pub fn sample(document: Value) -> Self {
+        Self {
+            path: "/missing/config.toml".into(),
+            document,
+        }
+    }
 
     pub(super) fn read(path: PathBuf) -> Result<Self> {
         let layers = ConfigWatcher::new(path.clone()).layers();
@@ -72,8 +109,17 @@ impl Editor {
     /// The configuration as it would be without this editor's own file.
     pub fn base(&self) -> Result<Value> {
         let watcher = ConfigWatcher::new(self.path.clone());
-        let target = self.path.parent().ok_or("Missing config directory")?.join(OVERLAY_DIR).join("shell.toml");
-        let layers: Vec<_> = watcher.layers().into_iter().filter(|layer| *layer != target).collect();
+        let target = self
+            .path
+            .parent()
+            .ok_or("Missing config directory")?
+            .join(OVERLAY_DIR)
+            .join("shell.toml");
+        let layers: Vec<_> = watcher
+            .layers()
+            .into_iter()
+            .filter(|layer| *layer != target)
+            .collect();
         Ok(ConfigWatcher::read(&layers)?.0)
     }
 
@@ -84,10 +130,27 @@ impl Editor {
 
     /// Saves several values together, or none of them.
     pub fn change(&mut self, changes: &[(Vec<String>, Option<Value>)]) -> Result<()> {
-        let mut groups: Vec<&str> = changes.iter().filter_map(|(path, _)| path.first()).map(String::as_str).collect();
+        let mut groups: Vec<&str> = changes
+            .iter()
+            .filter_map(|(path, _)| path.first())
+            .map(String::as_str)
+            .collect();
         groups.sort_unstable();
         groups.dedup();
-        if groups.iter().any(|g| !matches!(*g, "layout" | "appearance" | "animations" | "overview" | "input" | "theme" | "backend" | "monitors" | "scratchpads")) {
+        if groups.iter().any(|g| {
+            !matches!(
+                *g,
+                "layout"
+                    | "appearance"
+                    | "animations"
+                    | "overview"
+                    | "input"
+                    | "theme"
+                    | "backend"
+                    | "monitors"
+                    | "scratchpads"
+            )
+        }) {
             return Err("Unsupported compositor section".into());
         }
         let watcher = ConfigWatcher::new(self.path.clone());
@@ -96,15 +159,26 @@ impl Editor {
         if groups.iter().any(|g| doc.get(g) != self.document.get(g)) {
             return Err("Configuration changed. Reopen this page.".into());
         }
-        let target = self.path.parent().ok_or("Missing config directory")?.join(OVERLAY_DIR).join("shell.toml");
+        let target = self
+            .path
+            .parent()
+            .ok_or("Missing config directory")?
+            .join(OVERLAY_DIR)
+            .join("shell.toml");
         let mut overlay = Value::Table(Default::default());
         let mut slot = 1;
         for (i, path) in layers.iter().enumerate().skip(1) {
-            if path <= &target { slot = i+1; }
+            if path <= &target {
+                slot = i + 1;
+            }
             if path == &target {
-                if path.is_symlink() { return Err("Cannot replace a symbolic link".into()); }
+                if path.is_symlink() {
+                    return Err("Cannot replace a symbolic link".into());
+                }
                 overlay = toml::from_str(&sources[i])?;
-                if overlay.get("bindings").is_some() { return Err("Unexpected bindings in shell.toml".into()); }
+                if overlay.get("bindings").is_some() {
+                    return Err("Unexpected bindings in shell.toml".into());
+                }
                 slot = i;
             } else if path > &target {
                 let later: Value = toml::from_str(&sources[i])?;
@@ -113,8 +187,12 @@ impl Editor {
                 }
             }
         }
-        for (path, value) in changes { put(&mut doc, path, value.clone())?; }
-        for group in groups { set(&mut overlay, group, doc.get(group).cloned())?; }
+        for (path, value) in changes {
+            put(&mut doc, path, value.clone())?;
+        }
+        for group in groups {
+            set(&mut overlay, group, doc.get(group).cloned())?;
+        }
         let text = toml::to_string_pretty(&overlay)?;
         if layers.get(slot) != Some(&target) {
             layers.insert(slot, target.clone());
@@ -140,16 +218,37 @@ pub fn effective(doc: &Value) -> Result<Value> {
         ("appearance", Value::try_from(raw.appearance)?),
         ("animations", Value::try_from(raw.animations)?),
         ("overview", Value::try_from(raw.overview)?),
-    ] { set(&mut values,key,Some(value))?; }
-    if let Some(theme) = doc.get("theme") { set(&mut values,"theme",Some(theme.clone()))?; }
+    ] {
+        set(&mut values, key, Some(value))?;
+    }
+    if let Some(theme) = doc.get("theme") {
+        set(&mut values, "theme", Some(theme.clone()))?;
+    }
     let appearance = validated.appearance;
-    for (key,value) in [
+    for (key, value) in [
         ("appearance.titlebars", appearance.titlebars.into()),
-        ("appearance.window_blur", appearance.window_blur.unwrap_or(appearance.blur).into()),
-        ("appearance.shell_blur", appearance.shell_blur.unwrap_or(appearance.blur).into()),
-        ("appearance.window_blur_radius", appearance.effective_window_blur_radius().into()),
-        ("appearance.shell_blur_radius", appearance.effective_shell_blur_radius().into()),
-        ("appearance.shadow", (appearance.effective_shadow_radius()>0).into()),
-    ] { set(&mut values,key,Some(value))?; }
+        (
+            "appearance.window_blur",
+            appearance.window_blur.unwrap_or(appearance.blur).into(),
+        ),
+        (
+            "appearance.shell_blur",
+            appearance.shell_blur.unwrap_or(appearance.blur).into(),
+        ),
+        (
+            "appearance.window_blur_radius",
+            appearance.effective_window_blur_radius().into(),
+        ),
+        (
+            "appearance.shell_blur_radius",
+            appearance.effective_shell_blur_radius().into(),
+        ),
+        (
+            "appearance.shadow",
+            (appearance.effective_shadow_radius() > 0).into(),
+        ),
+    ] {
+        set(&mut values, key, Some(value))?;
+    }
     Ok(values)
 }

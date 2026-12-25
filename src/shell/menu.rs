@@ -1,6 +1,10 @@
 use super::{Result, Shell};
-use std::{io::{self, Read, Write}, net::Shutdown, os::unix::net::UnixStream};
 use serde::{Deserialize, Serialize};
+use std::{
+    io::{self, Read, Write},
+    net::Shutdown,
+    os::unix::net::UnixStream,
+};
 
 #[derive(Serialize, Deserialize)]
 pub struct Menu {
@@ -16,7 +20,10 @@ pub fn choose(args: &[String]) -> Result<()> {
     };
     let mut input = String::new();
     io::stdin().take(65537).read_to_string(&mut input)?;
-    let menu = Menu { prompt, items: input.lines().map(str::to_owned).collect() };
+    let menu = Menu {
+        prompt,
+        items: input.lines().map(str::to_owned).collect(),
+    };
     let request = format!("dmenu {}", serde_json::to_string(&menu)?);
     if input.len() > 65536 || request.len() > 65536 || menu.items.is_empty() {
         return Err("menu requires at least one item and a request under 64 KiB".into());
@@ -33,7 +40,9 @@ pub fn choose(args: &[String]) -> Result<()> {
 
 impl Shell {
     pub fn menu_request(&mut self, mut client: UnixStream, request: &str) {
-        let Ok(menu) = serde_json::from_str::<Menu>(request) else { return };
+        let Ok(menu) = serde_json::from_str::<Menu>(request) else {
+            return;
+        };
         if self.menu.is_some() || menu.items.is_empty() {
             let _ = client.write_all(b"cancel");
             return;

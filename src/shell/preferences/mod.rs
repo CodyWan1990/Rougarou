@@ -1,16 +1,16 @@
 //! The settings window.
-pub(super) mod catalog;
 mod cards;
+pub(super) mod catalog;
 mod controls;
+mod displays;
 mod figures;
 mod keys;
-mod stage;
-mod displays;
 mod lanes;
 mod looks;
 pub mod pads;
 mod page;
 mod popups;
+mod stage;
 mod store;
 
 use super::*;
@@ -23,16 +23,22 @@ use smithay_client_toolkit::{
     reexports::protocols::{
         wp::keyboard_shortcuts_inhibit::zv1::client::{
             zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
-            zwp_keyboard_shortcuts_inhibitor_v1::{Event, ZwpKeyboardShortcutsInhibitorV1 as Inhibitor},
+            zwp_keyboard_shortcuts_inhibitor_v1::{
+                Event, ZwpKeyboardShortcutsInhibitorV1 as Inhibitor,
+            },
         },
         xdg::shell::client::xdg_toplevel::ResizeEdge,
     },
     seat::pointer::{CursorIcon, PointerData, PointerEvent, PointerEventKind},
     shell::xdg::window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
 };
-use std::{cell::{Cell, RefCell}, collections::{HashMap, HashSet}, rc::Rc};
-use store::{Draft, Path, Store};
+use std::{
+    cell::{Cell, RefCell},
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 pub use store::Change;
+use store::{Draft, Path, Store};
 use toml::Value as Toml;
 use ui::Action;
 use view::View;
@@ -50,24 +56,51 @@ pub struct Recording {
 }
 
 impl Recording {
-    pub fn start(manager: &Manager, surface: &wayland_client::protocol::wl_surface::WlSurface, seat: &wayland_client::protocol::wl_seat::WlSeat, qh: &QueueHandle<Shell>) -> Self {
-        Self { proxy: manager.inhibit_shortcuts(surface, seat, qh, ()), active: false }
+    pub fn start(
+        manager: &Manager,
+        surface: &wayland_client::protocol::wl_surface::WlSurface,
+        seat: &wayland_client::protocol::wl_seat::WlSeat,
+        qh: &QueueHandle<Shell>,
+    ) -> Self {
+        Self {
+            proxy: manager.inhibit_shortcuts(surface, seat, qh, ()),
+            active: false,
+        }
     }
 }
 
 impl std::ops::Drop for Recording {
-    fn drop(&mut self) { self.proxy.destroy(); }
+    fn drop(&mut self) {
+        self.proxy.destroy();
+    }
 }
 
 impl wayland_client::Dispatch<Inhibitor, ()> for Shell {
-    fn event(state: &mut Self, proxy: &Inhibitor, event: Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        if let Some((_, record)) = &mut state.shelf.recording && record.proxy == *proxy {
-            if matches!(event, Event::Active) { record.active = true; } else { state.shelf.recording = None; }
+    fn event(
+        state: &mut Self,
+        proxy: &Inhibitor,
+        event: Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let Some((_, record)) = &mut state.shelf.recording
+            && record.proxy == *proxy
+        {
+            if matches!(event, Event::Active) {
+                record.active = true;
+            } else {
+                state.shelf.recording = None;
+            }
             return;
         }
-        if let Some(w) = &mut state.preferences && let Some((_, Some(record))) = &mut w.page.recording && record.proxy == *proxy {
-            if matches!(event, Event::Active) { record.active = true; }
-            else {
+        if let Some(w) = &mut state.preferences
+            && let Some((_, Some(record))) = &mut w.page.recording
+            && record.proxy == *proxy
+        {
+            if matches!(event, Event::Active) {
+                record.active = true;
+            } else {
                 w.page.recording = None;
                 w.page.notice = Some((false, "Recording stopped.".into()));
             }
@@ -81,17 +114,42 @@ pub fn chord(state: &xkb::State, code: xkb::Keycode) -> Option<String> {
     let base = |layout| map.key_get_syms_by_level(code, layout, 0).first().copied();
     let mut sym = base(state.key_get_layout(code))?;
     if sym.key_char().is_some_and(|ch| !ch.is_ascii()) {
-        sym = (0..map.num_layouts()).filter_map(base)
-            .find(|s| s.key_char().is_some_and(|ch| ch.is_ascii() && !ch.is_ascii_control()))
+        sym = (0..map.num_layouts())
+            .filter_map(base)
+            .find(|s| {
+                s.key_char()
+                    .is_some_and(|ch| ch.is_ascii() && !ch.is_ascii_control())
+            })
             .unwrap_or(sym);
     }
     let name = xkb::keysym_get_name(sym);
-    if matches!(name.as_str(), "" | "NoSymbol" | "Shift_L" | "Shift_R" | "Control_L" | "Control_R" |
-        "Alt_L" | "Alt_R" | "Super_L" | "Super_R" | "Meta_L" | "Meta_R" | "ISO_Level3_Shift") { return None; }
+    if matches!(
+        name.as_str(),
+        "" | "NoSymbol"
+            | "Shift_L"
+            | "Shift_R"
+            | "Control_L"
+            | "Control_R"
+            | "Alt_L"
+            | "Alt_R"
+            | "Super_L"
+            | "Super_R"
+            | "Meta_L"
+            | "Meta_R"
+            | "ISO_Level3_Shift"
+    ) {
+        return None;
+    }
     let mut text = String::new();
-    for (modifier, label) in [(xkb::MOD_NAME_LOGO, "Super+"), (xkb::MOD_NAME_CTRL, "Ctrl+"),
-        (xkb::MOD_NAME_ALT, "Alt+"), (xkb::MOD_NAME_SHIFT, "Shift+")] {
-        if state.mod_name_is_active(modifier, xkb::STATE_MODS_EFFECTIVE) { text.push_str(label); }
+    for (modifier, label) in [
+        (xkb::MOD_NAME_LOGO, "Super+"),
+        (xkb::MOD_NAME_CTRL, "Ctrl+"),
+        (xkb::MOD_NAME_ALT, "Alt+"),
+        (xkb::MOD_NAME_SHIFT, "Shift+"),
+    ] {
+        if state.mod_name_is_active(modifier, xkb::STATE_MODS_EFFECTIVE) {
+            text.push_str(label);
+        }
     }
     text.push_str(&name);
     Some(text)
@@ -99,7 +157,12 @@ pub fn chord(state: &xkb::State, code: xkb::Keycode) -> Option<String> {
 
 /// What a recorded key combination is for. The text is the one it replaces, if any.
 #[derive(Clone, PartialEq)]
-pub enum Record { Setting(Path, String), Shortcut(usize, String), Pad(String, String), Command(String, Vec<String>) }
+pub enum Record {
+    Setting(Path, String),
+    Shortcut(usize, String),
+    Pad(String, String),
+    Command(String, Vec<String>),
+}
 
 /// A text being typed.
 #[derive(Clone)]
@@ -119,8 +182,11 @@ pub struct Slide {
     pub high: Option<Path>,
     /// Which value of a list it moves.
     pub item: Option<usize>,
-    pub left: f64, pub wide: f64,
-    pub min: f64, pub max: f64, pub step: f64,
+    pub left: f64,
+    pub wide: f64,
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
     pub int: bool,
     /// Where the lower end of a range keeps the upper one from going further.
     pub floor: f64,
@@ -140,32 +206,115 @@ type ToldBanner = (([f64; 4], [f64; 4]), String);
 
 /// Something picked up with the pointer: a widget, or a display with where it was, its scale and the canvas centre.
 #[derive(Clone, Default)]
-pub struct Grab { pub pad: Option<pads::Held>, pub spot: Option<Spot>, pub display: Option<DisplayGrab>, pub from: (f64, f64) }
+pub struct Grab {
+    pub pad: Option<pads::Held>,
+    pub spot: Option<Spot>,
+    pub display: Option<DisplayGrab>,
+    pub from: (f64, f64),
+}
 
-pub struct Drag { pub grab: Grab, pub at: (f64, f64) }
+pub struct Drag {
+    pub grab: Grab,
+    pub at: (f64, f64),
+}
 
 #[derive(Clone)]
 pub enum Act {
     Nothing,
-    Page(String), Group(String), Tab(String), Layer(String), Reveal(String, Option<usize>), ChangedOnly, Clear, Close, Quiet, More([f64; 4]),
+    Page(String),
+    Group(String),
+    Tab(String),
+    Layer(String),
+    Reveal(String, Option<usize>),
+    ChangedOnly,
+    Clear,
+    Close,
+    Quiet,
+    More([f64; 4]),
     /// Runs the act when it is asked for a second time.
     Confirm(String, Rc<Act>),
-    Set(Vec<Change>), Table(Path, String), Fail(String), Custom(Path), Pending(String, String),
-    Focus(Field), Commit,
-    Slide(Slide), Step { path: Path, from: i64, by: i64, min: i64, max: i64 },
-    Ask(Ask), Open(Rc<dyn Fn() -> Ask>), Source { source: String, title: String, chosen: String, path: Path }, Apps(Option<String>, String), DefaultApp(usize, Option<String>), Pick(String), Dismiss,
-    Tint([f64; 4], bool), Hex(String), Category(String), Choose(String), Inspect, Copy(String),
-    Record(Record), StopRecording, Keys(usize, Vec<String>), MapKey(String, usize), MapMove(Record), MapTo(String, Option<usize>), PadKeys(String, Vec<String>), Command(Option<String>, String, String), Unbind(String), Release, OpenFolder,
-    ResetPad(String), DropPad(String), NewPad(String), ResetUsage, Export(bool), SaveExport(bool, String),
+    Set(Vec<Change>),
+    Table(Path, String),
+    Fail(String),
+    Custom(Path),
+    Pending(String, String),
+    Focus(Field),
+    Commit,
+    Slide(Slide),
+    Step {
+        path: Path,
+        from: i64,
+        by: i64,
+        min: i64,
+        max: i64,
+    },
+    Ask(Ask),
+    Open(Rc<dyn Fn() -> Ask>),
+    Source {
+        source: String,
+        title: String,
+        chosen: String,
+        path: Path,
+    },
+    Apps(Option<String>, String),
+    DefaultApp(usize, Option<String>),
+    Pick(String),
+    Dismiss,
+    Tint([f64; 4], bool),
+    Hex(String),
+    Category(String),
+    Choose(String),
+    Inspect,
+    Copy(String),
+    Record(Record),
+    StopRecording,
+    Keys(usize, Vec<String>),
+    MapKey(String, usize),
+    MapMove(Record),
+    MapTo(String, Option<usize>),
+    PadKeys(String, Vec<String>),
+    Command(Option<String>, String, String),
+    Unbind(String),
+    Release,
+    OpenFolder,
+    ResetPad(String),
+    DropPad(String),
+    NewPad(String),
+    ResetUsage,
+    Export(bool),
+    SaveExport(bool, String),
     /// The entries of a list: change one key, open one or a new one, move, remove, add the new one.
-    Entry(Path, usize, String, Toml), Edit(Path, Option<usize>), EditGroup(Path, usize), Swap(Path, usize, usize), Remove, Add,
+    Entry(Path, usize, String, Toml),
+    Edit(Path, Option<usize>),
+    EditGroup(Path, usize),
+    Swap(Path, usize, usize),
+    Remove,
+    Add,
     Look(looks::Act),
-    Grab(Grab), Arrange(Layout), PickWidgets(Vec<Spot>), AddWidget(usize), NameWidget(usize, Option<String>), PutWidget(usize, String, Option<String>), DropWidget(String),
-    NewMonitor(String), DropMonitor(Path), Unplace, Place(Option<()>),
+    Grab(Grab),
+    Arrange(Layout),
+    PickWidgets(Vec<Spot>),
+    AddWidget(usize),
+    NameWidget(usize, Option<String>),
+    PutWidget(usize, String, Option<String>),
+    DropWidget(String),
+    NewMonitor(String),
+    DropMonitor(Path),
+    Unplace,
+    Place(Option<()>),
 }
 
 /// What the shell must do for the window.
-enum Effect { Look(looks::Act), Reload, Run(String), Copy(String), Record(Record), Control(Value), ClearUsage, Close }
+enum Effect {
+    Look(looks::Act),
+    Reload,
+    Run(String),
+    Copy(String),
+    Record(Record),
+    Control(Value),
+    ClearUsage,
+    Close,
+}
 
 /// Everything the window shows.
 #[derive(Default)]
@@ -243,7 +392,10 @@ fn target(context: &str, bar: &str) -> Option<(String, Option<&'static str>)> {
         "themes" => (looks::PAGE.into(), Some("looks")),
         "wallpapers" | "wallpaper" => (looks::PAGE.into(), Some("walls")),
         "shortcuts" | "keybinds" => ("rougarou-shortcuts".into(), None),
-        "shell-shortcuts" => ("rougarou-shortcuts".into(), Some("shell-shortcuts|shell-keys-panels")),
+        "shell-shortcuts" => (
+            "rougarou-shortcuts".into(),
+            Some("shell-shortcuts|shell-keys-panels"),
+        ),
         "templates" => (looks::PAGE.into(), Some("apps")),
         "control-center" => ("panels".into(), Some("control-center|layout")),
         "osd" => ("notifications".into(), Some("osd|osd")),
@@ -266,46 +418,71 @@ impl Page {
             Ok(keys) => Some(keys),
             Err(err) => {
                 tracing::warn!(%err, "could not open shortcuts editor");
-                if self.store.notice.is_empty() { self.notice = Some((false, err.to_string())); }
+                if self.store.notice.is_empty() {
+                    self.notice = Some((false, err.to_string()));
+                }
                 None
             }
         };
         self.looks.reload();
         self.rebuild();
-        if !self.store.notice.is_empty() { self.notice = Some((false, self.store.notice.clone())); }
+        if !self.store.notice.is_empty() {
+            self.notice = Some((false, self.store.notice.clone()));
+        }
     }
 
     fn rebuild(&mut self) {
         self.rows = catalog::rows(&self.store, &self.outputs, self.keys.as_ref());
         self.nav = catalog::navigation(&self.store);
         for item in self.nav.iter_mut().filter(|n| n.level == 2) {
-            if let Some((_, name)) = item.page.split_once('/') { item.label = self.outputs.iter().find(|o| o.name == name).map_or(name, |o| o.title()).into(); }
+            if let Some((_, name)) = item.page.split_once('/') {
+                item.label = self
+                    .outputs
+                    .iter()
+                    .find(|o| o.name == name)
+                    .map_or(name, |o| o.title())
+                    .into();
+            }
         }
-        if !self.nav.iter().any(|n| n.level > 0 && n.page == self.page) { self.page = "appearance".into(); }
+        if !self.nav.iter().any(|n| n.level > 0 && n.page == self.page) {
+            self.page = "appearance".into();
+        }
     }
 
     fn go(&mut self, page: &str) {
         self.page = page.into();
         self.reveal_page.set(true);
-        (self.scroll, self.confirm, self.custom, self.ring, self.lit) = (0., None, None, None, None);
+        (self.scroll, self.confirm, self.custom, self.ring, self.lit) =
+            (0., None, None, None, None);
         self.query.clear();
         self.focus = None;
         self.picked.clear();
     }
 
     /// Whether a popup is over the page.
-    fn covered(&self) -> bool { self.asks.last().is_some_and(|open| !matches!(open.ask, Ask::Key { .. })) }
+    fn covered(&self) -> bool {
+        self.asks
+            .last()
+            .is_some_and(|open| !matches!(open.ask, Ask::Key { .. }))
+    }
 
-    fn ask(&mut self, ask: Ask) { self.asks.push(Open::new(ask)); self.ring = None; }
+    fn ask(&mut self, ask: Ask) {
+        self.asks.push(Open::new(ask));
+        self.ring = None;
+    }
 
     /// Saves changes, if they are any, and tells the shell when its own settings are among them.
     fn save(&mut self, changes: Vec<Change>) -> Option<Effect> {
         let changes = self.store.settle(changes);
-        if changes.is_empty() { return None; }
+        if changes.is_empty() {
+            return None;
+        }
         match self.store.apply(changes) {
             Ok(shell) => {
                 self.notice = None;
-                if shell { return Some(Effect::Reload); }
+                if shell {
+                    return Some(Effect::Reload);
+                }
                 self.rebuild();
             }
             Err(err) => {
@@ -317,8 +494,14 @@ impl Page {
     }
 
     /// A change to the compositor's key bindings.
-    fn bind(&mut self, change: impl FnOnce(&mut crate::config::shortcuts::Editor) -> Result<()>) -> Option<Effect> {
-        let done = match &mut self.keys { Some(keys) => change(keys), None => Err("The shortcuts could not be read.".into()) };
+    fn bind(
+        &mut self,
+        change: impl FnOnce(&mut crate::config::shortcuts::Editor) -> Result<()>,
+    ) -> Option<Effect> {
+        let done = match &mut self.keys {
+            Some(keys) => change(keys),
+            None => Err("The shortcuts could not be read.".into()),
+        };
         self.notice = done.err().map(|err| (false, err.to_string()));
         let notice = self.notice.take();
         self.reload();
@@ -329,46 +512,85 @@ impl Page {
     /// Takes what was typed, if it is something else than before.
     fn commit(&mut self) -> Option<Effect> {
         let field = self.focus.take()?;
-        if field.id == "search" || field.text == field.start { return None; }
+        if field.id == "search" || field.text == field.start {
+            return None;
+        }
         let next = (field.commit)(&field.text);
         self.run(next)
     }
 
     fn run(&mut self, act: Act) -> Option<Effect> {
-        if !matches!(act, Act::Confirm(..)) { self.confirm = None; }
+        if !matches!(act, Act::Confirm(..)) {
+            self.confirm = None;
+        }
         // The keys of the map stay in reach while one of them is being set, and anything else ends that.
-        if !self.asks.is_empty() && !self.covered() && !matches!(act, Act::Pick(_) | Act::Nothing | Act::Quiet) { self.asks.pop(); }
+        if !self.asks.is_empty()
+            && !self.covered()
+            && !matches!(act, Act::Pick(_) | Act::Nothing | Act::Quiet)
+        {
+            self.asks.pop();
+        }
         match act {
             Act::Nothing => (),
             Act::Page(page) => self.go(&page),
             Act::Group(id) => self.flip(&id),
             Act::Tab(id) => {
-                if self.page == looks::PAGE { self.scroll = 0.; }
-                self.jump = Some(if self.everything() || self.page == looks::PAGE { id.clone() } else { page::TABS.into() });
+                if self.page == looks::PAGE {
+                    self.scroll = 0.;
+                }
+                self.jump = Some(if self.everything() || self.page == looks::PAGE {
+                    id.clone()
+                } else {
+                    page::TABS.into()
+                });
                 self.tabs.insert(self.page.clone(), id);
             }
             Act::Layer(mods) => self.layer = Some(mods),
             Act::Reveal(group, row) => self.reveal(group, row),
-            Act::ChangedOnly => { self.changed_only = !self.changed_only; self.scroll = 0.; }
-            Act::Clear => { self.query.clear(); self.focus = None; self.scroll = 0.; }
+            Act::ChangedOnly => {
+                self.changed_only = !self.changed_only;
+                self.scroll = 0.;
+            }
+            Act::Clear => {
+                self.query.clear();
+                self.focus = None;
+                self.scroll = 0.;
+            }
             Act::Quiet => self.notice = None,
             Act::Close => return Some(Effect::Close),
             Act::More(at) => {
                 let label = tr("settings.window.export-config");
-                self.ask(Ask::menu(at, vec![popups::Item::new("export", label)], "", Rc::new(|_| Act::Ask(Ask::Sheet(Sheet::Export)))));
+                self.ask(Ask::menu(
+                    at,
+                    vec![popups::Item::new("export", label)],
+                    "",
+                    Rc::new(|_| Act::Ask(Ask::Sheet(Sheet::Export))),
+                ));
             }
             Act::Confirm(id, run) => {
-                if self.confirm.as_ref() != Some(&id) { self.confirm = Some(id); return None; }
+                if self.confirm.as_ref() != Some(&id) {
+                    self.confirm = Some(id);
+                    return None;
+                }
                 self.confirm = None;
                 return self.run((*run).clone());
             }
             Act::Set(changes) => {
-                if changes.iter().any(|(path, _)| self.custom.as_ref() != Some(path)) { self.custom = None; }
+                if changes
+                    .iter()
+                    .any(|(path, _)| self.custom.as_ref() != Some(path))
+                {
+                    self.custom = None;
+                }
                 return self.save(changes);
             }
             Act::Table(path, name) => {
                 let at: Path = path.into_iter().chain([name]).collect();
-                if !self.store.made_here(&at) { return self.run(Act::Fail("This entry comes from a file of yours. Remove it there.".into())); }
+                if !self.store.made_here(&at) {
+                    return self.run(Act::Fail(
+                        "This entry comes from a file of yours. Remove it there.".into(),
+                    ));
+                }
                 return self.save(vec![(at, None)]);
             }
             Act::Fail(text) => self.notice = Some((false, text)),
@@ -378,20 +600,49 @@ impl Page {
             Act::Commit => return self.commit(),
             Act::Slide(_) | Act::Tint(..) | Act::Grab(_) => (),
             Act::Look(act) => return Some(Effect::Look(act)),
-            Act::Step { path, from, by, min, max } => {
+            Act::Step {
+                path,
+                from,
+                by,
+                min,
+                max,
+            } => {
                 let next = (from + by).clamp(min, max);
                 self.store.live = Some((path.clone(), next.into()));
-                self.hold = Some((Act::Step { path, from: next, by, min, max }, Instant::now() + Duration::from_millis(350)));
+                self.hold = Some((
+                    Act::Step {
+                        path,
+                        from: next,
+                        by,
+                        min,
+                        max,
+                    },
+                    Instant::now() + Duration::from_millis(350),
+                ));
             }
             Act::Ask(ask) => self.ask(ask),
             Act::Open(ask) => self.ask(ask()),
             Act::DefaultApp(i, Some(id)) => {
-                self.notice = defaults::KINDS[i].choose(&id).err().map(|error| (false, error.to_string()));
-                self.apps = defaults::KINDS.iter().map(defaults::Kind::current).collect();
+                self.notice = defaults::KINDS[i]
+                    .choose(&id)
+                    .err()
+                    .map(|error| (false, error.to_string()));
+                self.apps = defaults::KINDS
+                    .iter()
+                    .map(defaults::Kind::current)
+                    .collect();
             }
             Act::Apps(old, chord) => {
-                let items = App::all().iter().map(|a| popups::Item::new(&a.id, &a.name)).collect();
-                self.ask(Ask::search(tr("settings.controls.app-picker.title"), items, "", Rc::new(move |id| Act::Command(old.clone(), chord.clone(), keys::launch(id)))));
+                let items = App::all()
+                    .iter()
+                    .map(|a| popups::Item::new(&a.id, &a.name))
+                    .collect();
+                self.ask(Ask::search(
+                    tr("settings.controls.app-picker.title"),
+                    items,
+                    "",
+                    Rc::new(move |id| Act::Command(old.clone(), chord.clone(), keys::launch(id))),
+                ));
             }
             // These need the shell.
             Act::Source { .. } | Act::DefaultApp(_, None) | Act::Inspect => (),
@@ -401,56 +652,124 @@ impl Page {
             }
             Act::Dismiss => {
                 self.asks.pop();
-                if self.asks.is_empty() { self.store.draft = None; }
+                if self.asks.is_empty() {
+                    self.store.draft = None;
+                }
             }
             Act::Hex(text) => {
                 let candidate = text.trim();
-                let prefixed = if candidate.starts_with('#') { candidate.to_owned() } else { format!("#{candidate}") };
+                let prefixed = if candidate.starts_with('#') {
+                    candidate.to_owned()
+                } else {
+                    format!("#{candidate}")
+                };
                 match (style::parse_hex(&prefixed), self.asks.last_mut()) {
-                    (Some(color), Some(Open { ask: Ask::Color { hsv, .. }, .. })) => *hsv = popups::hsv(color),
+                    (
+                        Some(color),
+                        Some(Open {
+                            ask: Ask::Color { hsv, .. },
+                            ..
+                        }),
+                    ) => *hsv = popups::hsv(color),
                     _ => self.notice = Some((false, format!("\"{text}\" is not a colour."))),
                 }
             }
-            Act::Category(name) => if let Some(open) = self.asks.last_mut() && let Ask::Glyphs { category, .. } = &mut open.ask { (*category, open.scroll) = (name, 0.); },
-            Act::Choose(name) => if let Some(Open { ask: Ask::Glyphs { chosen, .. }, .. }) = self.asks.last_mut() { *chosen = name; },
+            Act::Category(name) => {
+                if let Some(open) = self.asks.last_mut()
+                    && let Ask::Glyphs { category, .. } = &mut open.ask
+                {
+                    (*category, open.scroll) = (name, 0.);
+                }
+            }
+            Act::Choose(name) => {
+                if let Some(Open {
+                    ask: Ask::Glyphs { chosen, .. },
+                    ..
+                }) = self.asks.last_mut()
+                {
+                    *chosen = name;
+                }
+            }
             Act::Copy(text) => return Some(Effect::Copy(text)),
-            Act::Record(record) => { self.moving = false; return Some(Effect::Record(record)); }
-            Act::MapMove(record) => { self.moving = true; return Some(Effect::Record(record)); }
+            Act::Record(record) => {
+                self.moving = false;
+                return Some(Effect::Record(record));
+            }
+            Act::MapMove(record) => {
+                self.moving = true;
+                return Some(Effect::Record(record));
+            }
             Act::StopRecording => self.recording = None,
             Act::Keys(index, keys) => return self.bind(|e| e.save(index, keys)),
             Act::PadKeys(name, keys) => return self.bind(|e| e.toggle_scratchpad(&name, &keys)),
-            Act::Command(old, key, line) => return self.bind(|e| {
-                let argv = apps::parse_command(&line)?;
-                // The same key gets something else to do, also if that was no command before.
-                if old.as_ref() == Some(&key) { return e.assign(&key, |k| keys::same(k, &key), Some(Job::Run(argv))); }
-                e.bind(old.as_deref(), Some((&key, &argv)))
-            }),
+            Act::Command(old, key, line) => {
+                return self.bind(|e| {
+                    let argv = apps::parse_command(&line)?;
+                    // The same key gets something else to do, also if that was no command before.
+                    if old.as_ref() == Some(&key) {
+                        return e.assign(&key, |k| keys::same(k, &key), Some(Job::Run(argv)));
+                    }
+                    e.bind(old.as_deref(), Some((&key, &argv)))
+                });
+            }
             Act::MapKey(chord, tab) => return self.map_key(chord, tab),
-            Act::MapTo(chord, row) => return self.bind(|e| e.assign(&chord, |k| keys::same(k, &chord), row.map(Job::Row))),
+            Act::MapTo(chord, row) => {
+                return self
+                    .bind(|e| e.assign(&chord, |k| keys::same(k, &chord), row.map(Job::Row)));
+            }
             Act::Unbind(key) => return self.bind(|e| e.bind(Some(&key), None)),
             Act::OpenFolder => {
                 let folder = self.keys.as_ref()?.folder();
-                return Some(Effect::Run(format!("exec {}", store::join(&["xdg-open".into(), folder]))));
+                return Some(Effect::Run(format!(
+                    "exec {}",
+                    store::join(&["xdg-open".into(), folder])
+                )));
             }
             Act::Release => return self.bind(crate::config::shortcuts::Editor::release),
             Act::NewPad(id) => return self.new_pad(&id),
-            Act::ResetPad(name) => return Some(Effect::Control(json!({"cmd":"reset-scratchpad","name":name}))),
+            Act::ResetPad(name) => {
+                return Some(Effect::Control(
+                    json!({"cmd":"reset-scratchpad","name":name}),
+                ));
+            }
             Act::DropPad(name) => {
-                if let Some(effect) = self.bind(|e| e.toggle_scratchpad(&name, &[])) { return Some(effect); }
-                if self.notice.is_some() { return None; }
-                return self.save(vec![(vec!["rougarou".into(), "scratchpads".into(), name], None)]);
+                if let Some(effect) = self.bind(|e| e.toggle_scratchpad(&name, &[])) {
+                    return Some(effect);
+                }
+                if self.notice.is_some() {
+                    return None;
+                }
+                return self.save(vec![(
+                    vec!["rougarou".into(), "scratchpads".into(), name],
+                    None,
+                )]);
             }
             Act::ResetUsage => return Some(Effect::ClearUsage),
-            Act::Export(full) => self.ask(Ask::files("", true, Rc::new(move |dir| Act::SaveExport(full, dir.into())))),
+            Act::Export(full) => self.ask(Ask::files(
+                "",
+                true,
+                Rc::new(move |dir| Act::SaveExport(full, dir.into())),
+            )),
             Act::SaveExport(full, dir) => {
                 use std::io::Write;
                 use std::os::unix::fs::OpenOptionsExt;
                 let dir = std::path::Path::new(&dir);
-                let name = |n: usize| dir.join(if n == 0 { "rougarou-config.toml".into() } else { format!("rougarou-config-{n}.toml") });
+                let name = |n: usize| {
+                    dir.join(if n == 0 {
+                        "rougarou-config.toml".into()
+                    } else {
+                        format!("rougarou-config-{n}.toml")
+                    })
+                };
                 let done = settings::export(full).and_then(|text| {
                     for n in 0..10_000usize {
                         let candidate = name(n);
-                        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&candidate) {
+                        match std::fs::OpenOptions::new()
+                            .write(true)
+                            .create_new(true)
+                            .mode(0o600)
+                            .open(&candidate)
+                        {
                             Ok(mut f) => {
                                 f.write_all(text.as_bytes())?;
                                 f.sync_all()?;
@@ -464,8 +783,18 @@ impl Page {
                 });
                 self.asks.clear();
                 self.notice = Some(match done {
-                    Ok(file) => (true, format!("{} {}", tr("settings.window.export-config-saved"), file.display())),
-                    Err(err) => (false, format!("{} {err}", tr("settings.errors.export-config"))),
+                    Ok(file) => (
+                        true,
+                        format!(
+                            "{} {}",
+                            tr("settings.window.export-config-saved"),
+                            file.display()
+                        ),
+                    ),
+                    Err(err) => (
+                        false,
+                        format!("{} {err}", tr("settings.errors.export-config")),
+                    ),
                 });
             }
             Act::Entry(list, index, key, value) => {
@@ -474,27 +803,45 @@ impl Page {
                 return self.save(self.store.entry(&list, Some(index), Some(table)));
             }
             Act::Edit(list, index) => {
-                let control = match list.last().map(String::as_str) { Some("behavior") => Control::Idle, Some("filter") => Control::Filters, _ => Control::Session };
-                let table = match index { Some(i) => self.store.entries(&list).get(i)?.1.clone(), None => popups::blank(&control) };
+                let control = match list.last().map(String::as_str) {
+                    Some("behavior") => Control::Idle,
+                    Some("filter") => Control::Filters,
+                    _ => Control::Session,
+                };
+                let table = match index {
+                    Some(i) => self.store.entries(&list).get(i)?.1.clone(),
+                    None => popups::blank(&control),
+                };
                 self.store.draft = Some(Draft { list, index, table });
                 self.ask(Ask::Sheet(Sheet::Entry(control)));
             }
             Act::EditGroup(list, index) => {
-                self.store.draft = Some(Draft { table: self.store.entries(&list).get(index)?.1.clone(), list, index: Some(index) });
+                self.store.draft = Some(Draft {
+                    table: self.store.entries(&list).get(index)?.1.clone(),
+                    list,
+                    index: Some(index),
+                });
                 self.ask(Ask::Sheet(Sheet::Group));
             }
             Act::Swap(list, a, b) => return self.save(self.store.swap(&list, a, b)),
             Act::Remove | Act::Add => {
                 let adding = matches!(act, Act::Add);
-                if adding && !self.store.draft.as_ref().is_some_and(popups::ready) { return None; }
+                if adding && !self.store.draft.as_ref().is_some_and(popups::ready) {
+                    return None;
+                }
                 let draft = self.store.draft.take()?;
                 self.asks.clear();
                 // What was changed in one that was there is saved already.
-                if adding && draft.index.is_some() { return None; }
+                if adding && draft.index.is_some() {
+                    return None;
+                }
                 let table = adding.then_some(draft.table);
                 return self.save(self.store.entry(&draft.list, draft.index, table));
             }
-            Act::Arrange(next) => { self.picked.clear(); return self.save(self.arrange(&next)); }
+            Act::Arrange(next) => {
+                self.picked.clear();
+                return self.save(self.arrange(&next));
+            }
             Act::PickWidgets(spots) => self.picked = spots,
             Act::AddWidget(lane) => self.ask(self.widget_picker(lane)),
             Act::NameWidget(lane, kind) => self.ask(self.widget_namer(lane, kind)),
@@ -502,29 +849,63 @@ impl Page {
                 let mut next = self.layout();
                 next.lanes[lane].push(id.clone());
                 let mut changes = self.arrange(&next);
-                if let Some(kind) = kind { changes.push((vec!["widget".into(), id, "type".into()], Some(kind.into()))); }
+                if let Some(kind) = kind {
+                    changes.push((vec!["widget".into(), id, "type".into()], Some(kind.into())));
+                }
                 return self.save(changes);
             }
-            Act::DropWidget(id) => { self.asks.clear(); return self.save(self.drop_widget(&id)); }
+            Act::DropWidget(id) => {
+                self.asks.clear();
+                return self.save(self.drop_widget(&id));
+            }
             Act::NewMonitor(page) => {
                 let taken = catalog::monitors(&self.store, &page);
-                let items = self.outputs.iter().filter(|o| !taken.contains(&o.name)).map(|o| popups::Item { glyph: "device-desktop".into(), ..popups::Item::new(&o.name, &o.name) }).collect();
+                let items = self
+                    .outputs
+                    .iter()
+                    .filter(|o| !taken.contains(&o.name))
+                    .map(|o| popups::Item {
+                        glyph: "device-desktop".into(),
+                        ..popups::Item::new(&o.name, &o.name)
+                    })
+                    .collect();
                 let title = tr("settings.entities.monitor-override.new-title").into();
-                self.ask(Ask::Search { title, items, chosen: String::new(), free: true, pick: Rc::new(move |name| {
-                    if name.trim().is_empty() || taken.iter().any(|t| t == name) { return Act::Fail(tr("settings.entities.monitor-override.exists").into()); }
-                    let mut root = catalog::root(&page);
-                    root.extend(["monitor".to_string(), name.trim().into()]);
-                    Act::Set(vec![(root, Some(Toml::Table(Default::default())))])
-                }) });
+                self.ask(Ask::Search {
+                    title,
+                    items,
+                    chosen: String::new(),
+                    free: true,
+                    pick: Rc::new(move |name| {
+                        if name.trim().is_empty() || taken.iter().any(|t| t == name) {
+                            return Act::Fail(
+                                tr("settings.entities.monitor-override.exists").into(),
+                            );
+                        }
+                        let mut root = catalog::root(&page);
+                        root.extend(["monitor".to_string(), name.trim().into()]);
+                        Act::Set(vec![(root, Some(Toml::Table(Default::default())))])
+                    }),
+                });
             }
-            Act::DropMonitor(path) => { self.page = self.page.split('/').next().unwrap_or_default().into(); return self.save(vec![(path, None)]); }
+            Act::DropMonitor(path) => {
+                self.page = self.page.split('/').next().unwrap_or_default().into();
+                return self.save(vec![(path, None)]);
+            }
             Act::Unplace => {
                 self.moved.clear();
-                let changes = self.places().into_iter().map(|(path, _)| (path, None)).collect();
+                let changes = self
+                    .places()
+                    .into_iter()
+                    .map(|(path, _)| (path, None))
+                    .collect();
                 return self.save(changes);
             }
             Act::Place(apply) => {
-                let changes = if apply.is_some() { self.places() } else { vec![] };
+                let changes = if apply.is_some() {
+                    self.places()
+                } else {
+                    vec![]
+                };
                 self.moved.clear();
                 return self.save(changes);
             }
@@ -541,9 +922,19 @@ impl Page {
             Some(high) => n.min(read(high).unwrap_or(slide.max)),
             None => n,
         };
-        let value = if slide.int { Toml::from(n.round() as i64) } else { n.into() };
+        let value = if slide.int {
+            Toml::from(n.round() as i64)
+        } else {
+            n.into()
+        };
         let value = match slide.item {
-            Some(i) => { let mut list = self.store.list(&slide.path); if let Some(old) = list.get_mut(i) { *old = value; } Toml::Array(list) }
+            Some(i) => {
+                let mut list = self.store.list(&slide.path);
+                if let Some(old) = list.get_mut(i) {
+                    *old = value;
+                }
+                Toml::Array(list)
+            }
             None => value,
         };
         self.store.live = Some((slide.path.clone(), value));
@@ -552,10 +943,25 @@ impl Page {
     /// Takes hold of a slider; of a range, the nearer end.
     fn grip(&mut self, mut slide: Slide, x: f64) {
         if let Some(high) = &slide.high {
-            let read = |path: &Path, or: f64| self.store.get(path).as_ref().and_then(store::number).unwrap_or(or);
-            let (low, top, at) = (read(&slide.path, slide.min), read(high, slide.max), slide.at(x));
+            let read = |path: &Path, or: f64| {
+                self.store
+                    .get(path)
+                    .as_ref()
+                    .and_then(store::number)
+                    .unwrap_or(or)
+            };
+            let (low, top, at) = (
+                read(&slide.path, slide.min),
+                read(high, slide.max),
+                slide.at(x),
+            );
             if (top - at).abs() < (at - low).abs() || at > top {
-                slide = Slide { path: high.clone(), high: None, floor: low, ..slide };
+                slide = Slide {
+                    path: high.clone(),
+                    high: None,
+                    floor: low,
+                    ..slide
+                };
             }
         }
         self.slide = Some(slide);
@@ -563,10 +969,21 @@ impl Page {
     }
 
     fn tint_to(&mut self, (x, y): (f64, f64)) {
-        let Some(([left, top, w, h], hue)) = self.tint else { return };
+        let Some(([left, top, w, h], hue)) = self.tint else {
+            return;
+        };
         let part = |n: f64| n.clamp(0., 1.);
-        if let Some(Open { ask: Ask::Color { hsv, .. }, .. }) = self.asks.last_mut() {
-            if hue { hsv[0] = part((x - left) / w).min(0.9999); } else { hsv[1] = part((x - left) / w); hsv[2] = 1. - part((y - top) / h); }
+        if let Some(Open {
+            ask: Ask::Color { hsv, .. },
+            ..
+        }) = self.asks.last_mut()
+        {
+            if hue {
+                hsv[0] = part((x - left) / w).min(0.9999);
+            } else {
+                hsv[1] = part((x - left) / w);
+                hsv[2] = 1. - part((y - top) / h);
+            }
         }
     }
 
@@ -574,15 +991,21 @@ impl Page {
     fn release(&mut self) -> Option<Effect> {
         (self.slide, self.hold, self.tint) = (None, None, None);
         if let Some(drag) = self.drag.take() {
-            if let Some(held) = drag.grab.pad { return self.drop_pad(held.part); }
+            if let Some(held) = drag.grab.pad {
+                return self.drop_pad(held.part);
+            }
             if let Some(from) = drag.grab.spot {
-                if !drag.grab.moved(drag.at) { return None; }
+                if !drag.grab.moved(drag.at) {
+                    return None;
+                }
                 let (_, to) = self.drop(drag.at)?;
                 let mut next = self.layout();
                 next.shift(from, to);
                 return self.save(self.arrange(&next));
             }
-            if let Some((name, ..)) = drag.grab.display.clone() && !drag.grab.moved(drag.at) {
+            if let Some((name, ..)) = drag.grab.display.clone()
+                && !drag.grab.moved(drag.at)
+            {
                 self.chosen = Some(name);
                 self.show_display();
             }
@@ -594,10 +1017,30 @@ impl Page {
 
     /// Steps again while a stepper is held. Returns whether it did.
     fn poll(&mut self) -> bool {
-        let Some((Act::Step { path, from, by, min, max }, due)) = &self.hold else { return false };
-        if Instant::now() < *due { return false; }
+        let Some((
+            Act::Step {
+                path,
+                from,
+                by,
+                min,
+                max,
+            },
+            due,
+        )) = &self.hold
+        else {
+            return false;
+        };
+        if Instant::now() < *due {
+            return false;
+        }
         let (path, next) = (path.clone(), (from + by).clamp(*min, *max));
-        let again = Act::Step { path: path.clone(), from: next, by: *by, min: *min, max: *max };
+        let again = Act::Step {
+            path: path.clone(),
+            from: next,
+            by: *by,
+            min: *min,
+            max: *max,
+        };
         self.store.live = Some((path, next.into()));
         self.hold = Some((again, Instant::now() + Duration::from_millis(70)));
         true
@@ -606,8 +1049,13 @@ impl Page {
     fn wheel(&mut self, (x, y): (f64, f64), pixels: f64) {
         let limits = *self.limits.borrow();
         let own = self.covered() || limits[2] > 0. && super::draw::inside(self.list.get().0, x, y);
-        let (offset, limit) = if let Some(open) = self.asks.last_mut().filter(|_| own) { (&mut open.scroll, limits[2]) }
-            else if x < page::DIVIDER { (self.side.get_mut(), limits[1]) } else { (&mut self.scroll, limits[0]) };
+        let (offset, limit) = if let Some(open) = self.asks.last_mut().filter(|_| own) {
+            (&mut open.scroll, limits[2])
+        } else if x < page::DIVIDER {
+            (self.side.get_mut(), limits[1])
+        } else {
+            (&mut self.scroll, limits[0])
+        };
         *offset = (*offset + pixels).clamp(0., limit);
     }
 
@@ -615,44 +1063,95 @@ impl Page {
     fn recorded(&mut self, chord: String) -> Option<Effect> {
         let (record, _) = self.recording.take()?;
         let swap = |mut keys: Vec<String>, old: &str| {
-            match keys.iter().position(|k| k == old) { Some(i) => keys[i] = chord.clone(), None => keys.push(chord.clone()) }
+            match keys.iter().position(|k| k == old) {
+                Some(i) => keys[i] = chord.clone(),
+                None => keys.push(chord.clone()),
+            }
             let mut seen = HashSet::new();
             keys.retain(|k| seen.insert(k.clone()));
             keys
         };
         match record {
-            Record::Setting(path, _) if path[0] == "#" => self.save(vec![(path, Some(chord.into()))]),
-            Record::Setting(path, old) => { let keys = swap(self.store.strings(&path), &old); self.save(vec![(path, Some(keys.into()))]) }
-            Record::Shortcut(index, old) => { let keys = swap(self.keys.as_ref()?.rows.get(index)?.keys.clone(), &old); self.run(Act::Keys(index, keys)) }
+            Record::Setting(path, _) if path[0] == "#" => {
+                self.save(vec![(path, Some(chord.into()))])
+            }
+            Record::Setting(path, old) => {
+                let keys = swap(self.store.strings(&path), &old);
+                self.save(vec![(path, Some(keys.into()))])
+            }
+            Record::Shortcut(index, old) => {
+                let keys = swap(self.keys.as_ref()?.rows.get(index)?.keys.clone(), &old);
+                self.run(Act::Keys(index, keys))
+            }
             Record::Pad(name, old) => {
-                let keys = self.keys.as_ref()?.scratchpads.iter().filter(|(_, pad)| *pad == name).map(|(key, _)| key.clone()).collect();
+                let keys = self
+                    .keys
+                    .as_ref()?
+                    .scratchpads
+                    .iter()
+                    .filter(|(_, pad)| *pad == name)
+                    .map(|(key, _)| key.clone())
+                    .collect();
                 self.run(Act::PadKeys(name, swap(keys, &old)))
             }
-            Record::Command(old, _) if old.is_empty() => { self.pending = Some(("command".into(), chord)); None }
-            Record::Command(old, argv) => self.bind(|e| e.bind((!old.is_empty()).then_some(old.as_str()), Some((&chord, &argv)))),
+            Record::Command(old, _) if old.is_empty() => {
+                self.pending = Some(("command".into(), chord));
+                None
+            }
+            Record::Command(old, argv) => self.bind(|e| {
+                e.bind(
+                    (!old.is_empty()).then_some(old.as_str()),
+                    Some((&chord, &argv)),
+                )
+            }),
         }
     }
 
     /// Edits the text that has the keyboard. Returns whether the key was for it.
     fn edit(&mut self, key: xkb::Keysym, text: &str) -> bool {
         use xkb::Keysym as K;
-        let Some(field) = &mut self.focus else { return false };
-        let back = |f: &Field| f.text[..f.cursor].char_indices().next_back().map_or(0, |(i, _)| i);
-        let on = |f: &Field| f.text[f.cursor..].chars().next().map_or(f.cursor, |c| f.cursor + c.len_utf8());
+        let Some(field) = &mut self.focus else {
+            return false;
+        };
+        let back = |f: &Field| {
+            f.text[..f.cursor]
+                .char_indices()
+                .next_back()
+                .map_or(0, |(i, _)| i)
+        };
+        let on = |f: &Field| {
+            f.text[f.cursor..]
+                .chars()
+                .next()
+                .map_or(f.cursor, |c| f.cursor + c.len_utf8())
+        };
         match key {
             K::Left => field.cursor = back(field),
             K::Right => field.cursor = on(field),
             K::Home => field.cursor = 0,
             K::End => field.cursor = field.text.len(),
-            K::BackSpace => { let at = back(field); field.text.replace_range(at..field.cursor, ""); field.cursor = at; }
-            K::Delete => { let to = on(field); field.text.replace_range(field.cursor..to, ""); }
-            _ if !text.is_empty() && !text.chars().any(char::is_control) && field.text.len() + text.len() <= 4096 => {
+            K::BackSpace => {
+                let at = back(field);
+                field.text.replace_range(at..field.cursor, "");
+                field.cursor = at;
+            }
+            K::Delete => {
+                let to = on(field);
+                field.text.replace_range(field.cursor..to, "");
+            }
+            _ if !text.is_empty()
+                && !text.chars().any(char::is_control)
+                && field.text.len() + text.len() <= 4096 =>
+            {
                 field.text.insert_str(field.cursor, text);
                 field.cursor += text.len();
             }
             _ => return false,
         }
-        if field.id == "search" { self.query = field.text.clone(); self.scroll = 0.; }
+        if field.id == "search" {
+            self.query = field.text.clone();
+            self.scroll = 0.;
+        }
         true
     }
 
@@ -661,41 +1160,86 @@ impl Page {
         use xkb::Keysym as K;
         let limit = self.limits.borrow()[2];
         let open = self.asks.last_mut()?;
-        if key == K::Escape { return Some(self.run(Act::Dismiss)); }
+        if key == K::Escape {
+            return Some(self.run(Act::Dismiss));
+        }
         if let Ask::Glyphs { chosen, .. } = &open.ask {
             let names = open.glyphs();
             let at = names.iter().position(|n| n == chosen);
-            let by = match key { K::Left => -1, K::Right => 1, K::Up => -(popups::ACROSS as isize), K::Down => popups::ACROSS as isize, _ => 0 };
+            let by = match key {
+                K::Left => -1,
+                K::Right => 1,
+                K::Up => -(popups::ACROSS as isize),
+                K::Down => popups::ACROSS as isize,
+                _ => 0,
+            };
             if by != 0 && !names.is_empty() {
                 let next = at.map_or(0, |at| at.saturating_add_signed(by).min(names.len() - 1));
                 let top = (next / popups::ACROSS) as f64 * popups::PITCH;
-                open.scroll = open.scroll.clamp((top - 5. * popups::PITCH).max(0.), top).min(limit);
+                open.scroll = open
+                    .scroll
+                    .clamp((top - 5. * popups::PITCH).max(0.), top)
+                    .min(limit);
                 return Some(self.run(Act::Choose(names[next].into())));
             }
-            if matches!(key, K::Return | K::KP_Enter) { let name = names.get(at?)?.to_string(); return Some(self.run(Act::Pick(name))); }
+            if matches!(key, K::Return | K::KP_Enter) {
+                let name = names.get(at?)?.to_string();
+                return Some(self.run(Act::Pick(name)));
+            }
         }
         let items = open.items();
-        if items.is_empty() && !open.searches() { return None; }
+        if items.is_empty() && !open.searches() {
+            return None;
+        }
         if let Ask::Key { .. } = open.ask {
             let across = self.list.get().1.max(1);
-            let by = match key { K::Left => -1, K::Right => 1, K::Up => -(across as isize), K::Down => across as isize, _ => 0 };
+            let by = match key {
+                K::Left => -1,
+                K::Right => 1,
+                K::Up => -(across as isize),
+                K::Down => across as isize,
+                _ => 0,
+            };
             if by != 0 {
-                open.selected = open.selected.saturating_add_signed(by).min(items.len().saturating_sub(1));
+                open.selected = open
+                    .selected
+                    .saturating_add_signed(by)
+                    .min(items.len().saturating_sub(1));
                 let at = (open.selected / across) as f64 * keys::PITCH;
-                open.scroll = open.scroll.clamp((at - (keys::ROWS - 1.) * keys::PITCH).max(0.), at).min(limit);
+                open.scroll = open
+                    .scroll
+                    .clamp((at - (keys::ROWS - 1.) * keys::PITCH).max(0.), at)
+                    .min(limit);
                 return Some(None);
             }
         }
         let row = open.pitch();
         match key {
             K::Up | K::Down => {
-                open.selected = if key == K::Up { open.selected.saturating_sub(1) } else { (open.selected + 1).min(items.len().saturating_sub(1)) };
+                open.selected = if key == K::Up {
+                    open.selected.saturating_sub(1)
+                } else {
+                    (open.selected + 1).min(items.len().saturating_sub(1))
+                };
                 let at = open.selected as f64 * row;
                 open.scroll = open.scroll.clamp((at - 3. * row).max(0.), at).min(limit);
             }
-            K::Return | K::KP_Enter => { let value = items.get(open.selected)?.value.clone(); return Some(self.run(Act::Pick(value))); }
-            K::BackSpace => { open.query.pop(); (open.selected, open.scroll) = (0, 0.); }
-            _ if open.searches() && !text.is_empty() && !text.chars().any(char::is_control) && open.query.len() < 256 => { open.query.push_str(text); (open.selected, open.scroll) = (0, 0.); }
+            K::Return | K::KP_Enter => {
+                let value = items.get(open.selected)?.value.clone();
+                return Some(self.run(Act::Pick(value)));
+            }
+            K::BackSpace => {
+                open.query.pop();
+                (open.selected, open.scroll) = (0, 0.);
+            }
+            _ if open.searches()
+                && !text.is_empty()
+                && !text.chars().any(char::is_control)
+                && open.query.len() < 256 =>
+            {
+                open.query.push_str(text);
+                (open.selected, open.scroll) = (0, 0.);
+            }
             _ => return None,
         }
         Some(None)
@@ -721,7 +1265,12 @@ const MIN_SIZE: (u32, u32) = (1020, 500);
 /// Two thirds of the display, in the golden ratio.
 fn initial_size(output: Option<(u32, u32)>) -> (u32, u32) {
     let ratio = (1.0 + 5.0_f64.sqrt()) / 2.0;
-    let Some((w, h)) = output.map(|(w, h)| (f64::from(w), f64::from(h))).filter(|(w, h)| *w > 0. && *h > 0.) else { return (1280, 600) };
+    let Some((w, h)) = output
+        .map(|(w, h)| (f64::from(w), f64::from(h)))
+        .filter(|(w, h)| *w > 0. && *h > 0.)
+    else {
+        return (1280, 600);
+    };
     let fit = |n: f64, least: u32, room: f64| n.clamp(f64::from(least).min(room), room);
     let (wide, high) = if w >= h {
         let high = fit(h * 0.66, MIN_SIZE.1, h);
@@ -740,7 +1289,9 @@ impl Preferences {
         self.dirty = true;
     }
 
-    pub fn can_undo(&mut self) { self.page.looks.undo = true; }
+    pub fn can_undo(&mut self) {
+        self.page.looks.undo = true;
+    }
 
     /// Shows how giving the apps their colours went.
     pub fn show_apps(&mut self, apps: &super::templates::Apps) {
@@ -749,34 +1300,64 @@ impl Preferences {
     }
 
     /// Whether the page with the looks is open, on the tab a panel of this name stood for.
-    pub fn shows(&self, name: &str) -> bool { self.page.page == looks::PAGE && !self.page.searching() && (self.page.look_tab() == 2) == (name == "wallpapers") }
-
-    pub fn busy(&self) -> bool {
-        self.page.hold.is_some() || self.page.pictures.busy() || self.page.looks.waiting() || self.page.focus.is_some()
+    pub fn shows(&self, name: &str) -> bool {
+        self.page.page == looks::PAGE
+            && !self.page.searching()
+            && (self.page.look_tab() == 2) == (name == "wallpapers")
     }
 
-    pub fn stop_recording(&mut self) { self.page.recording = None; }
+    pub fn busy(&self) -> bool {
+        self.page.hold.is_some()
+            || self.page.pictures.busy()
+            || self.page.looks.waiting()
+            || self.page.focus.is_some()
+    }
+
+    pub fn stop_recording(&mut self) {
+        self.page.recording = None;
+    }
 
     pub fn changed(&mut self, cmd: &str) {
-        if matches!(cmd, "config-reload" | "dock-reload") { self.page.reload(); }
+        if matches!(cmd, "config-reload" | "dock-reload") {
+            self.page.reload();
+        }
         self.dirty = true;
     }
 
-    pub fn wallpaper(&mut self, image: Option<Rc<super::wallpaper::Image>>) { (self.page.wallpaper, self.dirty) = (image, true); }
+    pub fn wallpaper(&mut self, image: Option<Rc<super::wallpaper::Image>>) {
+        (self.page.wallpaper, self.dirty) = (image, true);
+    }
 
-    pub fn poll(&mut self) { self.dirty |= self.page.poll(); }
+    pub fn poll(&mut self) {
+        self.dirty |= self.page.poll();
+    }
 
     pub fn paint(&mut self, pool: &mut SlotPool, settings: &Settings) -> Result<()> {
-        if !self.dirty || !self.configured { return Ok(()); }
+        if !self.dirty || !self.configured {
+            return Ok(());
+        }
         let (width, height) = self.size;
         let pixels = |n: u32| (f64::from(n) * self.scale).round() as i32;
         let (w, h) = (pixels(width), pixels(height));
-        if w <= 0 || h <= 0 || i64::from(w)*i64::from(h) > 64*1024*1024 { return Err("invalid settings size".into()); }
-        let (buffer, data) = pool.create_buffer(w, h, w*4, wl_shm::Format::Argb8888)?;
+        if w <= 0 || h <= 0 || i64::from(w) * i64::from(h) > 64 * 1024 * 1024 {
+            return Err("invalid settings size".into());
+        }
+        let (buffer, data) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)?;
         let zoom = self.page.zoom();
         let mut draw = |page: &Page, pointer| {
             let mut hits = vec![];
-            Canvas::paint(data, w, h, self.scale * zoom, |c| page.draw(&mut View { c, settings, pointer, hits: &mut hits }, f64::from(width) / zoom, f64::from(height) / zoom));
+            Canvas::paint(data, w, h, self.scale * zoom, |c| {
+                page.draw(
+                    &mut View {
+                        c,
+                        settings,
+                        pointer,
+                        hits: &mut hits,
+                    },
+                    f64::from(width) / zoom,
+                    f64::from(height) / zoom,
+                )
+            });
             hits
         };
         let long = self.page.long.get();
@@ -784,27 +1365,72 @@ impl Preferences {
         // Where a group is, and how far a page scrolls, is only known once it is drawn.
         let limits = *self.page.limits.borrow();
         let mut again = self.page.long.get() != long;
-        if let Some(top) = self.page.jump.take().and_then(|id| Some(self.page.top(&id)?).map(|top| if id == keys::END { top.max(self.page.scroll) } else { top })) { self.page.scroll = top; again = true; }
-        for (offset, limit) in [(&mut self.page.scroll, limits[0]), (self.page.side.get_mut(), limits[1])] {
-            if *offset > limit { *offset = limit; again = true; }
+        if let Some(top) = self.page.jump.take().and_then(|id| {
+            Some(self.page.top(&id)?).map(|top| {
+                if id == keys::END {
+                    top.max(self.page.scroll)
+                } else {
+                    top
+                }
+            })
+        }) {
+            self.page.scroll = top;
+            again = true;
         }
-        if let Some(open) = self.page.asks.last_mut() && open.scroll > limits[2] { open.scroll = limits[2]; again = true; }
-        if again { self.hits = draw(&self.page, self.pointer); }
-        self.extra.present(self.window.wl_surface(), self.size, self.scale, &buffer)?;
+        for (offset, limit) in [
+            (&mut self.page.scroll, limits[0]),
+            (self.page.side.get_mut(), limits[1]),
+        ] {
+            if *offset > limit {
+                *offset = limit;
+                again = true;
+            }
+        }
+        if let Some(open) = self.page.asks.last_mut()
+            && open.scroll > limits[2]
+        {
+            open.scroll = limits[2];
+            again = true;
+        }
+        if again {
+            self.hits = draw(&self.page, self.pointer);
+        }
+        self.extra
+            .present(self.window.wl_surface(), self.size, self.scale, &buffer)?;
         self.dirty = false;
         Ok(())
     }
 
-    fn over(&self) -> Option<usize> { let (x, y) = self.pointer?; self.hits.iter().position(|h| h.contains(x as i32, y as i32)) }
+    fn over(&self) -> Option<usize> {
+        let (x, y) = self.pointer?;
+        self.hits
+            .iter()
+            .position(|h| h.contains(x as i32, y as i32))
+    }
 }
 
 impl WindowHandler for Shell {
     fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, window: &Window) {
-        if self.preferences.as_ref().is_some_and(|w| w.window == *window) { self.preferences = None; }
+        if self
+            .preferences
+            .as_ref()
+            .is_some_and(|w| w.window == *window)
+        {
+            self.preferences = None;
+        }
     }
 
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, window: &Window, config: WindowConfigure, _: u32) {
-        if let Some(w) = &mut self.preferences && w.window == *window {
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        window: &Window,
+        config: WindowConfigure,
+        _: u32,
+    ) {
+        if let Some(w) = &mut self.preferences
+            && w.window == *window
+        {
             w.configured = true;
             let (width, height) = config.new_size;
             let bounds = config.suggested_bounds.unwrap_or((u32::MAX, u32::MAX));
@@ -821,7 +1447,7 @@ delegate_xdg_window!(Shell);
 
 fn edge(x: i32, y: i32, w: i32, h: i32) -> Option<(ResizeEdge, CursorIcon)> {
     use ResizeEdge::*;
-    Some(match (x < 6, x >= w-6, y < 6, y >= h-6) {
+    Some(match (x < 6, x >= w - 6, y < 6, y >= h - 6) {
         (true, _, true, _) => (TopLeft, CursorIcon::NwResize),
         (true, _, _, true) => (BottomLeft, CursorIcon::SwResize),
         (_, true, true, _) => (TopRight, CursorIcon::NeResize),
@@ -837,18 +1463,39 @@ fn edge(x: i32, y: i32, w: i32, h: i32) -> Option<(ResizeEdge, CursorIcon)> {
 impl Shell {
     /// The displays, for the pages that list them.
     fn screens(&self) -> Vec<Output> {
-        let mut all: Vec<_> = self.outputs.outputs().filter_map(|o| self.outputs.info(&o)).filter_map(|info| {
-            let ((x, y), (w, h)) = (info.logical_position.unwrap_or(info.location), info.logical_size?);
-            let (across, down) = info.physical_size;
-            let inches = f64::from(across).hypot(f64::from(down)) / 25.4;
-            Some(Output { inches, ..Output::new(info.name?, info.description.unwrap_or_default(), [x, y, w, h].map(i64::from), &self.snapshot) })
-        }).collect();
+        let mut all: Vec<_> = self
+            .outputs
+            .outputs()
+            .filter_map(|o| self.outputs.info(&o))
+            .filter_map(|info| {
+                let ((x, y), (w, h)) = (
+                    info.logical_position.unwrap_or(info.location),
+                    info.logical_size?,
+                );
+                let (across, down) = info.physical_size;
+                let inches = f64::from(across).hypot(f64::from(down)) / 25.4;
+                Some(Output {
+                    inches,
+                    ..Output::new(
+                        info.name?,
+                        info.description.unwrap_or_default(),
+                        [x, y, w, h].map(i64::from),
+                        &self.snapshot,
+                    )
+                })
+            })
+            .collect();
         all.sort_by(|a, b| a.name.cmp(&b.name));
         all
     }
 
     fn layouts(&self) -> Vec<String> {
-        let mut all: Vec<String> = self.snapshot["keyboard"]["layouts"].as_array().into_iter().flatten().filter_map(|l| Some(l.as_str()?.into())).collect();
+        let mut all: Vec<String> = self.snapshot["keyboard"]["layouts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|l| Some(l.as_str()?.into()))
+            .collect();
         all.sort();
         all.dedup();
         all
@@ -860,41 +1507,90 @@ impl Shell {
         if self.preferences.is_none() {
             let surface = self.compositor.create_surface(&self.qh);
             let extra = self.extras.attach(&surface, false, &self.qh);
-            let window = self.xdg.create_window(surface, WindowDecorations::ClientOnly, &self.qh);
+            let window = self
+                .xdg
+                .create_window(surface, WindowDecorations::ClientOnly, &self.qh);
             window.set_title("Rougarou Settings");
             window.set_app_id(SETTINGS_ID);
-            let bounds = self.focused().or_else(|| self.outputs.outputs().next()).and_then(|o| self.outputs.info(&o)?.logical_size)
+            let bounds = self
+                .focused()
+                .or_else(|| self.outputs.outputs().next())
+                .and_then(|o| self.outputs.info(&o)?.logical_size)
                 .and_then(|(w, h)| Some((u32::try_from(w).ok()?, u32::try_from(h).ok()?)));
             // On a small display the window must still fit.
-            window.set_min_size(Some(bounds.map_or(MIN_SIZE, |(w, h)| (MIN_SIZE.0.min(w), MIN_SIZE.1.min(h)))));
+            window.set_min_size(Some(
+                bounds.map_or(MIN_SIZE, |(w, h)| (MIN_SIZE.0.min(w), MIN_SIZE.1.min(h))),
+            ));
             window.commit();
-            let mut page = Page { outputs, wallpaper: self.background.small(), layouts: self.layouts(), page: "appearance".into(), apps: defaults::KINDS.iter().map(defaults::Kind::current).collect(), ..Page::default() };
+            let mut page = Page {
+                outputs,
+                wallpaper: self.background.small(),
+                layouts: self.layouts(),
+                page: "appearance".into(),
+                apps: defaults::KINDS
+                    .iter()
+                    .map(defaults::Kind::current)
+                    .collect(),
+                ..Page::default()
+            };
             page.reload();
-            self.preferences = Some(Preferences { window, extra, dirty: false, configured: false, focused: false, scale: 1., cursor: None, size: initial_size(bounds), pointer: None, hits: vec![], page });
+            self.preferences = Some(Preferences {
+                window,
+                extra,
+                dirty: false,
+                configured: false,
+                focused: false,
+                scale: 1.,
+                cursor: None,
+                size: initial_size(bounds),
+                pointer: None,
+                hits: vec![],
+                page,
+            });
         } else {
             self.control.action(json!({"cmd":"focus-settings"}));
         }
         let undo = self.look_undo.is_some();
-        let Some(w) = &mut self.preferences else { return };
+        let Some(w) = &mut self.preferences else {
+            return;
+        };
         w.dirty = true;
         w.page.looks.undo = undo;
         w.show_apps(&self.themed);
         // A group can follow the page.
         let (context, own) = context.split_once(' ').unwrap_or((context, ""));
-        let Some((page, group)) = target(context, catalog::bar(&w.page.store)) else { return };
-        if !w.page.nav.iter().any(|n| n.level > 0 && n.page == page) { return; }
+        let Some((page, group)) = target(context, catalog::bar(&w.page.store)) else {
+            return;
+        };
+        if !w.page.nav.iter().any(|n| n.level > 0 && n.page == page) {
+            return;
+        }
         w.page.go(&page);
         w.page.asks.clear();
-        let own = w.page.rows.iter().find(|r| r.page == page && r.group == own).map(page::key);
+        let own = w
+            .page
+            .rows
+            .iter()
+            .find(|r| r.page == page && r.group == own)
+            .map(page::key);
         // There the picture above the settings is of what they are about.
-        if page == pads::PAGE { if let Some(group) = own { w.page.tabs.insert(page, group); } }
-        else if let Some(group) = own.or(group.map(String::from)) { w.page.reveal(group, None); }
+        if page == pads::PAGE {
+            if let Some(group) = own {
+                w.page.tabs.insert(page, group);
+            }
+        } else if let Some(group) = own.or(group.map(String::from)) {
+            w.page.reveal(group, None);
+        }
     }
 
     pub(super) fn poll_preferences(&mut self) {
-        if self.preferences.is_none() { return; }
+        if self.preferences.is_none() {
+            return;
+        }
         let (outputs, layouts) = (self.screens(), self.layouts());
-        let Some(w) = &mut self.preferences else { return };
+        let Some(w) = &mut self.preferences else {
+            return;
+        };
         w.poll();
         if w.page.outputs != outputs || w.page.layouts != layouts {
             (w.page.outputs, w.page.layouts) = (outputs, layouts);
@@ -906,18 +1602,54 @@ impl Shell {
 
     /// Does what a control of the window asks for.
     pub(super) fn preference_act(&mut self, act: Act) {
-        let Some(w) = &mut self.preferences else { return };
+        let Some(w) = &mut self.preferences else {
+            return;
+        };
         w.dirty = true;
         let act = match act {
-            Act::Source { source, title, chosen, path } => {
-                let items = catalog::source(&source, &self.settings, &w.page.outputs).into_iter().map(|(id, label, swatches)| popups::Item { swatches, ..popups::Item::new(&id, &label) }).collect();
-                Act::Ask(Ask::search(&title, items, &chosen, Rc::new(move |value| controls::set(&path, value))))
+            Act::Source {
+                source,
+                title,
+                chosen,
+                path,
+            } => {
+                let items = catalog::source(&source, &self.settings, &w.page.outputs)
+                    .into_iter()
+                    .map(|(id, label, swatches)| popups::Item {
+                        swatches,
+                        ..popups::Item::new(&id, &label)
+                    })
+                    .collect();
+                Act::Ask(Ask::search(
+                    &title,
+                    items,
+                    &chosen,
+                    Rc::new(move |value| controls::set(&path, value)),
+                ))
             }
             Act::DefaultApp(i, None) => {
                 let kind = &defaults::KINDS[i];
-                let items = kind.choices().into_iter().map(|a| { let (id, name) = (a.id.clone(), a.name.clone()); popups::Item { icon: a.take_icon().map(Rc::new), ..popups::Item::new(&id, &name) } }).collect();
-                let now = w.page.apps[i].as_ref().map(|a| a.id.clone()).unwrap_or_default();
-                Act::Ask(Ask::search(kind.title, items, &now, Rc::new(move |id| Act::DefaultApp(i, Some(id.into())))))
+                let items = kind
+                    .choices()
+                    .into_iter()
+                    .map(|a| {
+                        let (id, name) = (a.id.clone(), a.name.clone());
+                        popups::Item {
+                            icon: a.take_icon().map(Rc::new),
+                            ..popups::Item::new(&id, &name)
+                        }
+                    })
+                    .collect();
+                let now = w.page.apps[i]
+                    .as_ref()
+                    .map(|a| a.id.clone())
+                    .unwrap_or_default();
+                Act::Ask(Ask::search(
+                    kind.title,
+                    items,
+                    &now,
+                    Rc::new(move |id| Act::DefaultApp(i, Some(id.into()))),
+                ))
             }
             Act::Inspect => Act::Ask(w.page.inspect(&self.settings)),
             act => act,
@@ -930,58 +1662,104 @@ impl Shell {
         let fail = match effect {
             None => return,
             Some(Effect::Look(act)) => return self.look_act(act),
-            Some(Effect::Close) => { self.preferences = None; return; }
+            Some(Effect::Close) => {
+                self.preferences = None;
+                return;
+            }
             Some(Effect::Reload) => {
                 let reply = self.message("config-reload");
                 reply.strip_prefix("error:").map(str::to_string)
             }
-            Some(Effect::Run(line)) => { self.command(&line, None); None }
-            Some(Effect::Control(command)) => { self.control.action(command); None }
-            Some(Effect::Copy(text)) => (!controls::copy(self, &text)).then(|| tr("settings.palette-inspector.copy-failed").to_string()),
+            Some(Effect::Run(line)) => {
+                self.command(&line, None);
+                None
+            }
+            Some(Effect::Control(command)) => {
+                self.control.action(command);
+                None
+            }
+            Some(Effect::Copy(text)) => (!controls::copy(self, &text))
+                .then(|| tr("settings.palette-inspector.copy-failed").to_string()),
             Some(Effect::ClearUsage) => launcher::clear_usage().err().map(|err| err.to_string()),
             Some(Effect::Record(record)) => {
-                let (Some(manager), Some(seat), Some(w)) = (&self.inhibit, self.seats.seats().next(), &mut self.preferences) else { return };
-                w.page.recording = Some((record, Some(Recording::start(manager, w.window.wl_surface(), &seat, &self.qh))));
+                let (Some(manager), Some(seat), Some(w)) = (
+                    &self.inhibit,
+                    self.seats.seats().next(),
+                    &mut self.preferences,
+                ) else {
+                    return;
+                };
+                w.page.recording = Some((
+                    record,
+                    Some(Recording::start(
+                        manager,
+                        w.window.wl_surface(),
+                        &seat,
+                        &self.qh,
+                    )),
+                ));
                 None
             }
         };
         if let Some(w) = &mut self.preferences {
-            if let Some(text) = fail { w.page.notice = Some((false, text)); }
+            if let Some(text) = fail {
+                w.page.notice = Some((false, text));
+            }
             w.dirty = true;
         }
     }
 
     pub fn preference_key(&mut self, key: xkb::Keysym, text: String, code: xkb::Keycode) {
         use xkb::Keysym as K;
-        let Some(w) = &mut self.preferences else { return };
+        let Some(w) = &mut self.preferences else {
+            return;
+        };
         w.dirty = true;
         let enter = matches!(key, K::Return | K::KP_Enter);
         if let Some((_, record)) = &w.page.recording {
-            if key == K::Escape { w.page.recording = None; }
-            else if record.as_ref().is_some_and(|r| r.active) && let Some(chord) = self.keys.as_ref().and_then(|s| chord(s, code)) {
+            if key == K::Escape {
+                w.page.recording = None;
+            } else if record.as_ref().is_some_and(|r| r.active)
+                && let Some(chord) = self.keys.as_ref().and_then(|s| chord(s, code))
+            {
                 let effect = w.page.recorded(chord);
                 self.preference_effect(effect);
             }
             return;
         }
         if w.page.focus.is_some() {
-            if w.page.edit(key, &text) { return; }
-            if key == K::Escape { w.page.focus = None; return; }
+            if w.page.edit(key, &text) {
+                return;
+            }
+            if key == K::Escape {
+                w.page.focus = None;
+                return;
+            }
             if enter || matches!(key, K::Tab | K::ISO_Left_Tab) {
                 let naming = enter && w.page.focus.as_ref().is_some_and(|f| f.id == "look-name");
                 let effect = w.page.commit();
                 self.preference_effect(effect);
-                if naming { self.look_act(looks::Act::Keep); }
-                if enter { return; }
+                if naming {
+                    self.look_act(looks::Act::Keep);
+                }
+                if enter {
+                    return;
+                }
             }
         }
-        let Some(w) = &mut self.preferences else { return };
-        if let Some(effect) = w.page.popup_key(key, &text) { return self.preference_effect(effect); }
+        let Some(w) = &mut self.preferences else {
+            return;
+        };
+        if let Some(effect) = w.page.popup_key(key, &text) {
+            return self.preference_effect(effect);
+        }
         let count = w.hits.len();
         let page = f64::from(w.size.1) - 260.;
         match key {
             K::Tab if count > 0 => w.page.ring = Some(w.page.ring.map_or(0, |i| (i + 1) % count)),
-            K::ISO_Left_Tab if count > 0 => w.page.ring = Some(w.page.ring.map_or(count - 1, |i| (i + count - 1) % count)),
+            K::ISO_Left_Tab if count > 0 => {
+                w.page.ring = Some(w.page.ring.map_or(count - 1, |i| (i + count - 1) % count))
+            }
             _ if (enter || text == " ") && w.page.ring.is_some() => {
                 if let Some(hit) = w.page.ring.and_then(|i| w.hits.get(i)) {
                     let (action, [x, y, wide, high]) = (hit.action.clone(), hit.rect());
@@ -998,10 +1776,19 @@ impl Shell {
             K::Page_Down => w.page.wheel((f64::MAX, 0.), page),
             K::Up => w.page.wheel((f64::MAX, 0.), -56.),
             K::Down => w.page.wheel((f64::MAX, 0.), 56.),
-            _ if !text.is_empty() && !text.chars().any(char::is_control) && w.page.asks.is_empty() => {
+            _ if !text.is_empty()
+                && !text.chars().any(char::is_control)
+                && w.page.asks.is_empty() =>
+            {
                 // Typing anywhere searches.
                 let query = w.page.query.clone();
-                w.page.focus = Some(Field { id: "search".into(), cursor: query.len(), start: query.clone(), text: query, commit: Rc::new(|_| Act::Nothing) });
+                w.page.focus = Some(Field {
+                    id: "search".into(),
+                    cursor: query.len(),
+                    start: query.clone(),
+                    text: query,
+                    commit: Rc::new(|_| Act::Nothing),
+                });
                 w.page.edit(key, &text);
             }
             _ => (),
@@ -1010,25 +1797,55 @@ impl Shell {
 
     /// The pointer went down on a control.
     fn preference_press(&mut self, action: Action, at: (f64, f64)) {
-        let Action::Settings(act) = action else { return };
-        let Some(w) = &mut self.preferences else { return };
+        let Action::Settings(act) = action else {
+            return;
+        };
+        let Some(w) = &mut self.preferences else {
+            return;
+        };
         w.dirty = true;
         let again = matches!(&act, Act::Focus(f) if w.page.focus.as_ref().is_some_and(|now| now.id == f.id));
-        if again { return; }
+        if again {
+            return;
+        }
         // Leaving a text saves it, unless the click was to throw it away.
-        let effect = if matches!(act, Act::Commit) { None } else if matches!(act, Act::Clear | Act::Dismiss) { w.page.focus = None; None } else { w.page.commit() };
+        let effect = if matches!(act, Act::Commit) {
+            None
+        } else if matches!(act, Act::Clear | Act::Dismiss) {
+            w.page.focus = None;
+            None
+        } else {
+            w.page.commit()
+        };
         self.preference_effect(effect);
-        let Some(w) = &mut self.preferences else { return };
+        let Some(w) = &mut self.preferences else {
+            return;
+        };
         match act {
             Act::Slide(slide) => w.page.grip(slide, at.0),
-            Act::Tint(area, hue) => { w.page.tint = Some((area, hue)); w.page.tint_to(at); }
-            Act::Grab(grab) => w.page.drag = Some(Drag { grab: Grab { from: at, ..grab }, at }),
+            Act::Tint(area, hue) => {
+                w.page.tint = Some((area, hue));
+                w.page.tint_to(at);
+            }
+            Act::Grab(grab) => {
+                w.page.drag = Some(Drag {
+                    grab: Grab { from: at, ..grab },
+                    at,
+                })
+            }
             act => self.preference_act(act),
         }
     }
 
-    pub fn preference_pointer(&mut self, conn: &Connection, pointer: &WlPointer, event: &PointerEvent) {
-        let Some(w) = &mut self.preferences else { return };
+    pub fn preference_pointer(
+        &mut self,
+        conn: &Connection,
+        pointer: &WlPointer,
+        event: &PointerEvent,
+    ) {
+        let Some(w) = &mut self.preferences else {
+            return;
+        };
         let (raw, zoom) = (event.position, w.page.zoom());
         let at = (raw.0 / zoom, raw.1 / zoom);
         let before = w.over();
@@ -1041,31 +1858,60 @@ impl Shell {
                     let icon = match hit.map(|i| &w.hits[i].action) {
                         _ if border.is_some() => border.map_or(CursorIcon::Default, |b| b.1),
                         Some(Action::Settings(Act::Focus(_))) => CursorIcon::Text,
-                        None | Some(Action::Settings(Act::Nothing | Act::Dismiss)) => CursorIcon::Default,
+                        None | Some(Action::Settings(Act::Nothing | Act::Dismiss)) => {
+                            CursorIcon::Default
+                        }
                         _ => CursorIcon::Pointer,
                     };
-                    if w.cursor != Some(icon) && p.set_cursor(conn, icon).is_ok() { w.cursor = Some(icon); }
+                    if w.cursor != Some(icon) && p.set_cursor(conn, icon).is_ok() {
+                        w.cursor = Some(icon);
+                    }
                 }
                 w.dirty |= before != hit;
-                if w.page.slide.is_some() { w.page.slide_to(at.0); w.dirty = true; }
-                if w.page.tint.is_some() { w.page.tint_to(at); w.dirty = true; }
+                if w.page.slide.is_some() {
+                    w.page.slide_to(at.0);
+                    w.dirty = true;
+                }
+                if w.page.tint.is_some() {
+                    w.page.tint_to(at);
+                    w.dirty = true;
+                }
                 if let Some(drag) = &mut w.page.drag {
                     drag.at = at;
                     let grab = drag.grab.clone();
-                    if let Some(held) = grab.pad.as_ref().filter(|_| grab.moved(at)) { w.page.slide_pad((at.0 - grab.from.0, at.1 - grab.from.1), held); }
-                    if grab.display.is_some() && grab.moved(at) { w.page.slide_display((at.0 - grab.from.0, at.1 - grab.from.1), &grab); }
+                    if let Some(held) = grab.pad.as_ref().filter(|_| grab.moved(at)) {
+                        w.page
+                            .slide_pad((at.0 - grab.from.0, at.1 - grab.from.1), held);
+                    }
+                    if grab.display.is_some() && grab.moved(at) {
+                        w.page
+                            .slide_display((at.0 - grab.from.0, at.1 - grab.from.1), &grab);
+                    }
                     w.dirty = true;
                 }
             }
-            PointerEventKind::Leave { .. } => { (w.cursor, w.pointer) = (None, None); w.dirty = true; }
-            PointerEventKind::Press { button: 0x110, serial, .. } => {
+            PointerEventKind::Leave { .. } => {
+                (w.cursor, w.pointer) = (None, None);
+                w.dirty = true;
+            }
+            PointerEventKind::Press {
+                button: 0x110,
+                serial,
+                ..
+            } => {
                 w.page.ring = None;
                 w.dirty = true;
-                let Some(data) = pointer.data::<PointerData>() else { return };
-                if let Some((edge, _)) = border { w.window.resize(data.seat(), serial, edge); }
-                else if let Some(action) = hit.map(|i| w.hits[i].action.clone()) { self.preference_press(action, at); }
-                else {
-                    if at.1 < 60. { w.window.move_(data.seat(), serial); }
+                let Some(data) = pointer.data::<PointerData>() else {
+                    return;
+                };
+                if let Some((edge, _)) = border {
+                    w.window.resize(data.seat(), serial, edge);
+                } else if let Some(action) = hit.map(|i| w.hits[i].action.clone()) {
+                    self.preference_press(action, at);
+                } else {
+                    if at.1 < 60. {
+                        w.window.move_(data.seat(), serial);
+                    }
                     let effect = w.page.commit();
                     self.preference_effect(effect);
                 }
@@ -1077,7 +1923,10 @@ impl Shell {
             }
             PointerEventKind::Axis { vertical, .. } => {
                 let pixels = wayland::scroll_pixels(vertical, 56.);
-                if pixels != 0. { w.page.wheel(at, pixels); w.dirty = true; }
+                if pixels != 0. {
+                    w.page.wheel(at, pixels);
+                    w.dirty = true;
+                }
             }
             _ => (),
         }

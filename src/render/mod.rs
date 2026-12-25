@@ -874,9 +874,7 @@ impl Effects {
         let per_output = if self.tab_buffers.contains_key(output_name) {
             self.tab_buffers.get_mut(output_name).unwrap()
         } else {
-            self.tab_buffers
-                .entry(output_name.to_owned())
-                .or_default()
+            self.tab_buffers.entry(output_name.to_owned()).or_default()
         };
         bars.into_iter()
             .filter_map(|bar| {
@@ -1021,7 +1019,9 @@ impl Effects {
                     .into(),
             );
 
-            if !shelf_picked && let Some(selected) = workspace.windows.iter().find(|preview| preview.selected) {
+            if !shelf_picked
+                && let Some(selected) = workspace.windows.iter().find(|preview| preview.selected)
+            {
                 let ring = self.overview_ring(
                     overview_screen_rect(selected.geometry, workspace.card, workspace.zoom),
                     workspace.zoom,
@@ -1029,7 +1029,10 @@ impl Effects {
                 elements.extend(ring.map(PawRenderElements::Shader));
             }
             if drop_on == Some(workspace.workspace) {
-                elements.extend(self.drop_ring(workspace.card).map(PawRenderElements::Shader));
+                elements.extend(
+                    self.drop_ring(workspace.card)
+                        .map(PawRenderElements::Shader),
+                );
             }
             if state.is_new_workspace(output, workspace.workspace) {
                 elements.extend(self.new_workspace_label(renderer, workspace.card, scale));
@@ -1038,10 +1041,11 @@ impl Effects {
             for preview in &workspace.windows {
                 let id = preview.window.id();
                 if state.overview_dims(id) {
-                    let area = overview_screen_rect(preview.geometry, workspace.card, workspace.zoom)
-                        .to_f64()
-                        .to_physical(scale)
-                        .to_i32_round();
+                    let area =
+                        overview_screen_rect(preview.geometry, workspace.card, workspace.zoom)
+                            .to_f64()
+                            .to_physical(scale)
+                            .to_i32_round();
                     if let Some(area) = area.intersection(band) {
                         elements.push(PawRenderElements::Solid(SolidColorRenderElement::new(
                             self.overview_dims.entry(id).or_insert_with(Id::new).clone(),
@@ -1167,7 +1171,11 @@ impl Effects {
             (width, 32).into(),
         );
         let size = area.size.to_f64().to_physical(scale).to_i32_round();
-        if self.new_workspace.as_ref().is_none_or(|(cached, _)| *cached != size) {
+        if self
+            .new_workspace
+            .as_ref()
+            .is_none_or(|(cached, _)| *cached != size)
+        {
             let look = BarLook {
                 titles: &["New workspace".into()],
                 active: 0,
@@ -1177,13 +1185,24 @@ impl Effects {
                 focus_color: self.appearance.focus_ring_color,
                 bar_color: self.appearance.titlebar_color,
             };
-            self.new_workspace = Some((size, title_buffer(&self.tab_font, size, scale.x as f32, &look)));
+            self.new_workspace = Some((
+                size,
+                title_buffer(&self.tab_font, size, scale.x as f32, &look),
+            ));
         }
         let (_, buffer) = self.new_workspace.as_ref()?;
         let at = area.loc.to_f64().to_physical(scale);
-        MemoryRenderBufferRenderElement::from_buffer(renderer, at, buffer, None, None, None, Kind::Unspecified)
-            .ok()
-            .map(PawRenderElements::Memory)
+        MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            at,
+            buffer,
+            None,
+            None,
+            None,
+            Kind::Unspecified,
+        )
+        .ok()
+        .map(PawRenderElements::Memory)
     }
 
     /// The shadow that lifts one workspace card off the backdrop. Its spread is

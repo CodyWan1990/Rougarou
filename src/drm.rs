@@ -12,7 +12,8 @@ use smithay::{
             gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
         },
         drm::{
-            DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmEventMetadata, DrmEventTime, DrmNode, VrrSupport,
+            DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmEventMetadata, DrmEventTime,
+            DrmNode, VrrSupport,
             compositor::{FrameError, FrameFlags, PrimaryPlaneElement},
             exporter::gbm::GbmFramebufferExporter,
             output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements},
@@ -168,7 +169,10 @@ pub(crate) fn copy_to_shm(
         let Ok(stride) = usize::try_from(data.stride) else {
             return false;
         };
-        if data.width != size.w || data.height != size.h || !shm_fits(offset, stride, length, row_bytes, height) {
+        if data.width != size.w
+            || data.height != size.h
+            || !shm_fits(offset, stride, length, row_bytes, height)
+        {
             return false;
         }
         for row in 0..height {
@@ -657,7 +661,11 @@ pub fn gamma_size(state: &mut Rougarou, output: &Output) -> Option<u32> {
 
 /// Load `ramp` - red, green and blue back to back - into `output`'s gamma
 /// table; `None` restores the linear ramp.
-pub fn set_gamma(state: &mut Rougarou, output: &Output, ramp: Option<&[u16]>) -> Result<(), String> {
+pub fn set_gamma(
+    state: &mut Rougarou,
+    output: &Output,
+    ramp: Option<&[u16]>,
+) -> Result<(), String> {
     let mut result = Err("no hardware gamma on this backend".to_string());
     with_backend(state, |backend, _| {
         let Some(crtc) = backend
@@ -726,7 +734,11 @@ pub fn redraw(state: &mut Rougarou) {
 ///
 /// A theme change empties the cache; within one theme every shape is read from
 /// disk at most once. See [`DirectBackend::cursor_cache`] for why that matters.
-fn set_cursor(state: &mut Rougarou, settings: &CursorSettings, icon: CursorIcon) -> Result<(), String> {
+fn set_cursor(
+    state: &mut Rougarou,
+    settings: &CursorSettings,
+    icon: CursorIcon,
+) -> Result<(), String> {
     let mut result = Ok(());
     with_backend(state, |backend, _| {
         if backend.cursor_settings != *settings {
@@ -1249,7 +1261,9 @@ impl DirectBackend {
         } else {
             state.output_suspended(&name);
         }
-        state.display_handle.remove_global::<Rougarou>(active.global);
+        state
+            .display_handle
+            .remove_global::<Rougarou>(active.global);
         info!(connector = %name, "disabled output");
     }
 
@@ -1425,9 +1439,9 @@ impl DirectBackend {
                 Ok(())
             }
             Err(error) => {
-                capture.frame.fail(
-                    smithay::wayland::image_copy_capture::CaptureFailureReason::Unknown,
-                );
+                capture
+                    .frame
+                    .fail(smithay::wayland::image_copy_capture::CaptureFailureReason::Unknown);
                 Err(error)
             }
         }
@@ -1461,7 +1475,8 @@ impl DirectBackend {
                     wl_shm::Format::Argb8888 => Fourcc::Argb8888,
                     _ => return Err("unsupported screenshot SHM format".into()),
                 };
-                let buf_size: Size<i32, smithay::utils::Buffer> = (scene.size.w, scene.size.h).into();
+                let buf_size: Size<i32, smithay::utils::Buffer> =
+                    (scene.size.w, scene.size.h).into();
                 let needs_alloc = !matches!(
                     &self.capture_texture,
                     Some((fmt, sz, _)) if *fmt == format && *sz == buf_size

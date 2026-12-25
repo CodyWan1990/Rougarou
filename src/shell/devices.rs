@@ -1,17 +1,33 @@
-use super::{Device, Shell, Value, status::{Level, Shown, Track}};
-use std::{fs, io::Write, os::unix::net::UnixStream, path::Path, thread, time::{Duration, Instant}};
+use super::{
+    Device, Shell, Value,
+    status::{Level, Shown, Track},
+};
+use std::{
+    fs,
+    io::Write,
+    os::unix::net::UnixStream,
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
 
 type Result<T> = std::result::Result<T, String>;
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Panel { Power, Keyboard, Media }
+pub enum Panel {
+    Power,
+    Keyboard,
+    Media,
+}
 
 impl Panel {
     pub fn for_command(name: &str) -> Option<Self> {
         match name {
             "power-cycle" | "power-set" => Some(Self::Power),
-            "keyboard-backlight-up" | "keyboard-backlight-down" | "keyboard-backlight-toggle" |
-            "keyboard-backlight-set" => Some(Self::Keyboard),
+            "keyboard-backlight-up"
+            | "keyboard-backlight-down"
+            | "keyboard-backlight-toggle"
+            | "keyboard-backlight-set" => Some(Self::Keyboard),
             "media" => Some(Self::Media),
             _ => None,
         }
@@ -52,19 +68,32 @@ enum Reading {
 fn run(program: &str, args: &[&str], deadline: Instant) -> Result<String> {
     let mut words = vec![program.to_owned()];
     words.extend(args.iter().map(|a| (*a).to_owned()));
-    super::feed::exec(&words, None, deadline.saturating_duration_since(Instant::now()).as_secs())
+    super::feed::exec(
+        &words,
+        None,
+        deadline.saturating_duration_since(Instant::now()).as_secs(),
+    )
 }
 
 fn next<'a>(items: &[&'a str], current: &str, previous: bool) -> Result<&'a str> {
     let count = items.len();
-    if count == 0 { return Err("no available choices".into()); }
+    if count == 0 {
+        return Err("no available choices".into());
+    }
     let pos = items.iter().position(|item| *item == current);
-    Ok(items[if previous { (pos.unwrap_or(0) + count - 1) % count }
-        else { pos.map_or(0, |i| (i + 1) % count) }])
+    Ok(items[if previous {
+        (pos.unwrap_or(0) + count - 1) % count
+    } else {
+        pos.map_or(0, |i| (i + 1) % count)
+    }])
 }
 
 /// The first value a `busctl --json` reply carries.
-fn reply(text: &str) -> Value { serde_json::from_str::<Value>(text).map(|v| v["data"][0].clone()).unwrap_or_default() }
+fn reply(text: &str) -> Value {
+    serde_json::from_str::<Value>(text)
+        .map(|v| v["data"][0].clone())
+        .unwrap_or_default()
+}
 
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const PLAYER: &str = "org.mpris.MediaPlayer2";
@@ -80,7 +109,20 @@ fn fetch_art(url: &str) -> Option<std::path::PathBuf> {
     if !file.is_file() {
         fs::create_dir_all(&dir).ok()?;
         let part = dir.join(format!("{:016x}.part", hash.finish()));
-        super::feed::download(&["--proto", "=http,https", "--max-filesize", "10000000", "-o", part.to_str()?, "--", url], 10).ok()?;
+        super::feed::download(
+            &[
+                "--proto",
+                "=http,https",
+                "--max-filesize",
+                "10000000",
+                "-o",
+                part.to_str()?,
+                "--",
+                url,
+            ],
+            10,
+        )
+        .ok()?;
         fs::rename(&part, &file).ok()?;
     }
     Some(file)
@@ -91,7 +133,10 @@ fn target(words: &[&str], value: u32, max: u32) -> Result<u32> {
         ["keyboard-backlight-up"] => Ok(value.saturating_add(1).min(max)),
         ["keyboard-backlight-down"] => Ok(value.saturating_sub(1)),
         ["keyboard-backlight-toggle"] => Ok(if value == 0 { max } else { 0 }),
-        ["keyboard-backlight-set", pct] => pct.parse::<u32>().ok().filter(|p| *p <= 100)
+        ["keyboard-backlight-set", pct] => pct
+            .parse::<u32>()
+            .ok()
+            .filter(|p| *p <= 100)
             .map(|p| ((u64::from(max) * u64::from(p) + 50) / 100) as u32)
             .ok_or_else(|| "expected a keyboard backlight percentage from 0 to 100".into()),
         _ => Err("invalid keyboard backlight arguments".into()),
@@ -99,99 +144,232 @@ fn target(words: &[&str], value: u32, max: u32) -> Result<u32> {
 }
 
 fn number(path: &Path, name: &str) -> Result<u32> {
-    fs::read_to_string(path.join(name)).ok().and_then(|s| s.trim().parse().ok())
+    fs::read_to_string(path.join(name))
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
         .ok_or_else(|| format!("could not read {name}"))
 }
 
 pub fn backlights() -> String {
-    let mut names: Vec<_> = fs::read_dir("/sys/class/backlight").into_iter().flatten().flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok()).collect();
+    let mut names: Vec<_> = fs::read_dir("/sys/class/backlight")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
     names.sort();
-    if names.is_empty() { "error: no backlight devices available".into() }
-    else { names.join("\n") + "\n" }
+    if names.is_empty() {
+        "error: no backlight devices available".into()
+    } else {
+        names.join("\n") + "\n"
+    }
 }
 
-fn execute(panel: Panel, line: &str, player: &str,
-    run: impl Fn(&str, &[&str], Instant) -> Result<String>) -> Result<Reading> {
+fn execute(
+    panel: Panel,
+    line: &str,
+    player: &str,
+    run: impl Fn(&str, &[&str], Instant) -> Result<String>,
+) -> Result<Reading> {
     let deadline = Instant::now() + Duration::from_secs(4);
     let words = line.split_whitespace().collect::<Vec<_>>();
     match panel {
         Panel::Keyboard => {
             let mut result = None;
-            for entry in fs::read_dir("/sys/class/leds").map_err(|e| e.to_string())?.flatten() {
-                let Some(name) = entry.file_name().into_string().ok() else { continue };
-                if !name.ends_with(":kbd_backlight") && name != "kbd_backlight" { continue; }
+            for entry in fs::read_dir("/sys/class/leds")
+                .map_err(|e| e.to_string())?
+                .flatten()
+            {
+                let Some(name) = entry.file_name().into_string().ok() else {
+                    continue;
+                };
+                if !name.ends_with(":kbd_backlight") && name != "kbd_backlight" {
+                    continue;
+                }
                 let path = entry.path();
                 let max = number(&path, "max_brightness")?;
-                if max == 0 { continue; }
+                if max == 0 {
+                    continue;
+                }
                 let mut value = number(&path, "brightness")?.min(max);
                 if !words.is_empty() {
                     let desired = target(&words, value, max)?;
-                    run("brightnessctl", &["-c", "leds", "-d", &name, "set", &desired.to_string()], deadline)?;
+                    run(
+                        "brightnessctl",
+                        &["-c", "leds", "-d", &name, "set", &desired.to_string()],
+                        deadline,
+                    )?;
                     value = number(&path, "brightness")?;
-                    if value != desired { return Err("keyboard brightness did not change".into()); }
+                    if value != desired {
+                        return Err("keyboard brightness did not change".into());
+                    }
                 }
-                result = Some(Reading::Keyboard(((100 * u64::from(value) + u64::from(max)/2) / u64::from(max)) as i32));
+                result = Some(Reading::Keyboard(
+                    ((100 * u64::from(value) + u64::from(max) / 2) / u64::from(max)) as i32,
+                ));
             }
             result.ok_or_else(|| "keyboard backlight unavailable".into())
         }
         Panel::Power => {
             let (name, path) = super::feed::PROFILES;
-            let bus = |args: &[&str]| run("busctl", &[&["--json=short", "call", name, path, PROPERTIES], args].concat(), deadline);
+            let bus = |args: &[&str]| {
+                run(
+                    "busctl",
+                    &[&["--json=short", "call", name, path, PROPERTIES], args].concat(),
+                    deadline,
+                )
+            };
             let read = || -> Result<Value> { Ok(reply(&bus(&["GetAll", "s", name])?)) };
-            let active = |v: &Value| v["ActiveProfile"]["data"].as_str().unwrap_or_default().to_owned();
+            let active = |v: &Value| {
+                v["ActiveProfile"]["data"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            };
             let state = read()?;
             let names = super::feed::profile_names(&state["Profiles"]);
             let names: Vec<_> = names.iter().map(String::as_str).collect();
             let desired = match words.as_slice() {
                 [] => return Ok(Reading::Profile(active(&state))),
-                ["power-set", name @ ("power-saver" | "balanced" | "performance")] => *name,
-                ["power-cycle"] | ["power-cycle", "next" | "prev"] => next(&names, &active(&state), words.last() == Some(&"prev"))?,
+                [
+                    "power-set",
+                    name @ ("power-saver" | "balanced" | "performance"),
+                ] => *name,
+                ["power-cycle"] | ["power-cycle", "next" | "prev"] => {
+                    next(&names, &active(&state), words.last() == Some(&"prev"))?
+                }
                 _ => return Err("invalid power profile arguments".into()),
             };
             bus(&["Set", "ssv", name, "ActiveProfile", "s", desired])?;
             let actual = active(&read()?);
-            if actual != desired { return Err("power profile did not change".into()); }
+            if actual != desired {
+                return Err("power profile did not change".into());
+            }
             Ok(Reading::Profile(actual))
         }
         Panel::Media => {
-            let bus = |args: &[&str]| run("busctl", &[&["--user", "--json=short", "call"], args].concat(), deadline);
-            let list = reply(&bus(&["org.freedesktop.DBus", "/", "org.freedesktop.DBus", "ListNames"])?);
-            let names: Vec<_> = list.as_array().into_iter().flatten().filter_map(|n| n.as_str()?.strip_prefix(PLAYER)?.strip_prefix('.'))
-                .filter(|n| *n != "playerctld").collect();
+            let bus = |args: &[&str]| {
+                run(
+                    "busctl",
+                    &[&["--user", "--json=short", "call"], args].concat(),
+                    deadline,
+                )
+            };
+            let list = reply(&bus(&[
+                "org.freedesktop.DBus",
+                "/",
+                "org.freedesktop.DBus",
+                "ListNames",
+            ])?);
+            let names: Vec<_> = list
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|n| n.as_str()?.strip_prefix(PLAYER)?.strip_prefix('.'))
+                .filter(|n| *n != "playerctld")
+                .collect();
             let object = |player: &str| format!("{PLAYER}.{player}");
-            let get = |player: &str, interface: &str| bus(&[&object(player), "/org/mpris/MediaPlayer2", PROPERTIES, "GetAll", "s", interface]).map(|t| reply(&t));
-            let playing = |n: &&str| get(n, TRACK).is_ok_and(|p| p["PlaybackStatus"]["data"] == "Playing");
-            let mut selected = names.iter().copied().find(|s| *s == player).or_else(|| names.iter().copied().find(playing))
-                .or_else(|| names.first().copied()).ok_or("no media player available")?;
-            let call = |args: &[&str]| bus(&[&[object(selected).as_str(), "/org/mpris/MediaPlayer2"], args].concat());
-            let set = |key: &str, kind: &str, value: &str| call(&[PROPERTIES, "Set", "ssv", TRACK, key, kind, value]);
+            let get = |player: &str, interface: &str| {
+                bus(&[
+                    &object(player),
+                    "/org/mpris/MediaPlayer2",
+                    PROPERTIES,
+                    "GetAll",
+                    "s",
+                    interface,
+                ])
+                .map(|t| reply(&t))
+            };
+            let playing =
+                |n: &&str| get(n, TRACK).is_ok_and(|p| p["PlaybackStatus"]["data"] == "Playing");
+            let mut selected = names
+                .iter()
+                .copied()
+                .find(|s| *s == player)
+                .or_else(|| names.iter().copied().find(playing))
+                .or_else(|| names.first().copied())
+                .ok_or("no media player available")?;
+            let call = |args: &[&str]| {
+                bus(&[
+                    &[object(selected).as_str(), "/org/mpris/MediaPlayer2"],
+                    args,
+                ]
+                .concat())
+            };
+            let set = |key: &str, kind: &str, value: &str| {
+                call(&[PROPERTIES, "Set", "ssv", TRACK, key, kind, value])
+            };
             match words.as_slice() {
                 [] => (),
                 ["media", dir @ ("next-player" | "previous-player")] => {
                     selected = next(&names, selected, *dir == "previous-player")?;
                 }
-                ["media", "select", name] => selected = names.iter().copied().find(|n| n == name).ok_or("that player has closed")?,
-                ["media", action @ ("previous" | "next" | "toggle" | "play" | "pause" | "stop")] => {
-                    let action = match *action { "previous" => "Previous", "next" => "Next", "toggle" => "PlayPause", "play" => "Play", "pause" => "Pause", _ => "Stop" };
+                ["media", "select", name] => {
+                    selected = names
+                        .iter()
+                        .copied()
+                        .find(|n| n == name)
+                        .ok_or("that player has closed")?
+                }
+                [
+                    "media",
+                    action @ ("previous" | "next" | "toggle" | "play" | "pause" | "stop"),
+                ] => {
+                    let action = match *action {
+                        "previous" => "Previous",
+                        "next" => "Next",
+                        "toggle" => "PlayPause",
+                        "play" => "Play",
+                        "pause" => "Pause",
+                        _ => "Stop",
+                    };
                     call(&[TRACK, action])?;
                 }
                 ["media", "repeat"] => {
                     let now = get(selected, TRACK)?;
-                    let state = match now["LoopStatus"]["data"].as_str() { Some("None") => "Playlist", Some("Playlist") => "Track", _ => "None" };
+                    let state = match now["LoopStatus"]["data"].as_str() {
+                        Some("None") => "Playlist",
+                        Some("Playlist") => "Track",
+                        _ => "None",
+                    };
                     set("LoopStatus", "s", state)?;
                 }
-                ["media", "shuffle"] => { set("Shuffle", "b", if get(selected, TRACK)?["Shuffle"]["data"] == true { "false" } else { "true" })?; }
+                ["media", "shuffle"] => {
+                    set(
+                        "Shuffle",
+                        "b",
+                        if get(selected, TRACK)?["Shuffle"]["data"] == true {
+                            "false"
+                        } else {
+                            "true"
+                        },
+                    )?;
+                }
                 ["media", "seek", seconds] => {
-                    let at = seconds.parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.).ok_or("expected a position in seconds")?;
+                    let at = seconds
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|n| n.is_finite() && *n >= 0.)
+                        .ok_or("expected a position in seconds")?;
                     let id = Track::parse(&get(selected, TRACK)?).id;
-                    call(&[TRACK, "SetPosition", "ox", &id, &((at * 1e6) as i64).to_string()])?;
+                    call(&[
+                        TRACK,
+                        "SetPosition",
+                        "ox",
+                        &id,
+                        &((at * 1e6) as i64).to_string(),
+                    ])?;
                 }
                 _ => return Err("invalid media action".into()),
             }
             let mut track = Track::parse(&get(selected, TRACK).unwrap_or_default());
-            if !track.url.is_empty() { track.art = fetch_art(&track.url); }
-            track.player = get(selected, PLAYER).ok().and_then(|p| p["Identity"]["data"].as_str().map(Into::into)).unwrap_or_else(|| selected.into());
+            if !track.url.is_empty() {
+                track.art = fetch_art(&track.url);
+            }
+            track.player = get(selected, PLAYER)
+                .ok()
+                .and_then(|p| p["Identity"]["data"].as_str().map(Into::into))
+                .unwrap_or_else(|| selected.into());
             track.players = names.iter().map(|n| (*n).into()).collect();
             Ok(Reading::Media(selected.into(), Box::new(track)))
         }
@@ -201,42 +379,78 @@ fn execute(panel: Panel, line: &str, player: &str,
 impl Shell {
     pub fn request_device(&mut self, panel: Panel, line: &str, mut client: Option<UnixStream>) {
         let probe = line.is_empty();
-        let result = if self.devices.iter().any(|job| job.panel == panel && (probe || !job.probe)) {
-            if probe { return; }
+        let result = if self
+            .devices
+            .iter()
+            .any(|job| job.panel == panel && (probe || !job.probe))
+        {
+            if probe {
+                return;
+            }
             Err("device busy".to_owned())
         } else {
             let player = self.status.player.clone();
             let line = line.to_owned();
-            thread::Builder::new().spawn(move || execute(panel, &line, &player, run)).map_err(|e| e.to_string())
+            thread::Builder::new()
+                .spawn(move || execute(panel, &line, &player, run))
+                .map_err(|e| e.to_string())
         };
         match result {
             Ok(worker) => {
-                for older in self.devices.iter_mut().filter(|j| j.panel == panel) { older.stale = true; }
-                self.devices.push(Job { panel, probe, stale: false, worker, client });
+                for older in self.devices.iter_mut().filter(|j| j.panel == panel) {
+                    older.stale = true;
+                }
+                self.devices.push(Job {
+                    panel,
+                    probe,
+                    stale: false,
+                    worker,
+                    client,
+                });
             }
-            Err(e) => if let Some(stream) = &mut client {
-                let _ = writeln!(stream, "error: {e}");
-            } else if !probe { self.notify(panel.title().into(), e); },
+            Err(e) => {
+                if let Some(stream) = &mut client {
+                    let _ = writeln!(stream, "error: {e}");
+                } else if !probe {
+                    self.notify(panel.title().into(), e);
+                }
+            }
         }
     }
 
     pub fn update_devices(&mut self) {
         let mut i = 0;
         while i < self.devices.len() {
-            if !self.devices[i].worker.is_finished() { i += 1; continue; }
+            if !self.devices[i].worker.is_finished() {
+                i += 1;
+                continue;
+            }
             let job = self.devices.remove(i);
             let panel = job.panel;
-            let result = job.worker.join().unwrap_or_else(|_| Err("device check failed".into()));
+            let result = job
+                .worker
+                .join()
+                .unwrap_or_else(|_| Err("device check failed".into()));
             if let Some(mut client) = job.client {
                 let _ = match &result {
                     Ok(_) => writeln!(client, "ok"),
                     Err(e) => writeln!(client, "error: {e}"),
                 };
             }
-            if job.stale { continue; }
+            if job.stale {
+                continue;
+            }
             self.status.devices[panel as usize] = match result {
                 Ok(Reading::Keyboard(percent)) => {
-                    if !job.probe { self.show_osd(Shown::Level(Device::Keyboard, Level { percent, muted: false })); }
+                    if !job.probe {
+                        self.show_osd(Shown::Level(
+                            Device::Keyboard,
+                            Level {
+                                percent,
+                                muted: false,
+                            },
+                        ));
+                    }
                     format!("{percent}%")
                 }
                 Ok(Reading::Profile(name)) => {
@@ -247,27 +461,49 @@ impl Shell {
                     let track = *track;
                     self.status.player.clone_from(&name);
                     let title = track.label(false, true);
-                    if self.status.media.replace(track.clone()).as_ref() != Some(&track) { self.refresh_status(); }
-                    if title.is_empty() { name } else { format!("{name}   {title}") }
+                    if self.status.media.replace(track.clone()).as_ref() != Some(&track) {
+                        self.refresh_status();
+                    }
+                    if title.is_empty() {
+                        name
+                    } else {
+                        format!("{name}   {title}")
+                    }
                 }
                 Err(e) => {
-                    if panel==Panel::Media && job.probe { self.status.player.clear(); if self.status.media.take().is_some() { self.refresh_status(); } }
-                    if !job.probe { self.notify(panel.title().into(), e.clone()); }
+                    if panel == Panel::Media && job.probe {
+                        self.status.player.clear();
+                        if self.status.media.take().is_some() {
+                            self.refresh_status();
+                        }
+                    }
+                    if !job.probe {
+                        self.notify(panel.title().into(), e.clone());
+                    }
                     e
                 }
             };
-            if self.panel.as_deref()==Some("control-center") || self.panel.as_deref().and_then(Panel::for_panel) == Some(panel) { self.redraw(); }
+            if self.panel.as_deref() == Some("control-center")
+                || self.panel.as_deref().and_then(Panel::for_panel) == Some(panel)
+            {
+                self.redraw();
+            }
         }
     }
 }
 
 #[test]
 fn cycles_only_available_profiles_and_players() {
-    let names = super::feed::profile_names(&serde_json::json!({"data":[{"Profile":{"data":"balanced"}},{"Profile":{"data":"performance"}}]}));
+    let names = super::feed::profile_names(
+        &serde_json::json!({"data":[{"Profile":{"data":"balanced"}},{"Profile":{"data":"performance"}}]}),
+    );
     let names: Vec<_> = names.iter().map(String::as_str).collect();
     assert_eq!(next(&names, "performance", false).unwrap(), "balanced");
     assert_eq!(next(&names, "balanced", true).unwrap(), "performance");
-    assert_eq!(next(&["first", "second"], "missing", false).unwrap(), "first");
+    assert_eq!(
+        next(&["first", "second"], "missing", false).unwrap(),
+        "first"
+    );
     assert!(next(&[], "", true).is_err());
 }
 
@@ -277,8 +513,8 @@ fn keyboard_steps_are_raw_but_set_is_percentage() {
     assert_eq!(target(&["keyboard-backlight-down"], 0, 3).unwrap(), 0);
     assert_eq!(target(&["keyboard-backlight-toggle"], 0, 3).unwrap(), 3);
     assert_eq!(target(&["keyboard-backlight-toggle"], 1, 3).unwrap(), 0);
-    assert_eq!(target(&["keyboard-backlight-set","50"], 0, 3).unwrap(), 2);
-    assert!(target(&["keyboard-backlight-set","101"], 0, 3).is_err());
+    assert_eq!(target(&["keyboard-backlight-set", "50"], 0, 3).unwrap(), 2);
+    assert!(target(&["keyboard-backlight-set", "101"], 0, 3).is_err());
 }
 
 #[test]
@@ -294,8 +530,12 @@ fn power_cycle_reads_back_the_selected_profile() {
             _ => panic!("unexpected command {args:?}"),
         }
     };
-    assert!(matches!(execute(Panel::Power, "", "", fake), Ok(Reading::Profile(s)) if s == "balanced"));
-    assert!(matches!(execute(Panel::Power, "power-cycle", "", fake), Ok(Reading::Profile(s)) if s == "performance"));
+    assert!(
+        matches!(execute(Panel::Power, "", "", fake), Ok(Reading::Profile(s)) if s == "balanced")
+    );
+    assert!(
+        matches!(execute(Panel::Power, "power-cycle", "", fake), Ok(Reading::Profile(s)) if s == "performance")
+    );
     assert!(execute(Panel::Power, "power-set balanced", "", fake).is_err());
     assert!(execute(Panel::Power, "power-set --help", "", fake).is_err());
 }
@@ -314,11 +554,26 @@ fn media_uses_selected_player_and_rejects_unknown_commands() {
         })
     };
     let run = |line: &str, player: &str| execute(Panel::Media, line, player, fake);
-    assert!(matches!(run("media next-player", "music"), Ok(Reading::Media(player, t)) if player == "video" && t.playing && t.title == "A track" && t.player == "Video"));
+    assert!(
+        matches!(run("media next-player", "music"), Ok(Reading::Media(player, t)) if player == "video" && t.playing && t.title == "A track" && t.player == "Video")
+    );
     // Whatever is playing wins until a player is chosen.
-    assert!(matches!(run("", ""), Ok(Reading::Media(player, t)) if player == "video" && t.players.len() == 2));
-    for line in ["media toggle", "media repeat", "media seek 2.5"] { assert!(run(line, "video").is_ok()); }
-    assert_eq!(*calls.borrow(), [format!("{TRACK} PlayPause"), format!("{PROPERTIES} Set ssv {TRACK} LoopStatus s Playlist"), format!("{TRACK} SetPosition ox /t/1 2500000")]);
-    for line in ["media arbitrary", "media seek -1", "media select nobody"] { assert!(run(line, "").is_err()); }
-    assert!(execute(Panel::Media, "", "", |_,_,_| Err("no bus".into())).is_err());
+    assert!(
+        matches!(run("", ""), Ok(Reading::Media(player, t)) if player == "video" && t.players.len() == 2)
+    );
+    for line in ["media toggle", "media repeat", "media seek 2.5"] {
+        assert!(run(line, "video").is_ok());
+    }
+    assert_eq!(
+        *calls.borrow(),
+        [
+            format!("{TRACK} PlayPause"),
+            format!("{PROPERTIES} Set ssv {TRACK} LoopStatus s Playlist"),
+            format!("{TRACK} SetPosition ox /t/1 2500000")
+        ]
+    );
+    for line in ["media arbitrary", "media seek -1", "media select nobody"] {
+        assert!(run(line, "").is_err());
+    }
+    assert!(execute(Panel::Media, "", "", |_, _, _| Err("no bus".into())).is_err());
 }

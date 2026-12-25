@@ -51,8 +51,8 @@ use smithay::{
             primary_selection::PrimarySelectionState,
         },
         shell::{
-            wlr_layer::WlrLayerShellState,
             kde::decoration::KdeDecorationState,
+            wlr_layer::WlrLayerShellState,
             xdg::{XdgShellState, decoration::XdgDecorationState, dialog::XdgDialogState},
         },
         shm::ShmState,
@@ -287,8 +287,6 @@ impl Rougarou {
         }
     }
 
-    /// Every exit path goes through here so shutdown behaves the same whether it
-    /// was a keybinding, a lost device, or a closed nested window.
     /// The seat's pointer.
     ///
     /// Both capabilities are added in [`Self::new`] and never removed, so this
@@ -362,6 +360,8 @@ impl Rougarou {
             .and_then(|focus| focus.wl_surface().map(|surface| surface.into_owned()))
     }
 
+    /// Every exit path goes through here so shutdown behaves the same whether it
+    /// was a keybinding, a lost device, or a closed nested window.
     pub fn begin_shutdown(&mut self) {
         start_shutdown();
         self.loop_signal.stop();
@@ -399,7 +399,11 @@ impl Rougarou {
                 // globals only get a `&Client`, and reaching credentials from
                 // there would mean storing a `DisplayHandle` inside data the
                 // display itself owns.
-                let trust = client_trust(&stream, &state.config.security.clipboard_clients, state.shell);
+                let trust = client_trust(
+                    &stream,
+                    &state.config.security.clipboard_clients,
+                    state.shell,
+                );
                 state.accept_client(stream, ClientState::new(trust));
             })
             .expect("failed to listen for Wayland clients");
@@ -526,13 +530,20 @@ pub(crate) struct ClientTrust {
 /// `/proc/<pid>/exe` is read after, so a peer that exits in between lets a
 /// reused pid answer for it. Sandboxed apps are handled properly, through
 /// `wp_security_context_v1`, and never reach this function.
-pub(crate) fn client_trust(stream: &UnixStream, clipboard_clients: &[String], shell: Option<u32>) -> ClientTrust {
+pub(crate) fn client_trust(
+    stream: &UnixStream,
+    clipboard_clients: &[String],
+    shell: Option<u32>,
+) -> ClientTrust {
     // `std::os::unix::net::UnixStream::peer_cred` is still nightly-only.
     let Ok(peer) = smithay::reexports::rustix::net::sockopt::socket_peercred(stream) else {
         return ClientTrust::default();
     };
     if shell.is_some_and(|pid| i64::from(pid) == i64::from(peer.pid.as_raw_nonzero().get())) {
-        return ClientTrust { privileged: true, clipboard: true };
+        return ClientTrust {
+            privileged: true,
+            clipboard: true,
+        };
     }
     let Ok(executable) = std::fs::read_link(format!("/proc/{}/exe", peer.pid.as_raw_nonzero()))
     else {
@@ -606,7 +617,10 @@ mod tests {
         let trust = client_trust(&stream, &[], Some(me));
         assert!(trust.privileged && trust.clipboard);
         // The same program under any other pid is an ordinary client.
-        assert_eq!(client_trust(&stream, &[], Some(me + 1)), ClientTrust::default());
+        assert_eq!(
+            client_trust(&stream, &[], Some(me + 1)),
+            ClientTrust::default()
+        );
         assert_eq!(client_trust(&stream, &[], None), ClientTrust::default());
     }
 

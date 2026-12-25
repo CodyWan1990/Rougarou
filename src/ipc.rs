@@ -299,8 +299,10 @@ pub fn init(handle: &LoopHandle<'static, Rougarou>, state: &mut Rougarou) {
         tracing::warn!("XDG_RUNTIME_DIR is unset; the control socket is unavailable");
         return;
     };
-    let path = PathBuf::from(runtime_dir)
-        .join(format!("rougarou-{}.sock", state.socket_name.to_string_lossy()));
+    let path = PathBuf::from(runtime_dir).join(format!(
+        "rougarou-{}.sock",
+        state.socket_name.to_string_lossy()
+    ));
     // A socket left behind by a crash would refuse the bind; nothing can be
     // listening on it, because the Wayland socket it is named after was free.
     let _ = std::fs::remove_file(&path);
@@ -321,7 +323,11 @@ pub fn init(handle: &LoopHandle<'static, Rougarou>, state: &mut Rougarou) {
     // rather than inheriting it as an assumption. Before `insert_source`, so
     // Rougarou is never accepting on a socket anyone may connect to.
     if let Err(error) = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)) {
-        tracing::warn!(?error, ?path, "could not restrict the control socket; disabling IPC");
+        tracing::warn!(
+            ?error,
+            ?path,
+            "could not restrict the control socket; disabling IPC"
+        );
         let _ = std::fs::remove_file(&path);
         return;
     }
@@ -362,7 +368,10 @@ const MAX_IPC_CLIENTS: usize = 64;
 
 fn accept(state: &mut Rougarou, stream: UnixStream) {
     if state.ipc.clients.len() >= MAX_IPC_CLIENTS {
-        tracing::warn!(limit = MAX_IPC_CLIENTS, "control socket client limit reached; rejecting connection");
+        tracing::warn!(
+            limit = MAX_IPC_CLIENTS,
+            "control socket client limit reached; rejecting connection"
+        );
         return;
     }
     if let Err(error) = stream.set_nonblocking(true) {
@@ -377,8 +386,12 @@ fn accept(state: &mut Rougarou, stream: UnixStream) {
         }
     };
     // Resolved here, once, while the peer is still the process that connected.
-    let privileged =
-        state::client_trust(&stream, &state.config.security.clipboard_clients, state.shell).privileged;
+    let privileged = state::client_trust(
+        &stream,
+        &state.config.security.clipboard_clients,
+        state.shell,
+    )
+    .privileged;
     let id = state.ipc.next_id;
     state.ipc.next_id += 1;
 
@@ -619,9 +632,16 @@ fn run(state: &mut Rougarou, line: &str, privileged: bool, client: u64) {
         Command::ToggleOverview => state.run_action(Action::ToggleOverview),
         Command::WindowGeometry => {
             let (output, windows) = state.window_geometry();
-            let message = serialize(&Geometry { kind: "geometry", output, windows });
+            let message = serialize(&Geometry {
+                kind: "geometry",
+                output,
+                windows,
+            });
             // One that cannot take the answer is dropped, as in `flush`.
-            state.ipc.clients.retain_mut(|c| c.id != client || send(c, &message));
+            state
+                .ipc
+                .clients
+                .retain_mut(|c| c.id != client || send(c, &message));
         }
         Command::CycleKeyboardLayout => {
             let keyboard = state.keyboard();
@@ -654,7 +674,10 @@ pub fn flush(state: &mut Rougarou) {
     }
     let mut scratchpads = state.scratchpad_ipc_state();
     for pad in &mut scratchpads {
-        pad.identifier = pad.id.and_then(|id| state.toplevel_identifier(id)).unwrap_or_default();
+        pad.identifier = pad
+            .id
+            .and_then(|id| state.toplevel_identifier(id))
+            .unwrap_or_default();
     }
     let keyboard = state.keyboard_ipc_state();
     let overview = state.overview_ipc_state();
@@ -690,7 +713,8 @@ pub fn flush(state: &mut Rougarou) {
             &redacted_scratchpads(&scratchpads),
         )
     });
-    let config_message = (!state.ipc.config_message.is_empty()).then_some(state.ipc.config_message.as_str());
+    let config_message =
+        (!state.ipc.config_message.is_empty()).then_some(state.ipc.config_message.as_str());
 
     let full_changed = full
         .as_ref()
@@ -709,8 +733,8 @@ pub fn flush(state: &mut Rougarou) {
             return true;
         };
         let greeted = std::mem::take(&mut client.needs_greeting);
-        let config = config_message
-            .filter(|_| owes_config(client.privileged, config_changed, greeted));
+        let config =
+            config_message.filter(|_| owes_config(client.privileged, config_changed, greeted));
         let snapshot = (changed || greeted).then_some(snapshot);
         for message in config.into_iter().chain(snapshot) {
             if !send(client, message) {
@@ -874,7 +898,10 @@ mod tests {
             unmatched: false,
         }];
         let [redacted] = redacted_scratchpads(&scratchpads).try_into().ok().unwrap();
-        assert_eq!([redacted.app_id, redacted.identifier, redacted.title], ["", "", ""]);
+        assert_eq!(
+            [redacted.app_id, redacted.identifier, redacted.title],
+            ["", "", ""]
+        );
         // The name is the handle every scratchpad command takes, and it came
         // out of the user's own config rather than off a window.
         assert_eq!(redacted.name, "terminal");

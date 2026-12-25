@@ -24,7 +24,11 @@ fn belongs_to(window: &Window, owner: &Window) -> bool {
     window
         .x11_surface()
         .and_then(|surface| surface.is_transient_for())
-        .is_some_and(|id| owner.x11_surface().is_some_and(|owner| owner.window_id() == id))
+        .is_some_and(|id| {
+            owner
+                .x11_surface()
+                .is_some_and(|owner| owner.window_id() == id)
+        })
 }
 
 impl Rougarou {
@@ -399,14 +403,30 @@ impl Rougarou {
         let mut monitors = scrollers.monitors.iter().collect::<Vec<_>>();
         monitors.sort_by_key(|monitor| Some(monitor.name.as_str()) != focused);
         let windows = |workspace: &Workspace| {
-            let first = workspace.focused.and_then(|index| workspace.windows.get(index));
-            first.into_iter().chain(&workspace.windows).cloned().collect::<Vec<_>>()
+            let first = workspace
+                .focused
+                .and_then(|index| workspace.windows.get(index));
+            first
+                .into_iter()
+                .chain(&workspace.windows)
+                .cloned()
+                .collect::<Vec<_>>()
         };
         monitors
             .iter()
             .flat_map(|monitor| windows(monitor.active()))
-            .chain(monitors.iter().flat_map(|monitor| monitor.workspaces.iter().flat_map(windows)))
-            .chain(scrollers.minimized.iter().rev().map(|minimized| minimized.window.clone()))
+            .chain(
+                monitors
+                    .iter()
+                    .flat_map(|monitor| monitor.workspaces.iter().flat_map(windows)),
+            )
+            .chain(
+                scrollers
+                    .minimized
+                    .iter()
+                    .rev()
+                    .map(|minimized| minimized.window.clone()),
+            )
             .find(|window| {
                 config.is(&crate::screencopy::window_metadata(window).1)
                     && !self.is_scratchpad_window(window)
@@ -430,7 +450,8 @@ impl Rougarou {
             return;
         }
         runtime.launching = Some(now);
-        if let Err(error) = crate::spawn(&config.command, &self.cursor_settings(&self.config.theme)) {
+        if let Err(error) = crate::spawn(&config.command, &self.cursor_settings(&self.config.theme))
+        {
             if let Some(runtime) = self.scroller.scratchpads.get_mut(&config.name) {
                 runtime.launching = None;
             }
@@ -547,11 +568,22 @@ impl Rougarou {
             for monitor in &mut self.scroller.monitors {
                 monitor.space.unmap_elem(window);
             }
-        } else if self.scroller.minimized.iter().any(|item| item.window == *window) {
-            self.scroller.minimized.retain(|item| item.window != *window);
+        } else if self
+            .scroller
+            .minimized
+            .iter()
+            .any(|item| item.window == *window)
+        {
+            self.scroller
+                .minimized
+                .retain(|item| item.window != *window);
             super::minimize::set_suspended(window, false);
         } else {
-            let fullscreen = self.scroller.monitors.iter().flat_map(|monitor| &monitor.workspaces)
+            let fullscreen = self
+                .scroller
+                .monitors
+                .iter()
+                .flat_map(|monitor| &monitor.workspaces)
                 .any(|workspace| workspace.fullscreen.as_ref() == Some(window));
             for monitor in &mut self.scroller.monitors {
                 monitor.remove_where(|candidate| candidate == window);
@@ -661,7 +693,9 @@ impl Rougarou {
                 output: runtime.and_then(|runtime| runtime.output.clone()),
                 id: window.map(Window::id),
                 identifier: String::new(),
-                title: window.map(|window| crate::screencopy::window_metadata(window).0).unwrap_or_default(),
+                title: window
+                    .map(|window| crate::screencopy::window_metadata(window).0)
+                    .unwrap_or_default(),
                 starting: launched.is_some_and(|since| since < SCRATCHPAD_PATIENCE),
                 unmatched: launched.is_some_and(|since| since >= SCRATCHPAD_PATIENCE),
             }
@@ -670,11 +704,23 @@ impl Rougarou {
         self.config
             .scratchpads
             .iter()
-            .map(|config| state(config.name.clone(), config.app_id.clone(), None, runtime(&config.name)))
+            .map(|config| {
+                state(
+                    config.name.clone(),
+                    config.app_id.clone(),
+                    None,
+                    runtime(&config.name),
+                )
+            })
             .chain((0..NUMBERED_SCRATCHPAD_COUNT).filter_map(|index| {
                 let runtime = runtime(&numbered_scratchpad_name(index))?;
                 let (_, app_id) = crate::screencopy::window_metadata(runtime.window.as_ref()?);
-                Some(state((index + 1).to_string(), app_id, Some(index), Some(runtime)))
+                Some(state(
+                    (index + 1).to_string(),
+                    app_id,
+                    Some(index),
+                    Some(runtime),
+                ))
             }))
             .collect()
     }
@@ -842,8 +888,24 @@ fn only_a_new_place_forgets_where_the_mouse_left_it() {
         hide_on_focus_loss: false,
     };
     assert!(old.is("notes") && !old.is("notes2"));
-    let renamed = ScratchpadConfig { command: vec!["other".into()], autostart: true, ..old.clone() };
+    let renamed = ScratchpadConfig {
+        command: vec!["other".into()],
+        autostart: true,
+        ..old.clone()
+    };
     assert!(same_place(&old, &renamed));
-    assert!(!same_place(&old, &ScratchpadConfig { size: [50.0, 60.0], ..old.clone() }));
-    assert!(!same_place(&old, &ScratchpadConfig { edge: ScratchpadEdge::Left, ..old.clone() }));
+    assert!(!same_place(
+        &old,
+        &ScratchpadConfig {
+            size: [50.0, 60.0],
+            ..old.clone()
+        }
+    ));
+    assert!(!same_place(
+        &old,
+        &ScratchpadConfig {
+            edge: ScratchpadEdge::Left,
+            ..old.clone()
+        }
+    ));
 }

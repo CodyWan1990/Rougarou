@@ -51,17 +51,26 @@ impl Radio {
             Self::Wifi => {
                 let mut cmd = Command::new("nmcli");
                 cmd.args(["-w", "2", "-t", "radio", "wifi"]);
-                if set.is_some() { cmd.arg(power); }
+                if set.is_some() {
+                    cmd.arg(power);
+                }
                 cmd
             }
             Self::Bluetooth => {
                 let mut cmd = Command::new("bluetoothctl");
                 cmd.args(["--timeout", "2"]);
-                if set.is_some() { cmd.args(["power", power]); } else { cmd.arg("show"); }
+                if set.is_some() {
+                    cmd.args(["power", power]);
+                } else {
+                    cmd.arg("show");
+                }
                 cmd
             }
         };
-        command.env("LC_ALL", "C").stdin(Stdio::null()).stderr(Stdio::null());
+        command
+            .env("LC_ALL", "C")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
         command
     }
 
@@ -82,16 +91,26 @@ impl Radio {
 
     fn run(self, request: Request) -> Result<bool, &'static str> {
         self.apply(request, |set| {
-            let output = self.command(set).output().map_err(|_| "utility unavailable")?;
-            if !output.status.success() { return Err("service unavailable or access denied"); }
-            if let Some(value) = set { return Ok(value); }
-            self.powered(&String::from_utf8_lossy(&output.stdout)).ok_or("adapter unavailable")
+            let output = self
+                .command(set)
+                .output()
+                .map_err(|_| "utility unavailable")?;
+            if !output.status.success() {
+                return Err("service unavailable or access denied");
+            }
+            if let Some(value) = set {
+                return Ok(value);
+            }
+            self.powered(&String::from_utf8_lossy(&output.stdout))
+                .ok_or("adapter unavailable")
         })
     }
 
-    fn apply(self, request: Request, mut call: impl FnMut(Option<bool>) -> Result<bool, &'static str>)
-        -> Result<bool, &'static str>
-    {
+    fn apply(
+        self,
+        request: Request,
+        mut call: impl FnMut(Option<bool>) -> Result<bool, &'static str>,
+    ) -> Result<bool, &'static str> {
         let target = match request {
             Request::Status => return call(None),
             Request::Toggle => !call(None)?,
@@ -99,7 +118,9 @@ impl Radio {
         };
         call(Some(target))?;
         let current = call(None)?;
-        if current != target { return Err("power state did not change"); }
+        if current != target {
+            return Err("power state did not change");
+        }
         Ok(current)
     }
 }
@@ -114,7 +135,12 @@ pub struct Job {
 impl Job {
     pub fn start(radio: Radio, request: Request, mut client: Option<UnixStream>) -> Option<Self> {
         match thread::Builder::new().spawn(move || radio.run(request)) {
-            Ok(worker) => Some(Self { radio, request, worker, client }),
+            Ok(worker) => Some(Self {
+                radio,
+                request,
+                worker,
+                client,
+            }),
             Err(error) => {
                 if let Some(stream) = &mut client {
                     let _ = writeln!(stream, "error: {error}");
@@ -125,7 +151,9 @@ impl Job {
         }
     }
 
-    pub fn ready(&self) -> bool { self.worker.is_finished() }
+    pub fn ready(&self) -> bool {
+        self.worker.is_finished()
+    }
 
     pub fn finish(self) -> Result<bool, &'static str> {
         let result = self.worker.join().unwrap_or(Err("radio check failed"));
@@ -148,16 +176,28 @@ mod tests {
     #[test]
     fn status_reads_only_the_radio_power_field() {
         for radio in Radio::ALL {
-            assert_eq!(radio.apply(Request::Status, |set| {
-                assert!(set.is_none());
+            assert_eq!(
+                radio.apply(Request::Status, |set| {
+                    assert!(set.is_none());
+                    Ok(false)
+                }),
                 Ok(false)
-            }), Ok(false));
+            );
         }
         assert_eq!(Radio::Wifi.powered("enabled\n"), Some(true));
         assert_eq!(Radio::Wifi.powered("disabled\n"), Some(false));
-        assert_eq!(Radio::Bluetooth.powered("Discoverable: yes\n\tPowered: no\n"), Some(false));
-        assert_eq!(Radio::Bluetooth.powered("No default controller available"), None);
-        assert_eq!(parse("bluetooth-enable"), Some((Radio::Bluetooth, Request::Set(true))));
+        assert_eq!(
+            Radio::Bluetooth.powered("Discoverable: yes\n\tPowered: no\n"),
+            Some(false)
+        );
+        assert_eq!(
+            Radio::Bluetooth.powered("No default controller available"),
+            None
+        );
+        assert_eq!(
+            parse("bluetooth-enable"),
+            Some((Radio::Bluetooth, Request::Set(true)))
+        );
         assert!(parse("wifi-toggle --extra").is_none());
         assert!(parse("network-toggle").is_none());
     }
@@ -168,15 +208,25 @@ mod tests {
         let mut on = false;
         let result = Radio::Wifi.apply(Request::Toggle, |set| {
             calls.push(set);
-            if let Some(value) = set { on = value; }
+            if let Some(value) = set {
+                on = value;
+            }
             Ok(on)
         });
         assert_eq!(result, Ok(true));
         assert_eq!(calls, [None, Some(true), None]);
-        assert!(Radio::Bluetooth.apply(Request::Set(true), |_| Ok(false)).is_err());
-        assert!(Radio::Wifi.apply(Request::Toggle, |set| {
-            assert!(set.is_none());
-            Err("unavailable")
-        }).is_err());
+        assert!(
+            Radio::Bluetooth
+                .apply(Request::Set(true), |_| Ok(false))
+                .is_err()
+        );
+        assert!(
+            Radio::Wifi
+                .apply(Request::Toggle, |set| {
+                    assert!(set.is_none());
+                    Err("unavailable")
+                })
+                .is_err()
+        );
     }
 }

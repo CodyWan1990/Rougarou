@@ -96,8 +96,7 @@ impl Rougarou {
                 && monitor.active_workspace != minimized.workspace
             {
                 monitor.active_workspace = minimized.workspace;
-                self.workspace_state
-                    .set_active(output, minimized.workspace);
+                self.workspace_state.set_active(output, minimized.workspace);
             }
         }
         self.focus_window(&minimized.window);

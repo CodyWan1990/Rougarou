@@ -124,7 +124,10 @@ impl Rougarou {
                 let prev = WRITERS.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
                 if prev >= MAX_SELECTION_WRITERS {
                     WRITERS.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
-                    tracing::warn!(limit = MAX_SELECTION_WRITERS, "too many concurrent selection writers; dropping request");
+                    tracing::warn!(
+                        limit = MAX_SELECTION_WRITERS,
+                        "too many concurrent selection writers; dropping request"
+                    );
                     return;
                 }
                 let text = Arc::clone(text);
@@ -176,7 +179,10 @@ impl Rougarou {
                         Ok(PostAction::Remove)
                     }
                     Ok(read) if text.len() + read > MAX_COPIED_TEXT => {
-                        tracing::debug!(limit = MAX_COPIED_TEXT, "copy-on-select text exceeded limit; ignoring");
+                        tracing::debug!(
+                            limit = MAX_COPIED_TEXT,
+                            "copy-on-select text exceeded limit; ignoring"
+                        );
                         state.clipboard.pending_copy = None;
                         Ok(PostAction::Remove)
                     }

@@ -1,14 +1,25 @@
 //! Loudness by frequency of what the speakers play, for the Media tab.
-use std::{io::Read, process::{Child, Command, Stdio}, sync::{Arc, Mutex}};
+use std::{
+    io::Read,
+    process::{Child, Command, Stdio},
+    sync::{Arc, Mutex},
+};
 
 pub const BANDS: usize = 32;
 const RATE: f32 = 44100.;
 const WINDOW: usize = 2048;
 
-pub struct Spectrum { child: Child, heard: Arc<Mutex<[f64; BANDS]>>, pub levels: [f64; BANDS] }
+pub struct Spectrum {
+    child: Child,
+    heard: Arc<Mutex<[f64; BANDS]>>,
+    pub levels: [f64; BANDS],
+}
 
 impl Drop for Spectrum {
-    fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); }
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 /// How loud each band of a window is, from 0 to 1.
@@ -26,7 +37,9 @@ fn analyse(samples: &[f32]) -> [f64; BANDS] {
     let mut windowed = [0.0f32; WINDOW];
     let slice: &[f32] = if samples.len() == WINDOW {
         let hann = HANN.get_or_init(|| {
-            std::array::from_fn(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / WINDOW as f32).cos())
+            std::array::from_fn(|i| {
+                0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / WINDOW as f32).cos()
+            })
         });
         for ((dst, &s), &w) in windowed.iter_mut().zip(samples).zip(hann) {
             *dst = s * w;
@@ -57,11 +70,29 @@ impl Spectrum {
     pub fn start() -> Option<Self> {
         use std::os::unix::process::CommandExt;
         let mut cmd = Command::new("pw-record");
-        cmd.args(["-P", "{ stream.capture.sink=true node.name=rougarou-spectrum }", "--raw", "--format", "f32", "--rate", "44100", "--channels", "1", "-"])
-            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+        cmd.args([
+            "-P",
+            "{ stream.capture.sink=true node.name=rougarou-spectrum }",
+            "--raw",
+            "--format",
+            "f32",
+            "--rate",
+            "44100",
+            "--channels",
+            "1",
+            "-",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
         // SAFETY: `prctl(PR_SET_PDEATHSIG, SIGTERM)` is async-signal-safe and ensures
         // `pw-record` exits if the shell terminates unexpectedly.
-        unsafe { cmd.pre_exec(|| { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM, 0, 0, 0); Ok(()) }); }
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM, 0, 0, 0);
+                Ok(())
+            });
+        }
         let mut child = cmd.spawn().ok()?;
         let mut pipe = child.stdout.take()?;
         let heard = Arc::new(Mutex::new([0.; BANDS]));
@@ -74,10 +105,16 @@ impl Spectrum {
                     *dst = f32::from_le_bytes(*chunk);
                 }
                 let Some(out) = out.upgrade() else { return };
-                if let Ok(mut out) = out.lock() { *out = analyse(&samples); };
+                if let Ok(mut out) = out.lock() {
+                    *out = analyse(&samples);
+                };
             }
         });
-        Some(Self { child, heard, levels: [0.; BANDS] })
+        Some(Self {
+            child,
+            heard,
+            levels: [0.; BANDS],
+        })
     }
 
     /// Moves the bars towards what is heard. Returns whether any moved.
@@ -85,7 +122,11 @@ impl Spectrum {
         let heard = self.heard.lock().map(|h| *h).unwrap_or([0.; BANDS]);
         let mut moved = false;
         for (level, to) in self.levels.iter_mut().zip(heard) {
-            let next = if to > *level { to } else { (*level - 0.08).max(to) };
+            let next = if to > *level {
+                to
+            } else {
+                (*level - 0.08).max(to)
+            };
             moved |= (next - *level).abs() > 0.002;
             *level = next;
         }
@@ -95,9 +136,13 @@ impl Spectrum {
 
 #[test]
 fn a_tone_lights_its_own_band() {
-    let tone: Vec<f32> = (0..WINDOW).map(|i| 0.5 * (std::f32::consts::TAU * 1000. * i as f32 / RATE).sin()).collect();
+    let tone: Vec<f32> = (0..WINDOW)
+        .map(|i| 0.5 * (std::f32::consts::TAU * 1000. * i as f32 / RATE).sin())
+        .collect();
     let levels = analyse(&tone);
-    let loudest = (0..BANDS).max_by(|a, b| levels[*a].total_cmp(&levels[*b])).unwrap();
+    let loudest = (0..BANDS)
+        .max_by(|a, b| levels[*a].total_cmp(&levels[*b]))
+        .unwrap();
     let hz = 50. * 240_f64.powf(loudest as f64 / (BANDS - 1) as f64);
     assert!((850. ..1200.).contains(&hz), "{hz}");
     assert!(levels[loudest] > 0.7 && levels[0] < 0.2);

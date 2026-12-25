@@ -19,7 +19,11 @@ const SHELL: &[(&str, &str, &str)] = &[
     ("dock-toggle", "dock-toggle", "panels"),
     ("screenshot-region", "screenshot-region", "screenshot"),
     ("screenshot-window", "screenshot-window", "screenshot"),
-    ("screenshot-fullscreen", "screenshot-fullscreen", "screenshot"),
+    (
+        "screenshot-fullscreen",
+        "screenshot-fullscreen",
+        "screenshot",
+    ),
     ("screenshot-annotate", "screenshot-annotate", "screenshot"),
     ("annotate", "annotate", "screenshot"),
     ("volume-up", "volume-up", "audio"),
@@ -37,24 +41,56 @@ const SHELL: &[(&str, &str, &str)] = &[
     ("brightness-up", "brightness-up", "display"),
     ("brightness-down", "brightness-down", "display"),
     ("keyboard-backlight-up", "keyboard-backlight-up", "display"),
-    ("keyboard-backlight-down", "keyboard-backlight-down", "display"),
-    ("keyboard-backlight-toggle", "keyboard-backlight-toggle", "display"),
+    (
+        "keyboard-backlight-down",
+        "keyboard-backlight-down",
+        "display",
+    ),
+    (
+        "keyboard-backlight-toggle",
+        "keyboard-backlight-toggle",
+        "display",
+    ),
     ("nightlight-toggle", "nightlight-toggle", "display"),
-    ("nightlight-force-toggle", "nightlight-force-toggle", "display"),
+    (
+        "nightlight-force-toggle",
+        "nightlight-force-toggle",
+        "display",
+    ),
     ("caffeine-toggle", "caffeine-toggle", "display"),
     ("theme-next", "theme-next", "themes"),
     ("theme-previous", "theme-previous", "themes"),
     ("theme-mode-toggle", "theme-mode-toggle", "themes"),
     ("theme-wallpaper-next", "theme-wallpaper-next", "themes"),
-    ("theme-wallpaper-previous", "theme-wallpaper-previous", "themes"),
+    (
+        "theme-wallpaper-previous",
+        "theme-wallpaper-previous",
+        "themes",
+    ),
     ("theme-wallpaper-random", "theme-wallpaper-random", "themes"),
     ("wallpaper-next", "wallpaper-next", "themes"),
     ("wallpaper-previous", "wallpaper-previous", "themes"),
     ("wallpaper-random", "wallpaper-random", "themes"),
-    ("notification-dnd-toggle", "notification-dnd-toggle", "system"),
-    ("notification-clear-active", "notification-clear-active", "system"),
-    ("notification-invoke-latest", "notification-invoke-latest", "system"),
-    ("notification-clear-history", "notification-clear-history", "system"),
+    (
+        "notification-dnd-toggle",
+        "notification-dnd-toggle",
+        "system",
+    ),
+    (
+        "notification-clear-active",
+        "notification-clear-active",
+        "system",
+    ),
+    (
+        "notification-invoke-latest",
+        "notification-invoke-latest",
+        "system",
+    ),
+    (
+        "notification-clear-history",
+        "notification-clear-history",
+        "system",
+    ),
     ("clipboard-clear", "clipboard-clear", "system"),
     ("power-cycle", "power-cycle", "system"),
     ("wifi-toggle", "wifi-toggle", "system"),
@@ -65,7 +101,11 @@ const SHELL: &[(&str, &str, &str)] = &[
     ("config-reload", "config-reload", "system"),
     ("session-lock", "session lock", "session"),
     ("session-suspend", "session suspend", "session"),
-    ("session-lock-and-suspend", "session lock-and-suspend", "session"),
+    (
+        "session-lock-and-suspend",
+        "session lock-and-suspend",
+        "session",
+    ),
     ("session-logout", "session logout", "session"),
     ("session-reboot", "session reboot", "session"),
     ("session-shutdown", "session shutdown", "session"),
@@ -73,14 +113,91 @@ const SHELL: &[(&str, &str, &str)] = &[
 
 /// The groups of the compositor's own shortcuts in Settings, in the order they are shown.
 const ACTIONS: &[(&str, &[&str])] = &[
-    ("focus", &["focus_left", "focus_right", "focus_up", "focus_down", "swap_left", "swap_right", "swap_up", "swap_down"]),
-    ("windows", &["close_window", "toggle_floating", "toggle_maximize", "toggle_fullscreen", "minimize_window", "restore_minimized", "consume_or_expel_left", "consume_or_expel_right"]),
-    ("layout", &["cycle_layout", "switch_layout_scrolling", "switch_layout_dwindle", "switch_layout_master_stack", "switch_layout_monocle", "switch_layout_floating"]),
-    ("sizing", &["cycle_column_width", "decrease_column_width", "increase_column_width", "decrease_row_height", "increase_row_height", "decrease_master_count", "increase_master_count"]),
-    ("workspaces", &["workspace.previous", "workspace.next", "workspace.move_previous", "workspace.move_next"]),
-    ("monitors", &["focus_monitor_left", "focus_monitor_right", "focus_monitor_up", "focus_monitor_down", "move_to_monitor_left", "move_to_monitor_right", "move_to_monitor_up", "move_to_monitor_down"]),
-    ("tabs", &["tab_group_left", "tab_group_right", "previous_tab", "next_tab", "tab_group_drag"]),
-    ("session", &["toggle_overview", "toggle_scratchpad_overview", "quit"]),
+    (
+        "focus",
+        &[
+            "focus_left",
+            "focus_right",
+            "focus_up",
+            "focus_down",
+            "swap_left",
+            "swap_right",
+            "swap_up",
+            "swap_down",
+        ],
+    ),
+    (
+        "windows",
+        &[
+            "close_window",
+            "toggle_floating",
+            "toggle_maximize",
+            "toggle_fullscreen",
+            "minimize_window",
+            "restore_minimized",
+            "consume_or_expel_left",
+            "consume_or_expel_right",
+        ],
+    ),
+    (
+        "layout",
+        &[
+            "cycle_layout",
+            "switch_layout_scrolling",
+            "switch_layout_dwindle",
+            "switch_layout_master_stack",
+            "switch_layout_monocle",
+            "switch_layout_floating",
+        ],
+    ),
+    (
+        "sizing",
+        &[
+            "cycle_column_width",
+            "decrease_column_width",
+            "increase_column_width",
+            "decrease_row_height",
+            "increase_row_height",
+            "decrease_master_count",
+            "increase_master_count",
+        ],
+    ),
+    (
+        "workspaces",
+        &[
+            "workspace.previous",
+            "workspace.next",
+            "workspace.move_previous",
+            "workspace.move_next",
+        ],
+    ),
+    (
+        "monitors",
+        &[
+            "focus_monitor_left",
+            "focus_monitor_right",
+            "focus_monitor_up",
+            "focus_monitor_down",
+            "move_to_monitor_left",
+            "move_to_monitor_right",
+            "move_to_monitor_up",
+            "move_to_monitor_down",
+        ],
+    ),
+    (
+        "tabs",
+        &[
+            "tab_group_left",
+            "tab_group_right",
+            "previous_tab",
+            "next_tab",
+            "tab_group_drag",
+        ],
+    ),
+    (
+        "session",
+        &["toggle_overview", "toggle_scratchpad_overview", "quit"],
+    ),
 ];
 
 #[derive(Clone)]
@@ -123,29 +240,54 @@ fn normalized(value: &Value) -> Result<Value> {
 fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
     let mut rows = vec![];
     let known = default_bindings();
-    for (group, name) in ACTIONS.iter().flat_map(|(group, names)| names.iter().map(move |name| (group, name))) {
-        let (name, keys) = known.iter().find(|(known, _)| known == name).ok_or_else(|| format!("Unknown action {name}"))?;
+    for (group, name) in ACTIONS
+        .iter()
+        .flat_map(|(group, names)| names.iter().map(move |name| (group, name)))
+    {
+        let (name, keys) = known
+            .iter()
+            .find(|(known, _)| known == name)
+            .ok_or_else(|| format!("Unknown action {name}"))?;
         let defaults: Vec<_> = keys.iter().map(|s| s.to_string()).collect();
         rows.push(Entry {
-            id: name.replace(['.', '_'], "-"), group: format!("rougarou-keys-{}", group), message: None,
+            id: name.replace(['.', '_'], "-"),
+            group: format!("rougarou-keys-{}", group),
+            message: None,
             own: super::editor::get(written, name).is_some(),
-            keys: match super::editor::get(&bindings, name) { Some(v) => v.clone().try_into()?, None => defaults.clone() },
-            defaults, kind: Kind::Action(name),
+            keys: match super::editor::get(&bindings, name) {
+                Some(v) => v.clone().try_into()?,
+                None => defaults.clone(),
+            },
+            defaults,
+            kind: Kind::Action(name),
         });
     }
     let defaults = Value::try_from(RawBindings::default())?;
     for (group, field, label) in [
-        ("workspace", "switch", "Switch to workspace"), ("workspace", "move", "Move window to workspace"),
+        ("workspace", "switch", "Switch to workspace"),
+        ("workspace", "move", "Move window to workspace"),
         ("numbered_scratchpads", "toggle", "Toggle scratchpad"),
         ("numbered_scratchpads", "assign", "Assign to scratchpad"),
     ] {
         for i in 0..crate::layout::WORKSPACE_COUNT {
-            let keys = bindings.get(group).and_then(|v| v.get(field)).and_then(|v| v.get(i))
-                .ok_or("Missing numbered bindings")?.clone().try_into()?;
-            let default_keys = defaults.get(group).and_then(|v| v.get(field)).and_then(|v| v.get(i))
-                .ok_or("Missing default numbered bindings")?.clone().try_into()?;
+            let keys = bindings
+                .get(group)
+                .and_then(|v| v.get(field))
+                .and_then(|v| v.get(i))
+                .ok_or("Missing numbered bindings")?
+                .clone()
+                .try_into()?;
+            let default_keys = defaults
+                .get(group)
+                .and_then(|v| v.get(field))
+                .and_then(|v| v.get(i))
+                .ok_or("Missing default numbered bindings")?
+                .clone()
+                .try_into()?;
             rows.push(Entry {
-                id: format!("{label} {}", i+1), group: "rougarou-keys-workspaces".into(), message: None,
+                id: format!("{label} {}", i + 1),
+                group: "rougarou-keys-workspaces".into(),
+                message: None,
                 own: false,
                 keys,
                 defaults: default_keys,
@@ -161,24 +303,53 @@ fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
         argv.extend(message.split_whitespace().map(String::from));
         let mut keys = vec![];
         commands.retain(|(chord, cmd)| {
-            let ours = cmd.len() == argv.len() && cmd[1..] == argv[1..] &&
-                (cmd[0] == argv[0] || matches!(Path::new(&cmd[0]).file_name().and_then(|s| s.to_str()), Some("rougarou")));
-            if ours { keys.push(chord.clone()); }
+            let ours = cmd.len() == argv.len()
+                && cmd[1..] == argv[1..]
+                && (cmd[0] == argv[0]
+                    || matches!(
+                        Path::new(&cmd[0]).file_name().and_then(|s| s.to_str()),
+                        Some("rougarou")
+                    ));
+            if ours {
+                keys.push(chord.clone());
+            }
             !ours
         });
-        let defaults: Vec<_> = FIRST_RUN_KEYS.iter().filter(|(_, m)| m == message).map(|(key, _)| key.to_string()).collect();
-        rows.push(Entry { id: name.to_string(), group: format!("shell-keys-{group}"), message: Some(message),
-            own: keys != defaults, keys, defaults, kind: Kind::Shell(argv) });
+        let defaults: Vec<_> = FIRST_RUN_KEYS
+            .iter()
+            .filter(|(_, m)| m == message)
+            .map(|(key, _)| key.to_string())
+            .collect();
+        rows.push(Entry {
+            id: name.to_string(),
+            group: format!("shell-keys-{group}"),
+            message: Some(message),
+            own: keys != defaults,
+            keys,
+            defaults,
+            kind: Kind::Shell(argv),
+        });
     }
-    Ok(Editor { path, rows, commands, scratchpads: raw.scratchpads.into_iter().collect(), bindings })
+    Ok(Editor {
+        path,
+        rows,
+        commands,
+        scratchpads: raw.scratchpads.into_iter().collect(),
+        bindings,
+    })
 }
 
 fn map<'a>(bindings: &'a mut Value, field: &str) -> Result<&'a mut toml::Table> {
-    bindings.get_mut(field).and_then(Value::as_table_mut).ok_or_else(|| "Missing bindings".into())
+    bindings
+        .get_mut(field)
+        .and_then(Value::as_table_mut)
+        .ok_or_else(|| "Missing bindings".into())
 }
 
 fn claim(map: &mut toml::Table, key: &str, value: Value) -> Result<()> {
-    if map.insert(key.into(), value).is_some() { return Err(format!("{key} is already assigned").into()); }
+    if map.insert(key.into(), value).is_some() {
+        return Err(format!("{key} is already assigned").into());
+    }
     Ok(())
 }
 
@@ -189,27 +360,43 @@ fn put(next: &mut Value, entry: &Entry, keys: Vec<String>) -> Result<()> {
                 Some((group, field)) => (next.get_mut(group).ok_or("Missing bindings")?, field),
                 None => (next, *name),
             };
-            table.as_table_mut().ok_or("Missing bindings")?.insert(field.into(), Value::try_from(&keys)?);
+            table
+                .as_table_mut()
+                .ok_or("Missing bindings")?
+                .insert(field.into(), Value::try_from(&keys)?);
         }
         Kind::Numbered(group, field, i) => {
-            let slot = next.get_mut(*group).and_then(|v| v.get_mut(*field)).and_then(Value::as_array_mut)
-                .and_then(|arr| arr.get_mut(*i)).ok_or("Missing numbered bindings")?;
+            let slot = next
+                .get_mut(*group)
+                .and_then(|v| v.get_mut(*field))
+                .and_then(Value::as_array_mut)
+                .and_then(|arr| arr.get_mut(*i))
+                .ok_or("Missing numbered bindings")?;
             *slot = Value::try_from(&keys)?;
         }
         Kind::Shell(argv) => {
             let map = map(next, "commands")?;
-            for old in &entry.keys { map.remove(old); }
-            for key in &keys { claim(map, key, Value::try_from(argv)?)?; }
+            for old in &entry.keys {
+                map.remove(old);
+            }
+            for key in &keys {
+                claim(map, key, Value::try_from(argv)?)?;
+            }
         }
     }
     Ok(())
 }
 
 /// What a key is given to do: an action from the list, or a program.
-pub enum Job { Row(usize), Run(Vec<String>) }
+pub enum Job {
+    Row(usize),
+    Run(Vec<String>),
+}
 
 impl Editor {
-    pub fn open() -> Result<Self> { Self::read(config_path()?) }
+    pub fn open() -> Result<Self> {
+        Self::read(config_path()?)
+    }
 
     #[cfg(test)]
     pub fn preview() -> Self {
@@ -221,9 +408,15 @@ impl Editor {
         let watcher = ConfigWatcher::new(path.into());
         let layers = watcher.layers();
         let (doc, sources) = ConfigWatcher::read(&layers)?;
-        let target = path.parent().ok_or("Missing config directory")?.join(OVERLAY_DIR).join("keybinds.toml");
+        let target = path
+            .parent()
+            .ok_or("Missing config directory")?
+            .join(OVERLAY_DIR)
+            .join("keybinds.toml");
         for (layer, source) in layers.iter().zip(sources).skip(1) {
-            if layer < &target { continue; }
+            if layer < &target {
+                continue;
+            }
             let overlay: toml::Table = toml::from_str(&source)?;
             if layer == &target {
                 if layer.is_symlink() || overlay.keys().any(|k| k != "bindings") {
@@ -250,29 +443,71 @@ impl Editor {
     }
 
     /// Makes `key` do one thing, or nothing, whatever it did before. `same` tells which chords are that key.
-    pub fn assign(&mut self, key: &str, same: impl Fn(&str) -> bool, job: Option<Job>) -> Result<()> {
-        if let Some(Job::Run(argv)) = &job { executable("Command", argv)?; }
-        let row = match &job { Some(Job::Row(i)) => Some(self.rows.get(*i).ok_or("This action no longer exists")?.clone()), _ => None };
+    pub fn assign(
+        &mut self,
+        key: &str,
+        same: impl Fn(&str) -> bool,
+        job: Option<Job>,
+    ) -> Result<()> {
+        if let Some(Job::Run(argv)) = &job {
+            executable("Command", argv)?;
+        }
+        let row = match &job {
+            Some(Job::Row(i)) => Some(
+                self.rows
+                    .get(*i)
+                    .ok_or("This action no longer exists")?
+                    .clone(),
+            ),
+            _ => None,
+        };
         // From the rows, since the bindings leave out what is still at its default.
-        let held: Vec<_> = self.rows.iter().filter(|e| e.keys.iter().any(|k| same(k))).cloned().collect();
+        let held: Vec<_> = self
+            .rows
+            .iter()
+            .filter(|e| e.keys.iter().any(|k| same(k)))
+            .cloned()
+            .collect();
         self.update(|next| {
-            for entry in &held { put(next, entry, entry.keys.iter().filter(|k| !same(k)).cloned().collect())?; }
-            for field in ["commands", "scratchpads"] { map(next, field)?.retain(|chord, _| !same(chord)); }
+            for entry in &held {
+                put(
+                    next,
+                    entry,
+                    entry.keys.iter().filter(|k| !same(k)).cloned().collect(),
+                )?;
+            }
+            for field in ["commands", "scratchpads"] {
+                map(next, field)?.retain(|chord, _| !same(chord));
+            }
             if let Some(entry) = row {
-                let keys = entry.keys.iter().filter(|k| !same(k)).cloned().chain([key.to_string()]).collect();
+                let keys = entry
+                    .keys
+                    .iter()
+                    .filter(|k| !same(k))
+                    .cloned()
+                    .chain([key.to_string()])
+                    .collect();
                 put(next, &entry, keys)?;
-            } else if let Some(Job::Run(argv)) = job { claim(map(next, "commands")?, key, Value::try_from(argv)?)?; }
+            } else if let Some(Job::Run(argv)) = job {
+                claim(map(next, "commands")?, key, Value::try_from(argv)?)?;
+            }
             Ok(())
         })
     }
 
     /// Replaces what a key runs: `old` is taken out and `new` put in.
     pub fn bind(&mut self, old: Option<&str>, new: Option<(&str, &[String])>) -> Result<()> {
-        if let Some((_, argv)) = new { executable("Command", argv)?; }
+        if let Some((_, argv)) = new {
+            executable("Command", argv)?;
+        }
         self.update(|next| {
             let map = map(next, "commands")?;
-            if let Some(old) = old { map.remove(old); }
-            if let Some((key, argv)) = new { claim(map, key, Value::try_from(argv)?)?; }
+            if let Some(old) = old {
+                map.remove(old);
+            }
+            if let Some((key, argv)) = new {
+                claim(map, key, Value::try_from(argv)?)?;
+            }
             Ok(())
         })
     }
@@ -282,15 +517,27 @@ impl Editor {
         self.update(|next| {
             let map = map(next, "scratchpads")?;
             map.retain(|_, pad| pad.as_str() != Some(name));
-            for key in keys { claim(map, key, name.into())?; }
+            for key in keys {
+                claim(map, key, name.into())?;
+            }
             Ok(())
         })
     }
 
     /// Whether shortcuts come from `config.d/keybinds.toml` rather than `config.toml`.
-    pub fn owned(&self) -> bool { self.path.parent().is_some_and(|dir| dir.join(OVERLAY_DIR).join("keybinds.toml").is_file()) }
+    pub fn owned(&self) -> bool {
+        self.path
+            .parent()
+            .is_some_and(|dir| dir.join(OVERLAY_DIR).join("keybinds.toml").is_file())
+    }
 
-    pub fn folder(&self) -> String { self.path.parent().unwrap_or(&self.path).to_string_lossy().into_owned() }
+    pub fn folder(&self) -> String {
+        self.path
+            .parent()
+            .unwrap_or(&self.path)
+            .to_string_lossy()
+            .into_owned()
+    }
 
     /// Goes back to the shortcuts in `config.toml`.
     pub fn release(&mut self) -> Result<()> {
@@ -310,9 +557,17 @@ impl Editor {
         // A key left at its default is not written, so that only real choices show as changed.
         let mut written = next.clone();
         for (name, keys) in default_bindings() {
-            if super::editor::get(&written, name) != Some(&Value::try_from(keys)?) { continue; }
-            let (table, field) = match name.split_once('.') { Some((group, field)) => (&mut written[group], field), None => (&mut written, name) };
-            table.as_table_mut().ok_or("Missing bindings")?.remove(field);
+            if super::editor::get(&written, name) != Some(&Value::try_from(keys)?) {
+                continue;
+            }
+            let (table, field) = match name.split_once('.') {
+                Some((group, field)) => (&mut written[group], field),
+                None => (&mut written, name),
+            };
+            table
+                .as_table_mut()
+                .ok_or("Missing bindings")?
+                .remove(field);
         }
         let overlay = toml::Table::from_iter([("bindings".into(), written.clone())]);
         let text = toml::to_string_pretty(&overlay)?;

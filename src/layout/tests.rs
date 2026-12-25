@@ -411,9 +411,27 @@ fn snapping_covers_halves_quarters_and_the_whole_screen() {
     let area = Rectangle::new((1000, 40).into(), (1000, 760).into());
     let at = |x: f64, y: f64| Snap::at(output, area, (x, y).into());
     use FloatingEdge::{End, Start};
-    assert_eq!(at(1001.0, 400.0), Some(Snap { x: Some(Start), y: None }));
-    assert_eq!(at(1999.0, 60.0), Some(Snap { x: Some(End), y: Some(Start) }));
-    assert_eq!(at(1999.0, 790.0), Some(Snap { x: Some(End), y: Some(End) }));
+    assert_eq!(
+        at(1001.0, 400.0),
+        Some(Snap {
+            x: Some(Start),
+            y: None
+        })
+    );
+    assert_eq!(
+        at(1999.0, 60.0),
+        Some(Snap {
+            x: Some(End),
+            y: Some(Start)
+        })
+    );
+    assert_eq!(
+        at(1999.0, 790.0),
+        Some(Snap {
+            x: Some(End),
+            y: Some(End)
+        })
+    );
     assert_eq!(at(1500.0, 35.0), Some(Snap::FULL));
     assert_eq!((at(1500.0, 400.0), at(1500.0, 799.0)), (None, None));
 
@@ -424,20 +442,48 @@ fn snapping_covers_halves_quarters_and_the_whole_screen() {
         let r = snap.rectangle(area, config);
         [r.loc.x, r.loc.y, r.size.w, r.size.h]
     };
-    assert_eq!(place(Snap { x: Some(Start), y: None }, &config), [1010, 50, 485, 740]);
-    assert_eq!(place(Snap { x: Some(End), y: Some(End) }, &config), [1505, 425, 485, 365]);
+    assert_eq!(
+        place(
+            Snap {
+                x: Some(Start),
+                y: None
+            },
+            &config
+        ),
+        [1010, 50, 485, 740]
+    );
+    assert_eq!(
+        place(
+            Snap {
+                x: Some(End),
+                y: Some(End)
+            },
+            &config
+        ),
+        [1505, 425, 485, 365]
+    );
     assert_eq!(place(Snap::FULL, &config), [1010, 50, 980, 740]);
     config.appearance.smart_gaps = true;
     assert_eq!(place(Snap::FULL, &config), [1000, 40, 1000, 760]);
 
     // Left, up, down, down, down: half, top quarter, half, bottom quarter, free.
     let mut now = None;
-    let steps = [(true, -1), (false, -1), (false, 1), (false, 1), (false, 1)].map(|(horizontal, delta)| {
-        now = Snap::step(now, horizontal, delta);
-        now
-    });
+    let steps =
+        [(true, -1), (false, -1), (false, 1), (false, 1), (false, 1)].map(|(horizontal, delta)| {
+            now = Snap::step(now, horizontal, delta);
+            now
+        });
     let left = |y| Some(Snap { x: Some(Start), y });
-    assert_eq!(steps, [left(None), left(Some(Start)), left(None), left(Some(End)), None]);
+    assert_eq!(
+        steps,
+        [
+            left(None),
+            left(Some(Start)),
+            left(None),
+            left(Some(End)),
+            None
+        ]
+    );
     assert_eq!(Snap::step(None, false, -1), Some(Snap::FULL));
     assert_eq!(Snap::step(Some(Snap::FULL), false, 1), None);
 }
@@ -447,7 +493,12 @@ fn dragged_windows_line_up_a_gap_apart() {
     let area = Rectangle::new((0, 0).into(), (1000, 800).into());
     let other = Rectangle::new((100, 100).into(), (300, 300).into());
     let pull = |x: i32, y: i32| {
-        let at = magnetic_location(Rectangle::new((x, y).into(), (200, 200).into()), area, &[other], 10);
+        let at = magnetic_location(
+            Rectangle::new((x, y).into(), (200, 200).into()),
+            area,
+            &[other],
+            10,
+        );
         (at.x, at.y)
     };
     assert_eq!(pull(405, 108), (410, 100), "beside it, tops level");
@@ -683,8 +734,7 @@ fn mouse_hits_only_internal_layout_dividers() {
         })
     );
     assert_eq!(
-        dwindle_divider_at(inner, 4, 10, &ratios, (800.0, 203.0).into(), 8)
-            .map(|hit| hit.split),
+        dwindle_divider_at(inner, 4, 10, &ratios, (800.0, 203.0).into(), 8).map(|hit| hit.split),
         Some(1)
     );
     assert_eq!(

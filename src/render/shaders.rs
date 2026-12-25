@@ -243,4 +243,3 @@ void main() {
     gl_FragColor = shadow_color * coverage * alpha;
 }
 "#;
-

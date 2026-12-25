@@ -19,36 +19,84 @@ pub const ANIM_NORMAL: u64 = 200;
 const MISSING: char = '\u{f292}';
 
 const ALIASES: &[(&str, &str)] = &[
-    ("close", "x"), ("add", "plus"), ("more-vertical", "dots-vertical"), ("person", "user"),
-    ("info", "file-description"), ("unpin", "pinned-off"), ("image", "photo"), ("capslock", "keyboard"),
-    ("numlock", "keyboard"), ("scrolllock", "keyboard"), ("package", "box"),
-    ("toast-notice", "circle-check"), ("toast-warning", "alert-circle"), ("toast-error", "circle-x"),
+    ("close", "x"),
+    ("add", "plus"),
+    ("more-vertical", "dots-vertical"),
+    ("person", "user"),
+    ("info", "file-description"),
+    ("unpin", "pinned-off"),
+    ("image", "photo"),
+    ("capslock", "keyboard"),
+    ("numlock", "keyboard"),
+    ("scrolllock", "keyboard"),
+    ("package", "box"),
+    ("toast-notice", "circle-check"),
+    ("toast-warning", "alert-circle"),
+    ("toast-error", "circle-x"),
     ("warning", "exclamation-circle"),
-    ("media-pause", "player-pause-filled"), ("media-play", "player-play-filled"),
-    ("media-prev", "player-skip-back-filled"), ("media-next", "player-skip-forward-filled"),
-    ("shuffle", "arrows-shuffle"), ("stop", "player-stop-filled"), ("microphone-mute", "microphone-off"),
-    ("volume-high", "volume"), ("volume-low", "volume-2"), ("volume-mute", "volume-off"),
-    ("volume-x", "volume-3"), ("volume-zero", "volume-3"),
-    ("download-speed", "download"), ("upload-speed", "upload"),
-    ("cpu-intensive", "alert-octagon"), ("cpu-usage", "brand-speedtest"), ("cpu-temperature", "flame"),
-    ("gpu-usage", "device-desktop"), ("memory", "cpu"), ("storage", "database"), ("busy", "hourglass-empty"),
-    ("performance", "gauge"), ("balanced", "scale"), ("powersaver", "leaf"), ("shutdown", "power"),
-    ("reboot", "refresh"), ("suspend", "player-pause"), ("hibernate", "zzz"),
-    ("nightlight-on", "moon"), ("nightlight-off", "moon-off"), ("nightlight-forced", "moon-stars"),
-    ("theme-mode", "contrast-filled"), ("caffeine-on", "mug-filled"), ("caffeine-off", "mug"),
-    ("brightness-low", "brightness-down-filled"), ("brightness-high", "brightness-up-filled"),
-    ("wallpaper-selector", "library-photo"), ("battery-0", "battery"), ("battery-plugged", "battery-charging-2"),
-    ("bluetooth-device-generic", "bluetooth"), ("bluetooth-device-gamepad", "device-gamepad-2"),
-    ("bluetooth-device-microphone", "microphone"), ("bluetooth-device-headset", "headset"),
-    ("bluetooth-device-earbuds", "device-airpods"), ("bluetooth-device-headphones", "headphones"),
-    ("bluetooth-device-mouse", "mouse-2"), ("bluetooth-device-keyboard", "bluetooth"),
-    ("bluetooth-device-phone", "device-mobile"), ("bluetooth-device-watch", "device-watch"),
-    ("bluetooth-device-speaker", "device-speaker"), ("bluetooth-device-tv", "device-tv"),
-    ("weather-sun", "sun"), ("weather-moon", "moon"), ("weather-moon-stars", "moon-stars"),
-    ("weather-cloud", "cloud"), ("weather-cloud-off", "cloud-off"), ("weather-cloud-haze", "cloud-fog"),
-    ("weather-cloud-lightning", "cloud-bolt"), ("weather-cloud-rain", "cloud-rain"),
-    ("weather-cloud-snow", "cloud-snow"), ("weather-cloud-sun", "cloud-sun"),
-    ("weather-sunrise", "sunrise"), ("weather-sunset", "sunset"),
+    ("media-pause", "player-pause-filled"),
+    ("media-play", "player-play-filled"),
+    ("media-prev", "player-skip-back-filled"),
+    ("media-next", "player-skip-forward-filled"),
+    ("shuffle", "arrows-shuffle"),
+    ("stop", "player-stop-filled"),
+    ("microphone-mute", "microphone-off"),
+    ("volume-high", "volume"),
+    ("volume-low", "volume-2"),
+    ("volume-mute", "volume-off"),
+    ("volume-x", "volume-3"),
+    ("volume-zero", "volume-3"),
+    ("download-speed", "download"),
+    ("upload-speed", "upload"),
+    ("cpu-intensive", "alert-octagon"),
+    ("cpu-usage", "brand-speedtest"),
+    ("cpu-temperature", "flame"),
+    ("gpu-usage", "device-desktop"),
+    ("memory", "cpu"),
+    ("storage", "database"),
+    ("busy", "hourglass-empty"),
+    ("performance", "gauge"),
+    ("balanced", "scale"),
+    ("powersaver", "leaf"),
+    ("shutdown", "power"),
+    ("reboot", "refresh"),
+    ("suspend", "player-pause"),
+    ("hibernate", "zzz"),
+    ("nightlight-on", "moon"),
+    ("nightlight-off", "moon-off"),
+    ("nightlight-forced", "moon-stars"),
+    ("theme-mode", "contrast-filled"),
+    ("caffeine-on", "mug-filled"),
+    ("caffeine-off", "mug"),
+    ("brightness-low", "brightness-down-filled"),
+    ("brightness-high", "brightness-up-filled"),
+    ("wallpaper-selector", "library-photo"),
+    ("battery-0", "battery"),
+    ("battery-plugged", "battery-charging-2"),
+    ("bluetooth-device-generic", "bluetooth"),
+    ("bluetooth-device-gamepad", "device-gamepad-2"),
+    ("bluetooth-device-microphone", "microphone"),
+    ("bluetooth-device-headset", "headset"),
+    ("bluetooth-device-earbuds", "device-airpods"),
+    ("bluetooth-device-headphones", "headphones"),
+    ("bluetooth-device-mouse", "mouse-2"),
+    ("bluetooth-device-keyboard", "bluetooth"),
+    ("bluetooth-device-phone", "device-mobile"),
+    ("bluetooth-device-watch", "device-watch"),
+    ("bluetooth-device-speaker", "device-speaker"),
+    ("bluetooth-device-tv", "device-tv"),
+    ("weather-sun", "sun"),
+    ("weather-moon", "moon"),
+    ("weather-moon-stars", "moon-stars"),
+    ("weather-cloud", "cloud"),
+    ("weather-cloud-off", "cloud-off"),
+    ("weather-cloud-haze", "cloud-fog"),
+    ("weather-cloud-lightning", "cloud-bolt"),
+    ("weather-cloud-rain", "cloud-rain"),
+    ("weather-cloud-snow", "cloud-snow"),
+    ("weather-cloud-sun", "cloud-sun"),
+    ("weather-sunrise", "sunrise"),
+    ("weather-sunset", "sunset"),
 ];
 
 fn code(text: &str) -> Option<char> {
@@ -58,11 +106,23 @@ fn code(text: &str) -> Option<char> {
 fn names() -> &'static HashMap<String, (char, String)> {
     static NAMES: OnceLock<HashMap<String, (char, String)>> = OnceLock::new();
     NAMES.get_or_init(|| {
-        let doc: serde_json::Value = std::fs::read(asset("fonts/tabler.json")).ok()
-            .and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
-        doc.as_object().into_iter().flatten().filter_map(|(name, entry)| {
-            Some((name.clone(), (code(entry["codepoint"].as_str()?.strip_prefix("U+")?)?, entry["category"].as_str().unwrap_or_default().into())))
-        }).collect()
+        let doc: serde_json::Value = std::fs::read(asset("fonts/tabler.json"))
+            .ok()
+            .and_then(|data| serde_json::from_slice(&data).ok())
+            .unwrap_or_default();
+        doc.as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(name, entry)| {
+                Some((
+                    name.clone(),
+                    (
+                        code(entry["codepoint"].as_str()?.strip_prefix("U+")?)?,
+                        entry["category"].as_str().unwrap_or_default().into(),
+                    ),
+                ))
+            })
+            .collect()
     })
 }
 
@@ -70,18 +130,32 @@ fn names() -> &'static HashMap<String, (char, String)> {
 pub fn glyphs() -> &'static [(&'static str, &'static str)] {
     static ALL: OnceLock<Vec<(&str, &str)>> = OnceLock::new();
     ALL.get_or_init(|| {
-        let mut all: std::collections::BTreeMap<&str, &str> = names().iter().map(|(name, (_, kind))| (name.as_str(), kind.as_str())).collect();
-        all.extend(ALIASES.iter().filter_map(|(name, to)| Some((*name, names().get(*to)?.1.as_str()))));
+        let mut all: std::collections::BTreeMap<&str, &str> = names()
+            .iter()
+            .map(|(name, (_, kind))| (name.as_str(), kind.as_str()))
+            .collect();
+        all.extend(
+            ALIASES
+                .iter()
+                .filter_map(|(name, to)| Some((*name, names().get(*to)?.1.as_str()))),
+        );
         all.into_iter().collect()
     })
 }
 
 /// A Tabler glyph by name, alias, or `U+XXXX` / `0xXXXX` literal.
 pub fn glyph(name: &str) -> char {
-    if let Some(hex) = ["U+", "u+", "0x", "0X"].iter().find_map(|p| name.strip_prefix(p)) && let Some(c) = code(hex) {
+    if let Some(hex) = ["U+", "u+", "0x", "0X"]
+        .iter()
+        .find_map(|p| name.strip_prefix(p))
+        && let Some(c) = code(hex)
+    {
         return c;
     }
-    let name = ALIASES.iter().find(|(alias, _)| *alias == name).map_or(name, |(_, target)| target);
+    let name = ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == name)
+        .map_or(name, |(_, target)| target);
     names().get(name).map_or(MISSING, |(glyph, _)| *glyph)
 }
 
@@ -105,19 +179,30 @@ impl Settings {
             _ if token.starts_with("on_") => 0xff14243a,
             _ => 0xff99d9d4,
         };
-        let key: String = token.split('_').flat_map(|word| {
-            let mut chars = word.chars();
-            chars.next().map(|c| c.to_ascii_uppercase()).into_iter().chain(chars)
-        }).collect();
+        let key: String = token
+            .split('_')
+            .flat_map(|word| {
+                let mut chars = word.chars();
+                chars
+                    .next()
+                    .map(|c| c.to_ascii_uppercase())
+                    .into_iter()
+                    .chain(chars)
+            })
+            .collect();
         self.color(&format!("m{key}"), fallback)
     }
 
     /// A configured scale of zero keeps the shell square.
-    pub fn radius(&self, base: f64) -> f64 { base * self.shell.corner_radius_scale.clamp(0., 2.) }
+    pub fn radius(&self, base: f64) -> f64 {
+        base * self.shell.corner_radius_scale.clamp(0., 2.)
+    }
 
     /// A configured colour: a role token, `#RRGGBB` or `#RRGGBBAA`. Empty or unknown means unset.
     pub fn spec(&self, text: &str) -> Option<u32> {
-        if let Some(color) = parse_hex(text) { return Some(color); }
+        if let Some(color) = parse_hex(text) {
+            return Some(color);
+        }
         let token = text.trim().replace('-', "_").to_ascii_lowercase();
         ROLES.contains(&token.as_str()).then(|| self.role(&token))
     }
@@ -125,13 +210,28 @@ impl Settings {
 
 /// The 16 semantic color roles used across palettes, templates, and Settings.
 pub const ROLES: [&str; 16] = [
-    "primary", "on_primary", "secondary", "on_secondary", "tertiary", "on_tertiary",
-    "error", "on_error", "surface", "on_surface", "surface_variant", "on_surface_variant",
-    "outline", "shadow", "hover", "on_hover",
+    "primary",
+    "on_primary",
+    "secondary",
+    "on_secondary",
+    "tertiary",
+    "on_tertiary",
+    "error",
+    "on_error",
+    "surface",
+    "on_surface",
+    "surface_variant",
+    "on_surface_variant",
+    "outline",
+    "shadow",
+    "hover",
+    "on_hover",
 ];
 
 /// Formats an ARGB/RGB color as `#rrggbb`.
-pub fn hex(color: u32) -> String { format!("#{:06x}", color & 0xff_ffff) }
+pub fn hex(color: u32) -> String {
+    format!("#{:06x}", color & 0xff_ffff)
+}
 
 /// Parses `#RRGGBB` or `#RRGGBBAA` (with optional surrounding whitespace) into `0xAARRGGBB`.
 pub fn parse_hex(text: &str) -> Option<u32> {
@@ -145,14 +245,18 @@ pub fn parse_hex(text: &str) -> Option<u32> {
 }
 
 /// `std::format` chrono patterns from the original's config, e.g. `{:%H:%M}`.
-pub fn time(pattern: &str) -> String { time_at(pattern, now()) }
+pub fn time(pattern: &str) -> String {
+    time_at(pattern, now())
+}
 
 pub fn time_at(pattern: &str, at: i64) -> String {
     let mut out = String::new();
     let mut rest = pattern;
     while let Some(start) = rest.find("{:") {
         out.push_str(&rest[..start]);
-        let Some(end) = rest[start..].find('}') else { break };
+        let Some(end) = rest[start..].find('}') else {
+            break;
+        };
         out.push_str(&date(&rest[start + 2..start + end], at));
         rest = &rest[start + end + 1..];
     }
@@ -160,7 +264,9 @@ pub fn time_at(pattern: &str, at: i64) -> String {
 }
 
 /// Seconds since 1970.
-pub fn now() -> i64 { unsafe { libc::time(std::ptr::null_mut()) } }
+pub fn now() -> i64 {
+    unsafe { libc::time(std::ptr::null_mut()) }
+}
 
 /// A moment in local time.
 pub fn local(at: i64) -> libc::tm {
@@ -175,14 +281,17 @@ pub fn local(at: i64) -> libc::tm {
 pub fn noon(year: i32, month: i32, day: i32) -> i64 {
     unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
-        (tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_isdst) = (year - 1900, month, day, 12, -1);
+        (tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_isdst) =
+            (year - 1900, month, day, 12, -1);
         libc::mktime(&mut tm)
     }
 }
 
 /// `strftime` for a moment in local time.
 pub fn date(format: &str, at: i64) -> String {
-    let Ok(format) = std::ffi::CString::new(format) else { return String::new() };
+    let Ok(format) = std::ffi::CString::new(format) else {
+        return String::new();
+    };
     let mut buf = [0 as libc::c_char; 256];
     unsafe {
         let len = libc::strftime(buf.as_mut_ptr(), buf.len(), format.as_ptr(), &local(at));

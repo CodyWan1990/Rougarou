@@ -1,7 +1,15 @@
 //! Per-surface animation values, keyed by what they animate.
-use std::{collections::HashMap, time::{Duration, Instant}};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
-struct Track { from: f64, to: f64, value: f64, start: Instant }
+struct Track {
+    from: f64,
+    to: f64,
+    value: f64,
+    start: Instant,
+}
 
 #[derive(Default)]
 pub struct Motion {
@@ -14,20 +22,47 @@ pub struct Motion {
 }
 
 impl Motion {
-    pub fn begin(&mut self, pace: f64) { self.moving = false; self.pace = pace; }
-    pub fn end(&mut self) { self.last = self.moving.then(Instant::now); }
+    pub fn begin(&mut self, pace: f64) {
+        self.moving = false;
+        self.pace = pace;
+    }
+    pub fn end(&mut self) {
+        self.last = self.moving.then(Instant::now);
+    }
 
     /// Eases towards `to` over `ms`. The first call for a key starts at the target.
     pub fn ease(&mut self, key: &str, to: f64, ms: u64) -> f64 {
         let now = Instant::now();
         let Some(track) = self.tracks.get_mut(key) else {
-            self.tracks.insert(key.into(), Track { from: to, to, value: to, start: now });
+            self.tracks.insert(
+                key.into(),
+                Track {
+                    from: to,
+                    to,
+                    value: to,
+                    start: now,
+                },
+            );
             return to;
         };
-        if track.to != to { *track = Track { from: track.value, to, value: track.value, start: now }; }
+        if track.to != to {
+            *track = Track {
+                from: track.value,
+                to,
+                value: track.value,
+                start: now,
+            };
+        }
         let length = Duration::from_millis(ms).as_secs_f64() * self.pace;
-        let t = if length > 0. { (now - track.start).as_secs_f64() / length } else { 1. };
-        if track.value == to || t >= 1. { track.value = to; return to; }
+        let t = if length > 0. {
+            (now - track.start).as_secs_f64() / length
+        } else {
+            1.
+        };
+        if track.value == to || t >= 1. {
+            track.value = to;
+            return to;
+        }
         track.value = track.from + (to - track.from) * (1. - (1. - t).powi(3));
         self.moving = true;
         track.value
@@ -35,12 +70,28 @@ impl Motion {
 
     /// Closes 28% of the gap each 60 Hz frame, for targets that move with the pointer.
     pub fn follow(&mut self, key: &str, to: f64) -> f64 {
-        let ms = self.last.map_or(16.7, |t| t.elapsed().as_secs_f64() * 1000.).clamp(1., 50.);
-        let step = if self.pace > 0. { 1. - 0.72f64.powf(ms / 16.7) } else { 1. };
+        let ms = self
+            .last
+            .map_or(16.7, |t| t.elapsed().as_secs_f64() * 1000.)
+            .clamp(1., 50.);
+        let step = if self.pace > 0. {
+            1. - 0.72f64.powf(ms / 16.7)
+        } else {
+            1.
+        };
         let now = Instant::now();
-        let track = self.tracks.entry(key.into()).or_insert(Track { from: to, to, value: to, start: now });
+        let track = self.tracks.entry(key.into()).or_insert(Track {
+            from: to,
+            to,
+            value: to,
+            start: now,
+        });
         track.value += (to - track.value) * step;
-        if (track.value - to).abs() < 0.002 { track.value = to } else { self.moving = true }
+        if (track.value - to).abs() < 0.002 {
+            track.value = to
+        } else {
+            self.moving = true
+        }
         track.value
     }
 }

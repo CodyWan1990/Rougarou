@@ -174,7 +174,9 @@ impl CompositorHandler for Rougarou {
                         .seat
                         .get_keyboard()
                         .and_then(|kb| kb.current_focus())
-                        .is_some_and(|focus| matches!(focus, KeyboardFocus::Surface(s) if s == *surface))
+                        .is_some_and(
+                            |focus| matches!(focus, KeyboardFocus::Surface(s) if s == *surface),
+                        )
                 {
                     needs_focus_sync = true;
                 }
@@ -481,7 +483,9 @@ impl XdgShellHandler for Rougarou {
         serial: Serial,
         edges: smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge,
     ) {
-        self.start_client_drag(serial, |state, _| state.app_resize_operation(&surface, edges));
+        self.start_client_drag(serial, |state, _| {
+            state.app_resize_operation(&surface, edges)
+        });
     }
 
     /// An app's own minimize button, from a client-side header bar.

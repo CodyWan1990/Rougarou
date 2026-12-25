@@ -20,13 +20,25 @@ const SHELF_SIZE: (i32, i32) = (340, 230);
 const SHELF_SHARE: f64 = 0.21;
 const DRAGGED_WIDTH: f64 = 360.0;
 
-fn shelf_rectangle(area: Rectangle<i32, Logical>, screen: Size<i32, Logical>, edge: ScratchpadEdge) -> Rectangle<i32, Logical> {
+fn shelf_rectangle(
+    area: Rectangle<i32, Logical>,
+    screen: Size<i32, Logical>,
+    edge: ScratchpadEdge,
+) -> Rectangle<i32, Logical> {
     let share = |side: i32| (f64::from(side) * SHELF_SHARE) as i32;
     let size: Size<i32, Logical> = match edge {
-        ScratchpadEdge::Left | ScratchpadEdge::Right => (SHELF_SIZE.0.min(share(screen.w)), area.size.h).into(),
-        ScratchpadEdge::Top | ScratchpadEdge::Bottom => (area.size.w, SHELF_SIZE.1.min(share(screen.h))).into(),
+        ScratchpadEdge::Left | ScratchpadEdge::Right => {
+            (SHELF_SIZE.0.min(share(screen.w)), area.size.h).into()
+        }
+        ScratchpadEdge::Top | ScratchpadEdge::Bottom => {
+            (area.size.w, SHELF_SIZE.1.min(share(screen.h))).into()
+        }
     };
-    let size: Size<i32, Logical> = (size.w.clamp(1, area.size.w.max(1)), size.h.clamp(1, area.size.h.max(1))).into();
+    let size: Size<i32, Logical> = (
+        size.w.clamp(1, area.size.w.max(1)),
+        size.h.clamp(1, area.size.h.max(1)),
+    )
+        .into();
     let far = Point::from((area.size.w.max(1) - size.w, area.size.h.max(1) - size.h));
     let loc = match edge {
         ScratchpadEdge::Left | ScratchpadEdge::Top => area.loc,
@@ -36,9 +48,18 @@ fn shelf_rectangle(area: Rectangle<i32, Logical>, screen: Size<i32, Logical>, ed
 }
 
 /// How far a card in the middle of the screen has to move to clear the shelf.
-fn shelf_shift(shelf: Rectangle<i32, Logical>, edge: ScratchpadEdge, screen: Size<i32, Logical>, zoom: f64, gap: i32) -> Point<i32, Logical> {
+fn shelf_shift(
+    shelf: Rectangle<i32, Logical>,
+    edge: ScratchpadEdge,
+    screen: Size<i32, Logical>,
+    zoom: f64,
+    gap: i32,
+) -> Point<i32, Logical> {
     let card = |side: i32| (f64::from(side) * zoom).round() as i32;
-    let (x, y) = ((screen.w - card(screen.w)) / 2, (screen.h - card(screen.h)) / 2);
+    let (x, y) = (
+        (screen.w - card(screen.w)) / 2,
+        (screen.h - card(screen.h)) / 2,
+    );
     match edge {
         ScratchpadEdge::Left => ((shelf.loc.x + shelf.size.w + gap - x).max(0), 0),
         ScratchpadEdge::Right => (-(screen.w - shelf.loc.x + gap - x).max(0), 0),
@@ -52,7 +73,9 @@ fn shelf_shift(shelf: Rectangle<i32, Logical>, edge: ScratchpadEdge, screen: Siz
 fn new_workspace(workspaces: &[Workspace], shown: &[usize]) -> Option<usize> {
     let free = |index: &usize| !shown.contains(index) && workspaces[*index].windows.is_empty();
     let after = shown.last().map_or(0, |last| last + 1);
-    (after..workspaces.len()).find(free).or_else(|| (0..after).find(free))
+    (after..workspaces.len())
+        .find(free)
+        .or_else(|| (0..after).find(free))
 }
 
 impl Rougarou {
@@ -75,8 +98,13 @@ impl Rougarou {
     ///
     /// The shelf is the shell's to draw. Without a shell there is none, and
     /// the workspaces have the screen to themselves.
-    pub(crate) fn shelf_area(&self, output: &Output) -> Option<(Rectangle<i32, Logical>, ScratchpadEdge)> {
-        if self.scroller.shelf.home.as_deref() != Some(output.name().as_str()) || !self.ipc.has_shelf() {
+    pub(crate) fn shelf_area(
+        &self,
+        output: &Output,
+    ) -> Option<(Rectangle<i32, Logical>, ScratchpadEdge)> {
+        if self.scroller.shelf.home.as_deref() != Some(output.name().as_str())
+            || !self.ipc.has_shelf()
+        {
             return None;
         }
         let area = inset_rectangle(
@@ -84,7 +112,10 @@ impl Rougarou {
             self.config.appearance.gaps,
         );
         let edge = self.config.overview.scratchpad_position.edge();
-        Some((shelf_rectangle(area, self.output_geometry(output)?.size, edge), edge))
+        Some((
+            shelf_rectangle(area, self.output_geometry(output)?.size, edge),
+            edge,
+        ))
     }
 
     /// How far the shelf pushes the cards on `output` aside.
@@ -93,7 +124,13 @@ impl Rougarou {
         let (Some((shelf, edge)), Some(size)) = (self.shelf_area(output), size) else {
             return Point::default();
         };
-        shelf_shift(shelf, edge, size, self.config.overview.zoom, self.config.appearance.gaps)
+        shelf_shift(
+            shelf,
+            edge,
+            size,
+            self.config.overview.zoom,
+            self.config.appearance.gaps,
+        )
     }
 
     /// What a panel has to know to draw the shelf.
@@ -117,20 +154,28 @@ impl Rougarou {
 
     /// The surface of the shelf under the pointer, the only one that hears
     /// from it while the overview is open.
-    pub(crate) fn shelf_surface_under(&self, position: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+    pub(crate) fn shelf_surface_under(
+        &self,
+        position: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let monitor = self.monitor_at(position)?;
         let origin = monitor.space.output_geometry(&monitor.output)?.loc;
         let layers = layer_map_for_output(&monitor.output);
-        layers.layers().filter(|layer| layer.namespace() == SHELF_NAMESPACE).find_map(|layer| {
-            let at = layers.layer_geometry(layer)?.loc;
-            layer
-                .surface_under(position - (origin + at).to_f64(), WindowSurfaceType::ALL)
-                .map(|(surface, offset)| (surface, (offset + at + origin).to_f64()))
-        })
+        layers
+            .layers()
+            .filter(|layer| layer.namespace() == SHELF_NAMESPACE)
+            .find_map(|layer| {
+                let at = layers.layer_geometry(layer)?.loc;
+                layer
+                    .surface_under(position - (origin + at).to_f64(), WindowSurfaceType::ALL)
+                    .map(|(surface, offset)| (surface, (offset + at + origin).to_f64()))
+            })
     }
 
     pub(super) fn shelf_surface(&self) -> Option<WlSurface> {
-        let monitor = self.scroller.monitor(self.scroller.shelf.home.as_deref()?)?;
+        let monitor = self
+            .scroller
+            .monitor(self.scroller.shelf.home.as_deref()?)?;
         let layers = layer_map_for_output(&monitor.output);
         layers
             .layers()
@@ -173,7 +218,11 @@ impl Rougarou {
         if let Some((output, workspace)) = selected.and_then(|id| self.home_of(id))
             && let Some(monitor) = self.scroller.monitor(&output)
         {
-            let near = self.scroller.overview.as_ref().is_some_and(|now| now.output == output);
+            let near = self
+                .scroller
+                .overview
+                .as_ref()
+                .is_some_and(|now| now.output == output);
             let mut selection = OverviewSelection::new(monitor, workspace);
             selection.window = selected;
             self.scroller.overview = Some(selection);
@@ -185,7 +234,12 @@ impl Rougarou {
     /// Whether what is picked is on the shelf, so that no window shows as it.
     pub(crate) fn shelf_picked(&self) -> bool {
         let shelf = &self.scroller.shelf;
-        self.shelf_has_keys() && if shelf.searching { !shelf.on_window } else { shelf.focused }
+        self.shelf_has_keys()
+            && if shelf.searching {
+                !shelf.on_window
+            } else {
+                shelf.focused
+            }
     }
 
     /// Whether any window may be dimmed at all.
@@ -195,8 +249,14 @@ impl Rougarou {
 
     pub(crate) fn overview_dims(&self, window: usize) -> bool {
         let shelf = &self.scroller.shelf;
-        shelf.matches.as_ref().is_some_and(|matches| !matches.contains(&window))
-            || shelf.drag.as_ref().is_some_and(|drag| drag.moving && drag.window == window)
+        shelf
+            .matches
+            .as_ref()
+            .is_some_and(|matches| !matches.contains(&window))
+            || shelf
+                .drag
+                .as_ref()
+                .is_some_and(|drag| drag.moving && drag.window == window)
     }
 
     /// The monitor and workspace window `id` is on.
@@ -221,15 +281,25 @@ impl Rougarou {
 
     fn over_shelf(&self, position: Point<f64, Logical>) -> bool {
         self.monitor_at(position).is_some_and(|monitor| {
-            let origin = monitor.space.output_geometry(&monitor.output).map(|geometry| geometry.loc);
+            let origin = monitor
+                .space
+                .output_geometry(&monitor.output)
+                .map(|geometry| geometry.loc);
             self.shelf_area(&monitor.output)
                 .zip(origin)
-                .is_some_and(|((area, _), origin)| area.to_f64().contains(position - origin.to_f64()))
+                .is_some_and(|((area, _), origin)| {
+                    area.to_f64().contains(position - origin.to_f64())
+                })
         })
     }
 
     /// A button in the overview. True when it is the shelf's to handle.
-    pub(crate) fn overview_button(&mut self, location: Point<f64, Logical>, left: bool, pressed: bool) -> bool {
+    pub(crate) fn overview_button(
+        &mut self,
+        location: Point<f64, Logical>,
+        left: bool,
+        pressed: bool,
+    ) -> bool {
         if pressed {
             if self.over_shelf(location) {
                 self.focus_shelf(true);
@@ -238,7 +308,14 @@ impl Rougarou {
             if left && let Some((output, workspace, window)) = self.overview_hit(location) {
                 self.focus_shelf(false);
                 match window {
-                    Some(window) => self.scroller.shelf.drag = Some(OverviewDrag { window, start: location, at: location, moving: false }),
+                    Some(window) => {
+                        self.scroller.shelf.drag = Some(OverviewDrag {
+                            window,
+                            start: location,
+                            at: location,
+                            moving: false,
+                        })
+                    }
                     None => self.go_to_workspace(&output, workspace, None),
                 }
             }
@@ -270,7 +347,11 @@ impl Rougarou {
             && let Some(monitor) = self.scroller.monitor(&now.output)
         {
             let there = self.overview_list(monitor).contains(&now.workspace);
-            let workspace = if there { now.workspace } else { monitor.active_workspace };
+            let workspace = if there {
+                now.workspace
+            } else {
+                monitor.active_workspace
+            };
             self.scroller.overview = Some(OverviewSelection::new(monitor, workspace));
             self.retarget_overview(true);
         }
@@ -306,21 +387,45 @@ impl Rougarou {
     }
 
     /// The window being dragged through the overview and where it hangs on `output`.
-    pub(crate) fn overview_dragged(&self, output: &Output) -> Option<(Window, Rectangle<i32, Logical>)> {
-        let drag = self.scroller.shelf.drag.as_ref().filter(|drag| drag.moving)?;
+    pub(crate) fn overview_dragged(
+        &self,
+        output: &Output,
+    ) -> Option<(Window, Rectangle<i32, Logical>)> {
+        let drag = self
+            .scroller
+            .shelf
+            .drag
+            .as_ref()
+            .filter(|drag| drag.moving)?;
         let monitor = self.monitor_at(drag.at)?;
-        let origin = monitor.space.output_geometry(output).filter(|_| monitor.output == *output)?.loc;
+        let origin = monitor
+            .space
+            .output_geometry(output)
+            .filter(|_| monitor.output == *output)?
+            .loc;
         let window = self.toplevel_window(drag.window)?;
         let size = window.geometry().size.to_f64();
-        let zoom = self.config.overview.zoom.min(DRAGGED_WIDTH / size.w.max(1.0));
+        let zoom = self
+            .config
+            .overview
+            .zoom
+            .min(DRAGGED_WIDTH / size.w.max(1.0));
         let size: Size<i32, Logical> = size.upscale(zoom).to_i32_round();
         let at = (drag.at - origin.to_f64()).to_i32_round::<i32>();
-        Some((window, Rectangle::new(at - Point::from((size.w / 2, size.h / 2)), size)))
+        Some((
+            window,
+            Rectangle::new(at - Point::from((size.w / 2, size.h / 2)), size),
+        ))
     }
 
     /// The card a dragged window would land on.
     pub(crate) fn overview_drop_card(&self, output: &Output) -> Option<usize> {
-        let drag = self.scroller.shelf.drag.as_ref().filter(|drag| drag.moving)?;
+        let drag = self
+            .scroller
+            .shelf
+            .drag
+            .as_ref()
+            .filter(|drag| drag.moving)?;
         if self.over_shelf(drag.at) {
             return None;
         }
@@ -360,7 +465,10 @@ impl Rougarou {
     }
 
     fn move_window_to(&mut self, id: usize, output: &str, workspace: usize) {
-        let Some((from, old)) = self.home_of(id).filter(|home| (home.0.as_str(), home.1) != (output, workspace)) else {
+        let Some((from, old)) = self
+            .home_of(id)
+            .filter(|home| (home.0.as_str(), home.1) != (output, workspace))
+        else {
             return;
         };
         let Some(window) = self.toplevel_window(id) else {
@@ -390,7 +498,13 @@ impl Rougarou {
     /// dragged there is a free one more at the end to drop it on.
     pub(super) fn overview_list(&self, monitor: &Scroller) -> Vec<usize> {
         let mut list = visible_workspaces(&monitor.workspaces, monitor.active_workspace);
-        if self.scroller.shelf.drag.as_ref().is_some_and(|drag| drag.moving) {
+        if self
+            .scroller
+            .shelf
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.moving)
+        {
             list.extend(new_workspace(&monitor.workspaces, &list));
         }
         list
@@ -399,7 +513,8 @@ impl Rougarou {
     /// Whether `workspace` is only shown to drop a window on.
     pub(crate) fn is_new_workspace(&self, output: &Output, workspace: usize) -> bool {
         self.scroller.monitor_for(output).is_some_and(|monitor| {
-            workspace != monitor.active_workspace && monitor.workspaces[workspace].windows.is_empty()
+            workspace != monitor.active_workspace
+                && monitor.workspaces[workspace].windows.is_empty()
         })
     }
 
@@ -407,7 +522,10 @@ impl Rougarou {
     /// shelf was stays, for the cards slide back from beside it.
     pub(super) fn leave_overview(&mut self) -> Option<OverviewSelection> {
         let home = self.scroller.shelf.home.take();
-        self.scroller.shelf = Shelf { home, ..Shelf::default() };
+        self.scroller.shelf = Shelf {
+            home,
+            ..Shelf::default()
+        };
         self.ipc.touch();
         self.scroller.overview.take()
     }
@@ -533,7 +651,10 @@ impl Rougarou {
             return;
         };
         let selection = OverviewSelection::new(monitor, monitor.active_workspace);
-        self.scroller.shelf = Shelf { home: Some(selection.output.clone()), ..Shelf::default() };
+        self.scroller.shelf = Shelf {
+            home: Some(selection.output.clone()),
+            ..Shelf::default()
+        };
         self.scroller.overview = Some(selection);
         self.ipc.touch();
         self.sync_focus();
@@ -548,8 +669,13 @@ impl Rougarou {
             return;
         };
         let visible = self.overview_list(monitor);
-        let end = if delta < 0 { visible.first() } else { visible.last() };
-        if end == Some(&selection.workspace) && self.step_onto_shelf(&selection.output, (0, delta)) {
+        let end = if delta < 0 {
+            visible.first()
+        } else {
+            visible.last()
+        };
+        if end == Some(&selection.workspace) && self.step_onto_shelf(&selection.output, (0, delta))
+        {
             return;
         }
         let Some(workspace) = wrapped_selection(&visible, selection.workspace, delta) else {
@@ -610,7 +736,13 @@ impl Rougarou {
         let moved = self.move_overview_window(|workspace, window| {
             workspace.overview_column_neighbor(window, delta)
         });
-        if !moved && let Some(output) = self.scroller.overview.as_ref().map(|now| now.output.clone()) {
+        if !moved
+            && let Some(output) = self
+                .scroller
+                .overview
+                .as_ref()
+                .map(|now| now.output.clone())
+        {
             self.step_onto_shelf(&output, (delta, 0));
         }
     }
@@ -714,19 +846,37 @@ impl Rougarou {
 #[test]
 fn the_shelf_never_covers_the_card_in_the_middle() {
     use ScratchpadEdge::{Bottom, Left, Right, Top};
-    for screen in [(1920, 1080), (3840, 2160), (1080, 1920), (1280, 720), (800, 600)] {
+    for screen in [
+        (1920, 1080),
+        (3840, 2160),
+        (1080, 1920),
+        (1280, 720),
+        (800, 600),
+    ] {
         let screen: Size<i32, Logical> = screen.into();
         // As a bar leaves it, with the gap taken off.
         for (bar, gap) in [(0, 0), (36, 8), (36, 16)] {
-            let area = Rectangle::new((gap, bar + gap).into(), (screen.w - 2 * gap, screen.h - bar - 2 * gap).into());
-            for (zoom, edge) in [0.2, 0.5, 0.75].into_iter().flat_map(|zoom| [Left, Right, Top, Bottom].map(|edge| (zoom, edge))) {
+            let area = Rectangle::new(
+                (gap, bar + gap).into(),
+                (screen.w - 2 * gap, screen.h - bar - 2 * gap).into(),
+            );
+            for (zoom, edge) in [0.2, 0.5, 0.75]
+                .into_iter()
+                .flat_map(|zoom| [Left, Right, Top, Bottom].map(|edge| (zoom, edge)))
+            {
                 let shelf = shelf_rectangle(area, screen, edge);
                 assert!(area.contains_rect(shelf), "{screen:?} {edge:?} {shelf:?}");
                 let shift = shelf_shift(shelf, edge, screen, zoom, gap);
                 let card = overview_cards(screen, &[0], 0.0, 1.0, zoom, shift)[0].1;
-                assert!(!card.overlaps(shelf), "{screen:?} {edge:?} {zoom} {card:?} {shelf:?}");
+                assert!(
+                    !card.overlaps(shelf),
+                    "{screen:?} {edge:?} {zoom} {card:?} {shelf:?}"
+                );
                 // Closed, it lines up with the desktop whatever the shelf does.
-                assert_eq!(overview_cards(screen, &[0], 0.0, 0.0, zoom, shift)[0].1, Rectangle::from_size(screen));
+                assert_eq!(
+                    overview_cards(screen, &[0], 0.0, 0.0, zoom, shift)[0].1,
+                    Rectangle::from_size(screen)
+                );
             }
         }
     }

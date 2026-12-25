@@ -64,11 +64,7 @@ impl Cursor {
         Self::load_with_theme(&theme, settings.size, icon)
     }
 
-    pub fn load_with_theme(
-        theme: &CursorTheme,
-        size: u32,
-        icon: CursorIcon,
-    ) -> io::Result<Self> {
+    pub fn load_with_theme(theme: &CursorTheme, size: u32, icon: CursorIcon) -> io::Result<Self> {
         let path = fallback_icons(icon)
             .find_map(|icon| load_icon(theme, icon))
             .ok_or_else(|| {

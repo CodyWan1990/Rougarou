@@ -1,56 +1,56 @@
 mod appearance;
-mod events;
-mod generate;
 mod apps;
-mod feed;
-mod pages;
-mod screen_time;
-mod spectrum;
-mod frame;
-mod pictures;
-pub mod templates;
-mod themes;
-mod wallpapers;
-mod icons;
-mod devices;
-mod defaults;
-mod dock;
 mod bar;
 mod bus;
+mod capture;
 mod clipboard;
+mod completions;
+mod defaults;
+mod devices;
+mod dock;
+mod events;
+mod feed;
+mod frame;
+mod generate;
 mod history;
-mod popup;
-mod tray;
-mod view;
-mod look;
-mod motion;
-mod style;
-mod menu;
-mod popups;
-mod preferences;
-mod light;
+mod icons;
 mod idle;
 mod launcher;
+mod light;
+mod listen;
+mod lock;
+mod look;
+mod menu;
+mod motion;
+mod notifications;
+mod pads;
+mod pages;
+mod pictures;
+mod popup;
+mod popups;
+mod preferences;
 mod rates;
-mod completions;
+mod screen_time;
 mod selection;
 mod session;
-mod lock;
-mod listen;
-mod switcher;
-mod pads;
 mod shelf;
-mod notifications;
-mod wallpaper;
-mod capture;
 mod shot;
+mod spectrum;
+mod style;
+mod switcher;
+pub mod templates;
+mod themes;
+mod tray;
+mod view;
+mod wallpaper;
+mod wallpapers;
 pub(crate) const SETTINGS_ID: &str = "rougarou.settings";
-mod control;
 mod center;
+mod control;
 pub(crate) mod draw;
-mod settings;
-mod services;
 mod radio;
+mod services;
+mod settings;
 use radio::{Radio, Request};
 mod status;
 use status::{Device, Level, Shown, Status};
@@ -60,59 +60,106 @@ mod wayland;
 use apps::App;
 use control::Control;
 use draw::Canvas;
+use serde_json::{Value, json};
 use settings::Settings;
-use serde_json::{Value,json};
-use std::{ffi::OsString,io::Write,time::{Duration,Instant}};
 use smithay_client_toolkit::{
-    compositor::{CompositorState,Region},output::OutputState,registry::RegistryState,
-    reexports::{calloop::{EventLoop,Interest,Mode,PostAction,generic::Generic,ping::make_ping},calloop_wayland_source::WaylandSource},
-    seat::{SeatState,pointer::ThemedPointer},
-    shell::{WaylandSurface,wlr_layer::{Anchor,KeyboardInteractivity,Layer,LayerShell,LayerSurface}},
-    shm::{Shm,slot::SlotPool},
+    compositor::{CompositorState, Region},
+    output::OutputState,
+    reexports::{
+        calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic, ping::make_ping},
+        calloop_wayland_source::WaylandSource,
+    },
+    registry::RegistryState,
+    seat::{SeatState, pointer::ThemedPointer},
+    shell::{
+        WaylandSurface,
+        wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerSurface},
+    },
+    shm::{Shm, slot::SlotPool},
 };
-use wayland_client::{Connection,QueueHandle,globals::registry_queue_init,protocol::{wl_keyboard::WlKeyboard,wl_output::WlOutput,wl_shm}};
+use std::{
+    ffi::OsString,
+    io::Write,
+    time::{Duration, Instant},
+};
+use wayland_client::{
+    Connection, QueueHandle,
+    globals::registry_queue_init,
+    protocol::{wl_keyboard::WlKeyboard, wl_output::WlOutput, wl_shm},
+};
 use xkbcommon::xkb;
-type Result<T>=std::result::Result<T,Box<dyn std::error::Error>>;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-pub fn cli(args:Vec<OsString>)->Result<()>{
-    let args=args.into_iter().map(|s|s.into_string().map_err(|_|"invalid UTF-8 argument")).collect::<std::result::Result<Vec<_>,_>>()?;
-    match args.first().map(String::as_str){
+pub fn cli(args: Vec<OsString>) -> Result<()> {
+    let args = args
+        .into_iter()
+        .map(|s| s.into_string().map_err(|_| "invalid UTF-8 argument"))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    match args.first().map(String::as_str) {
         Some("theme") if args[1..] == ["--list-templates"] => settings::list_templates(),
         Some("theme") if args[1..] == ["--restore"] => templates::restore(),
-        Some("dmenu")=>menu::choose(&args[1..]),
-        Some("completions") if args.len()==2 => completions::write(&args[1]),
-        Some("config") if args.get(1).is_some_and(|s|s=="export") && args.len()<=3 => {
+        Some("dmenu") => menu::choose(&args[1..]),
+        Some("completions") if args.len() == 2 => completions::write(&args[1]),
+        Some("config") if args.get(1).is_some_and(|s| s == "export") && args.len() <= 3 => {
             let mode = args.get(2).map(String::as_str).unwrap_or("merged");
-            if !matches!(mode,"merged"|"full") {return Err("Expected merged or full".into());}
-            print!("{}", settings::export(mode=="full")?);
+            if !matches!(mode, "merged" | "full") {
+                return Err("Expected merged or full".into());
+            }
+            print!("{}", settings::export(mode == "full")?);
             Ok(())
         }
-        Some("msg") if args[1..] == ["--help"] => { println!("{}",completions::MESSAGES); Ok(()) }
-        Some("msg")=>Ok(control::send(&args[1..])?),
-        Some("config") if args.get(1).is_some_and(|s|s=="validate") && args.len()<=3=>{
+        Some("msg") if args[1..] == ["--help"] => {
+            println!("{}", completions::MESSAGES);
+            Ok(())
+        }
+        Some("msg") => Ok(control::send(&args[1..])?),
+        Some("config") if args.get(1).is_some_and(|s| s == "validate") && args.len() <= 3 => {
             Settings::load(args.get(2).map(std::path::Path::new))?;
             Ok(())
         }
-        Some("--version"|"-v")=>{println!("{} {}",env!("CARGO_BIN_NAME"),env!("CARGO_PKG_VERSION"));Ok(())}
-        Some("--help"|"-h")=>{crate::print_usage();Ok(())}
-        Some("check-password") if args.len()==1=>lock::helper(),
-        Some("--daemon"|"-d") if args.len()==1=>{
-            std::process::Command::new(std::env::current_exe()?).arg("shell").spawn()?;
+        Some("--version" | "-v") => {
+            println!("{} {}", env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        None|Some("shell") if args.len()<=1=>run(),
-        _=>Err("unsupported shell command".into())
+        Some("--help" | "-h") => {
+            crate::print_usage();
+            Ok(())
+        }
+        Some("check-password") if args.len() == 1 => lock::helper(),
+        Some("--daemon" | "-d") if args.len() == 1 => {
+            std::process::Command::new(std::env::current_exe()?)
+                .arg("shell")
+                .spawn()?;
+            Ok(())
+        }
+        None | Some("shell") if args.len() <= 1 => run(),
+        _ => Err("unsupported shell command".into()),
     }
 }
 
-#[derive(Clone,Copy,PartialEq,Debug)]
-enum Kind{Background,Bar,Dock,Panel,Shelf,Toast,Osd,Fade,
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    Background,
+    Bar,
+    Dock,
+    Panel,
+    Shelf,
+    Toast,
+    Osd,
+    Fade,
     /// A rounded screen corner and one that reacts to the pointer, clockwise from the top left.
-    Corner(u8),Hot(u8)}
-struct Surface{
+    Corner(u8),
+    Hot(u8),
+}
+struct Surface {
     // First, so its protocol objects go before the surface they belong to.
     extra: wayland::Extra,
-    layer:LayerSurface,output:WlOutput,kind:Kind,size:(u32,u32),scale:f64,dirty:bool,
+    layer: LayerSurface,
+    output: WlOutput,
+    kind: Kind,
+    size: (u32, u32),
+    scale: f64,
+    dirty: bool,
     entered: Option<Instant>,
     scroll: f64,
     hovered: bool,
@@ -126,10 +173,13 @@ struct Surface{
     /// What the last committed picture was: its hash, size and scale.
     shown: Option<(u64, i32, i32, u64)>,
     pointer: Option<(f64, f64)>,
-    hits:Vec<ui::Hit>,
+    hits: Vec<ui::Hit>,
 }
-struct Shell{
-    registry:RegistryState,seats:SeatState,outputs:OutputState,compositor:CompositorState,
+struct Shell {
+    registry: RegistryState,
+    seats: SeatState,
+    outputs: OutputState,
+    compositor: CompositorState,
     xdg: smithay_client_toolkit::shell::xdg::XdgShell,
     preferences: Option<preferences::Preferences>,
     capture: capture::Capture,
@@ -139,7 +189,10 @@ struct Shell{
     own_walls: std::collections::BTreeMap<String, wallpaper::Background>,
     /// When the pictures last changed, and what was saved before they did so by themselves.
     turned: Option<Instant>,
-    rotated: Option<(Option<std::path::PathBuf>, std::collections::BTreeMap<String, std::path::PathBuf>)>,
+    rotated: Option<(
+        Option<std::path::PathBuf>,
+        std::collections::BTreeMap<String, std::path::PathBuf>,
+    )>,
     moment: Option<events::Moment>,
     /// A track that may just be passing by.
     upcoming: Option<(String, Instant)>,
@@ -184,110 +237,192 @@ struct Shell{
     /// Where on its output the bar was clicked, while the command bound to that click runs.
     click: Option<(f64, f64)>,
     inhibit: Option<preferences::Manager>,
-    layers:LayerShell,shm:Shm,pool:SlotPool,backdrop:Option<SlotPool>,pointer:Option<ThemedPointer>,keyboard:Option<WlKeyboard>,
-    keys:Option<xkb::State>,surfaces:Vec<Surface>,qh:QueueHandle<Self>,
-    control:Control,snapshot:Value,settings:Settings,apps:Vec<App>,
-    panel:Option<String>,query:String,selected:usize,clock:String,
-    menu:Option<(menu::Menu,std::os::unix::net::UnixStream)>,
-    toasts:Vec<popups::Toast>,
+    layers: LayerShell,
+    shm: Shm,
+    pool: SlotPool,
+    backdrop: Option<SlotPool>,
+    pointer: Option<ThemedPointer>,
+    keyboard: Option<WlKeyboard>,
+    keys: Option<xkb::State>,
+    surfaces: Vec<Surface>,
+    qh: QueueHandle<Self>,
+    control: Control,
+    snapshot: Value,
+    settings: Settings,
+    apps: Vec<App>,
+    panel: Option<String>,
+    query: String,
+    selected: usize,
+    clock: String,
+    menu: Option<(menu::Menu, std::os::unix::net::UnixStream)>,
+    toasts: Vec<popups::Toast>,
     status: Status,
     logout: bool,
     osd_enabled: bool,
     jobs: Vec<services::Job>,
     radios: Vec<radio::Job>,
     devices: Vec<devices::Job>,
-    rates:rates::Fetch,
+    rates: rates::Fetch,
 }
 
-fn run()->Result<()>{
+fn run() -> Result<()> {
     // It sees passwords and the clipboard.
     crate::restrict_process_memory();
     // Dates and sorting follow the locale. Numbers must keep their dots, so only these categories are set.
-    unsafe { libc::setlocale(libc::LC_TIME, c"".as_ptr()); libc::setlocale(libc::LC_COLLATE, c"".as_ptr()); }
-    let conn=Connection::connect_to_env()?;
-    let (globals,queue)=registry_queue_init::<Shell>(&conn)?;
-    let qh=queue.handle();
-    let shm=Shm::bind(&globals,&qh)?;
-    let control=Control::new()?;
-    let mut settings=Settings::load(None).unwrap_or_else(|error|{
+    unsafe {
+        libc::setlocale(libc::LC_TIME, c"".as_ptr());
+        libc::setlocale(libc::LC_COLLATE, c"".as_ptr());
+    }
+    let conn = Connection::connect_to_env()?;
+    let (globals, queue) = registry_queue_init::<Shell>(&conn)?;
+    let qh = queue.handle();
+    let shm = Shm::bind(&globals, &qh)?;
+    let control = Control::new()?;
+    let mut settings = Settings::load(None).unwrap_or_else(|error| {
         tracing::warn!(%error,"using default shell settings");
         Settings::from_values(&toml::Value::Table(Default::default())).unwrap()
     });
     let colors = settings.theme.colors();
     // Without waiting, the shell would start in other colours.
-    if colors.is_from_picture() && let Some(palette) = generate::of(&settings.leading(), &colors.name, true) { (settings.palette, settings.palette_name) = (Some(palette), colors.title()); }
+    if colors.is_from_picture()
+        && let Some(palette) = generate::of(&settings.leading(), &colors.name, true)
+    {
+        (settings.palette, settings.palette_name) = (Some(palette), colors.title());
+    }
     let revision = settings::revision().ok();
     let mut last_check = Instant::now();
     let mut status = Status::default();
-    status.direct = std::env::var_os("ROUGAROU_DIRECT").as_deref() == Some(std::ffi::OsStr::new("1"));
+    status.direct =
+        std::env::var_os("ROUGAROU_DIRECT").as_deref() == Some(std::ffi::OsStr::new("1"));
     status.sample(settings.monitor, false);
     let mut last_sample = Instant::now();
     let mut last_probe = Instant::now();
     let mut last_second = i64::MIN;
     let mut bar_clocks = String::new();
-    let mut state=Shell{
+    let mut state = Shell {
         revision,
-        capture: capture::Capture::new(&globals,&qh),
-        pictures: Default::default(), look_undo: None, themed: Default::default(), coloured: None,
-        background: wallpaper::Background::default(), own_walls: Default::default(), turned: None, rotated: None, moment: None, upcoming: None, chimed: None, peeks: vec![], corner: None,
-        sound: None, players: None, machine: None,
+        capture: capture::Capture::new(&globals, &qh),
+        pictures: Default::default(),
+        look_undo: None,
+        themed: Default::default(),
+        coloured: None,
+        background: wallpaper::Background::default(),
+        own_walls: Default::default(),
+        turned: None,
+        rotated: None,
+        moment: None,
+        upcoming: None,
+        chimed: None,
+        peeks: vec![],
+        corner: None,
+        sound: None,
+        players: None,
+        machine: None,
         notifications: notifications::Service::start(settings.daemon),
-        clipboard: selection::Clipboard::new(&globals,&qh),
-        history: history::History::new(&globals,&qh),
+        clipboard: selection::Clipboard::new(&globals, &qh),
+        history: history::History::new(&globals, &qh),
         clip: clipboard::Panel::default(),
         session: Default::default(),
-        locks: smithay_client_toolkit::session_lock::SessionLockState::new(&globals,&qh),
+        locks: smithay_client_toolkit::session_lock::SessionLockState::new(&globals, &qh),
         lock: None,
-        guard: if status.direct { lock::Guard::start() } else { Default::default() },
+        guard: if status.direct {
+            lock::Guard::start()
+        } else {
+            Default::default()
+        },
         switcher: Default::default(),
         shelf: Default::default(),
         thumbs: switcher::Thumbs::new(&globals, &qh),
         recent: vec![],
         center: Default::default(),
-        tray: tray::Tray::start()?, tray_at: None, popups: vec![], hover: None,
-        light: light::Light::new(&globals,&qh),
-        idle: idle::Idle::new(&globals,&qh,status.direct),
-        extras: wayland::Extras::new(&globals,&qh),
+        tray: tray::Tray::start()?,
+        tray_at: None,
+        popups: vec![],
+        hover: None,
+        light: light::Light::new(&globals, &qh),
+        idle: idle::Idle::new(&globals, &qh, status.direct),
+        extras: wayland::Extras::new(&globals, &qh),
         target: None,
         click: None,
         inhibit: globals.bind(&qh, 1..=1, ()).ok(),
-        registry:RegistryState::new(&globals),seats:SeatState::new(&globals,&qh),
-        outputs:OutputState::new(&globals,&qh),compositor:CompositorState::bind(&globals,&qh)?,
-        xdg:smithay_client_toolkit::shell::xdg::XdgShell::bind(&globals, &qh)?,preferences:None,
-        layers:LayerShell::bind(&globals,&qh)?,pool:SlotPool::new(4096,&shm)?,shm,backdrop:None,
-        pointer:None,keyboard:None,keys:None,surfaces:vec![],qh,
-        control,snapshot:Value::Null,settings,apps:App::all(),panel:None,query:String::new(),
-        selected:0,clock:String::new(),menu:None,toasts:vec![],status,logout:false,osd_enabled:true,jobs:vec![],radios:vec![],devices:vec![],rates:Default::default(),
+        registry: RegistryState::new(&globals),
+        seats: SeatState::new(&globals, &qh),
+        outputs: OutputState::new(&globals, &qh),
+        compositor: CompositorState::bind(&globals, &qh)?,
+        xdg: smithay_client_toolkit::shell::xdg::XdgShell::bind(&globals, &qh)?,
+        preferences: None,
+        layers: LayerShell::bind(&globals, &qh)?,
+        pool: SlotPool::new(4096, &shm)?,
+        shm,
+        backdrop: None,
+        pointer: None,
+        keyboard: None,
+        keys: None,
+        surfaces: vec![],
+        qh,
+        control,
+        snapshot: Value::Null,
+        settings,
+        apps: App::all(),
+        panel: None,
+        query: String::new(),
+        selected: 0,
+        clock: String::new(),
+        menu: None,
+        toasts: vec![],
+        status,
+        logout: false,
+        osd_enabled: true,
+        jobs: vec![],
+        radios: vec![],
+        devices: vec![],
+        rates: Default::default(),
     };
     state.go_offline();
     state.control.action(json!({"cmd":"offer-shelf"}));
-    let mut event_loop=EventLoop::try_new()?;
-    WaylandSource::new(conn,queue).insert(event_loop.handle())?;
+    let mut event_loop = EventLoop::try_new()?;
+    WaylandSource::new(conn, queue).insert(event_loop.handle())?;
     let (ping, pinged) = make_ping()?;
     let _ = listen::WAKE.set(ping);
-    event_loop.handle().insert_source(pinged, |_, _, _| ()).map_err(|e| e.error)?;
+    event_loop
+        .handle()
+        .insert_source(pinged, |_, _, _| ())
+        .map_err(|e| e.error)?;
     // Only to wake up for them. What arrived is read below.
     for fd in state.control.sources()? {
-        event_loop.handle().insert_source(Generic::new(fd, Interest::READ, Mode::Level), |_, _, _| Ok(PostAction::Continue)).map_err(|e| e.error)?;
+        event_loop
+            .handle()
+            .insert_source(Generic::new(fd, Interest::READ, Mode::Level), |_, _, _| {
+                Ok(PostAction::Continue)
+            })
+            .map_err(|e| e.error)?;
     }
     // The last shell died while the session was locked.
-    if std::env::var_os(crate::LOCKED).is_some() { state.begin_lock()?; }
+    if std::env::var_os(crate::LOCKED).is_some() {
+        state.begin_lock()?;
+    }
     state.hook("started", &[]);
-    loop{
+    loop {
         let wait = state.patience();
-        event_loop.dispatch(wait,&mut state)?;
-        if state.logout { return Ok(()); }
-        if let Some(snapshot)=state.control.snapshot()?{
+        event_loop.dispatch(wait, &mut state)?;
+        if state.logout {
+            return Ok(());
+        }
+        if let Some(snapshot) = state.control.snapshot()? {
             state.status.visit(&state.snapshot, &snapshot);
-            for name in changed_workspaces(&state.snapshot, &snapshot) { state.peeks.push((name, Instant::now())); }
-            state.snapshot=snapshot;
+            for name in changed_workspaces(&state.snapshot, &snapshot) {
+                state.peeks.push((name, Instant::now()));
+            }
+            state.snapshot = snapshot;
             state.update_bars();
             state.switcher_update();
             state.shelf_update();
             state.redraw_surfaces();
         }
-        if let Some(answer)=state.control.geometry.take() { state.capture_windows(answer); }
-        for (mut client,line) in state.control.requests(){
+        if let Some(answer) = state.control.geometry.take() {
+            state.capture_windows(answer);
+        }
+        for (mut client, line) in state.control.requests() {
             if let Some(request) = line.strip_prefix("dmenu ") {
                 state.menu_request(client, request);
                 continue;
@@ -296,12 +431,16 @@ fn run()->Result<()>{
                 state.request_radio(radio, request, Some(client));
                 continue;
             }
-            if let Some(panel) = line.split_whitespace().next().and_then(devices::Panel::for_command) {
+            if let Some(panel) = line
+                .split_whitespace()
+                .next()
+                .and_then(devices::Panel::for_command)
+            {
                 state.request_device(panel, &line, Some(client));
                 continue;
             }
-            let reply=state.message(&line);
-            let _=client.write_all(reply.as_bytes());
+            let reply = state.message(&line);
+            let _ = client.write_all(reply.as_bytes());
         }
         let now_sec = style::now();
         if now_sec != last_second {
@@ -310,16 +449,27 @@ fn run()->Result<()>{
             if clock != state.clock {
                 state.clock = clock;
                 let hours = state.settings.notification.history_retention_hours;
-                if hours > 0 { state.status.history.retain(|n| n.id.is_some() || now_sec - n.at < hours.saturating_mul(3600)); }
+                if hours > 0 {
+                    state
+                        .status
+                        .history
+                        .retain(|n| n.id.is_some() || now_sec - n.at < hours.saturating_mul(3600));
+                }
                 state.update_light();
                 for s in &mut state.surfaces {
-                    if s.kind == Kind::Panel && state.panel.as_deref().and_then(center::tab).is_some() { s.dirty = true; }
+                    if s.kind == Kind::Panel
+                        && state.panel.as_deref().and_then(center::tab).is_some()
+                    {
+                        s.dirty = true;
+                    }
                 }
             }
             let clocks = bar::clocks(&state.settings);
             if clocks != bar_clocks {
                 bar_clocks = clocks;
-                for s in state.surfaces.iter_mut().filter(|s| s.kind == Kind::Bar) { s.dirty = true; }
+                for s in state.surfaces.iter_mut().filter(|s| s.kind == Kind::Bar) {
+                    s.dirty = true;
+                }
             }
         }
         state.poll_capture();
@@ -341,17 +491,31 @@ fn run()->Result<()>{
         if last_sample.elapsed() >= Duration::from_millis(900) {
             // The graphs take a reading every second, the rest is read every two.
             last_sample = Instant::now();
-            state.status.sample(state.settings.monitor, state.panel.as_deref() == Some("system"));
-            if state.panel.as_deref() == Some("system") { state.panel_dirty(); }
+            state.status.sample(
+                state.settings.monitor,
+                state.panel.as_deref() == Some("system"),
+            );
+            if state.panel.as_deref() == Some("system") {
+                state.panel_dirty();
+            }
         }
         let probe = last_probe.elapsed() >= Duration::from_millis(1900);
         state.poll_listeners(probe);
         if probe {
             last_probe = Instant::now();
-            let focused = state.snapshot["windows"].as_array().and_then(|w| w.iter().find(|w| w["focused"] == true)).and_then(|w| w["app_id"].as_str()).unwrap_or_default();
-            state.center.screen.update(state.settings.shell.screen_time_enabled, focused);
+            let focused = state.snapshot["windows"]
+                .as_array()
+                .and_then(|w| w.iter().find(|w| w["focused"] == true))
+                .and_then(|w| w["app_id"].as_str())
+                .unwrap_or_default();
+            state
+                .center
+                .screen
+                .update(state.settings.shell.screen_time_enabled, focused);
             state.status.levels[Device::Brightness as usize] = services::backlight();
-            if let Some(panel) = state.panel.clone().filter(|p| center::tab(p).is_some()) { state.probe_center(&panel); }
+            if let Some(panel) = state.panel.clone().filter(|p| center::tab(p).is_some()) {
+                state.probe_center(&panel);
+            }
             if let Some(panel) = state.panel.as_deref().and_then(devices::Panel::for_panel) {
                 state.request_device(panel, "", None);
             }
@@ -363,7 +527,9 @@ fn run()->Result<()>{
         let check_tick = last_check.elapsed() >= Duration::from_millis(900);
         if check_tick {
             last_check = Instant::now();
-            if let Ok(next) = settings::revision() && state.revision.as_ref() != Some(&next) {
+            if let Ok(next) = settings::revision()
+                && state.revision.as_ref() != Some(&next)
+            {
                 let result = state.message("config-reload");
                 if result.starts_with("error:") {
                     state.notify("Settings unchanged".into(), result);
@@ -373,7 +539,9 @@ fn run()->Result<()>{
         crate::reap_children();
         state.poll_walls();
         state.poll_colors();
-        if check_tick || state.themed.busy() { state.poll_apps(); }
+        if check_tick || state.themed.busy() {
+            state.poll_apps();
+        }
         state.poll_events();
         state.paint()?;
         state.paint_popups()?;
@@ -385,35 +553,77 @@ fn run()->Result<()>{
 }
 
 /// An output's connector, such as `DP-1`.
-fn output_name(outputs: &OutputState, output: &WlOutput) -> String { outputs.info(output).and_then(|i| i.name).unwrap_or_default() }
+fn output_name(outputs: &OutputState, output: &WlOutput) -> String {
+    outputs
+        .info(output)
+        .and_then(|i| i.name)
+        .unwrap_or_default()
+}
 
 /// The outputs that show another workspace than before.
 fn changed_workspaces(old: &Value, new: &Value) -> Vec<String> {
     let list = |v: &Value| v["outputs"].as_array().cloned().unwrap_or_default();
     let before = list(old);
-    list(new).iter().filter(|o| before.iter().any(|b| b["name"] == o["name"] && b["active"] != o["active"])).filter_map(|o| o["name"].as_str().map(Into::into)).collect()
+    list(new)
+        .iter()
+        .filter(|o| {
+            before
+                .iter()
+                .any(|b| b["name"] == o["name"] && b["active"] != o["active"])
+        })
+        .filter_map(|o| o["name"].as_str().map(Into::into))
+        .collect()
 }
 
 /// Whether a text cursor that appeared at `since` shows right now.
-fn caret(since: Instant) -> bool { (since.elapsed().as_millis() / 530).is_multiple_of(2) }
+fn caret(since: Instant) -> bool {
+    (since.elapsed().as_millis() / 530).is_multiple_of(2)
+}
 
-impl Shell{
-    fn panel_surface(&self) -> Option<&Surface> { self.surfaces.iter().find(|s| s.kind == Kind::Panel) }
-    fn panel_surface_mut(&mut self) -> Option<&mut Surface> { self.surfaces.iter_mut().find(|s| s.kind == Kind::Panel) }
+impl Shell {
+    fn panel_surface(&self) -> Option<&Surface> {
+        self.surfaces.iter().find(|s| s.kind == Kind::Panel)
+    }
+    fn panel_surface_mut(&mut self) -> Option<&mut Surface> {
+        self.surfaces.iter_mut().find(|s| s.kind == Kind::Panel)
+    }
 
     /// How long the main loop may sleep. Whatever arrives wakes it; this is for things that happen by themselves.
     fn patience(&self) -> Duration {
         // The rest of a command follows right behind its connection.
-        if self.control.waiting() { return Duration::from_millis(3); }
-        let busy = self.panel.is_some() || self.preferences.as_ref().is_some_and(preferences::Preferences::busy)
-            || !self.toasts.is_empty() || self.status.osd.is_some()
-            || !self.jobs.is_empty() || !self.radios.is_empty() || !self.devices.is_empty()
-            || self.lock.as_ref().is_some_and(lock::Lock::busy) || self.hover.as_ref().is_some_and(popup::Hover::waiting)
-            || self.corner.is_some() || !self.peeks.is_empty() || self.surfaces.iter().any(|s| s.left.is_some())
-            || self.walls_busy() || self.history.busy() || self.center.feed.working() || self.thumbs.busy() || self.capture.busy() || self.idle.fading() || generate::busy() || self.themed.busy();
-        if busy { return Duration::from_millis(60); }
+        if self.control.waiting() {
+            return Duration::from_millis(3);
+        }
+        let busy = self.panel.is_some()
+            || self
+                .preferences
+                .as_ref()
+                .is_some_and(preferences::Preferences::busy)
+            || !self.toasts.is_empty()
+            || self.status.osd.is_some()
+            || !self.jobs.is_empty()
+            || !self.radios.is_empty()
+            || !self.devices.is_empty()
+            || self.lock.as_ref().is_some_and(lock::Lock::busy)
+            || self.hover.as_ref().is_some_and(popup::Hover::waiting)
+            || self.corner.is_some()
+            || !self.peeks.is_empty()
+            || self.surfaces.iter().any(|s| s.left.is_some())
+            || self.walls_busy()
+            || self.history.busy()
+            || self.center.feed.working()
+            || self.thumbs.busy()
+            || self.capture.busy()
+            || self.idle.fading()
+            || generate::busy()
+            || self.themed.busy();
+        if busy {
+            return Duration::from_millis(60);
+        }
         // On the full second, for clocks.
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
         Duration::from_millis(1001 - u64::from(now.subsec_millis()))
     }
 
@@ -421,17 +631,33 @@ impl Shell{
     fn poll_listeners(&mut self, clock: bool) {
         if bar::shows(&self.settings, &["volume", "brightness"]) {
             let sound = self.sound.get_or_insert_with(listen::Listener::sound);
-            if !self.jobs.iter().any(services::Job::reading) && sound.due(clock) { services::Job::refresh(&mut self.jobs); }
+            if !self.jobs.iter().any(services::Job::reading) && sound.due(clock) {
+                services::Job::refresh(&mut self.jobs);
+            }
         }
-        let announced = self.settings.osd.enabled && self.settings.osd_texts[events::KINDS.iter().position(|k| *k == "media").unwrap()];
+        let announced = self.settings.osd.enabled
+            && self.settings.osd_texts[events::KINDS.iter().position(|k| *k == "media").unwrap()];
         if announced || bar::shows(&self.settings, &["media"]) || self.lock.is_some() {
             let players = self.players.get_or_insert_with(listen::Listener::players);
-            if !self.devices.iter().any(|job| job.panel == devices::Panel::Media) && players.due(clock) { self.request_device(devices::Panel::Media, "", None); }
+            if !self
+                .devices
+                .iter()
+                .any(|job| job.panel == devices::Panel::Media)
+                && players.due(clock)
+            {
+                self.request_device(devices::Panel::Media, "", None);
+            }
         }
         // Without word from them these are asked only for the bar.
         let clock = clock && bar::shows(&self.settings, &["network", "bluetooth", "power_profile"]);
         let machine = self.machine.get_or_insert_with(listen::Listener::devices);
-        if self.radios.is_empty() && !self.devices.iter().any(|job| job.panel == devices::Panel::Power) && machine.due(clock) {
+        if self.radios.is_empty()
+            && !self
+                .devices
+                .iter()
+                .any(|job| job.panel == devices::Panel::Power)
+            && machine.due(clock)
+        {
             self.refresh_radios();
             self.request_device(devices::Panel::Power, "", None);
         }
@@ -440,7 +666,10 @@ impl Shell{
     /// Where a bar or dock goes on an output, and how it behaves there.
     fn place(&self, kind: Kind, output: &WlOutput) -> (bar::Place, settings::AutoHide, Layer) {
         let info = self.outputs.info(output);
-        let name = info.as_ref().and_then(|i| i.name.clone()).unwrap_or_default();
+        let name = info
+            .as_ref()
+            .and_then(|i| i.name.clone())
+            .unwrap_or_default();
         let level = |overlay| if overlay { Layer::Overlay } else { Layer::Top };
         if kind == Kind::Dock {
             let cfg = self.settings.docks.get(&name);
@@ -448,57 +677,127 @@ impl Shell{
             let count = dock::items(&self.settings, &self.apps, windows, &name).len();
             let (w, h) = info.and_then(|i| i.logical_size).unwrap_or_default();
             let room = if cfg.position.vertical() { h } else { w };
-            return (dock::place(&self.settings, &name, count, room.into()), cfg.hide(), level(cfg.layer == "overlay"));
+            return (
+                dock::place(&self.settings, &name, count, room.into()),
+                cfg.hide(),
+                level(cfg.layer == "overlay"),
+            );
         }
         let hide = self.settings.bar_hide;
-        (bar::place(self.settings.bars.get(&name), &self.settings.shadow, self.settings.bar_reserve, hide != settings::AutoHide::Off),
-            hide, level(self.settings.bar_overlay))
+        (
+            bar::place(
+                self.settings.bars.get(&name),
+                &self.settings.shadow,
+                self.settings.bar_reserve,
+                hide != settings::AutoHide::Off,
+            ),
+            hide,
+            level(self.settings.bar_overlay),
+        )
     }
 
-    fn add(&mut self,output:WlOutput,kind:Kind){
+    fn add(&mut self, output: WlOutput, kind: Kind) {
         let info = self.outputs.info(&output);
-        let name = info.as_ref().and_then(|i| i.name.clone()).unwrap_or_default();
-        let room = info.and_then(|info| info.logical_size).unwrap_or((1280,800));
-        let placed = self.panel.as_deref().filter(|_| kind == Kind::Panel).and_then(|panel| {
-            let size = match panel {
-                "clipboard" => clipboard::SIZE,
-                "session" => session::size(&self.settings),
-                "launcher" | "dmenu" => launcher::size(&self.settings, panel),
-                _ if center::tab(panel).is_some() => {
-                    let (w, h) = self.center.size(&self.settings);
-                    (w.min(f64::from(room.0) - 32.).max(320.), h.min(f64::from(room.1) - 64.).max(240.))
-                }
-                _ => return None,
-            };
-            Some((frame::place(&self.settings, &name, panel, room, size, self.click), frame::edge(&self.settings, &name, panel)))
-        });
-        let floating = if self.settings.shell.panel.floating_layer == "top" { Layer::Top } else { Layer::Overlay };
-        let (level,anchor,w,h,zone)=match kind{
-            Kind::Background=>(Layer::Background,Anchor::all(),0,0,-1),
+        let name = info
+            .as_ref()
+            .and_then(|i| i.name.clone())
+            .unwrap_or_default();
+        let room = info
+            .and_then(|info| info.logical_size)
+            .unwrap_or((1280, 800));
+        let placed = self
+            .panel
+            .as_deref()
+            .filter(|_| kind == Kind::Panel)
+            .and_then(|panel| {
+                let size = match panel {
+                    "clipboard" => clipboard::SIZE,
+                    "session" => session::size(&self.settings),
+                    "launcher" | "dmenu" => launcher::size(&self.settings, panel),
+                    _ if center::tab(panel).is_some() => {
+                        let (w, h) = self.center.size(&self.settings);
+                        (
+                            w.min(f64::from(room.0) - 32.).max(320.),
+                            h.min(f64::from(room.1) - 64.).max(240.),
+                        )
+                    }
+                    _ => return None,
+                };
+                Some((
+                    frame::place(&self.settings, &name, panel, room, size, self.click),
+                    frame::edge(&self.settings, &name, panel),
+                ))
+            });
+        let floating = if self.settings.shell.panel.floating_layer == "top" {
+            Layer::Top
+        } else {
+            Layer::Overlay
+        };
+        let (level, anchor, w, h, zone) = match kind {
+            Kind::Background => (Layer::Background, Anchor::all(), 0, 0, -1),
             Kind::Bar | Kind::Dock => {
                 let (place, _, level) = self.place(kind, &output);
                 (level, place.anchor, place.size.0, place.size.1, place.zone)
             }
-            Kind::Panel if let Some((place, edge)) = &placed => (if edge.is_some() { Layer::Overlay } else { floating },place.anchor,place.size.0,place.size.1,place.zone),
-            Kind::Panel if matches!(self.panel.as_deref(), Some("capture" | "windows")) => (Layer::Overlay,Anchor::all(),0,0,-1),
-            Kind::Panel=>(Layer::Overlay,Anchor::empty(),480,408,0),
-            Kind::Fade => (Layer::Overlay,Anchor::all(),0,0,-1),
-            // Placed by whoever adds it, from the corner of the screen.
-            Kind::Shelf => (Layer::Overlay,Anchor::TOP|Anchor::LEFT,1,1,-1),
-            Kind::Corner(i) | Kind::Hot(i) => {
-                let anchor = [Anchor::TOP|Anchor::LEFT,Anchor::TOP|Anchor::RIGHT,Anchor::BOTTOM|Anchor::RIGHT,Anchor::BOTTOM|Anchor::LEFT][usize::from(i)];
-                let side = if kind == Kind::Hot(i) { 2 } else { self.settings.shell.screen_corners.size.clamp(1,100) as u32 };
-                // As high as the bar, which would take the pointer from it otherwise.
-                (if kind == Kind::Hot(i) && self.settings.bar_overlay { Layer::Overlay } else { Layer::Top },anchor,side,side,-1)
+            Kind::Panel if let Some((place, edge)) = &placed => (
+                if edge.is_some() {
+                    Layer::Overlay
+                } else {
+                    floating
+                },
+                place.anchor,
+                place.size.0,
+                place.size.1,
+                place.zone,
+            ),
+            Kind::Panel if matches!(self.panel.as_deref(), Some("capture" | "windows")) => {
+                (Layer::Overlay, Anchor::all(), 0, 0, -1)
             }
-            Kind::Osd | Kind::Toast => { let (level, anchor, size, _) = self.popup_place(kind); (level, anchor, size.0, size.1, 0) }
+            Kind::Panel => (Layer::Overlay, Anchor::empty(), 480, 408, 0),
+            Kind::Fade => (Layer::Overlay, Anchor::all(), 0, 0, -1),
+            // Placed by whoever adds it, from the corner of the screen.
+            Kind::Shelf => (Layer::Overlay, Anchor::TOP | Anchor::LEFT, 1, 1, -1),
+            Kind::Corner(i) | Kind::Hot(i) => {
+                let anchor = [
+                    Anchor::TOP | Anchor::LEFT,
+                    Anchor::TOP | Anchor::RIGHT,
+                    Anchor::BOTTOM | Anchor::RIGHT,
+                    Anchor::BOTTOM | Anchor::LEFT,
+                ][usize::from(i)];
+                let side = if kind == Kind::Hot(i) {
+                    2
+                } else {
+                    self.settings.shell.screen_corners.size.clamp(1, 100) as u32
+                };
+                // As high as the bar, which would take the pointer from it otherwise.
+                (
+                    if kind == Kind::Hot(i) && self.settings.bar_overlay {
+                        Layer::Overlay
+                    } else {
+                        Layer::Top
+                    },
+                    anchor,
+                    side,
+                    side,
+                    -1,
+                )
+            }
+            Kind::Osd | Kind::Toast => {
+                let (level, anchor, size, _) = self.popup_place(kind);
+                (level, anchor, size.0, size.1, 0)
+            }
         };
-        let surface=self.compositor.create_surface(&self.qh);
+        let surface = self.compositor.create_surface(&self.qh);
         let namespace = match kind {
             Kind::Background => "rougarou-wallpaper".into(),
-            Kind::Bar => format!("rougarou-bar-{}", self.settings.bar_id.trim_start_matches("bar.")),
+            Kind::Bar => format!(
+                "rougarou-bar-{}",
+                self.settings.bar_id.trim_start_matches("bar.")
+            ),
             Kind::Dock => "rougarou-dock".into(),
-            Kind::Panel if self.panel.as_deref() == Some("windows") => "rougarou-window-switcher".into(),
+            Kind::Panel if self.panel.as_deref() == Some("windows") => {
+                "rougarou-window-switcher".into()
+            }
             Kind::Panel => "rougarou-panel".into(),
             Kind::Shelf => "rougarou-shelf".into(),
             Kind::Toast => "rougarou-notification".into(),
@@ -507,78 +806,173 @@ impl Shell{
             Kind::Corner(_) => "rougarou-corner".into(),
             Kind::Hot(_) => "rougarou-hot-corner".into(),
         };
-        let extra = self.extras.attach(&surface, placed.is_some() || !matches!(kind, Kind::Panel | Kind::Background | Kind::Fade | Kind::Corner(_) | Kind::Hot(_)), &self.qh);
-        let layer=self.layers.create_layer_surface(&self.qh,surface,level,Some(namespace),Some(&output));
+        let extra = self.extras.attach(
+            &surface,
+            placed.is_some()
+                || !matches!(
+                    kind,
+                    Kind::Panel | Kind::Background | Kind::Fade | Kind::Corner(_) | Kind::Hot(_)
+                ),
+            &self.qh,
+        );
+        let layer = self.layers.create_layer_surface(
+            &self.qh,
+            surface,
+            level,
+            Some(namespace),
+            Some(&output),
+        );
         layer.set_anchor(anchor);
-        layer.set_size(w,h);
+        layer.set_size(w, h);
         layer.set_exclusive_zone(zone);
-        if matches!(kind, Kind::Osd | Kind::Toast) { let [top, right, bottom, left] = self.popup_place(kind).3; layer.set_margin(top, right, bottom, left); }
-        if let Some((place, _)) = &placed { let [top, right, bottom, left] = place.margin; layer.set_margin(top, right, bottom, left); }
-        if kind==Kind::Panel{layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive)}
+        if matches!(kind, Kind::Osd | Kind::Toast) {
+            let [top, right, bottom, left] = self.popup_place(kind).3;
+            layer.set_margin(top, right, bottom, left);
+        }
+        if let Some((place, _)) = &placed {
+            let [top, right, bottom, left] = place.margin;
+            layer.set_margin(top, right, bottom, left);
+        }
+        if kind == Kind::Panel {
+            layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive)
+        }
         layer.commit();
-        self.surfaces.push(Surface{extra,layer,output,kind,size:(0,0),scale:1.,dirty:false,entered:None,hovered:false,left:None,hidden:false,
-            place:placed.map(|(place, _)| (place, settings::AutoHide::Off, level)),region:None,shown:None,motion:Default::default(),pointer:None,scroll:0.,hits:vec![]});
+        self.surfaces.push(Surface {
+            extra,
+            layer,
+            output,
+            kind,
+            size: (0, 0),
+            scale: 1.,
+            dirty: false,
+            entered: None,
+            hovered: false,
+            left: None,
+            hidden: false,
+            place: placed.map(|(place, _)| (place, settings::AutoHide::Off, level)),
+            region: None,
+            shown: None,
+            motion: Default::default(),
+            pointer: None,
+            scroll: 0.,
+            hits: vec![],
+        });
     }
-    fn desktop(&mut self,output:WlOutput){
-        if !self.surfaces.iter().any(|s| s.kind == Kind::Background && s.output == output) {
-            self.add(output.clone(),Kind::Background);
+    fn desktop(&mut self, output: WlOutput) {
+        if !self
+            .surfaces
+            .iter()
+            .any(|s| s.kind == Kind::Background && s.output == output)
+        {
+            self.add(output.clone(), Kind::Background);
         }
         let name = output_name(&self.outputs, &output);
-        if self.settings.bar && self.settings.bars.get(&name).enabled { self.add(output.clone(),Kind::Bar); }
-        if self.settings.dock && self.settings.docks.get(&name).enabled { self.add(output.clone(),Kind::Dock); }
+        if self.settings.bar && self.settings.bars.get(&name).enabled {
+            self.add(output.clone(), Kind::Bar);
+        }
+        if self.settings.dock && self.settings.docks.get(&name).enabled {
+            self.add(output.clone(), Kind::Dock);
+        }
         self.corners(&output);
         self.update_bars();
     }
     /// Puts an output's corners above its bar and dock.
     fn corners(&mut self, output: &WlOutput) {
-        self.surfaces.retain(|s| s.output != *output || !matches!(s.kind, Kind::Corner(_) | Kind::Hot(_)));
+        self.surfaces
+            .retain(|s| s.output != *output || !matches!(s.kind, Kind::Corner(_) | Kind::Hot(_)));
         for i in 0..4 {
-            if self.settings.shell.screen_corners.enabled { self.add(output.clone(), Kind::Corner(i)); }
-            if self.settings.hot_corners.act(i).is_some() { self.add(output.clone(), Kind::Hot(i)); }
+            if self.settings.shell.screen_corners.enabled {
+                self.add(output.clone(), Kind::Corner(i));
+            }
+            if self.settings.hot_corners.act(i).is_some() {
+                self.add(output.clone(), Kind::Hot(i));
+            }
         }
     }
     /// Does what the corner is for once the pointer has rested there.
     fn poll_corner(&mut self) {
         let delay = Duration::from_millis(self.settings.hot_corners.delay_ms);
-        let Some((corner, output, _)) = self.corner.take_if(|c| c.2.elapsed() >= delay) else { return };
-        if let Some(line) = self.settings.hot_corners.act(corner) { self.command(&line, Some(output)); }
+        let Some((corner, output, _)) = self.corner.take_if(|c| c.2.elapsed() >= delay) else {
+            return;
+        };
+        if let Some(line) = self.settings.hot_corners.act(corner) {
+            self.command(&line, Some(output));
+        }
     }
     /// Hides bars whose time is up.
     fn poll_bars(&mut self) {
         const PEEK: Duration = Duration::from_millis(530);
-        if self.peeks.is_empty() && self.surfaces.iter().all(|s| s.left.is_none()) { return; }
+        if self.peeks.is_empty() && self.surfaces.iter().all(|s| s.left.is_none()) {
+            return;
+        }
         self.peeks.retain(|(_, at)| at.elapsed() < PEEK);
         for i in 0..self.surfaces.len() {
             let s = &self.surfaces[i];
-            let delay = Duration::from_millis(self.settings.bars.get(&output_name(&self.outputs, &s.output)).auto_hide_delay_ms);
-            if s.kind != Kind::Bar || self.settings.bar_hide != settings::AutoHide::On || s.left.is_some_and(|at| at.elapsed() >= delay) { self.surfaces[i].left = None; }
+            let delay = Duration::from_millis(
+                self.settings
+                    .bars
+                    .get(&output_name(&self.outputs, &s.output))
+                    .auto_hide_delay_ms,
+            );
+            if s.kind != Kind::Bar
+                || self.settings.bar_hide != settings::AutoHide::On
+                || s.left.is_some_and(|at| at.elapsed() >= delay)
+            {
+                self.surfaces[i].left = None;
+            }
         }
         self.update_bars();
     }
-    fn focused(&self)->Option<WlOutput>{
-        let name=self.snapshot["outputs"].as_array()?.iter().find(|o|o["focused"]==true)?["name"].as_str()?;
-        self.outputs.outputs().find(|o|self.outputs.info(o).and_then(|i|i.name).as_deref()==Some(name))
+    fn focused(&self) -> Option<WlOutput> {
+        let name = self.snapshot["outputs"]
+            .as_array()?
+            .iter()
+            .find(|o| o["focused"] == true)?["name"]
+            .as_str()?;
+        self.outputs
+            .outputs()
+            .find(|o| self.outputs.info(o).and_then(|i| i.name).as_deref() == Some(name))
     }
-    fn redraw(&mut self){
+    fn redraw(&mut self) {
         self.redraw_lock();
-        if let Some(w) = &mut self.preferences { w.dirty = true; }
+        if let Some(w) = &mut self.preferences {
+            w.dirty = true;
+        }
         self.redraw_surfaces();
     }
-    fn redraw_surfaces(&mut self) { for s in &mut self.surfaces { if s.kind != Kind::Background { s.dirty = true; } } }
+    fn redraw_surfaces(&mut self) {
+        for s in &mut self.surfaces {
+            if s.kind != Kind::Background {
+                s.dirty = true;
+            }
+        }
+    }
     /// Brings bars and docks in line with the settings, the open windows and the pointer.
     fn update_bars(&mut self) {
         for i in 0..self.surfaces.len() {
             let s = &self.surfaces[i];
-            if !matches!(s.kind, Kind::Bar | Kind::Dock) { continue; }
+            if !matches!(s.kind, Kind::Bar | Kind::Dock) {
+                continue;
+            }
             let next @ (place, hide, level) = self.place(s.kind, &s.output);
             let name = output_name(&self.outputs, &s.output);
-            let occupied = self.snapshot["outputs"].as_array().and_then(|outputs| outputs.iter().find(|o| o["name"] == name))
-                .and_then(|o| o["occupied"].get(o["active"].as_u64()? as usize)).is_some_and(|v| v == true);
-            let peek = s.kind == Kind::Bar && self.settings.bars.get(&name).show_on_workspace_switch && self.peeks.iter().any(|p| p.0 == name);
+            let occupied = self.snapshot["outputs"]
+                .as_array()
+                .and_then(|outputs| outputs.iter().find(|o| o["name"] == name))
+                .and_then(|o| o["occupied"].get(o["active"].as_u64()? as usize))
+                .is_some_and(|v| v == true);
+            let peek = s.kind == Kind::Bar
+                && self.settings.bars.get(&name).show_on_workspace_switch
+                && self.peeks.iter().any(|p| p.0 == name);
             let s = &mut self.surfaces[i];
             let hidden = hide.hidden(s.hovered || s.left.is_some() || peek, occupied);
-            if s.hidden != hidden { s.hidden = hidden; s.dirty = true; }
-            if s.place == Some(next) { continue; }
+            if s.hidden != hidden {
+                s.hidden = hidden;
+                s.dirty = true;
+            }
+            if s.place == Some(next) {
+                continue;
+            }
             s.place = Some(next);
             s.dirty = true;
             let [top, right, bottom, left] = place.margin;
@@ -593,27 +987,49 @@ impl Shell{
     /// Limits input to the visible body and asks the compositor to blur behind it.
     fn update_regions(&mut self, i: usize) {
         let s = &self.surfaces[i];
-        let Some((place, hide, _)) = s.place else { return };
+        let Some((place, hide, _)) = s.place else {
+            return;
+        };
         let key = (s.size, s.hidden, place);
-        if s.region == Some(key) { return; }
+        if s.region == Some(key) {
+            return;
+        }
         let name = output_name(&self.outputs, &s.output);
         let (edge, radii, opacity, blur) = if s.kind == Kind::Panel {
             let r = self.settings.radius(12.);
             let bar = self.settings.bars.get(&name);
-            if self.panel.as_deref().is_some_and(|p| frame::edge(&self.settings, &name, p).is_some()) {
+            if self
+                .panel
+                .as_deref()
+                .is_some_and(|p| frame::edge(&self.settings, &name, p).is_some())
+            {
                 // Square where it meets the bar.
                 let radii = match bar.position {
-                    look::Edge::Top => [0., 0., r, r], look::Edge::Bottom => [r, r, 0., 0.],
-                    look::Edge::Left => [0., r, r, 0.], look::Edge::Right => [r, 0., 0., r],
+                    look::Edge::Top => [0., 0., r, r],
+                    look::Edge::Bottom => [r, r, 0., 0.],
+                    look::Edge::Left => [0., r, r, 0.],
+                    look::Edge::Right => [r, 0., 0., r],
                 };
                 (bar.position, radii, bar.background_opacity, true)
-            } else { (look::Edge::Top, [r; 4], self.settings.shell.panel.opacity(), true) }
+            } else {
+                (
+                    look::Edge::Top,
+                    [r; 4],
+                    self.settings.shell.panel.opacity(),
+                    true,
+                )
+            }
         } else if s.kind == Kind::Dock {
             let cfg = self.settings.docks.get(&name);
             (cfg.position, cfg.radii(), cfg.background_opacity, true)
         } else {
             let cfg = self.settings.bars.get(&name);
-            (cfg.position, cfg.radii(), cfg.background_opacity, cfg.compositor_blur)
+            (
+                cfg.position,
+                cfg.radii(),
+                cfg.background_opacity,
+                cfg.compositor_blur,
+            )
         };
         let (w, h) = (f64::from(s.size.0), f64::from(s.size.1));
         let body = place.body(w, h);
@@ -621,8 +1037,14 @@ impl Shell{
         if hide != settings::AutoHide::Off {
             // Out to the screen edge, so the pointer resting there keeps it open.
             match edge {
-                look::Edge::Top => { input[3] += input[1]; input[1] = 0.; }
-                look::Edge::Left => { input[2] += input[0]; input[0] = 0.; }
+                look::Edge::Top => {
+                    input[3] += input[1];
+                    input[1] = 0.;
+                }
+                look::Edge::Left => {
+                    input[2] += input[0];
+                    input[0] = 0.;
+                }
                 look::Edge::Bottom => input[3] = h - input[1],
                 look::Edge::Right => input[2] = w - input[0],
             }
@@ -630,147 +1052,356 @@ impl Shell{
                 match edge {
                     look::Edge::Top => input[3] = 2.,
                     look::Edge::Left => input[2] = 2.,
-                    look::Edge::Bottom => { input[1] = h - 2.; input[3] = 2.; }
-                    look::Edge::Right => { input[0] = w - 2.; input[2] = 2.; }
+                    look::Edge::Bottom => {
+                        input[1] = h - 2.;
+                        input[3] = 2.;
+                    }
+                    look::Edge::Right => {
+                        input[0] = w - 2.;
+                        input[2] = 2.;
+                    }
                 }
             }
         }
-        let region = |rows: &[[i32; 4]]| Region::new(&self.compositor).ok().inspect(|r| rows.iter().for_each(|r2| r.add(r2[0], r2[1], r2[2], r2[3])));
+        let region = |rows: &[[i32; 4]]| {
+            Region::new(&self.compositor)
+                .ok()
+                .inspect(|r| rows.iter().for_each(|r2| r.add(r2[0], r2[1], r2[2], r2[3])))
+        };
         let whole = |r: draw::Rect| r.map(|n| n.round() as i32);
-        s.layer.wl_surface().set_input_region(region(&[whole(input)]).as_ref().map(Region::wl_region));
+        s.layer
+            .wl_surface()
+            .set_input_region(region(&[whole(input)]).as_ref().map(Region::wl_region));
         if let Some(effect) = &s.extra.blur {
-            let area = (blur && opacity > 0. && opacity < 1. && !s.hidden).then(|| region(&draw::rounded_rows(body, radii))).flatten();
+            let area = (blur && opacity > 0. && opacity < 1. && !s.hidden)
+                .then(|| region(&draw::rounded_rows(body, radii)))
+                .flatten();
             effect.set_blur_region(area.as_ref().map(Region::wl_region));
         }
         self.surfaces[i].region = Some(key);
     }
 
-    fn paint(&mut self)->Result<()>{
+    fn paint(&mut self) -> Result<()> {
         let fade = self.walls_animate();
-        for i in 0..self.surfaces.len(){
-            let s=&self.surfaces[i];
-            if !s.dirty || s.size.0==0 || s.size.1==0{continue}
+        for i in 0..self.surfaces.len() {
+            let s = &self.surfaces[i];
+            if !s.dirty || s.size.0 == 0 || s.size.1 == 0 {
+                continue;
+            }
             if s.kind == Kind::Fade {
                 // One pixel, enlarged by the compositor.
                 let dark = self.darkness();
-                let (w, h) = if s.extra.viewport.is_some() { (1, 1) } else { (s.size.0 as i32, s.size.1 as i32) };
-                let (buffer, data) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)?;
-                for pixel in data.as_chunks_mut::<4>().0 { pixel.copy_from_slice(&((dark * 255.) as u32 * 0x100_0000).to_ne_bytes()); }
+                let (w, h) = if s.extra.viewport.is_some() {
+                    (1, 1)
+                } else {
+                    (s.size.0 as i32, s.size.1 as i32)
+                };
+                let (buffer, data) =
+                    self.pool
+                        .create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)?;
+                for pixel in data.as_chunks_mut::<4>().0 {
+                    pixel.copy_from_slice(&((dark * 255.) as u32 * 0x100_0000).to_ne_bytes());
+                }
                 let surface = s.layer.wl_surface();
                 // It must not take the pointer from what is below.
-                surface.set_input_region(Region::new(&self.compositor).ok().as_ref().map(Region::wl_region));
-                if dark < 1. { surface.frame(&self.qh, surface.clone()); }
+                surface.set_input_region(
+                    Region::new(&self.compositor)
+                        .ok()
+                        .as_ref()
+                        .map(Region::wl_region),
+                );
+                if dark < 1. {
+                    surface.frame(&self.qh, surface.clone());
+                }
                 s.extra.present(surface, s.size, 1., &buffer)?;
                 self.surfaces[i].dirty = false;
                 continue;
             }
-            let tab = self.panel.clone().filter(|p| s.kind == Kind::Panel && center::tab(p).is_some());
-            let eased = |ms: f64| if self.settings.animations {
-                s.entered.map_or(1.,|t| 1. - (1.-t.elapsed().as_secs_f64()*self.settings.animation_speed*1000./ms).max(0.).powi(3))
-            } else { 1. };
+            let tab = self
+                .panel
+                .clone()
+                .filter(|p| s.kind == Kind::Panel && center::tab(p).is_some());
+            let eased = |ms: f64| {
+                if self.settings.animations {
+                    s.entered.map_or(1., |t| {
+                        1. - (1.
+                            - t.elapsed().as_secs_f64() * self.settings.animation_speed * 1000.
+                                / ms)
+                            .max(0.)
+                            .powi(3)
+                    })
+                } else {
+                    1.
+                }
+            };
             let framed = s.kind == Kind::Panel && s.place.is_some();
             let switcher = s.kind == Kind::Panel && self.panel.as_deref() == Some("windows");
-            let opacity = eased(if framed || switcher || s.kind == Kind::Shelf || s.kind == Kind::Osd { style::ANIM_NORMAL as f64 } else { 160. });
+            let opacity = eased(
+                if framed || switcher || s.kind == Kind::Shelf || s.kind == Kind::Osd {
+                    style::ANIM_NORMAL as f64
+                } else {
+                    160.
+                },
+            );
             // Blur waits until the panel has slid out.
-            if framed { self.surfaces[i].hidden = opacity < 1. && !self.center.switching(); }
+            if framed {
+                self.surfaces[i].hidden = opacity < 1. && !self.center.switching();
+            }
             let regions = self.surfaces[i].region;
             self.update_regions(i);
             let settled = self.surfaces[i].region == regions;
-            let displays = if tab.as_deref() == Some("monitor") { self.displays() } else { vec![] };
+            let displays = if tab.as_deref() == Some("monitor") {
+                self.displays()
+            } else {
+                vec![]
+            };
             let mut motion = std::mem::take(&mut self.surfaces[i].motion);
-            motion.begin(if self.settings.animations { 1. / self.settings.animation_speed } else { 0. });
+            motion.begin(if self.settings.animations {
+                1. / self.settings.animation_speed
+            } else {
+                0.
+            });
             let s = &self.surfaces[i];
-            let scale=s.scale;
+            let scale = s.scale;
             let device = |n: u32| (f64::from(n) * scale).round();
-            if device(s.size.0) * device(s.size.1) > 64. * 1024. * 1024. { return Err("invalid surface size".into()); }
-            let (w,h)=((device(s.size.0) as i32).max(1),(device(s.size.1) as i32).max(1));
+            if device(s.size.0) * device(s.size.1) > 64. * 1024. * 1024. {
+                return Err("invalid surface size".into());
+            }
+            let (w, h) = (
+                (device(s.size.0) as i32).max(1),
+                (device(s.size.1) as i32).max(1),
+            );
             // Wallpapers are large and rarely drawn, so their memory goes back at once, or after the last frame of a fade.
             let pool = if s.kind == Kind::Background {
                 match &mut self.backdrop {
                     Some(pool) => pool,
                     slot => slot.insert(SlotPool::new(4096, &self.shm)?),
                 }
-            } else { &mut self.pool };
-            let (buffer,data)=pool.create_buffer(w,h,w*4,wl_shm::Format::Argb8888)?;
-            let name=output_name(&self.outputs, &s.output);
-            let mut hits=vec![];
+            } else {
+                &mut self.pool
+            };
+            let (buffer, data) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)?;
+            let name = output_name(&self.outputs, &s.output);
+            let mut hits = vec![];
             let mut popup = None;
-            Canvas::paint(data,w,h,scale,|c| {
-                if framed && let (Some(panel), Some((place, ..))) = (self.panel.as_deref(), &s.place) {
+            Canvas::paint(data, w, h, scale, |c| {
+                if framed
+                    && let (Some(panel), Some((place, ..))) = (self.panel.as_deref(), &s.place)
+                {
                     let edge = frame::edge(&self.settings, &name, panel);
                     if let Some(tab) = &tab {
                         let page = center::Page {
-                            settings: &self.settings, status: &self.status, state: &self.center, apps: &self.apps, background: &self.background,
-                            query: &self.query, displays: &displays, edge,
+                            settings: &self.settings,
+                            status: &self.status,
+                            state: &self.center,
+                            apps: &self.apps,
+                            background: &self.background,
+                            query: &self.query,
+                            displays: &displays,
+                            edge,
                         };
-                        let (opened, switched) = if self.center.switching() { (1., opacity) } else { (opacity, 1.) };
-                        return page.draw(c, tab, place.body, s.pointer, &mut hits, opened, switched);
+                        let (opened, switched) = if self.center.switching() {
+                            (1., opacity)
+                        } else {
+                            (opacity, 1.)
+                        };
+                        return page
+                            .draw(c, tab, place.body, s.pointer, &mut hits, opened, switched);
                     }
                     let card = frame::card(&self.settings, edge);
                     frame::chrome(c, &self.settings, place.body, edge, opacity, || {
-                        let v = &mut view::View { c, settings: &self.settings, pointer: s.pointer, hits: &mut hits };
+                        let v = &mut view::View {
+                            c,
+                            settings: &self.settings,
+                            pointer: s.pointer,
+                            hits: &mut hits,
+                        };
                         match panel {
                             "session" => self.session.draw(v, place.body, card),
                             "launcher" | "dmenu" => launcher::View {
-                                apps: &self.apps, state: &self.snapshot, status: &self.status, query: &self.query, selected: self.selected,
-                                menu: self.menu.as_ref().map(|(menu, _)| menu).filter(|_| panel == "dmenu"), opacity: card, pictures: &self.pictures,
-                            }.draw(v, place.body),
-                            _ => self.clip.draw(c, place.body, &self.settings, &self.history.store, &self.query, card, s.pointer, v.hits),
+                                apps: &self.apps,
+                                state: &self.snapshot,
+                                status: &self.status,
+                                query: &self.query,
+                                selected: self.selected,
+                                menu: self
+                                    .menu
+                                    .as_ref()
+                                    .map(|(menu, _)| menu)
+                                    .filter(|_| panel == "dmenu"),
+                                opacity: card,
+                                pictures: &self.pictures,
+                            }
+                            .draw(v, place.body),
+                            _ => self.clip.draw(
+                                c,
+                                place.body,
+                                &self.settings,
+                                &self.history.store,
+                                &self.query,
+                                card,
+                                s.pointer,
+                                v.hits,
+                            ),
                         }
                     });
                     return;
                 }
                 if let Some((place, ..)) = &s.place {
                     let windows = ui::windows(&self.snapshot);
-                    let away = 1. - motion.ease("reveal", f64::from(u8::from(!s.hidden)), style::ANIM_NORMAL);
+                    let away = 1.
+                        - motion.ease("reveal", f64::from(u8::from(!s.hidden)), style::ANIM_NORMAL);
                     let (x, y) = match place.anchor {
                         a if a.contains(Anchor::TOP) && !a.contains(Anchor::BOTTOM) => (0., -away),
                         a if a.contains(Anchor::BOTTOM) && !a.contains(Anchor::TOP) => (0., away),
                         a if a.contains(Anchor::LEFT) => (-away, 0.),
                         _ => (away, 0.),
                     };
-                    c.shift(x * f64::from(c.w), y * f64::from(c.h), || if s.kind == Kind::Dock {
-                        dock::Dock { output: &name, settings: &self.settings, windows, apps: &self.apps, pointer: s.pointer }
+                    c.shift(x * f64::from(c.w), y * f64::from(c.h), || {
+                        if s.kind == Kind::Dock {
+                            dock::Dock {
+                                output: &name,
+                                settings: &self.settings,
+                                windows,
+                                apps: &self.apps,
+                                pointer: s.pointer,
+                            }
                             .draw(c, place, &mut motion, &mut hits);
-                    } else {
-                        bar::Bar { output: &name, settings: &self.settings, state: &self.snapshot, apps: &self.apps, status: &self.status, tray: &self.tray, weather: self.center.feed.weather.as_ref(), pointer: s.pointer }
+                        } else {
+                            bar::Bar {
+                                output: &name,
+                                settings: &self.settings,
+                                state: &self.snapshot,
+                                apps: &self.apps,
+                                status: &self.status,
+                                tray: &self.tray,
+                                weather: self.center.feed.weather.as_ref(),
+                                pointer: s.pointer,
+                            }
                             .draw(c, place, &mut motion, &mut hits);
+                        }
                     });
                     return;
                 }
-                if s.kind == Kind::Panel && let Some(shot) = &self.capture.shot {
-                    let v = &mut view::View { c, settings: &self.settings, pointer: s.pointer, hits: &mut hits };
-                    if let Some(screen) = shot.screens.iter().position(|s| s.name == name) { shot.draw(v, screen, &self.query, &self.settings.shell.screenshot); }
-                    return;
-                }
-                if s.kind == Kind::Toast { popup = Some(popups::draw_toasts(&self.settings, &self.toasts, &self.apps, c, s, &mut motion, &mut hits)); return; }
-                if s.kind == Kind::Osd { popup = Some(popups::draw_osd(&self.settings, &self.status.osd, c, s, opacity)); return; }
-                if switcher {
-                    let v = &mut view::View { c, settings: &self.settings, pointer: s.pointer, hits: &mut hits };
-                    return self.switcher.draw(v, (f64::from(s.size.0), f64::from(s.size.1)), opacity, &self.apps, &self.thumbs.done);
-                }
-                if s.kind == Kind::Shelf {
-                    let v = &mut view::View { c, settings: &self.settings, pointer: s.pointer, hits: &mut hits };
-                    return self.shelf.draw(v, (f64::from(s.size.0), f64::from(s.size.1)), opacity, &self.snapshot, &self.apps, &self.thumbs.done);
-                }
-                if let Kind::Corner(i) = s.kind { return c.corner(i, s.size.0.into()); }
-                if s.kind == Kind::Background {
-                    // Off leaves the screen to another program's wallpaper.
-                    if !self.settings.wall.on(&name) { return; }
-                    let wall = &self.settings.wall;
-                    let color = wall.monitor.get(&name).and_then(|m| self.settings.spec(&m.fill_color)).or_else(|| self.settings.spec(&wall.fill_color)).unwrap_or(0xff000000);
-                    if !wallpaper::shown(&self.own_walls, &self.background, &name).draw(c, (w.into(), h.into()), wall, color, wallpaper::span(&self.outputs, &s.output), self.settings.transition_ms) {
-                        c.rect(0,0,c.w,c.h,0,0xff1c243c);
+                if s.kind == Kind::Panel
+                    && let Some(shot) = &self.capture.shot
+                {
+                    let v = &mut view::View {
+                        c,
+                        settings: &self.settings,
+                        pointer: s.pointer,
+                        hits: &mut hits,
+                    };
+                    if let Some(screen) = shot.screens.iter().position(|s| s.name == name) {
+                        shot.draw(v, screen, &self.query, &self.settings.shell.screenshot);
                     }
                     return;
                 }
-                if s.kind != Kind::Panel { return; }
-                c.transition(opacity,|| ui::draw(c,&self.settings,&self.snapshot,&self.apps,self.panel.as_deref(),&self.query,self.selected,self.menu.as_ref().map(|(menu,_)|menu),&self.status,&mut hits));
+                if s.kind == Kind::Toast {
+                    popup = Some(popups::draw_toasts(
+                        &self.settings,
+                        &self.toasts,
+                        &self.apps,
+                        c,
+                        s,
+                        &mut motion,
+                        &mut hits,
+                    ));
+                    return;
+                }
+                if s.kind == Kind::Osd {
+                    popup = Some(popups::draw_osd(
+                        &self.settings,
+                        &self.status.osd,
+                        c,
+                        s,
+                        opacity,
+                    ));
+                    return;
+                }
+                if switcher {
+                    let v = &mut view::View {
+                        c,
+                        settings: &self.settings,
+                        pointer: s.pointer,
+                        hits: &mut hits,
+                    };
+                    return self.switcher.draw(
+                        v,
+                        (f64::from(s.size.0), f64::from(s.size.1)),
+                        opacity,
+                        &self.apps,
+                        &self.thumbs.done,
+                    );
+                }
+                if s.kind == Kind::Shelf {
+                    let v = &mut view::View {
+                        c,
+                        settings: &self.settings,
+                        pointer: s.pointer,
+                        hits: &mut hits,
+                    };
+                    return self.shelf.draw(
+                        v,
+                        (f64::from(s.size.0), f64::from(s.size.1)),
+                        opacity,
+                        &self.snapshot,
+                        &self.apps,
+                        &self.thumbs.done,
+                    );
+                }
+                if let Kind::Corner(i) = s.kind {
+                    return c.corner(i, s.size.0.into());
+                }
+                if s.kind == Kind::Background {
+                    // Off leaves the screen to another program's wallpaper.
+                    if !self.settings.wall.on(&name) {
+                        return;
+                    }
+                    let wall = &self.settings.wall;
+                    let color = wall
+                        .monitor
+                        .get(&name)
+                        .and_then(|m| self.settings.spec(&m.fill_color))
+                        .or_else(|| self.settings.spec(&wall.fill_color))
+                        .unwrap_or(0xff000000);
+                    if !wallpaper::shown(&self.own_walls, &self.background, &name).draw(
+                        c,
+                        (w.into(), h.into()),
+                        wall,
+                        color,
+                        wallpaper::span(&self.outputs, &s.output),
+                        self.settings.transition_ms,
+                    ) {
+                        c.rect(0, 0, c.w, c.h, 0, 0xff1c243c);
+                    }
+                    return;
+                }
+                if s.kind != Kind::Panel {
+                    return;
+                }
+                c.transition(opacity, || {
+                    ui::draw(
+                        c,
+                        &self.settings,
+                        &self.snapshot,
+                        &self.apps,
+                        self.panel.as_deref(),
+                        &self.query,
+                        self.selected,
+                        self.menu.as_ref().map(|(menu, _)| menu),
+                        &self.status,
+                        &mut hits,
+                    )
+                });
             });
-            let surface=s.layer.wl_surface();
+            let surface = s.layer.wl_surface();
             let popping = popup.as_ref().is_some_and(|p| p.1);
             let mut shown = None;
-            if matches!(s.kind, Kind::Bar | Kind::Dock) && !motion.moving && let Some(data) = buffer.canvas(pool) {
+            if matches!(s.kind, Kind::Bar | Kind::Dock)
+                && !motion.moving
+                && let Some(data) = buffer.canvas(pool)
+            {
                 use std::hash::Hasher;
                 let mut hash = std::hash::DefaultHasher::new();
                 hash.write(data);
@@ -784,28 +1415,54 @@ impl Shell{
                     continue;
                 }
             }
-            if popping || (opacity < 1. && s.kind != Kind::Toast) || motion.moving || (framed && self.session.armed.is_some()) || (switcher && self.switcher.moving()) || (s.kind == Kind::Background && wallpaper::shown(&self.own_walls, &self.background, &name).changing()) { surface.frame(&self.qh,surface.clone()); }
-            if let Some((cards, _)) = &popup { self.popup_regions(i, cards); }
-            if matches!(s.kind, Kind::Corner(_)) { surface.set_input_region(Region::new(&self.compositor).ok().as_ref().map(Region::wl_region)); }
+            if popping
+                || (opacity < 1. && s.kind != Kind::Toast)
+                || motion.moving
+                || (framed && self.session.armed.is_some())
+                || (switcher && self.switcher.moving())
+                || (s.kind == Kind::Background
+                    && wallpaper::shown(&self.own_walls, &self.background, &name).changing())
+            {
+                surface.frame(&self.qh, surface.clone());
+            }
+            if let Some((cards, _)) = &popup {
+                self.popup_regions(i, cards);
+            }
+            if matches!(s.kind, Kind::Corner(_)) {
+                surface.set_input_region(
+                    Region::new(&self.compositor)
+                        .ok()
+                        .as_ref()
+                        .map(Region::wl_region),
+                );
+            }
             s.extra.present(surface, s.size, scale, &buffer)?;
-            self.surfaces[i].shown=shown;
-            self.surfaces[i].dirty=false;
-            self.surfaces[i].hits=hits;
+            self.surfaces[i].shown = shown;
+            self.surfaces[i].dirty = false;
+            self.surfaces[i].hits = hits;
             motion.end();
-            self.surfaces[i].motion=motion;
+            self.surfaces[i].motion = motion;
         }
-        if !fade { self.backdrop = None; }
+        if !fade {
+            self.backdrop = None;
+        }
         Ok(())
     }
     /// Gives back what large, short-lived surfaces needed. Buffers still on screen keep theirs.
-    fn trim_pool(&mut self) { if self.pool.len() > 32 << 20 && let Ok(pool) = SlotPool::new(4096, &self.shm) { self.pool = pool; } }
-    fn close(&mut self){
+    fn trim_pool(&mut self) {
+        if self.pool.len() > 32 << 20
+            && let Ok(pool) = SlotPool::new(4096, &self.shm)
+        {
+            self.pool = pool;
+        }
+    }
+    fn close(&mut self) {
         self.capture.clear();
         self.status.browser.clear();
-        self.menu=None;
-        self.panel=None;
+        self.menu = None;
+        self.panel = None;
         self.redraw();
-        self.surfaces.retain(|s|s.kind!=Kind::Panel);
+        self.surfaces.retain(|s| s.kind != Kind::Panel);
         self.trim_pool();
         self.clip = Default::default();
         self.session = Default::default();
@@ -813,34 +1470,60 @@ impl Shell{
         self.thumbs.clear();
         self.pictures.clear();
     }
-    fn open(&mut self,panel:&str,query:&str,output:Option<WlOutput>){
+    fn open(&mut self, panel: &str, query: &str, output: Option<WlOutput>) {
         if panel == "settings" {
             self.open_preferences(query);
             return;
         }
         self.close();
-        let Some(out)=output.or_else(||self.target.clone()).or_else(||self.focused()).or_else(||self.outputs.outputs().next()) else{return};
+        let Some(out) = output
+            .or_else(|| self.target.clone())
+            .or_else(|| self.focused())
+            .or_else(|| self.outputs.outputs().next())
+        else {
+            return;
+        };
         // Asked for a tab that is off: Home, with the sidebar of a single section.
         self.center_open(panel != "control-center" || !query.is_empty());
-        self.panel=Some(panel.into());
-        self.query=if panel == "control-center" { String::new() } else { query.into() };
-        self.selected=0;
+        self.panel = Some(panel.into());
+        self.query = if panel == "control-center" {
+            String::new()
+        } else {
+            query.into()
+        };
+        self.selected = 0;
         self.probe_panel(panel);
-        if panel == "clipboard" { self.clip_reset(); }
-        if panel=="launcher"{
-            self.apps=App::reload(std::mem::take(&mut self.apps));
-            self.status.launcher=launcher::Browser::open(&self.settings,&self.apps);
+        if panel == "clipboard" {
+            self.clip_reset();
+        }
+        if panel == "launcher" {
+            self.apps = App::reload(std::mem::take(&mut self.apps));
+            self.status.launcher = launcher::Browser::open(&self.settings, &self.apps);
             self.launcher_typed();
         }
-        if panel == "windows" { self.switcher_open(&out); }
+        if panel == "windows" {
+            self.switcher_open(&out);
+        }
         self.redraw();
-        self.add(out,Kind::Panel);
+        self.add(out, Kind::Panel);
     }
     fn refresh_status(&mut self) {
         self.redraw_lock();
         for surface in &mut self.surfaces {
-            if surface.kind == Kind::Bar || (surface.kind == Kind::Panel
-                && matches!(self.panel.as_deref(), Some("sound" | "control-center" | "network" | "bluetooth" | "monitor" | "media"))) {
+            if surface.kind == Kind::Bar
+                || (surface.kind == Kind::Panel
+                    && matches!(
+                        self.panel.as_deref(),
+                        Some(
+                            "sound"
+                                | "control-center"
+                                | "network"
+                                | "bluetooth"
+                                | "monitor"
+                                | "media"
+                        )
+                    ))
+            {
                 surface.dirty = true;
             }
         }
@@ -858,17 +1541,26 @@ impl Shell{
             match update {
                 services::Update::Reading(device, level, show) => {
                     let old = std::mem::replace(&mut self.status.levels[device as usize], level);
-                    if !show && old == level { continue; }
+                    if !show && old == level {
+                        continue;
+                    }
                     if show {
                         if let Some(level) = level {
                             self.show_osd(Shown::Level(device, level));
                             // Holding a key down should not pile them up.
-                            if matches!(device, Device::Speakers | Device::Microphone) && self.chimed.is_none_or(|at| at.elapsed() >= Duration::from_millis(100)) {
+                            if matches!(device, Device::Speakers | Device::Microphone)
+                                && self
+                                    .chimed
+                                    .is_none_or(|at| at.elapsed() >= Duration::from_millis(100))
+                            {
                                 self.chimed = Some(Instant::now());
                                 self.play("audio-volume-change");
                             }
                         } else {
-                            self.notify(device.label().into(), "Could not read the current level".into());
+                            self.notify(
+                                device.label().into(),
+                                "Could not read the current level".into(),
+                            );
                         }
                     }
                     self.refresh_status();
@@ -886,12 +1578,20 @@ impl Shell{
         }
     }
 
-    fn request_radio(&mut self, radio: Radio, request: Request, client: Option<std::os::unix::net::UnixStream>) {
+    fn request_radio(
+        &mut self,
+        radio: Radio,
+        request: Request,
+        client: Option<std::os::unix::net::UnixStream>,
+    ) {
         if self.radios.iter().any(|job| job.radio == radio) {
             if let Some(mut client) = client {
                 let _ = client.write_all(b"error: radio busy");
             } else if request != Request::Status {
-                self.notify(radio.name().into(), "Checking device, try again shortly".into());
+                self.notify(
+                    radio.name().into(),
+                    "Checking device, try again shortly".into(),
+                );
             }
             return;
         }
@@ -906,13 +1606,19 @@ impl Shell{
 
     fn update_radios(&mut self) {
         for i in (0..self.radios.len()).rev() {
-            if !self.radios[i].ready() { continue; }
+            if !self.radios[i].ready() {
+                continue;
+            }
             let job = self.radios.swap_remove(i);
             let (radio, request) = (job.radio, job.request);
             let result = job.finish();
             self.status.radios[radio as usize] = result.ok();
             self.status.switching[radio as usize] = false;
-            if request != Request::Status && let Err(error) = result { self.notify(radio.name().into(), error.into()); }
+            if request != Request::Status
+                && let Err(error) = result
+            {
+                self.notify(radio.name().into(), error.into());
+            }
             self.refresh_status();
         }
     }
@@ -920,32 +1626,55 @@ impl Shell{
     /// Runs a command from a button or gesture, reporting failures as a notification.
     fn command(&mut self, line: &str, output: Option<WlOutput>) {
         if let Some(command) = line.strip_prefix("exec ") {
-            match std::process::Command::new("sh").args(["-lc", command]).envs(templates::environment()).stdin(std::process::Stdio::null()).spawn() {
+            match std::process::Command::new("sh")
+                .args(["-lc", command])
+                .envs(templates::environment())
+                .stdin(std::process::Stdio::null())
+                .spawn()
+            {
                 Ok(child) => crate::push_child(child),
                 Err(err) => self.notify("Settings".into(), err.to_string()),
             }
             return;
         }
-        if let Some((radio, request)) = radio::parse(line) { return self.request_radio(radio, request, None); }
-        if let Some(panel) = line.split_whitespace().next().and_then(devices::Panel::for_command) {
+        if let Some((radio, request)) = radio::parse(line) {
+            return self.request_radio(radio, request, None);
+        }
+        if let Some(panel) = line
+            .split_whitespace()
+            .next()
+            .and_then(devices::Panel::for_command)
+        {
             return self.request_device(panel, line, None);
         }
         self.target = output;
         let result = self.message(line);
         self.target = None;
-        if result.starts_with("error:") { self.notify("Settings".into(), result); }
+        if result.starts_with("error:") {
+            self.notify("Settings".into(), result);
+        }
     }
 
-    fn go_offline(&self) { feed::OFFLINE.store(self.settings.shell.offline_mode, std::sync::atomic::Ordering::Relaxed); }
+    fn go_offline(&self) {
+        feed::OFFLINE.store(
+            self.settings.shell.offline_mode,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
 
     fn launch(&mut self, index: usize) -> bool {
-        let Some(app) = self.apps.get(index) else { return false };
-        if app.is_shell() { self.open_preferences(""); return true; }
+        let Some(app) = self.apps.get(index) else {
+            return false;
+        };
+        if app.is_shell() {
+            self.open_preferences("");
+            return true;
+        }
         app.launch(&self.settings.shell)
     }
 
-    fn message(&mut self,line:&str)->String{
-        let words=line.split_whitespace().collect::<Vec<_>>();
+    fn message(&mut self, line: &str) -> String {
+        let words = line.split_whitespace().collect::<Vec<_>>();
         match words.as_slice(){
             ["log-level-set",level] => return crate::log_level(Some(level)).unwrap_or_else(|e|format!("error: {e}")),
             ["log-level-status"] => return crate::log_level(None).unwrap_or_else(|e|format!("error: {e}")),
@@ -1163,7 +1892,9 @@ impl Shell{
         if let Some(w) = &mut self.preferences {
             w.changed(words.first().copied().unwrap_or(""));
         }
-        if self.status.dnd{self.silence()}
+        if self.status.dnd {
+            self.silence()
+        }
         self.redraw();
         "ok\n".into()
     }
@@ -1173,12 +1904,25 @@ impl Shell{
 fn a_bar_peeks_only_where_the_workspace_changed() {
     let state = |a: i32, b: i32| json!({"outputs": [{"name": "DP-1", "active": a}, {"name": "DP-2", "active": b}]});
     assert_eq!(changed_workspaces(&state(1, 2), &state(1, 3)), ["DP-2"]);
-    assert!(changed_workspaces(&Value::Null, &state(1, 2)).is_empty(), "a monitor that just appeared did not change");
+    assert!(
+        changed_workspaces(&Value::Null, &state(1, 2)).is_empty(),
+        "a monitor that just appeared did not change"
+    );
 }
 
 #[test]
 fn corners_do_what_they_are_set_to() {
-    let read = |on: bool| Settings::read(&format!("[hot_corners]\nenabled={on}\n[hot_corners.top_left]\naction='launcher'\n[hot_corners.bottom_right]\naction='command'\ncommand='foot -e top'\n[hot_corners.bottom_left]\naction='command'\n")).hot_corners;
-    assert_eq!([0, 1, 2, 3].map(|i| read(true).act(i)), [Some("panel-toggle launcher".into()), None, Some("exec foot -e top".into()), None]);
+    let read = |on: bool| {
+        Settings::read(&format!("[hot_corners]\nenabled={on}\n[hot_corners.top_left]\naction='launcher'\n[hot_corners.bottom_right]\naction='command'\ncommand='foot -e top'\n[hot_corners.bottom_left]\naction='command'\n")).hot_corners
+    };
+    assert_eq!(
+        [0, 1, 2, 3].map(|i| read(true).act(i)),
+        [
+            Some("panel-toggle launcher".into()),
+            None,
+            Some("exec foot -e top".into()),
+            None
+        ]
+    );
     assert_eq!(read(false).act(0), None);
 }

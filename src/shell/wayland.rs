@@ -1,12 +1,26 @@
 use super::*;
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler,SurfaceData},delegate_compositor,delegate_layer,delegate_output,delegate_pointer,delegate_registry,delegate_seat,delegate_shm,
-    output::OutputHandler,registry::ProvidesRegistryState,registry_handlers,
-    seat::{Capability,SeatHandler,pointer::{AxisScroll,CursorIcon,PointerEvent,PointerEventKind,PointerHandler}},
-    shell::wlr_layer::{LayerShellHandler,LayerSurfaceConfigure},shm::{ShmHandler,slot::Buffer},
+    compositor::{CompositorHandler, SurfaceData},
+    delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
+    delegate_seat, delegate_shm,
+    output::OutputHandler,
+    registry::ProvidesRegistryState,
+    registry_handlers,
+    seat::{
+        Capability, SeatHandler,
+        pointer::{AxisScroll, CursorIcon, PointerEvent, PointerEventKind, PointerHandler},
+    },
+    shell::wlr_layer::{LayerShellHandler, LayerSurfaceConfigure},
+    shm::{ShmHandler, slot::Buffer},
 };
-use wayland_client::{Dispatch,WEnum,protocol::{wl_seat::WlSeat,wl_surface::WlSurface,wl_keyboard,wl_output::Transform,wl_pointer::WlPointer}};
 use std::os::unix::fs::FileExt;
+use wayland_client::{
+    Dispatch, WEnum,
+    protocol::{
+        wl_keyboard, wl_output::Transform, wl_pointer::WlPointer, wl_seat::WlSeat,
+        wl_surface::WlSurface,
+    },
+};
 
 use smithay_client_toolkit::reexports::protocols::{
     ext::background_effect::v1::client::{
@@ -38,7 +52,13 @@ pub struct Extra {
 
 impl Extra {
     /// Shows what was drawn into `buffer` on a surface of this logical size.
-    pub fn present(&self, surface: &WlSurface, (w, h): (u32, u32), scale: f64, buffer: &Buffer) -> Result<()> {
+    pub fn present(
+        &self,
+        surface: &WlSurface,
+        (w, h): (u32, u32),
+        scale: f64,
+        buffer: &Buffer,
+    ) -> Result<()> {
         match &self.viewport {
             Some(viewport) => viewport.set_destination(w as i32, h as i32),
             None => surface.set_buffer_scale(scale.round().max(1.) as i32),
@@ -53,31 +73,59 @@ impl Extra {
 impl Extras {
     pub fn new(globals: &GlobalList, qh: &QueueHandle<Shell>) -> Self {
         Self {
-            scale: globals.bind(qh, 1..=1, ()).ok().zip(globals.bind(qh, 1..=1, ()).ok()),
+            scale: globals
+                .bind(qh, 1..=1, ())
+                .ok()
+                .zip(globals.bind(qh, 1..=1, ()).ok()),
             blur: globals.bind(qh, 1..=1, ()).ok(),
         }
     }
 
     pub fn attach(&self, surface: &WlSurface, blur: bool, qh: &QueueHandle<Shell>) -> Extra {
         Extra {
-            scale: self.scale.as_ref().map(|(manager, _)| manager.get_fractional_scale(surface, qh, surface.clone())),
-            viewport: self.scale.as_ref().map(|(_, viewporter)| viewporter.get_viewport(surface, qh, ())),
-            blur: self.blur.as_ref().filter(|_| blur).map(|manager| manager.get_background_effect(surface, qh, ())),
+            scale: self
+                .scale
+                .as_ref()
+                .map(|(manager, _)| manager.get_fractional_scale(surface, qh, surface.clone())),
+            viewport: self
+                .scale
+                .as_ref()
+                .map(|(_, viewporter)| viewporter.get_viewport(surface, qh, ())),
+            blur: self
+                .blur
+                .as_ref()
+                .filter(|_| blur)
+                .map(|manager| manager.get_background_effect(surface, qh, ())),
         }
     }
 }
 
 impl Drop for Extra {
     fn drop(&mut self) {
-        if let Some(scale) = &self.scale { scale.destroy(); }
-        if let Some(viewport) = &self.viewport { viewport.destroy(); }
-        if let Some(blur) = &self.blur { blur.destroy(); }
+        if let Some(scale) = &self.scale {
+            scale.destroy();
+        }
+        if let Some(viewport) = &self.viewport {
+            viewport.destroy();
+        }
+        if let Some(blur) = &self.blur {
+            blur.destroy();
+        }
     }
 }
 
 impl Dispatch<Scale, WlSurface> for Shell {
-    fn event(state: &mut Self, _: &Scale, event: wp_fractional_scale_v1::Event, surface: &WlSurface, _: &Connection, _: &QueueHandle<Self>) {
-        let wp_fractional_scale_v1::Event::PreferredScale { scale } = event else { return };
+    fn event(
+        state: &mut Self,
+        _: &Scale,
+        event: wp_fractional_scale_v1::Event,
+        surface: &WlSurface,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let wp_fractional_scale_v1::Event::PreferredScale { scale } = event else {
+            return;
+        };
         state.rescale_surface(surface, f64::from(scale.max(1)) / 120., true);
     }
 }
@@ -90,15 +138,31 @@ wayland_client::delegate_noop!(Shell: ignore Blur);
 impl Shell {
     fn rescale_surface(&mut self, surface: &WlSurface, scale: f64, exact: bool) {
         self.lock_rescale(surface, scale, exact);
-        if let Some(p) = self.popups.iter_mut().find(|p| p.is(surface) && (exact || !p.has_viewport())) {
+        if let Some(p) = self
+            .popups
+            .iter_mut()
+            .find(|p| p.is(surface) && (exact || !p.has_viewport()))
+        {
             p.rescale(scale);
         }
-        if let Some(w) = self.preferences.as_mut().filter(|w| w.window.wl_surface() == surface) {
-            if exact || w.extra.viewport.is_none() { w.scale = scale; }
+        if let Some(w) = self
+            .preferences
+            .as_mut()
+            .filter(|w| w.window.wl_surface() == surface)
+        {
+            if exact || w.extra.viewport.is_none() {
+                w.scale = scale;
+            }
             w.dirty = true;
         }
-        if let Some(s) = self.surfaces.iter_mut().find(|s| s.layer.wl_surface() == surface) {
-            if exact || s.extra.viewport.is_none() { s.scale = scale; }
+        if let Some(s) = self
+            .surfaces
+            .iter_mut()
+            .find(|s| s.layer.wl_surface() == surface)
+        {
+            if exact || s.extra.viewport.is_none() {
+                s.scale = scale;
+            }
             s.dirty = true;
         }
     }
@@ -112,104 +176,232 @@ impl Shell {
     }
 }
 
-impl OutputHandler for Shell{
-    fn output_state(&mut self)->&mut OutputState{&mut self.outputs}
-    fn new_output(&mut self,_:&Connection,_:&QueueHandle<Self>,o:WlOutput){self.lock_output(o.clone());self.desktop(o);self.update_light()}
-    fn update_output(&mut self,_:&Connection,_:&QueueHandle<Self>,_:WlOutput){self.redraw()}
-    fn output_destroyed(&mut self,_:&Connection,_:&QueueHandle<Self>,o:WlOutput){
+impl OutputHandler for Shell {
+    fn output_state(&mut self) -> &mut OutputState {
+        &mut self.outputs
+    }
+    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, o: WlOutput) {
+        self.lock_output(o.clone());
+        self.desktop(o);
+        self.update_light()
+    }
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlOutput) {
+        self.redraw()
+    }
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, o: WlOutput) {
         self.unlock_output(&o);
         self.close_popups(0);
         self.capture_unplugged(&o);
-        self.surfaces.retain(|s|s.output!=o);
+        self.surfaces.retain(|s| s.output != o);
         self.update_light();
         self.sync_panel_closed();
     }
 }
-impl CompositorHandler for Shell{
-    fn scale_factor_changed(&mut self,_:&Connection,_:&QueueHandle<Self>,surface:&WlSurface,factor:i32){
+impl CompositorHandler for Shell {
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        surface: &WlSurface,
+        factor: i32,
+    ) {
         self.rescale_surface(surface, f64::from(factor.max(1)), false);
     }
-    fn transform_changed(&mut self,_:&Connection,_:&QueueHandle<Self>,_:&WlSurface,_:Transform){}
-    fn frame(&mut self,_:&Connection,_:&QueueHandle<Self>,surface:&WlSurface,_:u32){
-        if let Some(s)=self.surfaces.iter_mut().find(|s|s.layer.wl_surface()==surface){s.dirty=true;}
+    fn transform_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlSurface,
+        _: Transform,
+    ) {
     }
-    fn surface_enter(&mut self,_:&Connection,_:&QueueHandle<Self>,_:&WlSurface,_:&WlOutput){}
-    fn surface_leave(&mut self,_:&Connection,_:&QueueHandle<Self>,_:&WlSurface,_:&WlOutput){}
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &WlSurface, _: u32) {
+        if let Some(s) = self
+            .surfaces
+            .iter_mut()
+            .find(|s| s.layer.wl_surface() == surface)
+        {
+            s.dirty = true;
+        }
+    }
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlSurface,
+        _: &WlOutput,
+    ) {
+    }
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlSurface,
+        _: &WlOutput,
+    ) {
+    }
 }
-impl LayerShellHandler for Shell{
-    fn closed(&mut self,_:&Connection,_:&QueueHandle<Self>,l:&LayerSurface){
+impl LayerShellHandler for Shell {
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, l: &LayerSurface) {
         self.close_popups(0);
-        self.surfaces.retain(|s|&s.layer!=l);
-        if self.capture.shot.is_some() { self.close(); }
+        self.surfaces.retain(|s| &s.layer != l);
+        if self.capture.shot.is_some() {
+            self.close();
+        }
         self.sync_panel_closed();
     }
-    fn configure(&mut self,_:&Connection,_:&QueueHandle<Self>,l:&LayerSurface,c:LayerSurfaceConfigure,_:u32){
-        if let Some(s)=self.surfaces.iter_mut().find(|s|&s.layer==l){
-            if matches!(s.kind,Kind::Panel|Kind::Shelf|Kind::Toast|Kind::Osd) { s.entered.get_or_insert_with(Instant::now); }
-            s.size=c.new_size;s.dirty=true;s.shown=None;
-        }
-    }
-}
-impl SeatHandler for Shell{
-    fn seat_state(&mut self)->&mut SeatState{&mut self.seats}
-    fn new_seat(&mut self,_:&Connection,_:&QueueHandle<Self>,_:WlSeat){}
-    fn remove_seat(&mut self,_:&Connection,_:&QueueHandle<Self>,_:WlSeat){}
-    fn new_capability(&mut self,_:&Connection,q:&QueueHandle<Self>,seat:WlSeat,cap:Capability){
-        match cap{
-            Capability::Pointer if self.pointer.is_none()=>{
-                self.pointer=self.seats.get_pointer_with_theme::<Self,SurfaceData>(q,&seat,self.shm.wl_shm(),self.compositor.create_surface(q),Default::default()).ok();
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        l: &LayerSurface,
+        c: LayerSurfaceConfigure,
+        _: u32,
+    ) {
+        if let Some(s) = self.surfaces.iter_mut().find(|s| &s.layer == l) {
+            if matches!(s.kind, Kind::Panel | Kind::Shelf | Kind::Toast | Kind::Osd) {
+                s.entered.get_or_insert_with(Instant::now);
             }
-            Capability::Keyboard if self.keyboard.is_none()=>self.keyboard=Some(seat.get_keyboard(q,())),
-            _=>()
-        }
-    }
-    fn remove_capability(&mut self,_:&Connection,_:&QueueHandle<Self>,_:WlSeat,cap:Capability){
-        match cap{
-            Capability::Pointer=>self.pointer=None,
-            Capability::Keyboard=>{self.keys=None;if let Some(k)=self.keyboard.take(){k.release()}},
-            _=>()
+            s.size = c.new_size;
+            s.dirty = true;
+            s.shown = None;
         }
     }
 }
-impl Dispatch<WlKeyboard,()> for Shell{
-    fn event(state:&mut Self,_:&WlKeyboard,event:wl_keyboard::Event,_:&(),_:&Connection,_:&QueueHandle<Self>){
-        use wl_keyboard::Event;
-        match event{
-            Event::Keymap{fd,size,format:WEnum::Value(wl_keyboard::KeymapFormat::XkbV1)} if size<=16*1024*1024=>{
-                let mut bytes=vec![0;size as usize];
-                state.keys=None;
-                // The position in this file is shared with every program that got it, so it cannot be relied on.
-                if std::fs::File::from(fd).read_exact_at(&mut bytes,0).is_ok() && let Ok(mut text)=String::from_utf8(bytes){
-                    if text.ends_with('\0'){text.pop();}
-                    let context=xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-                    state.keys=xkb::Keymap::new_from_string(&context,text,xkb::KEYMAP_FORMAT_TEXT_V1,xkb::KEYMAP_COMPILE_NO_FLAGS).map(|k|xkb::State::new(&k));
+impl SeatHandler for Shell {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seats
+    }
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat) {}
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat) {}
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        q: &QueueHandle<Self>,
+        seat: WlSeat,
+        cap: Capability,
+    ) {
+        match cap {
+            Capability::Pointer if self.pointer.is_none() => {
+                self.pointer = self
+                    .seats
+                    .get_pointer_with_theme::<Self, SurfaceData>(
+                        q,
+                        &seat,
+                        self.shm.wl_shm(),
+                        self.compositor.create_surface(q),
+                        Default::default(),
+                    )
+                    .ok();
+            }
+            Capability::Keyboard if self.keyboard.is_none() => {
+                self.keyboard = Some(seat.get_keyboard(q, ()))
+            }
+            _ => (),
+        }
+    }
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: WlSeat,
+        cap: Capability,
+    ) {
+        match cap {
+            Capability::Pointer => self.pointer = None,
+            Capability::Keyboard => {
+                self.keys = None;
+                if let Some(k) = self.keyboard.take() {
+                    k.release()
                 }
             }
-            Event::Modifiers{mods_depressed,mods_latched,mods_locked,group,..}=>{
-                if let Some(keys)=&mut state.keys{keys.update_mask(mods_depressed,mods_latched,mods_locked,0,0,group);}
+            _ => (),
+        }
+    }
+}
+impl Dispatch<WlKeyboard, ()> for Shell {
+    fn event(
+        state: &mut Self,
+        _: &WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use wl_keyboard::Event;
+        match event {
+            Event::Keymap {
+                fd,
+                size,
+                format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1),
+            } if size <= 16 * 1024 * 1024 => {
+                let mut bytes = vec![0; size as usize];
+                state.keys = None;
+                // The position in this file is shared with every program that got it, so it cannot be relied on.
+                if std::fs::File::from(fd).read_exact_at(&mut bytes, 0).is_ok()
+                    && let Ok(mut text) = String::from_utf8(bytes)
+                {
+                    if text.ends_with('\0') {
+                        text.pop();
+                    }
+                    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+                    state.keys = xkb::Keymap::new_from_string(
+                        &context,
+                        text,
+                        xkb::KEYMAP_FORMAT_TEXT_V1,
+                        xkb::KEYMAP_COMPILE_NO_FLAGS,
+                    )
+                    .map(|k| xkb::State::new(&k));
+                }
+            }
+            Event::Modifiers {
+                mods_depressed,
+                mods_latched,
+                mods_locked,
+                group,
+                ..
+            } => {
+                if let Some(keys) = &mut state.keys {
+                    keys.update_mask(mods_depressed, mods_latched, mods_locked, 0, 0, group);
+                }
                 state.redraw_lock();
                 state.switcher_modifiers();
             }
             Event::Enter { ref surface, .. } | Event::Leave { ref surface, .. } => {
-                if let Some(w) = &mut state.preferences && w.window.wl_surface() == surface {
+                if let Some(w) = &mut state.preferences
+                    && w.window.wl_surface() == surface
+                {
                     w.focused = matches!(event, Event::Enter { .. });
-                    if !w.focused { w.stop_recording(); }
+                    if !w.focused {
+                        w.stop_recording();
+                    }
                     w.dirty = true;
                 }
             }
-            Event::Key{key,serial,state:WEnum::Value(wl_keyboard::KeyState::Pressed),..}=>{
+            Event::Key {
+                key,
+                serial,
+                state: WEnum::Value(wl_keyboard::KeyState::Pressed),
+                ..
+            } => {
                 state.clipboard.serial = Some(serial);
-                let Some(keys)=&state.keys else{return};
-                let code=xkb::Keycode::new(key.saturating_add(8));
+                let Some(keys) = &state.keys else { return };
+                let code = xkb::Keycode::new(key.saturating_add(8));
                 let (key, text) = (keys.key_get_one_sym(code), keys.key_get_utf8(code));
-                if state.lock.is_some() { return state.lock_key(key, text); }
-                if state.menu_open() { state.popup_key(key); }
-                else if state.preferences.as_ref().is_some_and(|w| w.focused) {
+                if state.lock.is_some() {
+                    return state.lock_key(key, text);
+                }
+                if state.menu_open() {
+                    state.popup_key(key);
+                } else if state.preferences.as_ref().is_some_and(|w| w.focused) {
                     state.preference_key(key, text, code);
-                } else if state.panel.is_some() { state.key(key, text); }
-                else if state.shelf_open() { state.shelf_key(key, &text, code); }
+                } else if state.panel.is_some() {
+                    state.key(key, text);
+                } else if state.shelf_open() {
+                    state.shelf_key(key, &text, code);
+                }
             }
-            _=>()
+            _ => (),
         }
     }
 }
@@ -229,7 +421,13 @@ pub(super) fn scroll_steps(remainder: &mut f64, axis: AxisScroll) -> isize {
 impl Shell {
     /// Runs what a mouse gesture is bound to on the bar widget under the pointer.
     fn gesture(&mut self, event: &PointerEvent, gesture: &str) {
-        let Some(s) = self.surfaces.iter().find(|s| s.layer.wl_surface() == &event.surface) else { return };
+        let Some(s) = self
+            .surfaces
+            .iter()
+            .find(|s| s.layer.wl_surface() == &event.surface)
+        else {
+            return;
+        };
         let (x, y) = (event.position.0 as i32, event.position.1 as i32);
         let name = output_name(&self.outputs, &s.output);
         let widget = s.hits.iter().find_map(|h| match &h.action {
@@ -243,7 +441,10 @@ impl Shell {
         let output = s.output.clone();
         let Some(command) = command else { return };
         let [top, _, _, left] = self.place(Kind::Bar, &output).0.margin;
-        self.click = Some((event.position.0 + f64::from(left), event.position.1 + f64::from(top)));
+        self.click = Some((
+            event.position.0 + f64::from(left),
+            event.position.1 + f64::from(top),
+        ));
         self.command(&command, Some(output));
         self.click = None;
     }
@@ -252,9 +453,23 @@ impl Shell {
 impl Shell {
     /// Pointer events on panels that draw their own controls.
     fn sheet_pointer(&mut self, event: &PointerEvent) -> bool {
-        let Some(panel @ ("clipboard" | "session" | "windows" | "launcher" | "dmenu")) = self.panel.as_deref() else { return false };
-        let (clip, windows, launcher) = (panel == "clipboard", panel == "windows", matches!(panel, "launcher" | "dmenu"));
-        let Some(s) = self.surfaces.iter_mut().find(|s| s.kind == Kind::Panel && s.layer.wl_surface() == &event.surface) else { return false };
+        let Some(panel @ ("clipboard" | "session" | "windows" | "launcher" | "dmenu")) =
+            self.panel.as_deref()
+        else {
+            return false;
+        };
+        let (clip, windows, launcher) = (
+            panel == "clipboard",
+            panel == "windows",
+            matches!(panel, "launcher" | "dmenu"),
+        );
+        let Some(s) = self
+            .surfaces
+            .iter_mut()
+            .find(|s| s.kind == Kind::Panel && s.layer.wl_surface() == &event.surface)
+        else {
+            return false;
+        };
         let (x, y) = event.position;
         match event.kind {
             PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
@@ -262,10 +477,25 @@ impl Shell {
                 let target = s.hits.iter().position(|h| h.contains(x as i32, y as i32));
                 self.hover(&event.surface, target);
             }
-            PointerEventKind::Leave { .. } => { (s.pointer, s.dirty) = (None, true); self.hover(&event.surface, None); }
+            PointerEventKind::Leave { .. } => {
+                (s.pointer, s.dirty) = (None, true);
+                self.hover(&event.surface, None);
+            }
             PointerEventKind::Press { button: 0x111, .. } if launcher => {
-                let app = s.hits.iter().find(|h| h.contains(x as i32, y as i32)).and_then(|h| if let ui::Action::Launch(i) = h.action { Some(i) } else { None });
-                if let Some(app) = app { self.app_menu(app, (x, y)); }
+                let app = s
+                    .hits
+                    .iter()
+                    .find(|h| h.contains(x as i32, y as i32))
+                    .and_then(|h| {
+                        if let ui::Action::Launch(i) = h.action {
+                            Some(i)
+                        } else {
+                            None
+                        }
+                    });
+                if let Some(app) = app {
+                    self.app_menu(app, (x, y));
+                }
             }
             PointerEventKind::Axis { vertical, .. } if launcher => {
                 self.launcher_scroll(scroll_pixels(vertical, 56.));
@@ -273,13 +503,25 @@ impl Shell {
             PointerEventKind::Axis { vertical, .. } if clip => {
                 self.clip_scroll(x, scroll_pixels(vertical, 52.));
             }
-            PointerEventKind::Axis { horizontal, vertical, .. } if windows => {
-                let axis = if vertical.absolute == 0. && vertical.value120 == 0 { horizontal } else { vertical };
+            PointerEventKind::Axis {
+                horizontal,
+                vertical,
+                ..
+            } if windows => {
+                let axis = if vertical.absolute == 0. && vertical.value120 == 0 {
+                    horizontal
+                } else {
+                    vertical
+                };
                 let steps = scroll_steps(&mut s.scroll, axis);
                 self.switcher_scroll(steps);
             }
             PointerEventKind::Press { button: 0x110, .. } => {
-                let action = s.hits.iter().find(|h| h.contains(x as i32, y as i32)).map(|h| h.action.clone());
+                let action = s
+                    .hits
+                    .iter()
+                    .find(|h| h.contains(x as i32, y as i32))
+                    .map(|h| h.action.clone());
                 match action {
                     // Closing a window leaves the switcher open.
                     Some(ui::Action::Command(command)) if windows => self.control.action(command),
@@ -295,38 +537,69 @@ impl Shell {
 }
 
 impl PointerHandler for Shell {
-    fn pointer_frame(&mut self, conn: &Connection, _: &QueueHandle<Self>, pointer: &WlPointer, events: &[PointerEvent]) {
+    fn pointer_frame(
+        &mut self,
+        conn: &Connection,
+        _: &QueueHandle<Self>,
+        pointer: &WlPointer,
+        events: &[PointerEvent],
+    ) {
         for event in events {
-            if self.lock.is_some() { self.lock_pointer(conn, event); continue; }
-            if self.shot_pointer(conn, event) { continue; }
+            if self.lock.is_some() {
+                self.lock_pointer(conn, event);
+                continue;
+            }
+            if self.shot_pointer(conn, event) {
+                continue;
+            }
             if self.popup_pointer(event) {
-                if let (PointerEventKind::Enter { .. }, Some(p)) = (&event.kind, &self.pointer) { let _ = p.set_cursor(conn, CursorIcon::Default); }
+                if let (PointerEventKind::Enter { .. }, Some(p)) = (&event.kind, &self.pointer) {
+                    let _ = p.set_cursor(conn, CursorIcon::Default);
+                }
                 continue;
             }
-            if self.shelf_pointer(event) || self.sheet_pointer(event) || self.center_pointer(event) {
-                if let (PointerEventKind::Enter { .. }, Some(p)) = (&event.kind, &self.pointer) { let _ = p.set_cursor(conn, CursorIcon::Default); }
+            if self.shelf_pointer(event) || self.sheet_pointer(event) || self.center_pointer(event)
+            {
+                if let (PointerEventKind::Enter { .. }, Some(p)) = (&event.kind, &self.pointer) {
+                    let _ = p.set_cursor(conn, CursorIcon::Default);
+                }
                 continue;
             }
-            if self.preferences.as_ref().is_some_and(|w| w.window.wl_surface() == &event.surface) {
+            if self
+                .preferences
+                .as_ref()
+                .is_some_and(|w| w.window.wl_surface() == &event.surface)
+            {
                 self.preference_pointer(conn, pointer, event);
                 continue;
             }
-            let Some(s) = self.surfaces.iter_mut().find(|s| s.layer.wl_surface() == &event.surface) else {
+            let Some(s) = self
+                .surfaces
+                .iter_mut()
+                .find(|s| s.layer.wl_surface() == &event.surface)
+            else {
                 continue;
             };
             let (x, y) = event.position;
             if s.kind == Kind::Toast {
-                s.pointer = (!matches!(event.kind, PointerEventKind::Leave { .. })).then_some((x, y));
+                s.pointer =
+                    (!matches!(event.kind, PointerEventKind::Leave { .. })).then_some((x, y));
                 s.dirty = true;
             }
             let hit = s.hits.iter().find(|h| h.contains(x as i32, y as i32));
             match event.kind {
                 PointerEventKind::Press { button: 0x111, .. } if s.kind == Kind::Toast => {
                     // Whatever is under the pointer, the card it belongs to goes.
-                    if let Some(ui::Action::Invoke(key, _) | ui::Action::Dismiss(key)) = hit.map(|h| h.action.clone()) { self.dismiss_toast(key, 2); }
+                    if let Some(ui::Action::Invoke(key, _) | ui::Action::Dismiss(key)) =
+                        hit.map(|h| h.action.clone())
+                    {
+                        self.dismiss_toast(key, 2);
+                    }
                 }
-                PointerEventKind::Leave { .. } if matches!(s.kind, Kind::Hot(_)) => self.corner = None,
-                PointerEventKind::Leave { .. } if matches!(s.kind,Kind::Bar|Kind::Dock) => {
+                PointerEventKind::Leave { .. } if matches!(s.kind, Kind::Hot(_)) => {
+                    self.corner = None
+                }
+                PointerEventKind::Leave { .. } if matches!(s.kind, Kind::Bar | Kind::Dock) => {
                     s.hovered = false;
                     s.left = Some(Instant::now());
                     s.pointer = None;
@@ -335,11 +608,13 @@ impl PointerHandler for Shell {
                     self.hover(&event.surface, None);
                 }
                 PointerEventKind::Enter { .. } => {
-                    if let Kind::Hot(i) = s.kind { self.corner = Some((i, s.output.clone(), Instant::now())); }
-                    if matches!(s.kind,Kind::Bar|Kind::Dock) {
+                    if let Kind::Hot(i) = s.kind {
+                        self.corner = Some((i, s.output.clone(), Instant::now()));
+                    }
+                    if matches!(s.kind, Kind::Bar | Kind::Dock) {
                         s.hovered = true;
                         s.left = None;
-                        s.pointer = Some((x,y));
+                        s.pointer = Some((x, y));
                         s.dirty = true;
                         self.update_bars();
                     }
@@ -348,7 +623,21 @@ impl PointerHandler for Shell {
                     }
                 }
                 PointerEventKind::Motion { .. } if s.kind == Kind::Panel => {
-                    let row = s.hits.iter().filter(|h| !matches!(h.action, ui::Action::Browse(..) | ui::Action::LauncherToggle(_) | ui::Action::Tab(_) | ui::Action::Close | ui::Action::Back | ui::Action::Provider(_) | ui::Action::Page(_)))
+                    let row = s
+                        .hits
+                        .iter()
+                        .filter(|h| {
+                            !matches!(
+                                h.action,
+                                ui::Action::Browse(..)
+                                    | ui::Action::LauncherToggle(_)
+                                    | ui::Action::Tab(_)
+                                    | ui::Action::Close
+                                    | ui::Action::Back
+                                    | ui::Action::Provider(_)
+                                    | ui::Action::Page(_)
+                            )
+                        })
                         .position(|h| h.contains(x as i32, y as i32));
                     if let Some(row) = row {
                         let page = ui::page_size(self.panel.as_deref().unwrap_or_default());
@@ -365,22 +654,40 @@ impl PointerHandler for Shell {
                         self.activate(ui::Action::Page(steps), None);
                     }
                 }
-                PointerEventKind::Motion { .. } if matches!(s.kind,Kind::Bar|Kind::Dock) => {
-                    let at = |p: Option<(f64,f64)>| p.and_then(|(x,y)| s.hits.iter().position(|h| h.contains(x as i32,y as i32)));
+                PointerEventKind::Motion { .. } if matches!(s.kind, Kind::Bar | Kind::Dock) => {
+                    let at = |p: Option<(f64, f64)>| {
+                        p.and_then(|(x, y)| {
+                            s.hits.iter().position(|h| h.contains(x as i32, y as i32))
+                        })
+                    };
                     // Magnified icons follow every movement, the rest only changes between targets.
-                    let moved = s.kind == Kind::Dock || at(s.pointer) != at(Some((x,y)));
-                    s.pointer = Some((x,y));
+                    let moved = s.kind == Kind::Dock || at(s.pointer) != at(Some((x, y)));
+                    s.pointer = Some((x, y));
                     s.dirty |= moved;
                     let target = at(s.pointer);
                     self.hover(&event.surface, target);
                 }
                 PointerEventKind::Axis { vertical, .. } if s.kind == Kind::Bar => {
                     let steps = scroll_steps(&mut s.scroll, vertical);
-                    let gesture = if steps < 0 { "scroll_up" } else { "scroll_down" };
-                    for _ in 0..steps.unsigned_abs().min(5) { self.gesture(event,gesture); }
+                    let gesture = if steps < 0 {
+                        "scroll_up"
+                    } else {
+                        "scroll_down"
+                    };
+                    for _ in 0..steps.unsigned_abs().min(5) {
+                        self.gesture(event, gesture);
+                    }
                 }
-                PointerEventKind::Press { button: button @ (0x110 | 0x111), serial, .. } if s.kind == Kind::Bar
-                    && let Some(ui::Hit { action: ui::Action::Tray(id), .. }) = hit => {
+                PointerEventKind::Press {
+                    button: button @ (0x110 | 0x111),
+                    serial,
+                    ..
+                } if s.kind == Kind::Bar
+                    && let Some(ui::Hit {
+                        action: ui::Action::Tray(id),
+                        ..
+                    }) = hit =>
+                {
                     let id = id.clone();
                     self.clipboard.serial = Some(serial);
                     self.close_popups(0);
@@ -391,30 +698,51 @@ impl PointerHandler for Shell {
                         self.tray.press(&id, button == 0x111, (x as i32, y as i32));
                     }
                 }
-                PointerEventKind::Press { button, serial, .. } if s.kind == Kind::Bar
-                    && (button != 0x110 || hit.is_some_and(|h| matches!(h.action,ui::Action::Widget(_)))) => {
+                PointerEventKind::Press { button, serial, .. }
+                    if s.kind == Kind::Bar
+                        && (button != 0x110
+                            || hit.is_some_and(|h| matches!(h.action, ui::Action::Widget(_)))) =>
+                {
                     self.clipboard.serial = Some(serial);
                     self.hover(&event.surface, None);
-                    self.gesture(event,match button {
-                        0x110 => "left", 0x111 => "right", 0x112 => "middle",
-                        0x113 | 0x116 => "back", 0x114 | 0x115 => "forward",
-                        _ => continue,
-                    });
+                    self.gesture(
+                        event,
+                        match button {
+                            0x110 => "left",
+                            0x111 => "right",
+                            0x112 => "middle",
+                            0x113 | 0x116 => "back",
+                            0x114 | 0x115 => "forward",
+                            _ => continue,
+                        },
+                    );
                 }
-                PointerEventKind::Press { button:0x111, serial, .. } if s.kind == Kind::Dock => {
+                PointerEventKind::Press {
+                    button: 0x111,
+                    serial,
+                    ..
+                } if s.kind == Kind::Dock => {
                     self.clipboard.serial = Some(serial);
-                    let Some(index) = s.hits.iter().position(|h| h.contains(x as i32, y as i32)) else { continue };
-                    let output=s.output.clone();
-                    let name=output_name(&self.outputs, &output);
-                    let windows=ui::windows(&self.snapshot);
-                    let items=dock::items(&self.settings,&self.apps,windows,&name);
-                    if let Some(item)=items.get(index) {
-                        let cfg=self.settings.docks.get(&name);
-                        let (rows,cell)=(dock::menu(item,&cfg.pinned,&self.apps),cfg.icon_size);
-                        self.open_menu(&event.surface,(x,y),cell,28.,240.,rows,None);
+                    let Some(index) = s.hits.iter().position(|h| h.contains(x as i32, y as i32))
+                    else {
+                        continue;
+                    };
+                    let output = s.output.clone();
+                    let name = output_name(&self.outputs, &output);
+                    let windows = ui::windows(&self.snapshot);
+                    let items = dock::items(&self.settings, &self.apps, windows, &name);
+                    if let Some(item) = items.get(index) {
+                        let cfg = self.settings.docks.get(&name);
+                        let (rows, cell) =
+                            (dock::menu(item, &cfg.pinned, &self.apps), cfg.icon_size);
+                        self.open_menu(&event.surface, (x, y), cell, 28., 240., rows, None);
                     }
                 }
-                PointerEventKind::Press { button: 0x110, serial, .. } => {
+                PointerEventKind::Press {
+                    button: 0x110,
+                    serial,
+                    ..
+                } => {
                     self.clipboard.serial = Some(serial);
                     if let Some(hit) = hit {
                         let action = hit.action.clone();
@@ -433,22 +761,54 @@ impl PointerHandler for Shell {
 #[test]
 fn wheel_tracks_fractional_steps_without_double_counting() {
     let mut delta = 0.;
-    let half = AxisScroll { value120: 60, absolute: 15., ..Default::default() };
+    let half = AxisScroll {
+        value120: 60,
+        absolute: 15.,
+        ..Default::default()
+    };
     assert_eq!(scroll_steps(&mut delta, half), 0);
     assert_eq!(scroll_steps(&mut delta, half), 1);
-    assert_eq!(scroll_steps(&mut delta, AxisScroll { discrete: -1, ..Default::default() }), -1);
-    assert_eq!(scroll_steps(&mut delta, AxisScroll { absolute: -91., ..Default::default() }), -1);
+    assert_eq!(
+        scroll_steps(
+            &mut delta,
+            AxisScroll {
+                discrete: -1,
+                ..Default::default()
+            }
+        ),
+        -1
+    );
+    assert_eq!(
+        scroll_steps(
+            &mut delta,
+            AxisScroll {
+                absolute: -91.,
+                ..Default::default()
+            }
+        ),
+        -1
+    );
 }
 
 /// Converts a Wayland vertical wheel axis event into logical pixels.
 pub fn scroll_pixels(vertical: AxisScroll, step: f64) -> f64 {
-    if vertical.value120 != 0 { f64::from(vertical.value120) / 120. * step } else { vertical.absolute }
+    if vertical.value120 != 0 {
+        f64::from(vertical.value120) / 120. * step
+    } else {
+        vertical.absolute
+    }
 }
 
-impl ShmHandler for Shell{fn shm_state(&mut self)->&mut Shm{&mut self.shm}}
-impl ProvidesRegistryState for Shell{
-    fn registry(&mut self)->&mut RegistryState{&mut self.registry}
-    registry_handlers![OutputState,SeatState];
+impl ShmHandler for Shell {
+    fn shm_state(&mut self) -> &mut Shm {
+        &mut self.shm
+    }
+}
+impl ProvidesRegistryState for Shell {
+    fn registry(&mut self) -> &mut RegistryState {
+        &mut self.registry
+    }
+    registry_handlers![OutputState, SeatState];
 }
 delegate_compositor!(Shell);
 delegate_output!(Shell);

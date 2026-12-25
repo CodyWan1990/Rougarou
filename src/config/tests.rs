@@ -1,5 +1,5 @@
-use crate::dirs::Tree;
 use super::*;
+use crate::dirs::Tree;
 
 /// Drops one TOML section, header and all, up to the next section header.
 /// `str::replace`, but it refuses to do nothing.
@@ -107,8 +107,8 @@ fn layout_options_parse_validate_and_migrate() {
     let legacy = parse("[layout]\ncolumn_width = 0.4\ncenter_focused_column = true\n").unwrap();
     assert_eq!(legacy.layout.scrolling.column_width, 0.4);
     assert!(legacy.layout.scrolling.center_focused_column);
-    let both = parse("[layout]\ncolumn_width = 0.4\n[layout.scrolling]\ncolumn_width = 0.8\n")
-        .unwrap();
+    let both =
+        parse("[layout]\ncolumn_width = 0.4\n[layout.scrolling]\ncolumn_width = 0.8\n").unwrap();
     assert_eq!(both.layout.scrolling.column_width, 0.8);
 }
 
@@ -371,8 +371,7 @@ fn out_of_range_values_are_rejected_and_name_their_key() {
             .contains("corner_radius")
     );
 
-    let invalid_titlebar =
-        EXAMPLE_CONFIG.edited("titlebar_height = 24", "titlebar_height = 12");
+    let invalid_titlebar = EXAMPLE_CONFIG.edited("titlebar_height = 24", "titlebar_height = 12");
     assert!(
         parse(&invalid_titlebar)
             .unwrap_err()
@@ -439,7 +438,10 @@ fn out_of_range_values_are_rejected_and_name_their_key() {
     ))
     .unwrap();
     assert!(window_blur_only.appearance.window_blur_enabled());
-    assert_eq!(window_blur_only.appearance.effective_window_blur_radius(), 10);
+    assert_eq!(
+        window_blur_only.appearance.effective_window_blur_radius(),
+        10
+    );
     assert!(!window_blur_only.appearance.shell_blur_enabled());
     assert!(window_blur_only.appearance.blur_enabled());
 
@@ -457,8 +459,7 @@ fn out_of_range_values_are_rejected_and_name_their_key() {
     let opaque = EXAMPLE_CONFIG.edited("transparency = true", "transparency = false");
     assert_eq!(parse(&opaque).unwrap().appearance.window_opacity(), 1.0);
     let no_scanout =
-        parse(&EXAMPLE_CONFIG.edited("direct_scanout = true", "direct_scanout = false"))
-            .unwrap();
+        parse(&EXAMPLE_CONFIG.edited("direct_scanout = true", "direct_scanout = false")).unwrap();
     assert!(!no_scanout.backend.direct_scanout);
     let mut active = parse(EXAMPLE_CONFIG).unwrap();
     assert!(active.apply_runtime(no_scanout));
@@ -799,8 +800,7 @@ fn vrr_policy_matches_fullscreen_state() {
     assert!(VrrPolicy::Always.enabled(false));
 
     let with_monitors = format!("{EXAMPLE_CONFIG}{MONITORS}");
-    let config =
-        parse(&with_monitors.edited("vrr = \"automatic\"", "vrr = \"never\"")).unwrap();
+    let config = parse(&with_monitors.edited("vrr = \"automatic\"", "vrr = \"never\"")).unwrap();
     assert_eq!(config.monitors[0].vrr, VrrPolicy::Never);
 
     let config = parse(&with_monitors.edited("vrr = \"automatic\"\n", "")).unwrap();
@@ -894,16 +894,34 @@ fn compositor_editor_claims_only_changed_sections_and_validates_edits() {
     assert!(editor.save("appearance.opacity", Some(2.5.into())).is_err());
     assert_eq!(fs::read_to_string(&overlay).unwrap(), saved);
     let displays: toml::Value = toml::from_str(MONITORS).unwrap();
-    editor.save("monitors", displays.get("monitors").cloned()).unwrap();
+    editor
+        .save("monitors", displays.get("monitors").cloned())
+        .unwrap();
     assert!(editor.save("appearance.gaps", None).is_err());
     editor.save("appearance.focus_ring_width", None).unwrap();
     editor.save("appearance.gaps", None).unwrap();
     assert!(editor.base().unwrap()["appearance"].get("gaps").is_some());
-    let pair = |ring: i64, gaps: i64| [(vec!["appearance".into(), "focus_ring_width".into()], Some(ring.into())), (vec!["appearance".into(), "gaps".into()], Some(gaps.into()))];
+    let pair = |ring: i64, gaps: i64| {
+        [
+            (
+                vec!["appearance".into(), "focus_ring_width".into()],
+                Some(ring.into()),
+            ),
+            (vec!["appearance".into(), "gaps".into()], Some(gaps.into())),
+        ]
+    };
     assert!(editor.change(&pair(9, 3)).is_err());
     editor.change(&pair(3, 9)).unwrap();
-    editor.change(&[(vec!["appearance".into(), "gaps".into()], None), (vec!["appearance".into(), "focus_ring_width".into()], None)]).unwrap();
-    assert_eq!(editor.document["monitors"][1]["connector"].as_str(), Some("DP-1"));
+    editor
+        .change(&[
+            (vec!["appearance".into(), "gaps".into()], None),
+            (vec!["appearance".into(), "focus_ring_width".into()], None),
+        ])
+        .unwrap();
+    assert_eq!(
+        editor.document["monitors"][1]["connector"].as_str(),
+        Some("DP-1")
+    );
     assert!(editor.document["appearance"].get("gaps").is_none());
     assert_eq!(fs::read_to_string(path).unwrap(), EXAMPLE_CONFIG);
 }
@@ -917,7 +935,11 @@ fn shortcut_editor_preserves_layers_and_rejects_conflicts_and_stale_saves() {
     let target = root.join("config.d/keybinds.toml");
     let mut editor = shortcuts::Editor::read(path.clone()).unwrap();
     let index = |id: &str| editor.rows.iter().position(|r| r.id == id).unwrap();
-    let (focus, first, shell) = (index("focus-left"), index("Switch to workspace 1"), index("launcher"));
+    let (focus, first, shell) = (
+        index("focus-left"),
+        index("Switch to workspace 1"),
+        index("launcher"),
+    );
     let mut stale = shortcuts::Editor::read(path.clone()).unwrap();
     editor.save(focus, vec!["Ctrl+Alt+f".into()]).unwrap();
     let saved = fs::read(&target).unwrap();
@@ -928,28 +950,73 @@ fn shortcut_editor_preserves_layers_and_rejects_conflicts_and_stale_saves() {
     editor.save(shell, vec!["Super+space".into()]).unwrap();
     let sample = ["gtk-launch".to_string(), "sample.demo".into()];
     editor.bind(None, Some(("Super+F3", &sample))).unwrap();
-    editor.bind(Some("Super+F3"), Some(("Super+F4", &sample))).unwrap();
+    editor
+        .bind(Some("Super+F3"), Some(("Super+F4", &sample)))
+        .unwrap();
     assert!(editor.bind(None, Some(("Alt+F2", &sample))).is_err());
-    editor.toggle_scratchpad("notes", &["Super+n".into()]).unwrap();
+    editor
+        .toggle_scratchpad("notes", &["Super+n".into()])
+        .unwrap();
     editor.save(first, vec![]).unwrap();
-    editor.save(focus, editor.rows[focus].defaults.clone()).unwrap();
+    editor
+        .save(focus, editor.rows[focus].defaults.clone())
+        .unwrap();
     let read = shortcuts::Editor::read(path.clone()).unwrap();
-    assert!(read.owned() && !read.commands.iter().any(|(key, _)| key == "Super+F3" || key == "Super+space"));
-    assert_eq!(read.commands.iter().find(|(key, _)| key == "Super+F4").unwrap().1, sample);
+    assert!(
+        read.owned()
+            && !read
+                .commands
+                .iter()
+                .any(|(key, _)| key == "Super+F3" || key == "Super+space")
+    );
+    assert_eq!(
+        read.commands
+            .iter()
+            .find(|(key, _)| key == "Super+F4")
+            .unwrap()
+            .1,
+        sample
+    );
     assert_eq!(read.scratchpads, [("Super+n".into(), "notes".into())]);
     assert_eq!(read.rows[focus].keys, ["Super+h", "Super+Left"]);
     assert!(read.rows[first].keys.is_empty());
     assert_eq!(read.rows[shell].keys, ["Super+space"]);
     let doc: toml::Value = toml::from_str(&fs::read_to_string(&target).unwrap()).unwrap();
-    assert_eq!(doc["bindings"]["commands"]["Alt+F2"][1].as_str(), Some("--flag"));
+    assert_eq!(
+        doc["bindings"]["commands"]["Alt+F2"][1].as_str(),
+        Some("--flag")
+    );
     assert_eq!(fs::read_to_string(&path).unwrap(), base);
     // One key, one job: whatever had it lets go of it, and keeps its other keys.
     let left = |k: &str| k == "Super+Left";
-    editor.assign("Super+Left", left, Some(shortcuts::Job::Row(first))).unwrap();
-    assert_eq!((&editor.rows[focus].keys[..], &editor.rows[first].keys[..]), (&["Super+h".to_string()][..], &["Super+Left".to_string()][..]));
-    editor.assign("Super+Left", left, Some(shortcuts::Job::Run(sample.to_vec()))).unwrap();
-    assert!(editor.rows[first].keys.is_empty() && editor.commands.iter().any(|(key, _)| key == "Super+Left"));
-    editor.assign("Super+n", |k| k == "Super+n", Some(shortcuts::Job::Row(shell))).unwrap();
+    editor
+        .assign("Super+Left", left, Some(shortcuts::Job::Row(first)))
+        .unwrap();
+    assert_eq!(
+        (&editor.rows[focus].keys[..], &editor.rows[first].keys[..]),
+        (
+            &["Super+h".to_string()][..],
+            &["Super+Left".to_string()][..]
+        )
+    );
+    editor
+        .assign(
+            "Super+Left",
+            left,
+            Some(shortcuts::Job::Run(sample.to_vec())),
+        )
+        .unwrap();
+    assert!(
+        editor.rows[first].keys.is_empty()
+            && editor.commands.iter().any(|(key, _)| key == "Super+Left")
+    );
+    editor
+        .assign(
+            "Super+n",
+            |k| k == "Super+n",
+            Some(shortcuts::Job::Row(shell)),
+        )
+        .unwrap();
     assert!(editor.scratchpads.is_empty());
     assert_eq!(editor.rows[shell].keys, ["Super+n", "Super+space"]);
     editor.assign("Super+Left", left, None).unwrap();
@@ -1234,18 +1301,37 @@ fn creates_default_without_overwriting() {
     create_default(&path).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), first_run_config());
     // Not in the fallback either: many a config has Super+m for something else.
-    let maximizes = |text: &str| parse(text).unwrap().bindings.iter().any(|(_, action)| *action == Action::ToggleMaximize);
+    let maximizes = |text: &str| {
+        parse(text)
+            .unwrap()
+            .bindings
+            .iter()
+            .any(|(_, action)| *action == Action::ToggleMaximize)
+    };
     assert!(maximizes(&first_run_config()) && !maximizes(FALLBACK_CONFIG));
     // Every first-run key is the default of a shortcut Settings knows, and only a first run has them.
     let bound = |path: &Path| {
         let rows = shortcuts::Editor::read(path.into()).unwrap().rows;
-        rows.into_iter().filter(|r| r.message.is_some() && !r.keys.is_empty()).map(|r| {
-            assert_eq!(r.keys, r.defaults);
-            (r.keys[0].clone(), r.message.unwrap())
-        }).collect::<BTreeMap<_, _>>()
+        rows.into_iter()
+            .filter(|r| r.message.is_some() && !r.keys.is_empty())
+            .map(|r| {
+                assert_eq!(r.keys, r.defaults);
+                (r.keys[0].clone(), r.message.unwrap())
+            })
+            .collect::<BTreeMap<_, _>>()
     };
-    assert_eq!(bound(&path), FIRST_RUN_KEYS.iter().map(|(key, message)| (key.to_string(), *message)).collect());
-    fs::write(&path, "[bindings]\ntoggle_overview = [\"Super+d\", \"Print\"]\n").unwrap();
+    assert_eq!(
+        bound(&path),
+        FIRST_RUN_KEYS
+            .iter()
+            .map(|(key, message)| (key.to_string(), *message))
+            .collect()
+    );
+    fs::write(
+        &path,
+        "[bindings]\ntoggle_overview = [\"Super+d\", \"Print\"]\n",
+    )
+    .unwrap();
     assert!(bound(&path).is_empty());
 
     fs::write(&path, "custom = true").unwrap();
@@ -1303,8 +1389,7 @@ fn reloads_only_changed_valid_config() {
     );
 
     let updated =
-        parse(&with_monitors.edited(CLIPBOARD, "clipboard_clients = [\"wl-paste\"]\n"))
-            .unwrap();
+        parse(&with_monitors.edited(CLIPBOARD, "clipboard_clients = [\"wl-paste\"]\n")).unwrap();
     assert!(active.apply_runtime(updated));
     assert_eq!(active.security, SecurityConfig::default());
 
@@ -1319,10 +1404,9 @@ fn reloads_only_changed_valid_config() {
     assert!(!active.apply_runtime(updated));
     assert!(active.input.middle_click_paste);
 
-    let updated = parse(
-        &with_monitors.edited("focus_follows_mouse = false", "focus_follows_mouse = true"),
-    )
-    .unwrap();
+    let updated =
+        parse(&with_monitors.edited("focus_follows_mouse = false", "focus_follows_mouse = true"))
+            .unwrap();
     assert!(!active.apply_runtime(updated));
     assert!(active.input.focus_follows_mouse);
 
@@ -1408,10 +1492,22 @@ fn reloads_live_monitor_fields_but_preserves_restart_only_fields() {
 
 #[test]
 fn scratchpads_cannot_share_a_window_id_in_another_spelling() {
-    let pads = |id: &str| format!("[scratchpads.a]\ncommand=['a']\napp_id='Discord'\nautostart=true\n[scratchpads.b]\ncommand=['b']\napp_id='{id}'\n");
+    let pads = |id: &str| {
+        format!(
+            "[scratchpads.a]\ncommand=['a']\napp_id='Discord'\nautostart=true\n[scratchpads.b]\ncommand=['b']\napp_id='{id}'\n"
+        )
+    };
     let config = parse(&pads("steam")).unwrap();
-    assert!(config.scratchpads[0].autostart && !config.scratchpads[1].autostart && !config.scratchpads[0].hide_on_focus_loss);
-    assert!(parse(&pads("discord")).unwrap_err().contains("more than once"));
+    assert!(
+        config.scratchpads[0].autostart
+            && !config.scratchpads[1].autostart
+            && !config.scratchpads[0].hide_on_focus_loss
+    );
+    assert!(
+        parse(&pads("discord"))
+            .unwrap_err()
+            .contains("more than once")
+    );
 }
 
 #[test]

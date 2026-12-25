@@ -379,14 +379,21 @@ pub(super) fn dwindle_cuts(
     cuts
 }
 
-pub(super) fn inset_rectangle(rectangle: Rectangle<i32, Logical>, amount: i32) -> Rectangle<i32, Logical> {
+pub(super) fn inset_rectangle(
+    rectangle: Rectangle<i32, Logical>,
+    amount: i32,
+) -> Rectangle<i32, Logical> {
     Rectangle::new(
         (rectangle.loc.x + amount, rectangle.loc.y + amount).into(),
         (rectangle.size.w - amount * 2, rectangle.size.h - amount * 2).into(),
     )
 }
 
-pub(super) fn split_length(rectangle: Rectangle<i32, Logical>, vertical: bool, requested_gap: i32) -> i32 {
+pub(super) fn split_length(
+    rectangle: Rectangle<i32, Logical>,
+    vertical: bool,
+    requested_gap: i32,
+) -> i32 {
     let length = if vertical {
         rectangle.size.w
     } else {
@@ -636,4 +643,3 @@ pub(super) fn stacked_rows(
         })
         .collect()
 }
-

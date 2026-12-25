@@ -44,8 +44,11 @@ pub fn init(
         Some(mode),
         Some(Transform::Flipped180),
         // For checking fractional layouts without the hardware.
-        std::env::var("ROUGAROU_NESTED_SCALE").ok().and_then(|s| s.parse().ok())
-            .filter(|s| (0.5..=4.0).contains(s)).map(smithay::output::Scale::Fractional),
+        std::env::var("ROUGAROU_NESTED_SCALE")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .filter(|s| (0.5..=4.0).contains(s))
+            .map(smithay::output::Scale::Fractional),
         Some((0, 0).into()),
     );
     output.set_preferred(mode);
