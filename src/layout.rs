@@ -567,8 +567,7 @@ impl Workspace {
 
     fn add(&mut self, window: Window, floating: bool) {
         self.opened_from = self
-            .focused
-            .and_then(|index| self.windows.get(index))
+            .focused_window()
             .map(|previous| (window.clone(), previous.clone()));
         if !floating {
             let index = column_insertion_index(self.focused_column(), self.columns.len());
@@ -724,10 +723,7 @@ impl Workspace {
     }
 
     fn cycle_tab(&mut self, delta: i32) -> bool {
-        let focused = self
-            .focused
-            .and_then(|index| self.windows.get(index))
-            .cloned();
+        let focused = self.focused_window().cloned();
         let Some(group_index) = focused
             .as_ref()
             .and_then(|window| self.tab_group_index(window))
@@ -745,11 +741,7 @@ impl Workspace {
         if self.layout == LayoutMode::Floating {
             return false;
         }
-        let Some(focused) = self
-            .focused
-            .and_then(|index| self.windows.get(index))
-            .cloned()
-        else {
+        let Some(focused) = self.focused_window().cloned() else {
             return false;
         };
         if self.tab_group_index(&focused).is_some() {
@@ -819,10 +811,7 @@ impl Workspace {
         if self.tab_groups.is_empty() {
             return false;
         }
-        let focused = self
-            .focused
-            .and_then(|index| self.windows.get(index))
-            .cloned();
+        let focused = self.focused_window().cloned();
         for group in std::mem::take(&mut self.tab_groups) {
             let Some(active) = group.windows.get(group.active).cloned() else {
                 continue;
@@ -1011,10 +1000,7 @@ impl Workspace {
     /// The focused window, every tiled slot in order, and which slot the focus
     /// occupies. `None` when nothing is focused, or the focus is floating.
     fn focused_tiled_slot(&self) -> Option<(Window, Vec<Slot>, usize)> {
-        let focused = self
-            .focused
-            .and_then(|index| self.windows.get(index))?
-            .clone();
+        let focused = self.focused_window()?.clone();
         let slots = self.tiled_slots();
         let current = slots
             .iter()
@@ -1056,7 +1042,7 @@ impl Workspace {
         if self.layout != LayoutMode::MasterStack {
             return false;
         }
-        let tiled = self.tiled_slots().len();
+        let tiled = self.tiled_count();
         if tiled == 0 {
             return false;
         }
@@ -1230,7 +1216,7 @@ impl Workspace {
     fn overview_window(&self) -> Option<usize> {
         self.fullscreen
             .as_ref()
-            .or_else(|| self.focused.and_then(|index| self.windows.get(index)))
+            .or_else(|| self.focused_window())
             .or_else(|| self.windows.first())
             .map(Window::id)
     }
@@ -1279,7 +1265,7 @@ impl Workspace {
     fn cycle_column_width(&mut self, config: &LayoutConfig) -> bool {
         let presets = &config.scrolling.preset_column_widths;
         if self.layout == LayoutMode::MasterStack {
-            let tiled = self.tiled_slots().len();
+            let tiled = self.tiled_count();
             if self.effective_master_count(tiled, &config.master_stack) == tiled
                 || self.focused_tiled_index().is_none()
             {
@@ -1329,7 +1315,7 @@ impl Workspace {
     }
 
     fn adjust_column_width(&mut self, config: &LayoutConfig, delta: f64) -> bool {
-        let tiled = self.tiled_slots().len();
+        let tiled = self.tiled_count();
         let focused = self.focused_tiled_index();
         match self.layout {
             LayoutMode::MasterStack if tiled > 1 => {
@@ -1369,7 +1355,7 @@ impl Workspace {
     }
 
     fn adjust_row_height(&mut self, config: &LayoutConfig, delta: f64) -> bool {
-        let tiled = self.tiled_slots().len();
+        let tiled = self.tiled_count();
         let focused = self.focused_tiled_index();
         match self.layout {
             LayoutMode::MasterStack => {
@@ -2902,20 +2888,21 @@ impl Rougarou {
             Action::SwapRight => self.directional_layout_action(true, 1, true),
             Action::SwapUp => self.directional_layout_action(false, -1, true),
             Action::SwapDown => self.directional_layout_action(false, 1, true),
-            Action::ConsumeOrExpelLeft => self.configured_layout_action(|workspace, config| {
-                if workspace.layout == LayoutMode::MasterStack {
-                    workspace.adjust_master_count(-1, &config.master_stack)
+            Action::ConsumeOrExpelLeft | Action::ConsumeOrExpelRight => {
+                let delta = if action == Action::ConsumeOrExpelLeft {
+                    -1
                 } else {
-                    workspace.layout == LayoutMode::Scrolling && workspace.consume_or_expel(-1)
-                }
-            }),
-            Action::ConsumeOrExpelRight => self.configured_layout_action(|workspace, config| {
-                if workspace.layout == LayoutMode::MasterStack {
-                    workspace.adjust_master_count(1, &config.master_stack)
-                } else {
-                    workspace.layout == LayoutMode::Scrolling && workspace.consume_or_expel(1)
-                }
-            }),
+                    1
+                };
+                self.configured_layout_action(|workspace, config| {
+                    if workspace.layout == LayoutMode::MasterStack {
+                        workspace.adjust_master_count(delta, &config.master_stack)
+                    } else {
+                        workspace.layout == LayoutMode::Scrolling
+                            && workspace.consume_or_expel(delta)
+                    }
+                })
+            }
             Action::DecreaseMasterCount => self.configured_layout_action(|workspace, config| {
                 workspace.adjust_master_count(-1, &config.master_stack)
             }),
@@ -3093,11 +3080,7 @@ impl Rougarou {
         let Some(workspace) = self.scroller.active_workspace() else {
             return false;
         };
-        let Some(source) = workspace
-            .focused
-            .and_then(|index| workspace.windows.get(index))
-            .cloned()
-        else {
+        let Some(source) = workspace.focused_window().cloned() else {
             return false;
         };
         if workspace.tab_group_index(&source).is_some() {
@@ -3638,8 +3621,7 @@ impl Rougarou {
                     .maximized(&self.scroller.manual_floating)
                     .is_some())
             && workspace
-                .focused
-                .and_then(|index| workspace.windows.get(index))
+                .focused_window()
                 .is_some_and(|window| !workspace.is_floating(window))
     }
 
@@ -4806,8 +4788,7 @@ impl Rougarou {
             }
             if workspace.layout == LayoutMode::Monocle
                 && let Some(window) = workspace
-                    .focused
-                    .and_then(|index| workspace.windows.get(index))
+                    .focused_window()
                     .filter(|window| !workspace.is_floating(window))
             {
                 space.raise_element(window, false);
@@ -5006,12 +4987,7 @@ impl Rougarou {
                         .fullscreen
                         .as_ref()
                         .and_then(window_keyboard_focus)
-                        .or_else(|| {
-                            workspace
-                                .focused
-                                .and_then(|index| workspace.windows.get(index))
-                                .and_then(window_keyboard_focus)
-                        })
+                        .or_else(|| workspace.focused_window().and_then(window_keyboard_focus))
                 })
         });
 

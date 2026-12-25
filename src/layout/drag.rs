@@ -1061,7 +1061,7 @@ impl Rougarou {
                 workspace.master_ratio = Some(ratio);
             }
             LayoutResizeTarget::Dwindle(split) if workspace.layout == LayoutMode::Dwindle => {
-                let tiled = workspace.tiled_slots().len();
+                let tiled = workspace.tiled_count();
                 workspace.sync_layout_sizes(tiled);
                 let Some(target) = workspace.dwindle_ratios.get_mut(split) else {
                     return false;
@@ -1092,7 +1092,7 @@ impl Rougarou {
         else {
             return false;
         };
-        workspace.sync_layout_sizes(workspace.tiled_slots().len());
+        workspace.sync_layout_sizes(workspace.tiled_count());
         let Some(target) = workspace
             .master_weights
             .get_mut(start..start + weights.len())

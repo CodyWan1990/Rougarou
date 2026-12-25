@@ -115,6 +115,29 @@ impl Rougarou {
             .is_some_and(|runtime| runtime.window.is_some())
     }
 
+    /// Forgets a scratchpad and takes its window off the screen.
+    fn take_scratchpad(&mut self, name: &str) -> Option<Window> {
+        let runtime = self.scroller.scratchpads.remove(name);
+        self.scroller.scratchpad_order.retain(|item| item != name);
+        if self.scroller.focused_scratchpad.as_deref() == Some(name) {
+            self.scroller.focused_scratchpad = None;
+        }
+        let window = runtime?.window?;
+        self.scroller.animations.remove(&window.id());
+        for monitor in &mut self.scroller.monitors {
+            monitor.space.unmap_elem(&window);
+        }
+        Some(window)
+    }
+
+    /// Puts a window back among the ordinary ones.
+    fn return_window(&mut self, window: Window) {
+        match self.scroller.focused_mut() {
+            Some(monitor) => monitor.active_mut().add(window, true),
+            None => self.scroller.parked[0].add(window, true),
+        }
+    }
+
     fn release_removed_scratchpads(&mut self) {
         let removed = self
             .scroller
@@ -130,32 +153,15 @@ impl Rougarou {
             })
             .cloned()
             .collect::<Vec<_>>();
-        let mut windows = Vec::new();
-        for name in removed {
-            if let Some(runtime) = self.scroller.scratchpads.remove(&name)
-                && let Some(window) = runtime.window
-            {
-                for monitor in &mut self.scroller.monitors {
-                    monitor.space.unmap_elem(&window);
-                }
-                windows.push(window);
-            }
-            self.scroller.scratchpad_order.retain(|item| item != &name);
-            if self.scroller.focused_scratchpad.as_deref() == Some(&name) {
-                self.scroller.focused_scratchpad = None;
-            }
-        }
+        let windows = removed
+            .iter()
+            .filter_map(|name| self.take_scratchpad(name))
+            .collect::<Vec<_>>();
         if windows.is_empty() {
             return;
         }
-        if let Some(monitor) = self.scroller.focused_mut() {
-            for window in windows {
-                monitor.active_mut().add(window, true);
-            }
-        } else {
-            for window in windows {
-                self.scroller.parked[0].add(window, true);
-            }
+        for window in windows {
+            self.return_window(window);
         }
         self.relayout(true);
         self.sync_focus();
@@ -299,13 +305,7 @@ impl Rougarou {
         let Some(name) = self.matching_scratchpad(window) else {
             return false;
         };
-        if self
-            .scroller
-            .scratchpads
-            .get(&name)
-            .and_then(|runtime| runtime.window.as_ref())
-            .is_some()
-        {
+        if self.scratchpad_loaded(&name) {
             return false;
         }
         let output = self.scroller.focused_output.clone().or_else(|| {
@@ -339,13 +339,7 @@ impl Rougarou {
         let Some(name) = self.matching_scratchpad(window) else {
             return;
         };
-        if self
-            .scroller
-            .scratchpads
-            .get(&name)
-            .and_then(|runtime| runtime.window.as_ref())
-            .is_some()
-        {
+        if self.scratchpad_loaded(&name) {
             return;
         }
         for monitor in &mut self.scroller.monitors {
@@ -367,12 +361,7 @@ impl Rougarou {
         let Some(config) = self.config.scratchpads.get(index).cloned() else {
             return;
         };
-        let loaded = self
-            .scroller
-            .scratchpads
-            .get(&config.name)
-            .and_then(|runtime| runtime.window.as_ref())
-            .is_some();
+        let loaded = self.scratchpad_loaded(&config.name);
         if loaded {
             let visible = self
                 .scroller
@@ -403,9 +392,7 @@ impl Rougarou {
         let mut monitors = scrollers.monitors.iter().collect::<Vec<_>>();
         monitors.sort_by_key(|monitor| Some(monitor.name.as_str()) != focused);
         let windows = |workspace: &Workspace| {
-            let first = workspace
-                .focused
-                .and_then(|index| workspace.windows.get(index));
+            let first = workspace.focused_window();
             first
                 .into_iter()
                 .chain(&workspace.windows)
@@ -516,13 +503,7 @@ impl Rougarou {
             self.release_numbered_scratchpad(&name);
             return;
         }
-        if self
-            .scroller
-            .scratchpads
-            .get(&name)
-            .and_then(|runtime| runtime.window.as_ref())
-            .is_some()
-        {
+        if self.scratchpad_loaded(&name) {
             return;
         }
         let Some(window) = self
@@ -560,14 +541,7 @@ impl Rougarou {
     /// the scratchpad `name`.
     fn stash_window(&mut self, window: &Window, name: &str) {
         if let Some(old) = self.scratchpad_name_for_window(window) {
-            self.scroller.scratchpads.remove(&old);
-            self.scroller.scratchpad_order.retain(|item| *item != old);
-            if self.scroller.focused_scratchpad.as_deref() == Some(&old) {
-                self.scroller.focused_scratchpad = None;
-            }
-            for monitor in &mut self.scroller.monitors {
-                monitor.space.unmap_elem(window);
-            }
+            self.take_scratchpad(&old);
         } else if self
             .scroller
             .minimized
@@ -618,25 +592,10 @@ impl Rougarou {
     }
 
     fn release_numbered_scratchpad(&mut self, name: &str) {
-        let Some(runtime) = self.scroller.scratchpads.remove(name) else {
+        let Some(window) = self.take_scratchpad(name) else {
             return;
         };
-        let Some(window) = runtime.window else {
-            return;
-        };
-        self.scroller.animations.remove(&window.id());
-        for monitor in &mut self.scroller.monitors {
-            monitor.space.unmap_elem(&window);
-        }
-        self.scroller.scratchpad_order.retain(|item| item != name);
-        if self.scroller.focused_scratchpad.as_deref() == Some(name) {
-            self.scroller.focused_scratchpad = None;
-        }
-        if let Some(monitor) = self.scroller.focused_mut() {
-            monitor.active_mut().add(window, true);
-        } else {
-            self.scroller.parked[0].add(window, true);
-        }
+        self.return_window(window);
         self.relayout(true);
         self.sync_focus();
         self.ipc.touch();
@@ -651,13 +610,7 @@ impl Rougarou {
         else {
             return;
         };
-        if self
-            .scroller
-            .scratchpads
-            .get(name)
-            .and_then(|runtime| runtime.window.as_ref())
-            .is_some()
-        {
+        if self.scratchpad_loaded(name) {
             self.show_scratchpad(name);
         } else {
             self.toggle_scratchpad(index);
