@@ -32,7 +32,7 @@ Settings › Launcher sets the character and word that ask for each kind of resu
 
 Select a workspace number to switch. The dock combines pins and matching running apps. Clicking an app cycles through its windows, or minimizes its only focused window. Right-click a dock app for its pin, windows and extra actions. Right-click a tray icon for its menu. Rest the pointer on a widget or dock app for a tooltip. `rougarou msg window-switcher` lists all windows. A user-writable build receives blank titles and app IDs by design. Those windows have numbered buttons and cannot be matched to pins.
 
-The default bar shows selected readings. The bar hides readings when space is limited. Wi-Fi and Bluetooth switches use optional `nmcli` and `bluetoothctl` tools. Status reports radio power only.
+The default bar shows selected readings. The bar hides readings when space is limited. Wi-Fi and Bluetooth switches talk to NetworkManager and BlueZ directly. Status reports radio power only.
 
 **Settings → Bar** controls visibility, placement, widget lists and styles, reserved space, layer and auto-hide. Move the pointer to the configured edge to reveal a hidden bar. Smart mode hides it on occupied workspaces. The shell uses `[bar.default]` or, if absent, `[bar.main]`. Workspace alerts use the displayed numbers starting at 1 and clear when you return.
 
@@ -46,7 +46,7 @@ The **Control Center** button at the left of the default bar opens Home with the
 
 Open **Settings → Panels** to change the Control Center’s sidebar modes, panel width, shortcut labels, session button, hidden tabs and shortcut order. The settings use the original `[control_center]` keys. The wide Home view displays up to six supported shortcuts. An empty list hides them.
 
-It attaches to the bar and reads its data through `busctl` (players, battery, power profiles), `pactl` (devices and applications), `nmcli`, `bluetoothctl`, `brightnessctl` and `pw-record` (the audio visualizer). A tab says so when its tool is missing.
+It attaches to the bar and reads its data over D-Bus (players, battery, power profiles) and through `pactl` (devices and applications), `nmcli`, `bluetoothctl`, `brightnessctl` and `pw-record` (the audio visualizer). A tab says so when its tool is missing.
 
 The sound panel reads speaker and microphone levels with `wpctl` and the default backlight with `brightnessctl`. An unavailable reading appears as a dash. Control changes trigger a brief level indicator after a successful readback. The indicator follows `[system.monitor] enabled`, `[osd] hide_delay_ms` and the volume and brightness flags in `[osd.kinds]`.
 
