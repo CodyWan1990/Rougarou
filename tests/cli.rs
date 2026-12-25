@@ -88,3 +88,36 @@ fn merged_export_keeps_custom_keys_and_completion_scripts_cover_shell_commands()
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn restore_puts_app_settings_back_and_turns_them_off() {
+    let home = std::env::temp_dir().join(format!("rougarou-restore-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let (state, config) = (home.join("state/rougarou"), home.join("config/foot/foot.ini"));
+    let keep = state.join("backups/foot");
+    for dir in [&keep, config.parent().unwrap()] { std::fs::create_dir_all(dir).unwrap(); }
+    let (was, themed) = ("[main]\nfont=Mono\n", "[main]\ninclude=rougarou\nfont=Mono\n");
+    std::fs::write(state.join("settings.toml"), "[theme]\napps = [\"foot\"]\nsync_color_scheme = true\n[dock]\nenabled = false\n").unwrap();
+    std::fs::write(keep.join("1-foot.ini"), was).unwrap();
+    std::fs::write(&config, themed).unwrap();
+    std::fs::write(keep.join("state.json"), format!("{{\"files\":[{{\"path\":{config:?},\"copy\":\"1-foot.ini\",\"after\":{themed:?},\"lost\":[]}}]}}")).unwrap();
+    let run = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rougarou"))
+            .env("HOME", &home).env("XDG_STATE_HOME", home.join("state")).env("XDG_CONFIG_HOME", home.join("config"))
+            .env_remove("ROUGAROU_STATE_HOME").env_remove("ROUGAROU_CONFIG_HOME")
+            // Nothing its scripts run may reach the real session.
+            .env_remove("DBUS_SESSION_BUS_ADDRESS").env_remove("WAYLAND_DISPLAY")
+            .args(["theme", "--restore"]).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(run(), "foot: settings put back\n");
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), was);
+    let settings: toml::Table = std::fs::read_to_string(state.join("settings.toml")).unwrap().parse().unwrap();
+    assert!(settings["theme"]["apps"].as_array().unwrap().is_empty());
+    assert_eq!(settings["theme"]["sync_color_scheme"].as_bool(), Some(false));
+    assert_eq!(settings["dock"]["enabled"].as_bool(), Some(false));
+    // Again there is nothing to do.
+    assert!(run().starts_with("No app"));
+    std::fs::remove_dir_all(home).unwrap();
+}

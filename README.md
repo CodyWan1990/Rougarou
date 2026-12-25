@@ -90,7 +90,14 @@ sudo dnf install ~/rpmbuild/RPMS/x86_64/rougarou-0.1.0-*.rpm kitty
 
 **5. Log out, choose Rougarou on the login screen and log in.** Your current desktop stays installed, and you can go back to it the same way.
 
-To remove it, run `sudo dnf remove rougarou`. Your settings stay in `~/.config/rougarou` and `~/.local/state/rougarou`.
+**To remove it,** first put back the settings of apps that Rougarou colored, such as Kitty or GTK. Uninstalling can't do that for you.
+
+```sh
+rougarou theme --restore
+sudo dnf remove rougarou
+```
+
+Your Rougarou settings stay in `~/.config/rougarou` and `~/.local/state/rougarou`.
 
 On Arch, or just want to try it in a window first? See [Development](docs/DEVELOPMENT.md).
 

@@ -830,7 +830,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> io::Result<Option<Mod
 }
 
 fn print_usage() {
-    println!("Usage:\n  rougarou\n  rougarou --session\n  rougarou compositor [--nested [COMMAND [ARG...]]]\n  rougarou shell\n  rougarou msg COMMAND [ARG...]\n  rougarou config validate [PATH]\n  rougarou config export [merged|full]\n  rougarou completions bash|fish|zsh\n  rougarou dmenu [-p PROMPT]\n  rougarou theme --list-templates\n  rougarou --nested [COMMAND [ARG...]]\n  rougarou --capture-preview\n  rougarou --help");
+    println!("Usage:\n  rougarou\n  rougarou --session\n  rougarou compositor [--nested [COMMAND [ARG...]]]\n  rougarou shell\n  rougarou msg COMMAND [ARG...]\n  rougarou config validate [PATH]\n  rougarou config export [merged|full]\n  rougarou completions bash|fish|zsh\n  rougarou dmenu [-p PROMPT]\n  rougarou theme --list-templates | --restore\n  rougarou --nested [COMMAND [ARG...]]\n  rougarou --capture-preview\n  rougarou --help");
 }
 
 /// Startup phase timing, so a slow login is legible in the session log instead

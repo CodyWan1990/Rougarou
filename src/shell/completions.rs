@@ -3,7 +3,7 @@ pub const MESSAGES: &str = "annotate bar-auto-hide-set bar-hide bar-layer-set ba
 pub fn write(shell:&str) -> super::Result<()> {
     let root = "compositor shell msg config completions theme dmenu --nested --capture-preview --help --version";
     let groups = [("msg",MESSAGES),("config","validate export"),("completions","bash fish zsh"),
-        ("theme","--list-templates"),("dmenu","-p"),("compositor","--nested")];
+        ("theme","--list-templates --restore"),("dmenu","-p"),("compositor","--nested")];
     match shell {
         "bash" => {
             println!("_rougarou() {{\n local opts='{root}'\n case \"$COMP_CWORD:${{COMP_WORDS[1]}}\" in");

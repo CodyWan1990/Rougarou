@@ -75,7 +75,16 @@ impl Place {
         fs::read_dir(&self.keep).into_iter().flatten().flatten().filter(|e| e.path().join("state.json").is_file()).filter_map(|e| e.file_name().into_string().ok()).collect()
     }
 
+    /// Keeps the desktop and `restore` from changing the same files at once.
+    fn lock(&self) -> io::Result<fs::File> {
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(&self.keep)?;
+        let file = fs::File::create(self.keep.join("lock"))?;
+        file.lock()?;
+        Ok(file)
+    }
+
     fn update(&self, wanted: &Wanted) -> Vec<(String, Outcome)> {
+        let _lock = self.lock().inspect_err(|e| tracing::warn!("theme: {e}"));
         let Some(templates) = &self.templates else { return wanted.apps.iter().map(|id| (id.clone(), Err("Rougarou's theme files are from another version. Install it again.".into()))).collect() };
         let catalog = catalog();
         let mut done = vec![];
@@ -215,6 +224,21 @@ impl Place {
             (real != root.join(place.strip_prefix(&config).ok()?)).then_some(real)
         })
     }
+}
+
+/// Turns the colours off for every app and puts their settings back, such as before Rougarou is removed.
+pub fn restore() -> super::Result<()> {
+    let place = Place::here().ok_or("HOME is not set.")?;
+    if place.templates.is_none() { return Err("Rougarou's theme files are missing or from another version. Install it again first.".into()); }
+    let on = place.on();
+    // Saved first, or a running desktop would colour them again.
+    settings::save(&[("theme.apps", toml::Value::Array(vec![])), ("theme.sync_color_scheme", false.into())])?;
+    let failed = place.update(&Wanted { apps: vec![], palette: None, light: false });
+    if on.is_empty() { println!("No app has Rougarou's colors, so there is nothing to put back."); }
+    for id in on.iter().filter(|id| failed.iter().all(|(other, _)| other != *id)) { println!("{id}: settings put back"); }
+    for (id, outcome) in &failed { if let Err(error) = outcome { eprintln!("{id}: {error}"); } }
+    if !failed.is_empty() { return Err(format!("Some settings were not put back. The copies are in {}.", place.keep.display()).into()); }
+    Ok(())
 }
 
 fn catalog() -> toml::Value { toml::from_str(CATALOG).expect("the bundled catalog") }

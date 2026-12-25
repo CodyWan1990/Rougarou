@@ -78,6 +78,7 @@ pub fn cli(args:Vec<OsString>)->Result<()>{
     let args=args.into_iter().map(|s|s.into_string().map_err(|_|"invalid UTF-8 argument")).collect::<std::result::Result<Vec<_>,_>>()?;
     match args.first().map(String::as_str){
         Some("theme") if args[1..] == ["--list-templates"] => settings::list_templates(),
+        Some("theme") if args[1..] == ["--restore"] => templates::restore(),
         Some("dmenu")=>menu::choose(&args[1..]),
         Some("completions") if args.len()==2 => completions::write(&args[1]),
         Some("config") if args.get(1).is_some_and(|s|s=="export") && args.len()<=3 => {

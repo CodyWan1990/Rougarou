@@ -141,6 +141,7 @@ If a picture of a look is gone, nothing changes and you get a message. Pictures 
 
 - Rougarou writes a theme file and adds a line to the app's own settings. Before the first change, it copies those settings to `~/.local/state/rougarou/backups/`.
 - Turning an app off puts its settings back. If you edited them in the meantime, your edits stay.
+- `rougarou theme --restore` turns all of them off at once. Run it before you uninstall Rougarou.
 - A link sign means that the settings are a link, for example into a dotfiles folder. The file it leads to is the one that changes. Starship's colors are inside its settings file, so that one changes with every theme.
 - Helix and Qt need you to choose the theme `rougarou` in them once.
 - A look at the tile tells you whether it worked.
