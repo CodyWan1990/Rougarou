@@ -14,18 +14,25 @@ const LIMIT: &str = "30";
 pub const CATALOG: &str = include_str!("../../assets/shell/templates/builtin.toml");
 
 /// Apps that read a config of Rougarou's own instead of the user's, which stays as it is for other
-/// desktops: the variable that leads them there, and its name both in `~/.config` and `~/.config/rougarou`.
-const OWN: [(&str, &str, &str); 2] = [("kitty", "KITTY_CONFIG_DIRECTORY", "kitty"), ("starship", "STARSHIP_CONFIG", "starship.toml")];
+/// desktops: the variable that leads them there, and its name in `~/.config/rougarou`.
+const OWN: [(&str, &str, &str); 3] = [("kitty", "KITTY_CONFIG_DIRECTORY", "kitty"), ("starship", "STARSHIP_CONFIG", "starship.toml"), ("wezterm", "WEZTERM_CONFIG_FILE", "wezterm.lua")];
 
 /// Whether an app's colours also show on other desktops.
 pub fn shared(id: &str) -> bool { OWN.iter().all(|(own, ..)| *own != id) }
 
 fn config_home() -> PathBuf { crate::dirs::base(&["XDG_CONFIG_HOME"], ".config").unwrap_or_default() }
 
+/// Where such an app looks when nothing tells it.
+fn usual(name: &str, config: &Path, home: &Path) -> PathBuf {
+    if name != "wezterm.lua" { return config.join(name); }
+    let first = home.join(".wezterm.lua");
+    if first.exists() { first } else { config.join("wezterm").join(name) }
+}
+
 /// The user's own settings of such an app. Inside the session the variable may lead to Rougarou's.
 fn theirs(var: &str, name: &str) -> PathBuf {
     let (config, get) = (config_home(), |var: &str| env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute()));
-    get(&format!("ROUGAROU_USER_{var}")).or_else(|| get(var).filter(|p| *p != config.join("rougarou").join(name))).unwrap_or_else(|| config.join(name))
+    get(&format!("ROUGAROU_USER_{var}")).or_else(|| get(var).filter(|p| *p != config.join("rougarou").join(name))).unwrap_or_else(|| usual(name, &config, &env::home_dir().unwrap_or_default()))
 }
 
 /// What to add to the environment of a program, so that it and those it starts have the colours.
@@ -36,7 +43,7 @@ pub fn environment() -> Vec<(String, PathBuf)> {
         // Turned off, it is a link to the user's.
         if own.is_symlink() || !(own.is_file() || own.join("rougarou.conf").is_file()) { return None; }
         let theirs = theirs(var, name);
-        let moved = (theirs != config.join(name)).then(|| (format!("ROUGAROU_USER_{var}"), theirs));
+        let moved = (theirs != usual(name, &config, &env::home_dir().unwrap_or_default())).then(|| (format!("ROUGAROU_USER_{var}"), theirs));
         Some([Some((var.to_string(), own)), moved])
     }).flatten().flatten().collect()
 }
@@ -426,7 +433,7 @@ mod tests {
         stand("gsettings", r#"f="$HOME/../set-$3"; case $1 in get) cat "$f" 2>/dev/null || echo "'old'";; set) echo "$4" | sed "s/^'*/'/; s/'*$/'/" >"$f";; list-schemas) echo org.gnome.desktop.interface;; esac"#);
         let home = root.join("home").to_str().unwrap().to_string();
         let env = BTreeMap::from([("PATH", format!("{}:/usr/bin:/bin", bin.display())), ("XDG_CONFIG_HOME", format!("{home}/.config")), ("XDG_DATA_HOME", format!("{home}/.local/share")), ("XDG_CACHE_HOME", format!("{home}/.cache")),
-            ("XDG_CONFIG_DIRS", format!("{home}/none")), ("STARSHIP_CONFIG", format!("{home}/.config/starship.toml")), ("KITTY_CONFIG_DIRECTORY", format!("{home}/.config/kitty")), ("HOME", home)]);
+            ("XDG_CONFIG_DIRS", format!("{home}/none")), ("STARSHIP_CONFIG", format!("{home}/.config/starship.toml")), ("KITTY_CONFIG_DIRECTORY", format!("{home}/.config/kitty")), ("WEZTERM_CONFIG_FILE", format!("{home}/.config/wezterm/wezterm.lua")), ("HOME", home)]);
         Place { env, keep: root.join("backups"), templates: scripts() }
     }
 
@@ -536,9 +543,9 @@ mod tests {
         let all: Vec<String> = catalog()["templates"].as_table().unwrap().keys().cloned().collect();
         let all: Vec<&str> = all.iter().map(String::as_str).collect();
         let done: BTreeMap<_, _> = place.update(&wanted(&all, false)).into_iter().collect();
-        // These two need a file of the user's, and say so.
-        for id in ["cava", "wezterm", "ghostty", "emacs"] { assert!(done[id].is_err(), "{id} {:?}", done[id]); }
-        for id in ["kitty", "foot", "gtk", "alacritty", "starship", "kcolorscheme", "color-scheme"] { assert_eq!(done[id], Ok(String::new()), "{id}"); }
+        // These need a file of the user's, and say so.
+        for id in ["cava", "ghostty", "emacs"] { assert!(done[id].is_err(), "{id} {:?}", done[id]); }
+        for id in ["kitty", "foot", "gtk", "alacritty", "starship", "wezterm", "kcolorscheme", "color-scheme"] { assert_eq!(done[id], Ok(String::new()), "{id}"); }
         for id in ["qt", "helix", "btop"] { assert!(done[id].as_ref().is_ok_and(|n| !n.is_empty()), "{id}"); }
         let set = |key: &str| fs::read_to_string(home.join(format!("../set-{key}"))).unwrap_or_default();
         assert_eq!(set("color-scheme").trim(), "'prefer-dark'");
@@ -553,6 +560,29 @@ mod tests {
         assert_eq!(tree(&home), BTreeMap::new());
         assert_eq!(set("color-scheme").trim(), "'old'");
         assert!(place.on().is_empty());
+        fs::remove_dir_all(place.keep.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn wezterm_loads_the_users_config_from_where_it_would_look() {
+        let home = crate::dirs::Tree::new("wezterm");
+        let config = home.join(".config");
+        assert_eq!(usual("wezterm.lua", &config, &home), config.join("wezterm/wezterm.lua"));
+        fs::write(home.join(".wezterm.lua"), "").unwrap();
+        assert_eq!(usual("wezterm.lua", &config, &home), home.join(".wezterm.lua"));
+        assert_eq!(usual("kitty", &config, &home), config.join("kitty"));
+
+        let place = place("wezterm");
+        let config = PathBuf::from(&place.env["XDG_CONFIG_HOME"]);
+        let (theirs, own) = (config.join("wezterm/wezterm.lua"), config.join("rougarou/wezterm.lua"));
+        fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+        fs::write(&theirs, "return { font_size = 15 }").unwrap();
+        let good = [("wezterm".to_string(), Ok(String::new()))];
+        assert_eq!(place.update(&wanted(&["wezterm"], false)), good);
+        assert!(fs::read_to_string(&own).unwrap().contains(&format!("\"{}\"", theirs.display())));
+        assert_eq!(fs::read_to_string(&theirs).unwrap(), "return { font_size = 15 }");
+        assert_eq!(place.update(&wanted(&[], false)), []);
+        assert_eq!((fs::read_link(&own).unwrap(), fs::read_to_string(&theirs).unwrap().as_str()), (theirs, "return { font_size = 15 }"));
         fs::remove_dir_all(place.keep.parent().unwrap()).unwrap();
     }
 

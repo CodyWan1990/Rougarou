@@ -87,7 +87,7 @@ Saved looks are in `~/.local/state/rougarou/themes.json`. `rougarou msg theme-ap
 
 `[theme.templates]` from paw2-shell is ignored, so an update never starts to change your apps.
 
-Kitty and Starship get a config of Rougarou's own: `~/.config/rougarou/kitty/` and `~/.config/rougarou/starship.toml`. Both are made from yours and are overwritten, so don't edit them. Yours are found through `KITTY_CONFIG_DIRECTORY` and `STARSHIP_CONFIG` if the session has them, and otherwise in `~/.config`. Rougarou points these variables at its own files for the programs it launches. If your shell sets one of them itself, that wins and the app keeps your own colors.
+Kitty, Starship and WezTerm get a config of Rougarou's own: `kitty/`, `starship.toml` and `wezterm.lua` in `~/.config/rougarou/`. They are made from yours and are overwritten, so don't edit them. Yours are found through `KITTY_CONFIG_DIRECTORY`, `STARSHIP_CONFIG` and `WEZTERM_CONFIG_FILE` if the session has them, and otherwise in `~/.config`. For WezTerm, `~/.wezterm.lua` comes first, as it does for WezTerm itself. Rougarou points these variables at its own files for the programs it launches. If your shell sets one of them itself, that wins and the app keeps your own colors.
 
 ## Hooks
 

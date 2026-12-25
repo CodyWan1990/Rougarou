@@ -317,7 +317,7 @@ impl App {
                 run.spawn()
             };
             let id = self.id.clone();
-            if how.launch_apps_as_systemd_services && let Ok(mut child) = spawn(&service(&id, dir.as_deref(), line.clone()), None) {
+            if how.launch_apps_as_systemd_services && let Ok(mut child) = spawn(&service(&id, dir.as_deref(), &super::templates::environment(), line.clone()), None) {
                 std::thread::spawn(move || if child.wait().is_ok_and(|s| !s.success()) {
                     tracing::warn!(app=id, "systemd did not start it, so it starts without");
                     if let Ok(mut child) = spawn(&line, dir.as_deref()) { let _ = child.wait(); }
@@ -421,7 +421,7 @@ fn wrap(custom: &str, words: Vec<String>) -> super::Result<Vec<String>> {
 }
 
 /// The command that runs a line as a service of its own, which lasts until its last process ends.
-fn service(id: &str, dir: Option<&str>, line: Vec<String>) -> Vec<String> {
+fn service(id: &str, dir: Option<&str>, env: &[(String, std::path::PathBuf)], line: Vec<String>) -> Vec<String> {
     let name: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || "._".contains(c) { c } else { '_' }).collect();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
     let mut run: Vec<String> = ["systemd-run", "--user", "--collect", "--quiet", "--slice=app.slice", "--property=ExitType=cgroup"].map(Into::into).into();
@@ -429,7 +429,7 @@ fn service(id: &str, dir: Option<&str>, line: Vec<String>) -> Vec<String> {
     // Without one it starts in the home folder.
     run.extend(dir.map(|dir| format!("--working-directory={dir}")));
     // The service manager doesn't pass on what it isn't told.
-    run.extend(super::templates::environment().into_iter().map(|(name, _)| format!("--setenv={name}")));
+    run.extend(env.iter().map(|(name, _)| format!("--setenv={name}")));
     run.push("--".into());
     run.extend(line);
     run
@@ -446,8 +446,8 @@ fn a_custom_command_and_a_service_go_around_the_program() {
     assert!(wrap("'open", words()).is_err());
     let file = "[Desktop Entry]\nExec=a\n[Desktop Action new]\nExec=sh -c \"b c\"";
     assert_eq!(command(super::icons::raw(file, "Desktop Action new", "Exec").unwrap()).unwrap(), ["sh", "-c", "b c"]);
-    let run = service("org.a-b/c", None, words());
-    assert!(run[6].starts_with("--unit=app-rougarou-org.a_b_c-") && run[7..] == ["--", "app", "it's"]);
+    let run = service("org.a-b/c", None, &[("KEY".into(), "/a".into())], words());
+    assert!(run[6].starts_with("--unit=app-rougarou-org.a_b_c-") && run[7..] == ["--setenv=KEY", "--", "app", "it's"]);
 }
 
 #[test]

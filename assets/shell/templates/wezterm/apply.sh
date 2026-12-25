@@ -1,39 +1,41 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-config_file="${XDG_CONFIG_HOME:-$HOME/.config}/wezterm/wezterm.lua"
-scheme_line='config.color_scheme = "rougarou"'
+# WezTerm windows of Rougarou read this file. It runs the user's config, then sets the colors.
+theirs="${WEZTERM_CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/wezterm/wezterm.lua}"
+own="${XDG_CONFIG_HOME:-$HOME/.config}/rougarou/wezterm.lua"
+colors="${XDG_CACHE_HOME:-$HOME/.cache}/rougarou/wezterm"
 
-if [ ! -f "$config_file" ]; then
-    echo "Error: wezterm.lua not found at $config_file" >&2
-    exit 1
-fi
+quote() { local s="${1//\\/\\\\}"; printf '"%s"' "${s//\"/\\\"}"; }
 
-write_if_changed() {
-    local target="$1" tmp="$2"
-    if ! cmp -s "$target" "$tmp"; then
-        cat "$tmp" >"$target"
-    fi
-    rm -f "$tmp"
-}
+mkdir -p "$(dirname "$own")"
+# Written in place: WezTerm watches the file, and loads it again for new colors.
+cat >"$own" <<LUA
+-- Made by Rougarou for the windows it opens. Edit your own config instead.
+local theirs = $(quote "$theirs")
+local colors = $(quote "$colors")
+LUA
+cat >>"$own" <<'LUA'
+local wezterm = require("wezterm")
+wezterm.add_to_config_reload_watch_list(theirs)
 
-if ! grep -q "^\s*config\.color_scheme\s*=\s*['\"]rougarou['\"]\s*" "$config_file"; then
-    tmp_file="$(mktemp "${config_file}.tmp.XXXXXX")"
-    trap 'rm -f "$tmp_file"' EXIT
+local config
+local file = io.open(theirs)
+if file then
+    file:close()
+    -- What the config expects to find when it is loaded by itself.
+    wezterm.config_file, wezterm.config_dir = theirs, theirs:match("^(.*)/")
+    -- Not dofile or require: a config may wait for a program it runs.
+    config = assert(loadfile(theirs))()
+else
+    config = wezterm.config_builder()
+end
 
-    if grep -q '^\s*config\.color_scheme\s*=' "$config_file"; then
-        sed "s|^\(\s*config\.color_scheme\s*=\s*\).*$|\1\"rougarou\"|" "$config_file" >"$tmp_file"
-        trap - EXIT
-        write_if_changed "$config_file" "$tmp_file"
-    elif grep -q '^\s*return\s*config' "$config_file"; then
-        sed '/^\s*return\s*config/i\'"$scheme_line" "$config_file" >"$tmp_file"
-        trap - EXIT
-        write_if_changed "$config_file" "$tmp_file"
-    else
-        rm -f "$tmp_file"
-        trap - EXIT
-        echo "Warning: config.color_scheme not set and return config not found in $config_file" >&2
-    fi
-fi
-
-touch "$config_file"
+local dirs = { colors }
+for _, dir in ipairs(config.color_scheme_dirs or {}) do
+    table.insert(dirs, dir)
+end
+config.color_scheme_dirs = dirs
+config.color_scheme = "rougarou"
+return config
+LUA

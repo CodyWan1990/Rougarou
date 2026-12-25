@@ -1,6 +1,6 @@
 # Which apps can take the colors of the shell, and how. For each: the theme file to fill in, where it goes,
 # the settings its scripts may change (kept, so that they can be put back), and the scripts to turn it on and off.
-# Kitty and Starship have none to change: they get a config of Rougarou's own, made from the user's.
+# Kitty, Starship and WezTerm have none to change: they get a config of Rougarou's own, made from the user's.
 
 [catalog.alacritty]
 name = "Alacritty"
@@ -135,9 +135,8 @@ post_hook = "bash '{{ config_dir }}/starship/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/starship/undo.sh'"
 
 [templates.wezterm]
-config = "$XDG_CONFIG_HOME/wezterm/wezterm.lua"
 input_path = "./wezterm/wezterm.toml"
-output_path = "$XDG_CONFIG_HOME/wezterm/colors/rougarou.toml"
+output_path = "$XDG_CACHE_HOME/rougarou/wezterm/rougarou.toml"
 post_hook = "bash '{{ config_dir }}/wezterm/apply.sh'"
 undo_hook = "bash '{{ config_dir }}/wezterm/undo.sh'"
 
