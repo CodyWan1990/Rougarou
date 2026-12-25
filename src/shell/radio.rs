@@ -54,7 +54,10 @@ impl Radio {
                     Self::Bluetooth => Bluetooth::radio(set),
                 }
                 .map_err(|error| {
-                    tracing::warn!(%error, radio = self.name(), "radio request failed");
+                    // Having no such radio is normal; not being able to switch one is not.
+                    if set.is_some() {
+                        tracing::warn!(%error, radio = self.name(), "radio request failed");
+                    }
                     "service unavailable or access denied"
                 })
             };
