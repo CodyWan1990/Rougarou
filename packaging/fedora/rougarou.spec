@@ -2,7 +2,7 @@
 
 Name:           rougarou
 Version:        0.1.0
-Release:        17%{?dist}
+Release:        18%{?dist}
 Summary:        Rougarou Wayland desktop
 License:        MIT AND Apache-2.0 AND BSD-3-Clause AND ISC AND OFL-1.1 AND Zlib
 URL:            https://github.com/CodyWan1990/Rougarou

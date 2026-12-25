@@ -1768,6 +1768,7 @@
           "shell": {
             "runs": "Runs {command}",
             "annotate": "Screen drawing overlay",
+            "bar-switcher": "Switch between saved bars",
             "bar-toggle": "Toggle bar",
             "bluetooth-toggle": "Toggle Bluetooth",
             "brightness-down": "Brightness down",
@@ -1787,6 +1788,7 @@
             "keyboard-backlight-up": "Keyboard backlight up",
             "keyboard-layout-cycle": "Next keyboard layout",
             "launcher": "Toggle app launcher",
+            "look-switcher": "Switch between saved looks",
             "media-next": "Next media track",
             "media-next-player": "Next media player",
             "media-previous": "Previous media track",

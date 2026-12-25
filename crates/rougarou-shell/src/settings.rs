@@ -176,7 +176,7 @@ pub fn revision() -> io::Result<Vec<(PathBuf, SystemTime)>> {
         .collect()
 }
 
-fn read_values(path: Option<&Path>) -> io::Result<Value> {
+pub fn read_values(path: Option<&Path>) -> io::Result<Value> {
     let mut values = Value::Table(Default::default());
     for file in files(path)? {
         let layer = toml::from_str::<Value>(&fs::read_to_string(&file)?).map_err(|e| {
@@ -618,12 +618,16 @@ pub fn palettes(own: bool) -> Vec<String> {
     all
 }
 
-/// A copy of the bar's settings as they are, and of the widgets on it that were set up, for a saved look.
-pub fn bar_copy(bar_id: &str) -> super::Result<serde_json::Value> {
-    let user = read_values(None)?;
+/// Every setting as it is with these of the user.
+pub fn all(user: Value) -> Value {
     let mut all = defaults(&user);
     merge(&mut all, user);
-    let bar = bar_in(&all, bar_id).ok_or("The bar has no settings.")?;
+    all
+}
+
+/// A copy of the bar's settings as they are, and of the widgets on it that were set up, for a saved look.
+pub fn bar_copy(bar_id: &str) -> super::Result<serde_json::Value> {
+    let bar = bar_in(&all(read_values(None)?), bar_id).ok_or("The bar has no settings.")?;
     Ok(serde_json::to_value(bar)?)
 }
 

@@ -4,7 +4,7 @@ use super::super::{
     appearance::{Colors, Preset, Themes},
     bar,
     draw::Rect,
-    generate, light,
+    generate,
     settings::{self, Settings},
     style::{self, *},
     templates::{self, Outcome},
@@ -349,12 +349,6 @@ impl Page {
     }
 
     fn preview(&self, settings: &Settings, preset: &Preset) -> Shown {
-        let light = match preset.mode.as_deref() {
-            Some("light") => true,
-            Some("dark") => false,
-            Some(_) => light::daylight(settings),
-            None => settings.light,
-        };
         // One without pictures leaves the ones there are.
         let mut look = preset.clone();
         if look.wallpapers.is_empty() {
@@ -365,7 +359,7 @@ impl Page {
             name: preset.name().into(),
             palette: self.looks.palette(&look.colors, look.leading()),
             look,
-            light,
+            light: preset.light(settings),
         }
     }
 

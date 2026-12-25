@@ -553,6 +553,16 @@ impl Preset {
         self.picture_on(&self.colors.lead)
     }
 
+    /// Whether it would be light right now.
+    pub fn light(&self, settings: &Settings) -> bool {
+        match self.mode.as_deref() {
+            Some("light") => true,
+            Some("dark") => false,
+            Some(_) => super::light::daylight(settings),
+            None => settings.light,
+        }
+    }
+
     /// Whether the settings look like this. What it does not hold makes no difference.
     pub fn worn(&self, settings: &Settings) -> bool {
         let now = settings.look(None);

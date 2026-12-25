@@ -36,7 +36,7 @@ The default bar shows selected readings. The bar hides readings when space is li
 
 **Settings → Bar** controls visibility, placement, widget lists and styles, reserved space, layer and auto-hide. Move the pointer to the configured edge to reveal a hidden bar. Smart mode hides it on occupied workspaces. The shell uses `[bar.default]` or, if absent, `[bar.main]`. Workspace alerts use the displayed numbers starting at 1 and clear when you return.
 
-**Settings → Bar → Presets** saves the bar under a name: its place, size and widgets, with their settings and what single monitors have of their own. **Use** switches to a saved bar, **Update** replaces it with the bar as it is now, and typing over its name renames it. Pressing **Use** asks again if the bar there is now isn't saved. Presets are kept as `[bar_presets.NAME]` in the shell's settings, so **Export config** includes them. A preset holds only the bar. To keep it with colors and wallpaper, save a look with **Include the bar**.
+**Settings → Bar → Presets** saves the bar under a name: its place, size and widgets, with their settings and what single monitors have of their own. **Use** switches to a saved bar, **Update** replaces it with the bar as it is now, and typing over its name renames it. Pressing **Use** asks again if the bar there is now isn't saved. Presets are kept as `[bar_presets.NAME]` in the shell's settings, so **Export config** includes them. A preset holds only the bar. To keep it with colors and wallpaper, save a look with **Include the bar**. `rougarou msg bar-switcher` [switches between them quickly](#switching-quickly).
 
 Select the clock for a monthly calendar. Use the wheel, arrow keys or Page Up and Page Down to change months. Home returns to today. This view has no event sync.
 
@@ -130,6 +130,20 @@ Your monitors are at the top, as they stand on your desk. **Point at anything be
 **Save this look** keeps the colors, the picture on each monitor, and dark, light or auto. Turn on **Include the bar** to keep the bar's place, size and widgets too. A look only changes what it holds, so older ones without a mode leave yours alone.
 
 If a picture of a look is gone, nothing changes and you get a message. Pictures for a monitor that isn't plugged in are kept for when it is.
+
+### Switching quickly
+
+`rougarou msg look-switcher` shows your saved looks as large cards over the screen, and `rougarou msg bar-switcher` your saved bars, drawn with their real widgets. Give them keys in Settings › Keyboard & Shortcuts, for example **Super+T** and **Super+Shift+T**.
+
+| Do this | To |
+|---|---|
+| **←** **→**, the wheel, or the same key again | Move through them |
+| **Enter**, or a click on a card | Use it |
+| Keep **Super** down, press the key again until the right one is in front, let go | Use it without another key |
+| **Tab**, **↑** or **↓** | Go from looks to bars and back |
+| **Escape**, or a click beside the cards | Leave everything as it is |
+
+If the bar you have now isn't saved, using another one asks first. The undo arrow next to **Save this look** takes back a switch.
 
 ### Your own colors
 

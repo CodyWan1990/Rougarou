@@ -25,6 +25,7 @@ mod motion;
 mod notifications;
 mod pads;
 mod pages;
+mod picker;
 mod pictures;
 mod popup;
 mod popups;
@@ -241,6 +242,7 @@ struct Shell {
     lock: Option<lock::Lock>,
     guard: lock::Guard,
     switcher: switcher::Panel,
+    picker: picker::Panel,
     shelf: shelf::Shelf,
     pictures: pictures::Pictures,
     /// How to take back the last change of the look, and what the colours were taken from.
@@ -358,6 +360,7 @@ fn run() -> Result<()> {
             Default::default()
         },
         switcher: Default::default(),
+        picker: Default::default(),
         shelf: Default::default(),
         thumbs: switcher::Thumbs::new(&globals, &qh),
         recent: vec![],
@@ -514,6 +517,7 @@ fn run() -> Result<()> {
         state.poll_idle();
         state.poll_launcher();
         state.poll_pictures();
+        state.poll_picker();
         state.poll_thumbs();
         if last_sample.elapsed() >= Duration::from_millis(900) {
             // The graphs take a reading every second, the rest is read every two.
@@ -778,7 +782,7 @@ impl Shell {
                 place.size.1,
                 place.zone,
             ),
-            // The rest cover the screen: the switcher and a capture.
+            // The rest cover the screen: the switchers and a capture.
             Kind::Panel | Kind::Fade => (Layer::Overlay, Anchor::all(), 0, 0, -1),
             // Placed by whoever adds it, from the corner of the screen.
             Kind::Shelf => (Layer::Overlay, Anchor::TOP | Anchor::LEFT, 1, 1, -1),
@@ -1165,8 +1169,9 @@ impl Shell {
             };
             let framed = s.kind == Kind::Panel && s.place.is_some();
             let switcher = s.kind == Kind::Panel && self.panel.as_deref() == Some("windows");
+            let picker = s.kind == Kind::Panel && picker::is(self.panel.as_deref());
             let opacity = eased(
-                if framed || switcher || s.kind == Kind::Shelf || s.kind == Kind::Osd {
+                if framed || switcher || picker || s.kind == Kind::Shelf || s.kind == Kind::Osd {
                     style::ANIM_NORMAL as f64
                 } else {
                     160.
@@ -1361,6 +1366,32 @@ impl Shell {
                         &self.thumbs.done,
                     );
                 }
+                if picker && let Some(panel) = &self.panel {
+                    let v = &mut view::View {
+                        c,
+                        settings: &self.settings,
+                        pointer: s.pointer,
+                        hits: &mut hits,
+                    };
+                    let live = bar::Bar {
+                        output: &name,
+                        settings: &self.settings,
+                        state: &self.snapshot,
+                        apps: &self.apps,
+                        status: &self.status,
+                        tray: &self.tray,
+                        weather: self.center.feed.weather.as_ref(),
+                        pointer: None,
+                    };
+                    return self.picker.draw(
+                        v,
+                        panel,
+                        (f64::from(s.size.0), f64::from(s.size.1)),
+                        opacity,
+                        &self.pictures,
+                        &live,
+                    );
+                }
                 if s.kind == Kind::Shelf {
                     let v = &mut view::View {
                         c,
@@ -1429,6 +1460,7 @@ impl Shell {
                 || motion.moving
                 || (framed && self.session.armed.is_some())
                 || (switcher && self.switcher.moving())
+                || (picker && self.picker.moving())
                 || (s.kind == Kind::Background
                     && wallpaper::shown(&self.own_walls, &self.background, &name).changing())
             {
@@ -1479,6 +1511,7 @@ impl Shell {
         self.clip = Default::default();
         self.session = Default::default();
         self.switcher = Default::default();
+        self.picker = Default::default();
         self.thumbs.clear();
         self.pictures.clear();
     }
@@ -1515,6 +1548,9 @@ impl Shell {
         }
         if panel == "windows" {
             self.switcher_open(&out);
+        }
+        if picker::is(Some(panel)) {
+            self.picker_open(&out);
         }
         self.redraw();
         self.add(out, Kind::Panel);
@@ -1754,6 +1790,8 @@ impl Shell {
                 }
             }
             ["window-switcher"] | ["window-switcher","hold"] => self.switch_windows(words.len() == 2),
+            ["look-switcher"] => self.switch_saved("looks"),
+            ["bar-switcher"] => self.switch_saved("bars"),
             ["config-reload"|"dock-reload"]=>{
                 self.revision = settings::revision().ok();
                 for listener in [&self.sound, &self.players].into_iter().flatten() { listener.refresh(); }
@@ -1771,6 +1809,7 @@ impl Shell {
                     self.status.launcher.configure(&self.settings,&self.apps);
                     self.selected=0;
                 }
+                if picker::is(self.panel.as_deref()) { self.picker_load(); }
                 if old_daemon != self.settings.daemon {
                     self.notifications = notifications::Service::start(self.settings.daemon);
                 }

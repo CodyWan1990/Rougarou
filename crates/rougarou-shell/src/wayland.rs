@@ -365,6 +365,7 @@ impl Dispatch<WlKeyboard, ()> for Shell {
                 }
                 state.redraw_lock();
                 state.switcher_modifiers();
+                state.picker_modifiers();
             }
             Event::Enter { ref surface, .. } | Event::Leave { ref surface, .. } => {
                 if let Some(w) = &mut state.preferences
@@ -454,14 +455,15 @@ impl Shell {
     fn sheet_pointer(&mut self, event: &PointerEvent) -> bool {
         let Some(
             panel @ ("clipboard" | "session" | "windows" | "launcher" | "dmenu" | "bar"
-            | "keyboard"),
+            | "keyboard" | "looks" | "bars"),
         ) = self.panel.as_deref()
         else {
             return false;
         };
-        let (clip, windows, launcher) = (
+        let (clip, windows, picker, launcher) = (
             panel == "clipboard",
             panel == "windows",
+            picker::is(Some(panel)),
             matches!(panel, "launcher" | "dmenu" | "bar" | "keyboard"),
         );
         let Some(s) = self
@@ -508,14 +510,18 @@ impl Shell {
                 horizontal,
                 vertical,
                 ..
-            } if windows => {
+            } if windows || picker => {
                 let axis = if vertical.absolute == 0. && vertical.value120 == 0 {
                     horizontal
                 } else {
                     vertical
                 };
                 let steps = scroll_steps(&mut s.scroll, axis);
-                self.switcher_scroll(steps);
+                if picker {
+                    self.picker_go(steps);
+                } else {
+                    self.switcher_scroll(steps);
+                }
             }
             PointerEventKind::Press { button: 0x110, .. } => {
                 let action = s
@@ -527,7 +533,7 @@ impl Shell {
                     // Closing a window leaves the switcher open.
                     Some(ui::Action::Command(command)) if windows => self.control.action(command),
                     Some(action) => self.activate(action, None),
-                    None if windows => self.close(),
+                    None if windows || picker => self.close(),
                     None => (),
                 }
             }

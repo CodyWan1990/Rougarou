@@ -137,10 +137,9 @@ impl Pictures {
 impl Shell {
     pub fn poll_pictures(&mut self) {
         // Drawing again also asks again for those there was no room for.
-        if self.pictures.poll()
-            && let Some(s) = self.panel_surface_mut()
-        {
-            s.dirty = true;
+        if self.pictures.poll() {
+            self.picker.repaint();
+            self.panel_dirty();
         }
     }
 }

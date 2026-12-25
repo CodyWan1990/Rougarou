@@ -13,6 +13,7 @@ pub enum Action {
     AppAction(usize, String),
     Shot(shot::Act),
     Shelf(shelf::Act),
+    Picker(picker::Act),
     Commands(Vec<Value>),
     Clip(clipboard::Act),
     Tab(&'static str),
@@ -281,6 +282,7 @@ impl Shell {
             Action::Session(i) => self.session_act(i),
             Action::Shot(act) => self.shot_act(act),
             Action::Shelf(act) => self.shelf_act(act),
+            Action::Picker(act) => self.picker_act(act),
             Action::Window(id) => self.switcher_pick(Some(id)),
             Action::Copy(text) => {
                 let data = std::sync::Arc::new(text.into_bytes());
@@ -396,6 +398,9 @@ impl Shell {
         }
         if panel == "windows" {
             return self.switcher_key(key);
+        }
+        if picker::is(Some(panel)) {
+            return self.picker_key(key);
         }
         let choices = rows(
             panel,

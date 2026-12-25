@@ -24,7 +24,7 @@ fn tidy(name: &str) -> String {
 }
 
 /// Whether the bar is like this saved one. Settings that are newer than it count as their defaults.
-fn worn(preset: &Value, now: Option<&Value>) -> bool {
+pub fn worn(preset: &Value, now: Option<&Value>) -> bool {
     let built_in = |key: &str, id: &str| settings::built_in().get(key)?.get(id).cloned();
     let widgets: Table = preset
         .get("widgets")
@@ -41,7 +41,7 @@ fn worn(preset: &Value, now: Option<&Value>) -> bool {
 }
 
 /// What to save for the bar to become this one, its widgets included.
-fn changes(preset: &Value, bar_id: &str) -> Option<Vec<Change>> {
+pub fn changes(preset: &Value, bar_id: &str) -> Option<Vec<Change>> {
     let bar = preset.get("settings").filter(|b| b.is_table())?;
     let widgets = settings::widgets_on(bar).into_iter().map(|id| {
         let own = preset.get("widgets").and_then(|w| w.get(id)).cloned();
@@ -219,11 +219,7 @@ impl Page {
 #[test]
 fn a_saved_bar_brings_back_its_settings_and_all_its_widgets() {
     let read = |text: &str| toml::from_str::<Value>(text).unwrap();
-    let all = |user: &Value| {
-        let mut all = settings::defaults(user);
-        settings::merge(&mut all, user.clone());
-        all
-    };
+    let all = |user: &Value| settings::all(user.clone());
     let mut user = read(
         "[bar.main]\nthickness=50\nstart=['mine','group:g']\n[[bar.main.capsule_group]]\nid='g'\nmembers=['cpu']\n[bar.main.monitor.DP-1]\nend=['other']\n[widget]\nmine.type='clock'\ncpu.color='primary'\nother.type='date'",
     );

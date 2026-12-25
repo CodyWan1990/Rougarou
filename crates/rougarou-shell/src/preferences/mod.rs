@@ -1,5 +1,5 @@
 //! The settings window.
-mod bars;
+pub mod bars;
 mod cards;
 pub(super) mod catalog;
 mod controls;
@@ -392,6 +392,7 @@ fn target(context: &str, bar: &str) -> Option<(String, Option<&'static str>)> {
     Some(match context {
         "" => return None,
         "bar" => (format!("bar:{bar}"), None),
+        "bar-presets" => (format!("bar:{bar}"), Some("bar|presets")),
         "settings" => (looks::PAGE.into(), None),
         "themes" => (looks::PAGE.into(), Some("looks")),
         "wallpapers" | "wallpaper" => (looks::PAGE.into(), Some("walls")),

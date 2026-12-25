@@ -25,15 +25,17 @@ use ui::{Action, Hit};
 use view::{Variant, View};
 use wayland_client::{Dispatch, Proxy, WEnum, globals::GlobalList};
 
-const SHOWN: usize = 5;
+pub const SHOWN: usize = 5;
 const MARGIN: f64 = 32.;
-const COUNT: (f64, f64) = (88., 32.);
+pub const COUNT: (f64, f64) = (88., 32.);
 const CAPTION: f64 = 44.;
 /// Widths of the selected card and those next to it, and how far they tuck under each other.
 const WIDTHS: [f64; 3] = [500., 380., 280.];
 const OVERLAP: f64 = 60.;
 const COMPACT: f64 = 220.;
 const CLOSE: f64 = 24.;
+/// Holding one of these keeps a switcher open.
+pub const MODIFIERS: [&str; 3] = [xkb::MOD_NAME_CTRL, xkb::MOD_NAME_ALT, xkb::MOD_NAME_LOGO];
 
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 pub struct Config {
@@ -48,19 +50,20 @@ pub struct Config {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Card {
-    index: usize,
-    slot: isize,
-    rect: Rect,
+pub struct Card {
+    pub index: usize,
+    /// How many places it is from the front one.
+    pub slot: isize,
+    pub rect: Rect,
     caption: bool,
 }
 
-struct Layout {
+pub struct Layout {
     panel: Rect,
     boxed: bool,
-    count: (f64, f64),
-    strip: Rect,
-    cards: Vec<Card>,
+    pub count: (f64, f64),
+    pub strip: Rect,
+    pub cards: Vec<Card>,
 }
 
 /// The height of a card without its caption.
@@ -68,9 +71,17 @@ fn tall(width: f64) -> f64 {
     (width - 2. * SPACE_XS).max(0.) / 1.6 + 2. * SPACE_XS
 }
 
-fn layout(cfg: &Config, room: (f64, f64), count: usize, chosen: usize) -> Layout {
+/// `grow` makes the cards of a carousel that much larger where there is room for `most` of them, or fewer.
+pub fn layout(
+    cfg: &Config,
+    room: (f64, f64),
+    count: usize,
+    chosen: usize,
+    grow: f64,
+    most: usize,
+) -> Layout {
     let boxed = cfg.style == "compact";
-    let mut shown = count.clamp(1, SHOWN);
+    let mut shown = count.clamp(1, most);
     let (wide, high) = (
         (room.0 - 2. * MARGIN).max(1.),
         (room.1 - 2. * MARGIN).max(1.),
@@ -86,7 +97,7 @@ fn layout(cfg: &Config, room: (f64, f64), count: usize, chosen: usize) -> Layout
         0.
     };
     let pad = if boxed { SPACE_LG } else { 0. };
-    let (mut widths, mut overlap) = (WIDTHS, OVERLAP);
+    let (mut widths, mut overlap) = (WIDTHS.map(|w| w * grow), OVERLAP * grow);
     if boxed {
         let gaps = SPACE_MD * (shown - 1) as f64;
         let mut width =
@@ -99,16 +110,16 @@ fn layout(cfg: &Config, room: (f64, f64), count: usize, chosen: usize) -> Layout
     } else {
         let wanted = |shown: usize| {
             (1..=shown / 2)
-                .map(|i| 2. * (WIDTHS[i] - OVERLAP))
+                .map(|i| 2. * (widths[i] - overlap))
                 .sum::<f64>()
-                + WIDTHS[0]
+                + widths[0]
         };
         while shown > 3 && wide / wanted(shown) < 0.72 {
             shown -= 1;
         }
         let mut factor = (wide / wanted(shown)).min(1.);
         for _ in 0..2 {
-            let strip = tall(WIDTHS[0] * factor) + foot;
+            let strip = tall(widths[0] * factor) + foot;
             if head + strip > high {
                 factor *= ((high - head).max(1.) / strip).min(1.);
             }
@@ -213,19 +224,25 @@ fn windows(cfg: &Config, state: &Value, output: &str, recent: &[u64]) -> Vec<Val
     found
 }
 
-/// Where a window's card is on screen, and how visible.
+/// Where the card of a window, or of whatever else has this key, is on screen, and how visible.
 type Shown = (u64, Rect, f64);
+
+/// Cards in a row, which glide to their new places when another one comes to the front.
+#[derive(Default)]
+pub struct Carousel {
+    pub chosen: usize,
+    from: Vec<Shown>,
+    moved: Option<Instant>,
+    shown: std::cell::RefCell<Vec<Shown>>,
+}
 
 #[derive(Default)]
 pub struct Panel {
     windows: Vec<Value>,
-    chosen: usize,
+    row: Carousel,
     output: String,
     /// Letting go of the modifiers picks the window.
     held: bool,
-    from: Vec<Shown>,
-    moved: Option<Instant>,
-    shown: std::cell::RefCell<Vec<Shown>>,
 }
 
 fn between(from: Rect, to: Rect, part: f64) -> Rect {
@@ -237,13 +254,13 @@ fn aside([x, y, w, h]: Rect, by: f64) -> Rect {
     [x + by * w, y + 0.05 * h, 0.9 * w, 0.9 * h]
 }
 
-impl Panel {
+impl Carousel {
     pub fn moving(&self) -> bool {
         self.moved.is_some_and(|m| m.elapsed().as_millis() < 1000)
     }
 
-    fn go(&mut self, by: isize) {
-        if self.windows.is_empty() {
+    pub fn go(&mut self, by: isize, count: usize) {
+        if count == 0 {
             return;
         }
         // Cards still on their way in stay solid when hurried along.
@@ -253,29 +270,13 @@ impl Panel {
             .iter()
             .map(|s| (s.0, s.1, if self.moving() && s.2 > 0. { 1. } else { s.2 }))
             .collect();
-        self.chosen = (self.chosen as isize + by).rem_euclid(self.windows.len() as isize) as usize;
+        self.chosen = (self.chosen as isize + by).rem_euclid(count as isize) as usize;
         self.moved = Some(Instant::now());
     }
 
-    pub fn draw(
-        &self,
-        v: &mut View,
-        room: (f64, f64),
-        opened: f64,
-        apps: &[App],
-        pictures: &[(u64, Icon)],
-    ) {
-        let (c, settings) = (v.c, v.settings);
-        let cfg = &settings.shell.window_switcher;
-        let role = |name| settings.role(name);
-        let faint = style::alpha(role("outline"), 0.5);
-        let at = layout(cfg, room, self.windows.len(), self.chosen);
-        c.fill(
-            [0., 0., room.0, room.1],
-            [0.; 4],
-            style::alpha(role("shadow"), 0.3 * opened),
-        );
-        let part = match self.moved {
+    /// How far the cards are on their way, up to 1.
+    pub fn part(&self, settings: &Settings) -> f64 {
+        match self.moved {
             Some(m) if settings.animations => {
                 1. - (1.
                     - m.elapsed().as_secs_f64() * 1000. * settings.animation_speed
@@ -284,12 +285,23 @@ impl Panel {
                     .powi(3)
             }
             _ => 1.,
-        };
+        }
+    }
+
+    /// The cards where they are right now, those that leave included. The front one comes last.
+    pub fn cards(
+        &self,
+        at: &Layout,
+        settings: &Settings,
+        room: f64,
+        keys: &[u64],
+    ) -> Vec<(Card, Shown)> {
+        let part = self.part(settings);
         let mut cards: Vec<(Card, Shown)> = at
             .cards
             .iter()
             .map(|card| {
-                let key = id(&self.windows[card.index]);
+                let key = keys[card.index];
                 let old = self.from.iter().find(|f| f.0 == key).filter(|_| part < 1.);
                 let (from, seen) = if self.moved.is_none() {
                     (card.rect, 1.)
@@ -317,10 +329,10 @@ impl Panel {
                 .copied()
                 .collect::<Vec<_>>()
             {
-                let Some(index) = self.windows.iter().position(|w| id(w) == old.0) else {
+                let Some(index) = keys.iter().position(|k| *k == old.0) else {
                     continue;
                 };
-                let side = if old.1[0] + old.1[2] / 2. < room.0 / 2. {
+                let side = if old.1[0] + old.1[2] / 2. < room / 2. {
                     -1.
                 } else {
                     1.
@@ -343,6 +355,117 @@ impl Panel {
         self.shown.replace(cards.iter().map(|c| c.1).collect());
         // The outermost first, so those nearer the middle cover them.
         cards.sort_by_key(|c| std::cmp::Reverse(c.0.slot.abs()));
+        cards
+    }
+}
+
+/// The frame of a card. Returns the area inside for what it shows, and how round that is.
+pub fn frame(v: &View, card: &Card, rect: Rect, hovered: bool, accent: u32) -> (Rect, f64) {
+    let (c, settings) = (v.c, v.settings);
+    let role = |name| settings.role(name);
+    let round = settings.radius(12.);
+    let shadow = &settings.shadow;
+    if card.slot == 0 && shadow.alpha > 0. {
+        // Stretched from the size it ends at: working one out for each size on the way is slow.
+        let [_, _, w, h] = card.rect;
+        c.scaled(rect[0], rect[1], rect[2] / w, || {
+            c.shadow(
+                [rect[0], rect[1], w, h],
+                [round; 4],
+                shadow.size,
+                shadow.offset(),
+                style::alpha(0xff000000, shadow.alpha.clamp(0., 1.)),
+            )
+        });
+    }
+    c.fill(rect, [round; 4], role("surface"));
+    let (width, line) = match () {
+        _ if card.slot == 0 => (3., accent),
+        _ if hovered => (3., role("hover")),
+        _ => (1., style::alpha(role("outline"), 0.5)),
+    };
+    c.border(rect, [round; 4], width, line);
+    let view = [
+        rect[0] + SPACE_XS,
+        rect[1] + SPACE_XS,
+        rect[2] - 2. * SPACE_XS,
+        rect[3] - 2. * SPACE_XS,
+    ];
+    let inner = (round - SPACE_XS).max(0.);
+    c.fill(view, [inner; 4], role("surface_variant"));
+    (view, inner)
+}
+
+/// Fades a card or its caption. Only a layer as large as that is needed, not one for the whole screen.
+pub fn fade(c: &Canvas, [x, y, w, h]: Rect, seen: f64, draw: impl FnOnce()) {
+    if seen >= 1. {
+        return draw();
+    }
+    // With room for the shadow and the caption.
+    let room = [x - 64., y - 64., w + 128., h + 128.];
+    c.clip(room, [0.; 4], || c.transition(seen, draw));
+}
+
+/// Darkens what a card shows the further it is from the front.
+pub fn recede(v: &View, slot: isize, view: Rect, round: f64) {
+    let dark = match slot.abs() {
+        0 => 0.,
+        1 => 0.125,
+        _ => 0.25,
+    };
+    let color = style::alpha(v.settings.role("shadow"), dark);
+    v.c.fill(view, [round; 4], color);
+}
+
+/// A title and a line about it below a card, on a fill and in the inks of both.
+pub fn caption(v: &View, rect: Rect, [title, about]: [&str; 2], [fill, ink, faint]: [u32; 3]) {
+    let (c, round) = (v.c, [v.settings.radius(12.); 4]);
+    let badge = [rect[0], rect[1] + rect[3] + SPACE_MD, rect[2], CAPTION];
+    c.fill(badge, round, fill);
+    c.border(
+        badge,
+        round,
+        1.,
+        style::alpha(v.settings.role("outline"), 0.5),
+    );
+    let room = Some((badge[2] - 2. * SPACE_LG).max(0.));
+    let title = c.line(v.font(FONT_BODY, 700), title, room);
+    let about = c.line(v.font(FONT_CAPTION, 400), about, room);
+    let top = badge[1] + (CAPTION - title.h - about.h) / 2.;
+    c.write(&title, badge[0] + (badge[2] - title.w) / 2., top, ink);
+    c.write(
+        &about,
+        badge[0] + (badge[2] - about.w) / 2.,
+        top + title.h,
+        faint,
+    );
+}
+
+impl Panel {
+    pub fn moving(&self) -> bool {
+        self.row.moving()
+    }
+
+    pub fn draw(
+        &self,
+        v: &mut View,
+        room: (f64, f64),
+        opened: f64,
+        apps: &[App],
+        pictures: &[(u64, Icon)],
+    ) {
+        let (c, settings) = (v.c, v.settings);
+        let cfg = &settings.shell.window_switcher;
+        let role = |name| settings.role(name);
+        let faint = style::alpha(role("outline"), 0.5);
+        let at = layout(cfg, room, self.windows.len(), self.row.chosen, 1., SHOWN);
+        c.fill(
+            [0., 0., room.0, room.1],
+            [0.; 4],
+            style::alpha(role("shadow"), 0.3 * opened),
+        );
+        let keys: Vec<_> = self.windows.iter().map(id).collect();
+        let cards = self.row.cards(&at, settings, room.0, &keys);
         let pointer = v.pointer;
         let hovered = cards
             .iter()
@@ -365,7 +488,7 @@ impl Panel {
                     let text = if self.windows.is_empty() {
                         "0 windows".into()
                     } else {
-                        format!("{} / {}", self.chosen + 1, self.windows.len())
+                        format!("{} / {}", self.row.chosen + 1, self.windows.len())
                     };
                     let line = c.line(v.font(FONT_CAPTION, 500), &text, None);
                     c.write(
@@ -386,7 +509,7 @@ impl Panel {
                 }
                 for (card, (key, rect, seen)) in &cards {
                     let window = &self.windows[card.index];
-                    c.transition(*seen, || {
+                    fade(c, *rect, *seen, || {
                         self.card(
                             v,
                             window,
@@ -421,50 +544,12 @@ impl Panel {
     ) {
         let (c, settings) = (v.c, v.settings);
         let role = |name| settings.role(name);
-        let (round, inner) = (
-            settings.radius(12.),
-            (settings.radius(12.) - SPACE_XS).max(0.),
-        );
-        let shadow = &settings.shadow;
-        if card.slot == 0 && shadow.alpha > 0. {
-            c.shadow(
-                rect,
-                [round; 4],
-                shadow.size,
-                shadow.offset(),
-                style::alpha(0xff000000, shadow.alpha.clamp(0., 1.)),
-            );
-        }
-        c.fill(rect, [round; 4], role("surface"));
-        let (width, line) = match () {
-            _ if card.slot == 0 => (3., role("primary")),
-            _ if hovered => (3., role("hover")),
-            _ => (1., style::alpha(role("outline"), 0.5)),
-        };
-        c.border(rect, [round; 4], width, line);
-        let view = [
-            rect[0] + SPACE_XS,
-            rect[1] + SPACE_XS,
-            rect[2] - 2. * SPACE_XS,
-            rect[3] - 2. * SPACE_XS,
-        ];
-        c.fill(view, [inner; 4], role("surface_variant"));
+        let (view, inner) = frame(v, card, rect, hovered, role("primary"));
         let picture = pictures.iter().find(|p| p.0 == id(window)).map(|p| &p.1);
         if let Some(picture) = picture {
             c.clip(view, [inner; 4], || c.fitted(picture, view));
         }
-        c.fill(
-            view,
-            [inner; 4],
-            style::alpha(
-                role("shadow"),
-                match card.slot.abs() {
-                    0 => 0.,
-                    1 => 0.125,
-                    _ => 0.25,
-                },
-            ),
-        );
+        recede(v, card.slot, view, inner);
         let name = window["app_id"].as_str().unwrap_or_default();
         let app = App::for_window(apps, name).map(|i| &apps[i]);
         if settings.shell.window_switcher.show_app_icon {
@@ -522,28 +607,18 @@ impl Panel {
             ));
         }
         if card.caption {
-            let badge = [rect[0], rect[1] + rect[3] + SPACE_MD, rect[2], CAPTION];
-            c.fill(badge, [round; 4], role("surface"));
-            c.border(badge, [round; 4], 1., style::alpha(role("outline"), 0.5));
-            let room = Some((badge[2] - 2. * SPACE_LG).max(0.));
-            let title = c.line(v.font(FONT_BODY, 700), &ui::window_name(window), room);
-            let label = c.line(
-                v.font(FONT_CAPTION, 400),
-                app.map_or(name, |a| &a.name),
-                room,
-            );
-            let top = badge[1] + (CAPTION - title.h - label.h) / 2.;
-            c.write(
-                &title,
-                badge[0] + (badge[2] - title.w) / 2.,
-                top,
-                role("on_surface"),
-            );
-            c.write(
-                &label,
-                badge[0] + (badge[2] - label.w) / 2.,
-                top + title.h,
-                role("on_surface_variant"),
+            caption(
+                v,
+                rect,
+                [
+                    &ui::window_name(window),
+                    app.map_or(name, |a| a.name.as_str()),
+                ],
+                [
+                    role("surface"),
+                    role("on_surface"),
+                    role("on_surface_variant"),
+                ],
             );
         }
     }
@@ -553,12 +628,11 @@ impl Shell {
     /// Opens the switcher, or moves on if it is open. `hold` picks the window once the modifiers are let go.
     pub fn switch_windows(&mut self, hold: bool) {
         if self.panel.as_deref() == Some("windows") {
-            self.switcher.go(if self.held(&[xkb::MOD_NAME_SHIFT]) {
+            return self.switcher_scroll(if self.held(&[xkb::MOD_NAME_SHIFT]) {
                 -1
             } else {
                 1
             });
-            return self.redraw();
         }
         self.open("windows", "", None);
         self.switcher.held = hold;
@@ -581,7 +655,7 @@ impl Shell {
             &self.recent,
         );
         let list = &self.switcher.windows;
-        self.switcher.chosen = usize::from(list.len() > 1 && list[0]["focused"] == true);
+        self.switcher.row.chosen = usize::from(list.len() > 1 && list[0]["focused"] == true);
         self.thumbs.queue = list.iter().map(id).collect();
         self.next_thumb();
     }
@@ -598,7 +672,7 @@ impl Shell {
             return;
         }
         let p = &mut self.switcher;
-        let chosen = p.windows.get(p.chosen).map(id);
+        let chosen = p.windows.get(p.row.chosen).map(id);
         // Those listed keep their places while it is open.
         let found = windows(
             &self.settings.shell.window_switcher,
@@ -610,16 +684,16 @@ impl Shell {
         p.windows = found;
         p.windows
             .sort_by_key(|w| order.iter().position(|o| *o == id(w)).unwrap_or(usize::MAX));
-        p.chosen = p
+        p.row.chosen = p
             .windows
             .iter()
             .position(|w| Some(id(w)) == chosen)
-            .unwrap_or(p.chosen.min(p.windows.len().saturating_sub(1)));
+            .unwrap_or(p.row.chosen.min(p.windows.len().saturating_sub(1)));
         self.redraw();
     }
 
     pub fn switcher_pick(&mut self, window: Option<u64>) {
-        let window = window.or_else(|| self.switcher.windows.get(self.switcher.chosen).map(id));
+        let window = window.or_else(|| self.switcher.windows.get(self.switcher.row.chosen).map(id));
         self.close();
         if let Some(window) = window {
             self.control
@@ -637,13 +711,13 @@ impl Shell {
             K::Right | K::Down | K::Tab => 1,
             _ => return,
         };
-        self.switcher.go(by);
-        self.redraw();
+        self.switcher_scroll(by);
     }
 
     pub fn switcher_scroll(&mut self, steps: isize) {
         if steps != 0 {
-            self.switcher.go(steps.signum());
+            let count = self.switcher.windows.len();
+            self.switcher.row.go(steps.signum(), count);
             self.redraw();
         }
     }
@@ -652,7 +726,7 @@ impl Shell {
         if self.panel.as_deref() != Some("windows") {
             return;
         }
-        let held = self.held(&[xkb::MOD_NAME_CTRL, xkb::MOD_NAME_ALT, xkb::MOD_NAME_LOGO]);
+        let held = self.held(&MODIFIERS);
         if self.switcher.held && !held {
             return self.switcher_pick(None);
         }
@@ -938,7 +1012,7 @@ impl Dispatch<Frame, u64> for Shell {
 #[test]
 fn cards_are_placed_as_in_the_original() {
     let cfg = Config::default();
-    let three = layout(&cfg, (1698., 1382.), 3, 1);
+    let three = layout(&cfg, (1698., 1382.), 3, 1, 1., SHOWN);
     let round = |[x, y, w, h]: Rect| [x.floor(), y.floor(), w.round(), h.round()];
     assert_eq!(
         three
@@ -960,7 +1034,7 @@ fn cards_are_placed_as_in_the_original() {
         ((805., 483.), 1)
     );
     assert_eq!(
-        layout(&cfg, (1698., 1382.), 9, 0)
+        layout(&cfg, (1698., 1382.), 9, 0, 1., SHOWN)
             .cards
             .iter()
             .map(|c| c.index)
@@ -968,7 +1042,7 @@ fn cards_are_placed_as_in_the_original() {
         [7, 8, 0, 1, 2]
     );
     // A narrow output shows fewer, and nothing leaves a small one.
-    assert_eq!(layout(&cfg, (1000., 900.), 9, 0).cards.len(), 3);
+    assert_eq!(layout(&cfg, (1000., 900.), 9, 0, 1., SHOWN).cards.len(), 3);
     for (style, room) in [
         ("carousel", (640., 360.)),
         ("compact", (640., 360.)),
@@ -982,6 +1056,8 @@ fn cards_are_placed_as_in_the_original() {
             room,
             7,
             3,
+            1.,
+            SHOWN,
         );
         assert!(
             at.cards.iter().all(|c| c.rect[0] >= 0.
@@ -992,7 +1068,11 @@ fn cards_are_placed_as_in_the_original() {
         );
         assert!(at.panel[1] >= 0. && at.panel[1] + at.panel[3] <= room.1);
     }
-    assert!(layout(&cfg, (1698., 1382.), 0, 0).cards.is_empty());
+    assert!(
+        layout(&cfg, (1698., 1382.), 0, 0, 1., SHOWN)
+            .cards
+            .is_empty()
+    );
 }
 
 #[test]

@@ -53,6 +53,7 @@ unsafe extern "C" {
     fn cairo_pattern_destroy(p: Ptr);
     fn cairo_pattern_create_for_surface(s: Ptr) -> Ptr;
     fn cairo_pattern_set_extend(p: Ptr, mode: i32);
+    fn cairo_pattern_set_filter(p: Ptr, filter: i32);
     fn cairo_get_source(c: Ptr) -> Ptr;
     fn cairo_mask(c: Ptr, p: Ptr);
     fn cairo_set_source(c: Ptr, p: Ptr);
@@ -1229,6 +1230,22 @@ impl Canvas {
             cairo_restore(self.ctx);
         }
     }
+    /// Fills the width of `rect` with a picture that moves: far quicker to shrink than `picture`, and a little rougher.
+    pub fn glide(&self, icon: &Icon, [x, y, w, _]: Rect) {
+        const BILINEAR: i32 = 4;
+        let scale = w / f64::from(icon.size().0.max(1));
+        // SAFETY: `icon.0` is a valid Cairo image surface, and the source is the pattern just made for it.
+        unsafe {
+            cairo_save(self.ctx);
+            cairo_translate(self.ctx, x, y);
+            cairo_scale(self.ctx, scale, scale);
+            cairo_set_source_surface(self.ctx, icon.0, 0., 0.);
+            cairo_pattern_set_filter(cairo_get_source(self.ctx), BILINEAR);
+            cairo_paint(self.ctx);
+            cairo_restore(self.ctx);
+        }
+    }
+
     /// The whole picture as large as fits in `rect`, centred.
     pub fn fitted(&self, icon: &Icon, [x, y, w, h]: Rect) {
         let (iw, ih) = icon.size();
