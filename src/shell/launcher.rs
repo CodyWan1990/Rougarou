@@ -918,7 +918,7 @@ const PROFILE: f64 = 172.;
 const COLUMNS: usize = 5;
 
 pub fn size(settings: &Settings, panel: &str) -> (f64, f64) {
-    if settings.launcher_simple || panel == "dmenu" {
+    if settings.launcher_simple || panel != "launcher" {
         (560., 500.)
     } else {
         (f64::from(settings.launcher_width), 620.)
@@ -963,6 +963,8 @@ pub struct View<'a> {
     pub apps: &'a [App],
     pub state: &'a Value,
     pub status: &'a Status,
+    /// `launcher`, `dmenu` or one of the plain lists.
+    pub panel: &'a str,
     pub query: &'a str,
     pub selected: usize,
     pub menu: Option<&'a menu::Menu>,
@@ -975,12 +977,9 @@ impl View<'_> {
         let settings = v.settings;
         let opts = &settings.launcher;
         let browser = &self.status.launcher;
+        let own = self.panel == "launcher";
         let list = ui::rows(
-            if self.menu.is_some() {
-                "dmenu"
-            } else {
-                "launcher"
-            },
+            self.panel,
             self.query,
             self.apps,
             self.state,
@@ -997,16 +996,16 @@ impl View<'_> {
             && list
                 .iter()
                 .all(|(_, a)| matches!(a, Action::PickProvider(_)));
-        if settings.launcher_simple || self.menu.is_some() {
+        if settings.launcher_simple || !own {
             let (x, w) = (x + center::PAD, w - 2. * center::PAD);
             let mut top = y + center::PAD;
-            self.field(v, [x, top, w, FIELD]);
+            if ui::is_plain(self.panel) {
+                self.heading(v, [x, top, w, FIELD]);
+            } else {
+                self.field(v, [x, top, w, FIELD]);
+            }
             top += FIELD + SPACE_SM;
-            if self.menu.is_none()
-                && opts.categories
-                && self.query.is_empty()
-                && !categories.is_empty()
-            {
+            if own && opts.categories && self.query.is_empty() && !categories.is_empty() {
                 let mut chips = vec![("layout-grid", "", Action::Browse("all", None))];
                 if !browser.recent.is_empty() {
                     chips.push(("history", "", Action::Browse("recent", None)));
@@ -1169,6 +1168,35 @@ impl View<'_> {
         y + SPACE_XS
     }
 
+    /// The name of a plain list, between the ways back and out.
+    fn heading(&self, v: &mut view::View, [x, y, w, h]: draw::Rect) {
+        let title = if self.panel == "bar" {
+            "Top bar".into()
+        } else {
+            let device = devices::Panel::Keyboard;
+            let level = match self.status.devices[device as usize].as_str() {
+                "" => "Checking…",
+                level => level,
+            };
+            format!("{}    {level}", device.title())
+        };
+        for (x, glyph, action) in [
+            (x, "arrow-left", Action::Back),
+            (x + w - h, "close", Action::Close),
+        ] {
+            let rect = [x, y, h, h];
+            v.tool(rect, glyph, FONT_BODY, "", Variant::Ghost, Some(action));
+        }
+        v.text(
+            &title,
+            (FONT_TITLE, 700),
+            x + h + SPACE_SM,
+            y + h / 2.,
+            w - 2. * (h + SPACE_SM),
+            v.settings.role("on_surface"),
+        );
+    }
+
     fn field(&self, v: &mut view::View, rect: draw::Rect) {
         let prompt = self.menu.map_or("Search applications…", |m| {
             if m.prompt.is_empty() {
@@ -1312,11 +1340,11 @@ impl View<'_> {
                 "Try a different search.",
             );
         }
-        let tiles = self.menu.is_none() && grid(settings, browser, self.query, &list);
+        let tiles = self.panel == "launcher" && grid(settings, browser, self.query, &list);
         let icon = if opts.compact { 28. } else { 40. };
         let caption = v.height(FONT_CAPTION);
         let text = v.c.height(v.font(FONT_BODY, 600)) + if opts.compact { 0. } else { caption };
-        let icons = opts.show_icons && self.menu.is_none();
+        let icons = opts.show_icons && self.panel == "launcher";
         let row = if tiles {
             2. * SPACE_SM + icon + SPACE_XS + 2. * caption
         } else {
@@ -1356,6 +1384,11 @@ impl View<'_> {
                 if rect[1] + row < y || rect[1] > y + h {
                     continue;
                 }
+                let label = if ui::current(&action, settings) {
+                    format!("✓   {label}")
+                } else {
+                    label
+                };
                 self.item(
                     v,
                     rect,
@@ -1743,6 +1776,7 @@ fn toolbar_category_and_provider_targets_fit_full_and_simple_launchers() {
                     apps: &apps,
                     state: &Value::Null,
                     status: &status,
+                    panel: "launcher",
                     query,
                     selected: 0,
                     menu: None,
@@ -1805,6 +1839,7 @@ fn a_new_selection_scrolls_into_view_and_the_wheel_leaves_it_alone() {
                 apps: &apps,
                 state: &Value::Null,
                 status: &status,
+                panel: "launcher",
                 query: "",
                 selected,
                 menu: None,

@@ -1,9 +1,5 @@
 use super::*;
 
-pub fn page_size(_: &str) -> usize {
-    7
-}
-
 #[derive(Clone)]
 #[allow(clippy::enum_variant_names)]
 pub enum Action {
@@ -34,7 +30,6 @@ pub enum Action {
     Copy(String),
     Settings(preferences::Act),
     Run(String),
-    Read,
     Back,
     Page(isize),
     Toggle(Radio),
@@ -64,11 +59,9 @@ impl Hit {
 pub fn clock() -> String {
     style::date("%a  %b %d    %H:%M", style::now())
 }
-pub fn is_settings(panel: &str) -> bool {
-    matches!(
-        panel,
-        "settings" | "bar" | "keyboard" | "media" | "power" | "notifications"
-    )
+/// The plain lists: what a bar and a keyboard backlight can be told to do.
+pub fn is_plain(panel: &str) -> bool {
+    matches!(panel, "bar" | "keyboard")
 }
 
 /// The open windows in a snapshot.
@@ -77,9 +70,6 @@ pub fn windows(state: &Value) -> &[Value] {
 }
 fn array(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
-}
-fn initial(label: &str) -> String {
-    label.chars().next().unwrap_or('?').to_uppercase().collect()
 }
 
 pub(super) fn window_name(w: &Value) -> String {
@@ -110,14 +100,6 @@ pub(super) fn rows(
             }
         }
         "launcher" => return launcher::results(&query, apps, state, status),
-        "windows" => {
-            for w in windows(state) {
-                rows.push((
-                    window_name(w),
-                    Action::Command(json!({"cmd":"focus-window","id":w["id"]})),
-                ))
-            }
-        }
         "settings" => {
             rows.extend([
                 (
@@ -171,22 +153,6 @@ pub(super) fn rows(
             ]);
             rows.retain(|(name, _)| name.to_lowercase().contains(&query));
         }
-        "notifications" => {
-            let mode = if status.dnd { "On" } else { "Off" };
-            rows.push((
-                format!("Do Not Disturb    {mode}"),
-                Action::Message("notification-dnd-toggle"),
-            ));
-            if !status.history.is_empty() {
-                rows.push((
-                    "Clear history".into(),
-                    Action::Message("notification-clear-history"),
-                ));
-            }
-            for n in &status.history {
-                rows.push((format!("{}    {}", n.title, n.body), Action::Read));
-            }
-        }
         "bar" => rows.extend([
             ("Show or hide top bar".into(), Action::Message("bar-toggle")),
             (
@@ -233,43 +199,6 @@ pub(super) fn rows(
                 Action::Message("keyboard-backlight-set 100"),
             ),
         ]),
-        "media" => rows.extend([
-            ("Play or pause".into(), Action::Message("media toggle")),
-            ("Previous track".into(), Action::Message("media previous")),
-            ("Next track".into(), Action::Message("media next")),
-            ("Stop playback".into(), Action::Message("media stop")),
-            (
-                "Previous player".into(),
-                Action::Message("media previous-player"),
-            ),
-            ("Next player".into(), Action::Message("media next-player")),
-        ]),
-        "power" => rows.extend([
-            (
-                format!(
-                    "Keep awake    {}",
-                    if status.caffeine { "On" } else { "Off" }
-                ),
-                Action::Message("caffeine-toggle"),
-            ),
-            (
-                "Toggle forced night light".into(),
-                Action::Message("nightlight-force-toggle"),
-            ),
-            (
-                "Power saver".into(),
-                Action::Message("power-set power-saver"),
-            ),
-            ("Balanced".into(), Action::Message("power-set balanced")),
-            (
-                "Performance".into(),
-                Action::Message("power-set performance"),
-            ),
-            (
-                "Next available profile".into(),
-                Action::Message("power-cycle next"),
-            ),
-        ]),
         _ => (),
     }
     rows
@@ -279,7 +208,7 @@ impl Shell {
     pub fn activate(&mut self, action: Action, output: Option<WlOutput>) {
         match action {
             // Settings shows these itself.
-            Action::Widget(_) | Action::Tray(_) | Action::Read => (),
+            Action::Widget(_) | Action::Tray(_) => (),
             Action::TrayMenu(id, entry) => self.tray.open(&id, entry),
             Action::TrayClick(id, entry) => self.tray.click(&id, entry),
             Action::AppAction(i, name) => {
@@ -377,15 +306,9 @@ impl Shell {
                 }
             }
             Action::Close => self.close(),
-            Action::Back => {
-                let target = match self.panel.as_deref() {
-                    Some("settings") => "control-center",
-                    _ => "settings",
-                };
-                self.open(target, "", output);
-            }
+            Action::Back => self.open("settings", "", output),
             Action::Page(n) => {
-                let page = self.page_rows();
+                let page = self.status.launcher.shown.get().1.max(1);
                 self.selected = self.selected.saturating_add_signed(n * page as isize);
                 self.clamp_selected();
                 self.redraw();
@@ -432,15 +355,6 @@ impl Shell {
             Action::Dismiss(key) => self.dismiss_toast(key, 2),
         }
     }
-    /// How many results a page holds.
-    fn page_rows(&self) -> usize {
-        let panel = self.panel.as_deref().unwrap_or_default();
-        if matches!(panel, "launcher" | "dmenu") {
-            return self.status.launcher.shown.get().1.max(1);
-        }
-        page_size(panel)
-    }
-
     fn clamp_selected(&mut self) {
         let count = rows(
             self.panel.as_deref().unwrap_or_default(),
@@ -533,7 +447,7 @@ impl Shell {
                     self.activate(action.clone(), None)
                 }
             }
-            xkb::Keysym::BackSpace if self.query.is_empty() && is_settings(panel) => {
+            xkb::Keysym::BackSpace if self.query.is_empty() && is_plain(panel) => {
                 self.activate(Action::Back, None)
             }
             xkb::Keysym::BackSpace => {
@@ -560,253 +474,21 @@ impl Shell {
         self.redraw();
     }
 }
-// Code points from the shell's bundled Tabler font.
-pub(super) fn symbol(action: &Action) -> Option<char> {
-    Some(match action {
-        Action::Toggle(Radio::Wifi) => '\u{eb52}',
-        Action::Toggle(Radio::Bluetooth) => '\u{ea37}',
-        Action::Open("sound") | Action::Message("volume-up") => '\u{eb51}',
-        Action::Open("control-center") => '\u{ea03}',
-        Action::Open("launcher") => '\u{eb1c}',
-        Action::Open("calendar") => '\u{ea53}',
-        Action::Open("themes") => '\u{eb01}',
-        Action::Open("wallpapers") => '\u{eb0a}',
-        Action::Open("notifications") => '\u{ea35}',
-        Action::Open("effects") => '\u{eaf8}',
-        Action::Open("rougarou") => '\u{eb2d}',
-        Action::Open("rougarou-displays") => '\u{ea87}',
-        Action::Open("system") => '\u{eb20}',
-        Action::Open("dock") | Action::Message("dock-toggle") => '\u{ead8}',
-        Action::Message("osd-toggle") => '\u{eb51}',
-        Action::Message("bar-toggle") | Action::Open("bar") => '\u{ead7}',
-        Action::Open("media") => '\u{ea8b}',
-        Action::Open("rougarou-shortcuts") | Action::Open("keyboard") => '\u{ebd6}',
-        Action::Open("session") | Action::Open("power") => '\u{ea38}',
-        Action::Message("theme-toggle") => '\u{eaf8}',
-        Action::Message("wallpaper-random") => '\u{f000}',
-        Action::Message("config-reload") => '\u{f3ae}',
-        Action::Message("notification-clear-history") => '\u{eb41}',
-        Action::Message("media previous") => '\u{ed48}',
-        Action::Message("media next") => '\u{ed49}',
-        Action::Message("media stop") => '\u{ed4a}',
-        Action::Message("media previous-player") => '\u{ed4c}',
-        Action::Message("media next-player") => '\u{ed4b}',
-        Action::Message("power-set power-saver") => '\u{ed4f}',
-        Action::Message("power-set performance") => '\u{ea38}',
-        Action::Message("power-set balanced") => '\u{eab1}',
-        Action::Message("power-cycle next") => '\u{f3ae}',
-        Action::Message("keyboard-backlight-up") => '\u{eb7e}',
-        Action::Message("keyboard-backlight-down") => '\u{eb7d}',
-        Action::Message("keyboard-backlight-toggle") => '\u{ebd6}',
-        Action::Open("windows") => '\u{eb2d}',
-        Action::Open("settings") => '\u{eb20}',
-        Action::Message("notification-dnd-toggle") => '\u{ece9}',
-        Action::Message("caffeine-toggle") => '\u{ef0e}',
-        Action::Message("nightlight-toggle") => '\u{eaf8}',
-        Action::Message("volume-down") => '\u{eb4f}',
-        Action::Message("volume-mute") => '\u{eb50}',
-        Action::Message("mic-mute") => '\u{eaf0}',
-        Action::Message("brightness-up") => '\u{eb7e}',
-        Action::Message("brightness-down") => '\u{eb7d}',
-        Action::Message("media toggle") => '\u{ed46}',
-        Action::Command(v) if v["cmd"] == "toggle-overview" => '\u{edba}',
-        Action::Command(v) if v["cmd"] == "cycle-keyboard-layout" => '\u{ebd6}',
-        Action::Command(v) if v["cmd"] == "set-layout" => '\u{ead8}',
-        _ => return None,
-    })
-}
-
-pub(super) fn current(action: &Action, settings: &Settings, status: &Status) -> bool {
-    match action {
-        Action::Message("bar-layer-set overlay") => settings.bar_overlay,
-        Action::Message("bar-layer-set top") => !settings.bar_overlay,
-        Action::Message("bar-auto-hide-set on") => settings.bar_hide == settings::AutoHide::On,
-        Action::Message("bar-auto-hide-set smart") => {
-            settings.bar_hide == settings::AutoHide::Smart
-        }
-        Action::Message("bar-auto-hide-set off") => settings.bar_hide == settings::AutoHide::Off,
-        Action::Message("bar-reserve-toggle") => settings.bar_reserve,
-        Action::Run(cmd) if cmd.starts_with("wallpaper-set ") => settings
-            .wallpaper
-            .as_deref()
-            .is_some_and(|p| p.to_str() == cmd.strip_prefix("wallpaper-set ")),
-        Action::Message(cmd) if cmd.starts_with("power-set ") => {
-            cmd.strip_prefix("power-set ")
-                == Some(status.devices[devices::Panel::Power as usize].as_str())
-        }
+/// Whether a row of the bar's list is how things are now.
+pub(super) fn current(action: &Action, settings: &Settings) -> bool {
+    use settings::AutoHide;
+    let Action::Message(cmd) = action else {
+        return false;
+    };
+    match *cmd {
+        "bar-layer-set overlay" => settings.bar_overlay,
+        "bar-layer-set top" => !settings.bar_overlay,
+        "bar-auto-hide-set on" => settings.bar_hide == AutoHide::On,
+        "bar-auto-hide-set smart" => settings.bar_hide == AutoHide::Smart,
+        "bar-auto-hide-set off" => settings.bar_hide == AutoHide::Off,
+        "bar-reserve-toggle" => settings.bar_reserve,
         _ => false,
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-/// One of the plain panels without a design of their own.
-pub fn draw(
-    c: &Canvas,
-    settings: &Settings,
-    state: &Value,
-    apps: &[App],
-    panel: Option<&str>,
-    query: &str,
-    selected: usize,
-    menu: Option<&menu::Menu>,
-    status: &Status,
-    hits: &mut Vec<Hit>,
-) {
-    let (bg, fg, muted) = (
-        settings.role("surface"),
-        settings.role("on_surface"),
-        settings.role("on_surface_variant"),
-    );
-    let accent = settings.role("primary");
-    let windows = windows(state);
-    let v = view::View {
-        c,
-        settings,
-        pointer: None,
-        hits,
-    };
-    let mut button = |x: i32, y: i32, w: i32, h: i32, label: &str, active, action: Action| {
-        let rect = [x, y, w, h].map(f64::from);
-        c.fill(
-            rect,
-            [settings.radius(6.); 4],
-            style::alpha(settings.role("surface_variant"), 0.55),
-        );
-        v.pick(rect, active, false);
-        let mut inset = 10;
-        if w >= 194
-            && let Some(glyph) = symbol(&action)
-            && c.symbol(glyph, x + 23, y + h / 2, accent)
-        {
-            inset = 43;
-        }
-        let app = match &action {
-            Action::Launch(i) => apps.get(*i),
-            Action::Command(cmd) if cmd["cmd"] == "focus-window" => windows
-                .iter()
-                .find(|win| win["id"] == cmd["id"])
-                .and_then(|win| App::find(apps, win["app_id"].as_str()?))
-                .and_then(|i| apps.get(i)),
-            _ => None,
-        };
-        if let Some(app) = app {
-            if let Some(icon) = app.icon() {
-                c.icon(icon, x + 10, y + 7, 26, 1.);
-            } else {
-                c.rect(x + 10, y + 7, 26, 26, 7, bg);
-                c.text(x + 17, y + 11, 18, &initial(&app.name), fg);
-            }
-            inset = 48;
-        }
-        v.text(
-            label,
-            (style::FONT_BODY, if active { 700 } else { 500 }),
-            (x + inset).into(),
-            (y + h / 2).into(),
-            (w - inset - 6).into(),
-            fg,
-        );
-        v.hits.push(Hit { x, y, w, h, action });
-    };
-
-    let panel = panel.unwrap_or("");
-    c.fill(
-        [0., 0., c.w.into(), c.h.into()],
-        [settings.radius(12.); 4],
-        bg,
-    );
-    let per_page = page_size(panel);
-    let title = match panel {
-        "bar" => "Top bar",
-        "dmenu" => menu.map_or("Choose", |m| m.prompt.as_str()),
-        "settings" => "Search desktop settings",
-        "launcher" => "Search apps    /calc    /emo    /win    /wall    /settings",
-        "windows" => "Windows",
-        _ => "",
-    };
-    let left = if is_settings(panel) {
-        button(16, 12, 38, 34, "‹", false, Action::Back);
-        66
-    } else {
-        24
-    };
-    if let Some(device) = devices::Panel::for_panel(panel) {
-        let value = &status.devices[device as usize];
-        c.text(left, 10, c.w - left - 68, device.title(), fg);
-        c.text(
-            left,
-            31,
-            c.w - left - 68,
-            if value.is_empty() {
-                "Checking…"
-            } else {
-                value
-            },
-            accent,
-        );
-    } else {
-        c.text(
-            left,
-            21,
-            c.w - left - 68,
-            if query.is_empty() { title } else { query },
-            fg,
-        );
-    }
-    button(c.w - 54, 12, 38, 34, "×", false, Action::Close);
-    let list = rows(panel, query, apps, state, menu, status);
-    if list.is_empty() {
-        c.text(24, 84, c.w - 48, "No results", muted)
-    }
-    let pages = list.len().div_ceil(per_page);
-    if pages > 1 {
-        let counter = format!("{} / {pages}", selected / per_page + 1);
-        button(c.w - 145, c.h - 32, 33, 26, "‹", false, Action::Page(-1));
-        c.text(c.w - 104, c.h - 28, 53, &counter, muted);
-        button(c.w - 49, c.h - 32, 33, 26, "›", false, Action::Page(1));
-    }
-    for (i, (label, action)) in list
-        .into_iter()
-        .enumerate()
-        .skip(selected / per_page * per_page)
-        .take(per_page)
-    {
-        let current = current(&action, settings, status);
-        let label = if current {
-            format!("✓   {label}")
-        } else {
-            label
-        };
-        let stride = ((c.h - 92) / 7).clamp(24, 45);
-        button(
-            16,
-            60 + (i % per_page) as i32 * stride,
-            c.w - 32,
-            stride - 5,
-            &label,
-            i == selected,
-            action,
-        );
-    }
-    let hint = if pages > 1 {
-        if c.w < 440 {
-            "Enter  Select    Esc  Close"
-        } else {
-            "↑ ↓   Move     Enter   Select     Esc   Close"
-        }
-    } else if c.w < 440 {
-        "Arrows   Move    Enter   Select    Esc   Close"
-    } else {
-        "↑ ↓   Navigate       Enter   Select       Esc   Close"
-    };
-    v.text(
-        hint,
-        (style::FONT_CAPTION, 400),
-        24.,
-        f64::from(c.h - 19),
-        f64::from(c.w - if pages > 1 { 176 } else { 42 }),
-        muted,
-    );
 }
 
 /// Every target is on the surface and none covers another.
@@ -908,52 +590,39 @@ fn status_controls_fit_across_bar_widths() {
 }
 
 #[test]
-fn settings_panels_have_non_overlapping_controls_and_searchable_rows() {
+fn plain_panels_have_non_overlapping_controls_and_searchable_rows() {
     let settings = Settings::read("theme.builtin='Tokyo-Night'");
     let mut status = Status::default();
-    status.remember("Build finished", "All checks passed.");
-    status.remember("Calendar", "Design review in 15 minutes");
-    status.devices = [
-        "balanced".into(),
-        "50%".into(),
-        "Music   Artist — Title".into(),
-    ];
-    for panel in ["settings", "keyboard", "bar"] {
-        for (width, height) in [(480, 408), (360, 325)] {
-            let mut data = vec![0; (width * height * 4) as usize];
-            let mut hits = Vec::new();
-            Canvas::paint(&mut data, width, height, 1, |c| {
-                draw(
-                    c,
-                    &settings,
-                    &Value::Null,
-                    &[],
-                    Some(panel),
-                    "",
-                    0,
-                    None,
-                    &status,
-                    &mut hits,
-                );
-            });
-            assert!(hits.iter().any(|h| matches!(h.action, Action::Close)));
-            assert!(
-                hits.iter()
-                    .any(|h| matches!(h.action, Action::Back | Action::Open("notifications")))
-            );
-            for (i, a) in hits.iter().enumerate() {
-                assert!(a.x >= 0 && a.y >= 0 && a.x + a.w <= width && a.y + a.h <= height);
-                for b in &hits[..i] {
-                    assert!(
-                        a.x + a.w <= b.x
-                            || b.x + b.w <= a.x
-                            || a.y + a.h <= b.y
-                            || b.y + b.h <= a.y,
-                        "overlapping controls on {panel} at {width}"
-                    );
-                }
+    status.devices = ["balanced".into(), "50%".into(), String::new()];
+    for (panel, count) in [("keyboard", 5), ("bar", 7)] {
+        let mut hits = Vec::new();
+        Canvas::paint(&mut vec![0; 560 * 500 * 4], 560, 500, 1, |c| {
+            launcher::View {
+                apps: &[],
+                state: &Value::Null,
+                status: &status,
+                panel,
+                query: "",
+                selected: 0,
+                menu: None,
+                opacity: 1.,
+                pictures: &Default::default(),
             }
-        }
+            .draw(
+                &mut view::View {
+                    c,
+                    settings: &settings,
+                    pointer: None,
+                    hits: &mut hits,
+                },
+                [0., 0., 560., 500.],
+            )
+        });
+        let has = |f: fn(&Action) -> bool| hits.iter().filter(|h| f(&h.action)).count();
+        assert_eq!(has(|a| matches!(a, Action::Close)), 1);
+        assert_eq!(has(|a| matches!(a, Action::Back)), 1);
+        assert_eq!(has(|a| matches!(a, Action::Message(_))), count);
+        assert_separate(&hits, 560, 500);
     }
     let result = rows("settings", "POWER", &[], &Value::Null, None, &status);
     assert!(matches!(result.as_slice(), [(_, Action::Open("power"))]));

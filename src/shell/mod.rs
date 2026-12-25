@@ -713,7 +713,9 @@ impl Shell {
                 let size = match panel {
                     "clipboard" => clipboard::SIZE,
                     "session" => session::size(&self.settings),
-                    "launcher" | "dmenu" => launcher::size(&self.settings, panel),
+                    "launcher" | "dmenu" | "bar" | "keyboard" => {
+                        launcher::size(&self.settings, panel)
+                    }
                     _ if center::tab(panel).is_some() => {
                         let (w, h) = self.center.size(&self.settings);
                         (
@@ -750,11 +752,8 @@ impl Shell {
                 place.size.1,
                 place.zone,
             ),
-            Kind::Panel if matches!(self.panel.as_deref(), Some("capture" | "windows")) => {
-                (Layer::Overlay, Anchor::all(), 0, 0, -1)
-            }
-            Kind::Panel => (Layer::Overlay, Anchor::empty(), 480, 408, 0),
-            Kind::Fade => (Layer::Overlay, Anchor::all(), 0, 0, -1),
+            // The rest cover the screen: the switcher and a capture.
+            Kind::Panel | Kind::Fade => (Layer::Overlay, Anchor::all(), 0, 0, -1),
             // Placed by whoever adds it, from the corner of the screen.
             Kind::Shelf => (Layer::Overlay, Anchor::TOP | Anchor::LEFT, 1, 1, -1),
             Kind::Corner(i) | Kind::Hot(i) => {
@@ -1218,17 +1217,14 @@ impl Shell {
                         };
                         match panel {
                             "session" => self.session.draw(v, place.body, card),
-                            "launcher" | "dmenu" => launcher::View {
+                            "launcher" | "dmenu" | "bar" | "keyboard" => launcher::View {
+                                panel,
                                 apps: &self.apps,
                                 state: &self.snapshot,
                                 status: &self.status,
                                 query: &self.query,
                                 selected: self.selected,
-                                menu: self
-                                    .menu
-                                    .as_ref()
-                                    .map(|(menu, _)| menu)
-                                    .filter(|_| panel == "dmenu"),
+                                menu: self.menu.as_ref().map(|(menu, _)| menu),
                                 opacity: card,
                                 pictures: &self.pictures,
                             }
@@ -1373,27 +1369,9 @@ impl Shell {
                         wallpaper::span(&self.outputs, &s.output),
                         self.settings.transition_ms,
                     ) {
-                        c.rect(0, 0, c.w, c.h, 0, 0xff1c243c);
+                        c.fill([0., 0., c.w.into(), c.h.into()], [0.; 4], 0xff1c243c);
                     }
-                    return;
                 }
-                if s.kind != Kind::Panel {
-                    return;
-                }
-                c.transition(opacity, || {
-                    ui::draw(
-                        c,
-                        &self.settings,
-                        &self.snapshot,
-                        &self.apps,
-                        self.panel.as_deref(),
-                        &self.query,
-                        self.selected,
-                        self.menu.as_ref().map(|(menu, _)| menu),
-                        &self.status,
-                        &mut hits,
-                    )
-                });
             });
             let surface = s.layer.wl_surface();
             let popping = popup.as_ref().is_some_and(|p| p.1);

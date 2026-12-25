@@ -320,7 +320,7 @@ mod tests {
         let icon = load(name.to_str().unwrap(), "").unwrap();
         let mut pixels = vec![0; 64 * 64 * 4];
         Canvas::paint(&mut pixels, 64, 64, 1, |canvas| {
-            canvas.icon(&icon, 16, 16, 32, 1.0);
+            canvas.picture(&icon, 16., 16., 32., 1.);
         });
         assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 128));
         assert!(pixels[..16 * 64 * 4].iter().all(|b| *b == 0));

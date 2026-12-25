@@ -453,15 +453,17 @@ impl Shell {
 impl Shell {
     /// Pointer events on panels that draw their own controls.
     fn sheet_pointer(&mut self, event: &PointerEvent) -> bool {
-        let Some(panel @ ("clipboard" | "session" | "windows" | "launcher" | "dmenu")) =
-            self.panel.as_deref()
+        let Some(
+            panel @ ("clipboard" | "session" | "windows" | "launcher" | "dmenu" | "bar"
+            | "keyboard"),
+        ) = self.panel.as_deref()
         else {
             return false;
         };
         let (clip, windows, launcher) = (
             panel == "clipboard",
             panel == "windows",
-            matches!(panel, "launcher" | "dmenu"),
+            matches!(panel, "launcher" | "dmenu" | "bar" | "keyboard"),
         );
         let Some(s) = self
             .surfaces
@@ -620,38 +622,6 @@ impl PointerHandler for Shell {
                     }
                     if let Some(p) = &self.pointer {
                         let _ = p.set_cursor(conn, CursorIcon::Default);
-                    }
-                }
-                PointerEventKind::Motion { .. } if s.kind == Kind::Panel => {
-                    let row = s
-                        .hits
-                        .iter()
-                        .filter(|h| {
-                            !matches!(
-                                h.action,
-                                ui::Action::Browse(..)
-                                    | ui::Action::LauncherToggle(_)
-                                    | ui::Action::Tab(_)
-                                    | ui::Action::Close
-                                    | ui::Action::Back
-                                    | ui::Action::Provider(_)
-                                    | ui::Action::Page(_)
-                            )
-                        })
-                        .position(|h| h.contains(x as i32, y as i32));
-                    if let Some(row) = row {
-                        let page = ui::page_size(self.panel.as_deref().unwrap_or_default());
-                        let index = self.selected / page * page + row;
-                        if self.selected != index {
-                            self.selected = index;
-                            s.dirty = true;
-                        }
-                    }
-                }
-                PointerEventKind::Axis { vertical, .. } if s.kind == Kind::Panel => {
-                    let steps = scroll_steps(&mut s.scroll, vertical);
-                    if steps != 0 {
-                        self.activate(ui::Action::Page(steps), None);
                     }
                 }
                 PointerEventKind::Motion { .. } if matches!(s.kind, Kind::Bar | Kind::Dock) => {

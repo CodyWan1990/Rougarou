@@ -125,12 +125,9 @@ impl Page {
             };
             v.c.clip(rect, [round; 4], || {
                 if fill == Fill::Fit {
-                    v.c.rect(
-                        x,
-                        y,
-                        w,
-                        h,
-                        0,
+                    v.c.fill(
+                        [x, y, w, h].map(f64::from),
+                        [0.; 4],
                         v.settings
                             .spec(&v.settings.wall.fill_color)
                             .unwrap_or(0xff000000),

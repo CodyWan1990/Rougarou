@@ -524,7 +524,7 @@ impl Background {
             let whole = matches!(fill, Fill::Crop | Fill::Stretch | Fill::Span);
             let paint = |alpha| {
                 if alpha >= 1. {
-                    c.rect(0, 0, size.0 as i32, size.1 as i32, 0, color);
+                    c.fill([0., 0., size.0, size.1], [0.; 4], color);
                 }
                 let Some(image) = image else { return };
                 let [sx, sy, x, y] = fitted(fill, (image.w.into(), image.h.into()), size, span);

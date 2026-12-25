@@ -78,7 +78,6 @@ unsafe extern "C" {
     fn pango_layout_set_alignment(l: Ptr, alignment: i32);
     fn pango_layout_set_ellipsize(l: Ptr, mode: i32);
     fn pango_layout_set_single_paragraph_mode(l: Ptr, on: i32);
-    fn pango_font_description_from_string(s: *const c_char) -> Ptr;
     fn pango_font_description_free(f: Ptr);
     fn pango_layout_set_font_description(l: Ptr, f: Ptr);
     pub fn g_object_unref(o: Ptr);
@@ -391,7 +390,6 @@ pub enum Beyond {
 pub struct Canvas {
     ctx: Ptr,
     surface: Ptr,
-    layout: Ptr,
     pub scale: f64,
     pub w: i32,
     pub h: i32,
@@ -577,16 +575,9 @@ impl Canvas {
             let surface = cairo_image_surface_create_for_data(data.as_mut_ptr(), 0, w, h, w * 4);
             let ctx = cairo_create(surface);
             cairo_scale(ctx, scale, scale);
-            let layout = pango_cairo_create_layout(ctx);
-            let font = pango_font_description_from_string(c"Sans SemiBold 14px".as_ptr());
-            pango_layout_set_font_description(layout, font);
-            pango_font_description_free(font);
-            pango_layout_set_ellipsize(layout, 3);
-            pango_layout_set_single_paragraph_mode(layout, 1);
             let mut canvas = Self {
                 ctx,
                 surface,
-                layout,
                 scale,
                 w: (w as f64 / scale).round() as i32,
                 h: (h as f64 / scale).round() as i32,
@@ -597,19 +588,6 @@ impl Canvas {
     fn color(&self, color: u32) {
         let channel = |shift: u32| ((color >> shift) & 255) as f64 / 255.;
         unsafe { cairo_set_source_rgba(self.ctx, channel(16), channel(8), channel(0), channel(24)) }
-    }
-    pub fn rect(&self, x: i32, y: i32, w: i32, h: i32, r: i32, color: u32) {
-        self.color(color);
-        self.rounded_path(x, y, w, h, r);
-        unsafe {
-            cairo_fill(self.ctx);
-        }
-    }
-    fn rounded_path(&self, x: i32, y: i32, w: i32, h: i32, r: i32) {
-        unsafe {
-            cairo_new_path(self.ctx);
-        }
-        self.outline([x.into(), y.into(), w.into(), h.into()], [r.into(); 4]);
     }
     fn outline(&self, [x, y, w, h]: Rect, r: Radii) {
         let q = std::f64::consts::FRAC_PI_2;
@@ -1074,26 +1052,6 @@ impl Canvas {
         }
     }
 
-    pub fn text(&self, x: i32, y: i32, w: i32, s: &str, color: u32) {
-        if w <= 0 || s.is_empty() {
-            return;
-        }
-        self.color(color);
-        unsafe {
-            cairo_move_to(self.ctx, x as f64, y as f64);
-            pango_layout_set_width(self.layout, w * 1024);
-            pango_layout_set_text(
-                self.layout,
-                s.as_ptr().cast(),
-                i32::try_from(s.len()).unwrap_or(i32::MAX),
-            );
-            pango_cairo_show_layout(self.ctx, self.layout);
-        }
-    }
-    pub fn symbol(&self, ch: char, x: i32, y: i32, color: u32) -> bool {
-        self.glyph(ch, 21., x.into(), y.into(), color)
-    }
-
     /// Draws a Tabler glyph with its ink centred on a point.
     pub fn glyph(&self, ch: char, size: f64, x: f64, y: f64, color: u32) -> bool {
         struct CachedGlyph {
@@ -1158,10 +1116,6 @@ impl Canvas {
             }
             true
         })
-    }
-
-    pub fn icon(&self, icon: &Icon, x: i32, y: i32, size: i32, opacity: f64) {
-        self.picture(icon, x.into(), y.into(), size.into(), opacity);
     }
 
     /// Draws an icon's shape in one colour, for symbolic icons.
@@ -1375,7 +1329,6 @@ impl Canvas {
 impl Drop for Canvas {
     fn drop(&mut self) {
         unsafe {
-            g_object_unref(self.layout);
             cairo_destroy(self.ctx);
             cairo_surface_flush(self.surface);
             cairo_surface_destroy(self.surface);
@@ -1479,9 +1432,22 @@ mod tests {
             let height = 60 * scale;
             let mut pixels = vec![0; (width * height * 4) as usize];
             Canvas::paint(&mut pixels, width, height, scale, |c| {
-                c.rect(10, 9, 70, 42, 10, 0xffb3ccff);
-                c.text(20, 21, 54, "Apps", 0xff14243a);
-                c.rect(88, 9, 84, 42, 10, 0xff30354b);
+                c.fill([10., 9., 70., 42.], [10.; 4], 0xffb3ccff);
+                c.write(
+                    &c.line(
+                        Font {
+                            family: "Sans",
+                            size: 14.,
+                            weight: 600,
+                        },
+                        "Apps",
+                        Some(54.),
+                    ),
+                    20.,
+                    21.,
+                    0xff14243a,
+                );
+                c.fill([88., 9., 84., 42.], [10.; 4], 0xff30354b);
             });
             let gap = (80 * scale * 4) as usize..(88 * scale * 4) as usize;
             for row in pixels.chunks_exact((width * 4) as usize) {
@@ -1551,8 +1517,21 @@ mod tests {
     fn renders_into_shared_memory() {
         let mut pixels = vec![0; 240 * 60 * 4];
         Canvas::paint(&mut pixels, 240, 60, 2, |c| {
-            c.rect(0, 0, 120, 30, 8, 0xff123456);
-            c.text(10, 4, 100, "PAW  12:34", 0xffffffff);
+            c.fill([0., 0., 120., 30.], [8.; 4], 0xff123456);
+            c.write(
+                &c.line(
+                    Font {
+                        family: "Sans",
+                        size: 14.,
+                        weight: 600,
+                    },
+                    "PAW  12:34",
+                    Some(100.),
+                ),
+                10.,
+                4.,
+                0xffffffff,
+            );
         });
         assert_eq!(&pixels[..4], &[0; 4]);
         assert!(
