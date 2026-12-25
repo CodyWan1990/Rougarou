@@ -603,6 +603,7 @@ impl PointerHandler for Shell {
                 }
                 PointerEventKind::Leave { .. } if matches!(s.kind, Kind::Bar | Kind::Dock) => {
                     s.hovered = false;
+                    s.drag = None;
                     s.left = Some(Instant::now());
                     s.pointer = None;
                     s.dirty = true;
@@ -623,6 +624,16 @@ impl PointerHandler for Shell {
                     if let Some(p) = &self.pointer {
                         let _ = p.set_cursor(conn, CursorIcon::Default);
                     }
+                }
+                PointerEventKind::Motion { .. }
+                    if s.drag.as_mut().is_some_and(|d| {
+                        d.moved |= (x - d.start.0).hypot(y - d.start.1) >= 8.;
+                        d.moved
+                    }) =>
+                {
+                    s.pointer = Some((x, y));
+                    s.dirty = true;
+                    self.hover(&event.surface, None);
                 }
                 PointerEventKind::Motion { .. } if matches!(s.kind, Kind::Bar | Kind::Dock) => {
                     let at = |p: Option<(f64, f64)>| {
@@ -692,6 +703,7 @@ impl PointerHandler for Shell {
                     serial,
                     ..
                 } if s.kind == Kind::Dock => {
+                    s.drag = None;
                     self.serial = Some(serial);
                     let Some(index) = s.hits.iter().position(|h| h.contains(x as i32, y as i32))
                     else {
@@ -713,12 +725,44 @@ impl PointerHandler for Shell {
                     ..
                 } => {
                     self.serial = Some(serial);
-                    if let Some(hit) = hit {
+                    let item = s.hits.iter().position(|h| h.contains(x as i32, y as i32));
+                    if let Some(item) = item.filter(|_| s.kind == Kind::Dock)
+                        && let name = output_name(&self.outputs, &s.output)
+                        && item < dock::pinned(&self.settings, &self.apps, &name)
+                    {
+                        // The release tells a click from a drag.
+                        s.drag = Some(dock::Drag {
+                            item,
+                            start: (x, y),
+                            moved: false,
+                        });
+                    } else if let Some(hit) = hit {
                         let action = hit.action.clone();
                         let output = s.output.clone();
                         self.activate(action, Some(output));
                     } else if s.kind != Kind::Panel {
                         self.close();
+                    }
+                }
+                PointerEventKind::Release { button: 0x110, .. } => {
+                    let Some(drag) = s.drag.take() else { continue };
+                    s.dirty = true;
+                    if !drag.moved {
+                        if let Some(hit) = s.hits.get(drag.item) {
+                            let (action, output) = (hit.action.clone(), s.output.clone());
+                            self.activate(action, Some(output));
+                        }
+                        continue;
+                    }
+                    let Some((place, ..)) = s.place else { continue };
+                    let name = output_name(&self.outputs, &s.output);
+                    let cfg = self.settings.docks.get(&name);
+                    let count = dock::pinned(&self.settings, &self.apps, &name);
+                    let body = place.body(s.size.0.into(), s.size.1.into());
+                    let to = dock::target(cfg, body, (x, y), count);
+                    if to != drag.item {
+                        let pins = dock::move_pin(&cfg.pinned, &self.apps, drag.item, to);
+                        self.save_pins(&name, pins);
                     }
                 }
                 _ => (),

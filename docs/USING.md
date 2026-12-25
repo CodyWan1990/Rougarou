@@ -30,7 +30,7 @@ Settings › Launcher sets the character and word that ask for each kind of resu
 
 ## Bar, dock and calendar
 
-Select a workspace number to switch. The dock combines pins and matching running apps. Clicking an app cycles through its windows, or minimizes its only focused window. Right-click a dock app for its pin, windows and extra actions. Right-click a tray icon for its menu. Rest the pointer on a widget or dock app for a tooltip. `rougarou msg window-switcher` lists all windows. A user-writable build receives blank titles and app IDs by design. Those windows have numbered buttons and cannot be matched to pins.
+Select a workspace number to switch. The dock combines pins and matching running apps. Clicking an app cycles through its windows, or minimizes its only focused window. Drag a pin along the dock to move it. Right-click a dock app for its pin, windows and extra actions. Right-click a tray icon for its menu. Rest the pointer on a widget or dock app for a tooltip. `rougarou msg window-switcher` lists all windows. A user-writable build receives blank titles and app IDs by design. Those windows have numbered buttons and cannot be matched to pins.
 
 The default bar shows selected readings. The bar hides readings when space is limited. Wi-Fi and Bluetooth switches talk to NetworkManager and BlueZ directly. Status reports radio power only.
 

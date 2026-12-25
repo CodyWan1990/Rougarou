@@ -172,6 +172,7 @@ struct Surface {
     /// What the last committed picture was: its hash, size and scale.
     shown: Option<(u64, i32, i32, u64)>,
     pointer: Option<(f64, f64)>,
+    drag: Option<dock::Drag>,
     hits: Vec<ui::Hit>,
 }
 struct Shell {
@@ -852,6 +853,7 @@ impl Shell {
             shown: None,
             motion: Default::default(),
             pointer: None,
+            drag: None,
             scroll: 0.,
             hits: vec![],
         });
@@ -1260,6 +1262,7 @@ impl Shell {
                                 windows,
                                 apps: &self.apps,
                                 pointer: s.pointer,
+                                drag: s.drag.as_ref().filter(|d| d.moved).map(|d| d.item),
                             }
                             .draw(c, place, &mut motion, &mut hits);
                         } else {

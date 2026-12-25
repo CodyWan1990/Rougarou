@@ -78,6 +78,65 @@ pub fn items<'a>(
     items
 }
 
+/// A pressed pin: a click unless the pointer moves away with it.
+pub struct Drag {
+    pub item: usize,
+    pub start: (f64, f64),
+    pub moved: bool,
+}
+
+/// How many items, all at the front, are pins.
+pub fn pinned(settings: &Settings, apps: &[App], output: &str) -> usize {
+    items(settings, apps, &[], output).len()
+}
+
+/// The pin whose place is under the pointer, or the nearest one.
+pub fn target(cfg: &look::Dock, body: Rect, (x, y): (f64, f64), pins: usize) -> usize {
+    let at = if cfg.position.vertical() {
+        y - body[1]
+    } else {
+        x - body[0]
+    };
+    let slot =
+        (at - cfg.main_axis_padding + cfg.item_spacing / 2.) / (cell(cfg) + cfg.item_spacing);
+    let lead = f64::from(u8::from(cfg.launcher_position == "start"));
+    ((slot - lead).max(0.) as usize).min(pins.saturating_sub(1))
+}
+
+/// Where item `i` stands while the one at `from` is held over `to`.
+fn shifted(i: usize, from: usize, to: usize) -> usize {
+    if i == from {
+        to
+    } else if from < i && i <= to {
+        i - 1
+    } else if to <= i && i < from {
+        i + 1
+    } else {
+        i
+    }
+}
+
+/// The pins with the item at `from` moved to `to`. Pins of missing applications stay in the list.
+pub fn move_pin(pins: &[String], apps: &[App], from: usize, to: usize) -> Vec<String> {
+    let mut pins = pins.to_vec();
+    let mut seen = vec![];
+    // The dock shows an application once, so later pins of it go.
+    pins.retain(|pin| {
+        let app = App::find(apps, pin);
+        let new = app.is_none() || !seen.contains(&app);
+        seen.push(app);
+        new
+    });
+    let shown: Vec<usize> = (0..pins.len())
+        .filter(|i| App::find(apps, &pins[*i]).is_some())
+        .collect();
+    if let (Some(&from), Some(&to)) = (shown.get(from), shown.get(to)) {
+        let pin = pins.remove(from);
+        pins.insert(to, pin);
+    }
+    pins
+}
+
 fn cell(cfg: &look::Dock) -> f64 {
     cfg.icon_size + 2. * CELL_PAD
 }
@@ -196,6 +255,8 @@ pub struct Dock<'a> {
     pub windows: &'a [Value],
     pub apps: &'a [App],
     pub pointer: Option<(f64, f64)>,
+    /// The pin that is being dragged.
+    pub drag: Option<usize>,
 }
 
 impl Dock<'_> {
@@ -235,11 +296,19 @@ impl Dock<'_> {
             .map(|(x, y)| if vertical { y } else { x } - origin);
         let lead = usize::from(cfg.launcher_position == "start");
 
+        let drag = self.drag.zip(self.pointer).map(|(from, at)| {
+            let pins = pinned(settings, self.apps, self.output);
+            (from, target(cfg, body, at, pins))
+        });
+
         // `None` is the launcher button.
         let mut slots: Vec<(usize, Option<&Item>)> = entries
             .iter()
             .enumerate()
-            .map(|(i, e)| (i + lead, Some(e)))
+            .map(|(i, e)| {
+                let place = drag.map_or(i, |(from, to)| shifted(i, from, to));
+                (place + lead, Some(e))
+            })
             .collect();
         if launcher(cfg) {
             slots.push((if lead == 1 { 0 } else { entries.len() }, None));
@@ -277,7 +346,7 @@ impl Dock<'_> {
         };
 
         let mut painted = vec![];
-        for (slot, entry) in slots {
+        for (i, (slot, entry)) in slots.into_iter().enumerate() {
             let key = entry.map_or("launcher".into(), |e| {
                 match e.app.and_then(|i| self.apps.get(i)) {
                     Some(app) => app.id.clone(),
@@ -295,7 +364,11 @@ impl Dock<'_> {
                     0.,
                 )
             };
-            let main = origin + rest[slot] + offset - cell / 2.;
+            let held = entry.is_some() && self.drag == Some(i);
+            let main = match pointer {
+                Some(at) if held => origin + (at - cell / 2.).min(length - cell).max(0.),
+                _ => origin + rest[slot] + offset - cell / 2.,
+            };
             let square: Rect = if vertical {
                 [body[0] + cfg.cross_axis_padding, main, cell, cell]
             } else {
@@ -310,11 +383,11 @@ impl Dock<'_> {
                 zone,
                 entry.map_or(Action::Open("launcher"), Item::action),
             ));
-            painted.push((scale, key, entry, square));
+            painted.push((held, scale, key, entry, square));
         }
-        // The largest icon goes on top.
-        painted.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (scale, key, entry, square) in painted {
+        // The dragged icon goes on top, then the largest.
+        painted.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        for (_, scale, key, entry, square) in painted {
             self.item(
                 c,
                 cfg,
@@ -644,4 +717,46 @@ fn a_window_named_by_its_launcher_joins_the_pin() {
         (pin("DP-1").as_str(), pin("DP-2").as_str()),
         ("Unpin", "Pin")
     );
+}
+
+#[test]
+fn a_dragged_pin_lands_where_it_is_dropped() {
+    let apps: Vec<_> = ["a", "b", "c"].map(App::fixture).into();
+    let pins = ["a", "gone", "b", "A.desktop", "c"].map(String::from);
+    assert_eq!(move_pin(&pins, &apps, 0, 2), ["gone", "b", "c", "a"]);
+    assert_eq!(move_pin(&pins, &apps, 2, 0), ["c", "a", "gone", "b"]);
+    assert_eq!(move_pin(&pins, &apps, 0, 1), ["gone", "b", "a", "c"]);
+    assert_eq!(move_pin(&pins, &apps, 3, 0), ["a", "gone", "b", "c"]);
+    assert_eq!([0, 1, 2, 3].map(|i| shifted(i, 0, 2)), [2, 0, 1, 3]);
+    assert_eq!([0, 1, 2, 3].map(|i| shifted(i, 2, 0)), [1, 2, 0, 3]);
+
+    // Every place is found at its centre, on either axis and past the launcher button.
+    for (edge, launcher) in [("bottom", "none"), ("left", "start")] {
+        let settings = Settings::read(&format!(
+            "[dock]\nposition='{edge}'\nlauncher_position='{launcher}'\npinned=['a','b','c']"
+        ));
+        let cfg = settings.docks.get("DP-1");
+        let place = place(&settings, "DP-1", 3, 0.);
+        let body = place.body(place.size.0.into(), place.size.1.into());
+        let mut hits = vec![];
+        let (w, h) = (place.size.0 as i32, place.size.1 as i32);
+        let mut pixels = vec![0; (w * h * 4) as usize];
+        Canvas::paint(&mut pixels, w, h, 1, |c| {
+            Dock {
+                output: "DP-1",
+                settings: &settings,
+                windows: &[],
+                apps: &apps,
+                pointer: None,
+                drag: None,
+            }
+            .draw(c, &place, &mut Default::default(), &mut hits);
+        });
+        for (i, hit) in hits.iter().take(3).enumerate() {
+            let at = (f64::from(hit.x + hit.w / 2), f64::from(hit.y + hit.h / 2));
+            assert_eq!(target(cfg, body, at, 3), i, "{edge}");
+        }
+        assert_eq!(target(cfg, body, (-900., -900.), 3), 0);
+        assert_eq!(target(cfg, body, (900., 900.), 3), 2);
+    }
 }

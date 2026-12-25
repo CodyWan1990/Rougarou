@@ -206,6 +206,18 @@ pub(super) fn rows(
 }
 
 impl Shell {
+    /// Saves the pins of the dock on `output` where it takes them from.
+    pub fn save_pins(&mut self, output: &str, pins: Vec<String>) {
+        let mut path = vec!["dock".to_string()];
+        path.extend(self.settings.docks.pins(output));
+        match settings::edit(&[(path, Some(pins.into()))]) {
+            Ok(()) => {
+                self.message("config-reload");
+            }
+            Err(e) => self.notify("Dock".into(), e.to_string()),
+        }
+    }
+
     pub fn activate(&mut self, action: Action, output: Option<WlOutput>) {
         match action {
             // Settings shows these itself.
@@ -262,17 +274,9 @@ impl Shell {
                 self.redraw();
             }
             Action::Pin(id, output) => {
-                let docks = &self.settings.docks;
-                let pins = dock::toggle_pin(&docks.get(&output).pinned, &id);
-                let mut path = vec!["dock".to_string()];
-                path.extend(docks.pins(&output));
+                let pins = dock::toggle_pin(&self.settings.docks.get(&output).pinned, &id);
                 self.close();
-                match settings::edit(&[(path, Some(pins.into()))]) {
-                    Ok(()) => {
-                        self.message("config-reload");
-                    }
-                    Err(e) => self.notify("Dock".into(), e.to_string()),
-                }
+                self.save_pins(&output, pins);
             }
             Action::Session(i) => self.session_act(i),
             Action::Shot(act) => self.shot_act(act),
@@ -551,6 +555,7 @@ fn dock_icons_keep_their_targets() {
             windows: &windows,
             apps: &apps,
             pointer: None,
+            drag: None,
         }
         .draw(c, &place, &mut Default::default(), &mut hits);
     });
