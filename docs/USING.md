@@ -111,7 +111,7 @@ The shelf can also go along the left, top or bottom: Settings › Windows & Work
 
 ![Themes & Wallpaper: your desktop on top, and palettes to try on below](images/themes.webp)
 
-Everything about the look is on one page: **Settings › Themes & Wallpaper**. The bar button, the launcher, Control Center, and `rougarou msg panel-open themes` or `panel-open wallpaper` all lead there.
+Everything about the look is on one page: **Settings › Themes & Wallpaper**. A right-click on the bar button, the launcher, Control Center, and `rougarou msg panel-open themes` or `panel-open wallpaper` all lead there.
 
 Your monitors are at the top, as they stand on your desk. **Point at anything below to try it on. Nothing changes until you click.** The arrow next to **Save this look** takes back the last change. The colored bars copy their color code when clicked.
 
@@ -133,7 +133,7 @@ If a picture of a look is gone, nothing changes and you get a message. Pictures 
 
 ### Switching quickly
 
-`rougarou msg look-switcher` shows your saved looks as large cards over the screen, and `rougarou msg bar-switcher` your saved bars, drawn with their real widgets. Give them keys in Settings › Keyboard & Shortcuts, for example **Super+T** and **Super+Shift+T**.
+Click the palette button in the bar to see your saved looks as large cards over the screen. `rougarou msg look-switcher` does the same, and `rougarou msg bar-switcher` shows your saved bars, drawn with their real widgets. Give them keys in Settings › Keyboard & Shortcuts, for example **Super+T** and **Super+Shift+T**.
 
 | Do this | To |
 |---|---|

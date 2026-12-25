@@ -1317,7 +1317,7 @@ pub fn gesture(settings: &Settings, output: &str, id: &str, gesture: &str) -> Op
             ("sysmon", "left") => "panel-toggle control-center system",
             ("wallpaper", "left") => "panel-toggle wallpaper",
             ("theme_mode", "left") => "theme-mode-toggle",
-            ("themes", "left") => "panel-toggle themes",
+            ("themes", "left") => "look-switcher",
             ("themes", "right") => "panel-toggle themes wallpapers",
             ("themes", "scroll_up") => "theme-wallpaper-previous",
             ("themes", "scroll_down") => "theme-wallpaper-next",
