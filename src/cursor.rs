@@ -1,7 +1,10 @@
-use std::io;
+use std::{collections::HashMap, io};
 
 use smithay::{
-    backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
+    backend::{
+        allocator::Fourcc,
+        renderer::element::{memory::MemoryRenderBuffer, solid::SolidColorBuffer},
+    },
     input::pointer::CursorIcon,
     utils::{Logical, Point, Transform},
 };
@@ -58,12 +61,78 @@ pub struct Cursor {
     pub hotspot: Point<i32, Logical>,
 }
 
-impl Cursor {
-    pub fn load(settings: &CursorSettings, icon: CursorIcon) -> io::Result<Self> {
-        let theme = CursorTheme::load(&settings.theme);
-        Self::load_with_theme(&theme, settings.size, icon)
+pub struct CursorCache {
+    settings: CursorSettings,
+    theme: CursorTheme,
+    cache: HashMap<CursorIcon, Option<Cursor>>,
+    pub current: Option<Cursor>,
+    pub fallback: SolidColorBuffer,
+}
+
+impl CursorCache {
+    pub fn new(settings: CursorSettings) -> Self {
+        let theme = CursorTheme::load(settings.theme_name());
+        let current = Cursor::load_with_theme(&theme, settings.pixel_size(), CursorIcon::Default)
+            .map_err(|error| {
+                tracing::warn!(?error, "could not load cursor theme; using fallback cursor")
+            })
+            .ok();
+        let cache = HashMap::from([(CursorIcon::Default, current.clone())]);
+        Self {
+            settings,
+            theme,
+            cache,
+            current,
+            fallback: SolidColorBuffer::new((12, 12), [1.0, 1.0, 1.0, 1.0]),
+        }
     }
 
+    pub fn select(&mut self, settings: &CursorSettings, icon: CursorIcon) -> Result<(), String> {
+        if self.settings != *settings {
+            self.cache.clear();
+            self.theme = CursorTheme::load(settings.theme_name());
+            self.settings = settings.clone();
+        }
+        if let Some(cached) = self.cache.get(&icon) {
+            if let Some(cursor) = cached {
+                self.current = Some(cursor.clone());
+            }
+            return Ok(());
+        }
+        match Cursor::load_with_theme(&self.theme, settings.pixel_size(), icon) {
+            Ok(cursor) => {
+                self.cache.insert(icon, Some(cursor.clone()));
+                self.current = Some(cursor);
+                Ok(())
+            }
+            Err(error) => {
+                self.cache.insert(icon, None);
+                Err(format!("could not load cursor theme: {error}"))
+            }
+        }
+    }
+
+    pub fn select_matching(
+        &mut self,
+        defaults: &CursorSettings,
+        theme: Option<&str>,
+        size: Option<u16>,
+        icon: CursorIcon,
+    ) -> Result<(), String> {
+        if self.settings.matches(defaults, theme, size)
+            && let Some(cached) = self.cache.get(&icon)
+        {
+            if let Some(cursor) = cached {
+                self.current = Some(cursor.clone());
+            }
+            return Ok(());
+        }
+        let settings = defaults.configured(theme, size);
+        self.select(&settings, icon)
+    }
+}
+
+impl Cursor {
     pub fn load_with_theme(theme: &CursorTheme, size: u32, icon: CursorIcon) -> io::Result<Self> {
         let path = fallback_icons(icon)
             .find_map(|icon| load_icon(theme, icon))

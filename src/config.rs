@@ -226,8 +226,10 @@ impl ScratchpadOverviewPosition {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
 pub struct ScratchpadConfig {
+    #[serde(skip)]
     pub name: String,
     pub command: Vec<String>,
     pub app_id: String,
@@ -239,6 +241,22 @@ pub struct ScratchpadConfig {
     pub autostart: bool,
     /// Slides away once another window is focused.
     pub hide_on_focus_loss: bool,
+}
+
+impl Default for ScratchpadConfig {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            command: Vec::new(),
+            app_id: String::new(),
+            edge: ScratchpadEdge::Top,
+            size: [75.0, 60.0],
+            position: None,
+            margin: 24,
+            autostart: false,
+            hide_on_focus_loss: false,
+        }
+    }
 }
 
 impl ScratchpadConfig {
@@ -266,7 +284,8 @@ impl LayoutMode {
 /// only the keys it has a control for. Unlike the cosmetic sections these
 /// defaults are not "off": a layout has to place windows somewhere, and
 /// `enabled_layouts` may not be empty.
-#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[derive(serde::Serialize, Clone, Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
 pub struct LayoutConfig {
     pub enabled_layouts: Vec<LayoutMode>,
     /// The layout a workspace starts in. One of `enabled_layouts`.
@@ -292,7 +311,8 @@ impl Default for LayoutConfig {
     }
 }
 
-#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[derive(serde::Serialize, Clone, Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
 pub struct ScrollingConfig {
     /// Default fraction of the output width a column takes.
     pub column_width: f64,
@@ -400,20 +420,61 @@ impl Default for MonocleConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+macro_rules! color_de {
+    ($fn_name:ident, $field:literal) => {
+        fn $fn_name<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[f32; 4], D::Error> {
+            let value = String::deserialize(d)?;
+            parse_color(&value, $field).map_err(serde::de::Error::custom)
+        }
+    };
+}
+
+color_de!(de_focus_ring_color, "appearance.focus_ring_color");
+color_de!(de_shadow_color, "appearance.shadow_color");
+color_de!(de_titlebar_color, "appearance.titlebar_color");
+color_de!(de_backdrop_color, "overview.backdrop_color");
+
+fn ser_color<S: serde::Serializer>(color: &[f32; 4], s: S) -> Result<S::Ok, S::Error> {
+    let hex = format!(
+        "#{:02x}{:02x}{:02x}",
+        (color[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (color[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (color[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+    );
+    s.serialize_str(&hex)
+}
+
+fn ser_shadow_color<S: serde::Serializer>(color: &[f32; 4], s: S) -> Result<S::Ok, S::Error> {
+    let a = color[3];
+    let rgb = if a > 0.0 {
+        [color[0] / a, color[1] / a, color[2] / a, 1.0]
+    } else {
+        [0.0, 0.0, 0.0, 1.0]
+    };
+    ser_color(&rgb, s)
+}
+
+#[derive(serde::Serialize, Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
 pub struct AppearanceConfig {
     pub gaps: i32,
     /// A workspace's only tiled window takes its whole area: no gaps around
     /// it and no focus ring.
     pub smart_gaps: bool,
     pub focus_ring_width: i32,
+    #[serde(deserialize_with = "de_focus_ring_color", serialize_with = "ser_color")]
     pub focus_ring_color: [f32; 4],
     pub corner_radius: i32,
     /// Optional explicit window shadow toggle (`None` follows `shadow_radius > 0`).
     pub shadow: Option<bool>,
     pub shadow_radius: i32,
     /// Premultiplied, so the shader can blend it without a second multiply.
+    #[serde(
+        deserialize_with = "de_shadow_color",
+        serialize_with = "ser_shadow_color"
+    )]
     pub shadow_color: [f32; 4],
+    pub shadow_opacity: f64,
     pub shadow_offset_x: i32,
     pub shadow_offset_y: i32,
     /// Workspace card shadows in the compositor overview.
@@ -431,7 +492,38 @@ pub struct AppearanceConfig {
     pub titlebars: bool,
     pub titlebar_height: i32,
     /// An unfocused bar; the focused one takes `focus_ring_color`.
+    #[serde(deserialize_with = "de_titlebar_color", serialize_with = "ser_color")]
     pub titlebar_color: [f32; 4],
+}
+
+impl Default for AppearanceConfig {
+    fn default() -> Self {
+        Self {
+            gaps: 0,
+            smart_gaps: false,
+            focus_ring_width: 0,
+            focus_ring_color: [11.0 / 255.0, 61.0 / 255.0, 145.0 / 255.0, 1.0],
+            corner_radius: 0,
+            shadow: None,
+            shadow_radius: 0,
+            shadow_color: [0.0, 0.0, 0.0, 1.0],
+            shadow_opacity: 0.45,
+            shadow_offset_x: 0,
+            shadow_offset_y: 4,
+            overview_shadows: true,
+            blur: false,
+            blur_radius: 0,
+            window_blur: None,
+            window_blur_radius: None,
+            shell_blur: None,
+            shell_blur_radius: None,
+            transparency: false,
+            opacity: 1.0,
+            titlebars: false,
+            titlebar_height: 24,
+            titlebar_color: [31.0 / 255.0, 31.0 / 255.0, 36.0 / 255.0, 1.0],
+        }
+    }
 }
 
 impl AppearanceConfig {
@@ -491,19 +583,46 @@ impl AppearanceConfig {
 
 /// Position and fade timing. `slowdown` is folded into `duration` at parse time
 /// so only one value reaches the renderer.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
 pub struct AnimationConfig {
     pub enabled: bool,
+    pub duration_ms: u16,
+    pub slowdown: f64,
+    #[serde(skip)]
     pub duration: Duration,
+}
+
+impl Default for AnimationConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            duration_ms: 150,
+            slowdown: 1.0,
+            duration: Duration::from_millis(150),
+        }
+    }
 }
 
 /// How the overview draws itself: how far the workspaces shrink, and what shows
 /// through around them once they no longer cover the output.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
 pub struct OverviewConfig {
     pub zoom: f64,
+    #[serde(deserialize_with = "de_backdrop_color", serialize_with = "ser_color")]
     pub backdrop_color: [f32; 4],
     pub scratchpad_position: ScratchpadOverviewPosition,
+}
+
+impl Default for OverviewConfig {
+    fn default() -> Self {
+        Self {
+            zoom: 0.5,
+            backdrop_color: [28.0 / 255.0, 28.0 / 255.0, 28.0 / 255.0, 1.0],
+            scratchpad_position: ScratchpadOverviewPosition::Centered,
+        }
+    }
 }
 
 impl AnimationConfig {
@@ -540,21 +659,13 @@ impl Default for InputConfig {
 ///
 /// Window titles and per-window capture are not configured here: they follow
 /// where a client is installed. See `state::client_trust`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
 pub struct SecurityConfig {
     /// Empty by default, and it must stay that way. `ext-data-control-v1` sees
     /// every copy as it happens, password manager included, so a clipboard
     /// history tool is worth having and worth opting into.
     pub clipboard_clients: Vec<String>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct RawSecurity {
-    clipboard_clients: Vec<String>,
-    /// Replaced by install-location trust. Still accepted, and ignored with a
-    /// warning, so an older config keeps loading instead of falling back.
-    privileged_clients: Option<Vec<String>>,
 }
 
 #[derive(Debug)]
@@ -845,6 +956,18 @@ fn replace_sections(base: &mut toml::Value, drop_in: toml::Value) {
     }
 }
 
+/// `config.toml` is the base layer and merges key by key, so a partial
+/// hand-written section still inherits the compiled defaults around it.
+/// Everything after it is a `config.d/` drop-in, which owns whole sections -
+/// see `replace_sections`.
+fn apply_layer(document: &mut toml::Value, index: usize, overlay: toml::Value) {
+    if index == 0 {
+        merge(document, overlay);
+    } else {
+        replace_sections(document, overlay);
+    }
+}
+
 /// Watches every file feeding the merged config and re-reads them as a set.
 pub struct ConfigWatcher {
     path: PathBuf,
@@ -918,15 +1041,7 @@ impl ConfigWatcher {
         for (index, (layer, source)) in layers.iter().zip(sources).enumerate() {
             let overlay = toml::from_str(source)
                 .map_err(|error: toml::de::Error| invalid_data(layer, error.to_string()))?;
-            // `config.toml` is the base layer and merges key by key, so a partial
-            // hand-written section still inherits the compiled defaults around it.
-            // Everything after it is a `config.d/` drop-in, which owns whole
-            // sections - see `replace_sections`.
-            if index == 0 {
-                merge(&mut document, overlay);
-            } else {
-                replace_sections(&mut document, overlay);
-            }
+            apply_layer(&mut document, index, overlay);
         }
         Ok(document)
     }
@@ -1034,11 +1149,7 @@ fn blame(layers: &[PathBuf], sources: &[String], error: String) -> io::Error {
         let Ok(overlay) = toml::from_str(source) else {
             return invalid_data(layer, error);
         };
-        if index == 0 {
-            merge(&mut document, overlay);
-        } else {
-            replace_sections(&mut document, overlay);
-        }
+        apply_layer(&mut document, index, overlay);
         if parse_value(document.clone()).is_err() {
             return invalid_data(layer, error);
         }
@@ -1086,39 +1197,32 @@ impl Binding {
                 return Err(format!("invalid empty component in binding `{value}`"));
             }
 
+            let lower = part.to_ascii_lowercase();
             if parts.peek().is_none() {
-                trigger = Some(if part.eq_ignore_ascii_case("wheelscrollup") {
-                    BindingTrigger::Wheel(ScrollDirection::Up)
-                } else if part.eq_ignore_ascii_case("wheelscrolldown") {
-                    BindingTrigger::Wheel(ScrollDirection::Down)
-                } else if part.eq_ignore_ascii_case("mouseleft") {
-                    BindingTrigger::Button(BTN_LEFT)
-                } else if part.eq_ignore_ascii_case("mouseright") {
-                    BindingTrigger::Button(BTN_RIGHT)
-                } else if part.eq_ignore_ascii_case("mousemiddle") {
-                    BindingTrigger::Button(BTN_MIDDLE)
-                } else {
-                    let keysym = xkb::keysym_from_name(part, xkb::KEYSYM_CASE_INSENSITIVE);
-                    if keysym.raw() == keysyms::KEY_NoSymbol {
-                        return Err(format!("unknown key `{part}` in binding `{value}`"));
+                trigger = Some(match lower.as_str() {
+                    "wheelscrollup" => BindingTrigger::Wheel(ScrollDirection::Up),
+                    "wheelscrolldown" => BindingTrigger::Wheel(ScrollDirection::Down),
+                    "mouseleft" => BindingTrigger::Button(BTN_LEFT),
+                    "mouseright" => BindingTrigger::Button(BTN_RIGHT),
+                    "mousemiddle" => BindingTrigger::Button(BTN_MIDDLE),
+                    _ => {
+                        let keysym = xkb::keysym_from_name(part, xkb::KEYSYM_CASE_INSENSITIVE);
+                        if keysym.raw() == keysyms::KEY_NoSymbol {
+                            return Err(format!("unknown key `{part}` in binding `{value}`"));
+                        }
+                        BindingTrigger::Key(keysym)
                     }
-                    BindingTrigger::Key(keysym)
                 });
                 break;
             }
 
-            let modifier =
-                if part.eq_ignore_ascii_case("ctrl") || part.eq_ignore_ascii_case("control") {
-                    &mut ctrl
-                } else if part.eq_ignore_ascii_case("alt") {
-                    &mut alt
-                } else if part.eq_ignore_ascii_case("shift") {
-                    &mut shift
-                } else if part.eq_ignore_ascii_case("super") || part.eq_ignore_ascii_case("logo") {
-                    &mut logo
-                } else {
-                    return Err(format!("unknown modifier `{part}` in binding `{value}`"));
-                };
+            let modifier = match lower.as_str() {
+                "ctrl" | "control" => &mut ctrl,
+                "alt" => &mut alt,
+                "shift" => &mut shift,
+                "super" | "logo" => &mut logo,
+                _ => return Err(format!("unknown modifier `{part}` in binding `{value}`")),
+            };
             if std::mem::replace(modifier, true) {
                 return Err(format!("duplicate modifier `{part}` in binding `{value}`"));
             }
@@ -1143,58 +1247,13 @@ impl Binding {
     }
 }
 
-/// `[layout]` as written. The scrolling keys once sat directly in `[layout]`;
-/// they still parse there, but `[layout.scrolling]` wins and a warning says so.
-#[derive(Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct RawLayout {
-    enabled_layouts: Vec<LayoutMode>,
-    default: Option<LayoutMode>,
-    tab_grouping: bool,
-    scrolling: RawScrolling,
-    master_stack: MasterStackConfig,
-    dwindle: DwindleConfig,
-    monocle: MonocleConfig,
-    // The scrolling keys' old home.
-    column_width: Option<f64>,
-    preset_column_widths: Option<Vec<f64>>,
-    center_focused_column: Option<bool>,
-}
-
-impl Default for RawLayout {
-    fn default() -> Self {
-        let defaults = LayoutConfig::default();
-        Self {
-            enabled_layouts: defaults.enabled_layouts,
-            default: None,
-            tab_grouping: defaults.tab_grouping,
-            scrolling: RawScrolling::default(),
-            master_stack: defaults.master_stack,
-            dwindle: defaults.dwindle,
-            monocle: defaults.monocle,
-            column_width: None,
-            preset_column_widths: None,
-            center_focused_column: None,
-        }
-    }
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct RawScrolling {
-    column_width: Option<f64>,
-    preset_column_widths: Option<Vec<f64>>,
-    center_focused_column: Option<bool>,
-    lone_window_full_width: Option<bool>,
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawConfig {
     #[serde(default)]
-    layout: RawLayout,
+    layout: LayoutConfig,
     #[serde(default)]
-    appearance: RawAppearance,
+    appearance: AppearanceConfig,
     #[serde(default)]
     input: InputConfig,
     #[serde(default)]
@@ -1202,173 +1261,19 @@ struct RawConfig {
     #[serde(default)]
     backend: BackendConfig,
     #[serde(default)]
-    security: RawSecurity,
+    security: SecurityConfig,
     #[serde(default)]
     monitors: Vec<MonitorConfig>,
     #[serde(default)]
     autostart: RawAutostart,
     #[serde(default)]
-    animations: RawAnimations,
+    animations: AnimationConfig,
     #[serde(default)]
-    overview: RawOverview,
+    overview: OverviewConfig,
     #[serde(default)]
-    colors: RawColors,
-    #[serde(default)]
-    scratchpads: BTreeMap<String, RawScratchpad>,
+    scratchpads: BTreeMap<String, ScratchpadConfig>,
     #[serde(default)]
     bindings: RawBindings,
-}
-
-#[derive(Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct RawScratchpad {
-    command: Vec<String>,
-    app_id: String,
-    edge: ScratchpadEdge,
-    size: [f64; 2],
-    position: Option<[f64; 2]>,
-    margin: u16,
-    autostart: bool,
-    hide_on_focus_loss: bool,
-}
-
-impl Default for RawScratchpad {
-    fn default() -> Self {
-        Self {
-            command: Vec::new(),
-            app_id: String::new(),
-            edge: ScratchpadEdge::Top,
-            size: [75.0, 60.0],
-            position: None,
-            margin: 24,
-            autostart: false,
-            hide_on_focus_loss: false,
-        }
-    }
-}
-
-#[derive(serde::Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct RawAppearance {
-    gaps: u16,
-    smart_gaps: bool,
-    focus_ring_width: u16,
-    focus_ring_color: String,
-    corner_radius: u16,
-    shadow: Option<bool>,
-    shadow_radius: u16,
-    shadow_color: String,
-    shadow_opacity: f64,
-    shadow_offset_x: i16,
-    shadow_offset_y: i16,
-    overview_shadows: bool,
-    blur: bool,
-    blur_radius: u16,
-    window_blur: Option<bool>,
-    window_blur_radius: Option<u16>,
-    shell_blur: Option<bool>,
-    shell_blur_radius: Option<u16>,
-    transparency: bool,
-    opacity: f64,
-    titlebars: bool,
-    titlebar_height: u16,
-    titlebar_color: String,
-}
-
-impl Default for RawAppearance {
-    fn default() -> Self {
-        Self {
-            gaps: 0,
-            smart_gaps: false,
-            focus_ring_width: 0,
-            focus_ring_color: "#0b3d91".into(),
-            corner_radius: 0,
-            shadow: None,
-            shadow_radius: 0,
-            shadow_color: "#000000".into(),
-            shadow_opacity: 0.45,
-            shadow_offset_x: 0,
-            shadow_offset_y: 4,
-            overview_shadows: true,
-            blur: false,
-            blur_radius: 0,
-            window_blur: None,
-            window_blur_radius: None,
-            shell_blur: None,
-            shell_blur_radius: None,
-            transparency: false,
-            opacity: 1.0,
-            titlebars: false,
-            titlebar_height: 24,
-            titlebar_color: "#1f1f24".into(),
-        }
-    }
-}
-
-#[derive(serde::Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct RawAnimations {
-    enabled: bool,
-    duration_ms: u16,
-    slowdown: f64,
-}
-
-impl Default for RawAnimations {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            duration_ms: 150,
-            slowdown: 1.0,
-        }
-    }
-}
-
-#[derive(serde::Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct RawOverview {
-    zoom: f64,
-    backdrop_color: String,
-    scratchpad_position: ScratchpadOverviewPosition,
-}
-
-impl Default for RawOverview {
-    fn default() -> Self {
-        Self {
-            zoom: 0.5,
-            backdrop_color: "#1c1c1c".into(),
-            scratchpad_position: ScratchpadOverviewPosition::Centered,
-        }
-    }
-}
-
-/// Palette overrides, kept apart from `[appearance]` and `[overview]` so a
-/// theming tool can own this one section in its own `config.d/` drop-in and
-/// leave the hand-written look sections alone. Each key, when set, wins over
-/// the matching `*_color` key it names.
-#[derive(Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct RawColors {
-    /// `appearance.focus_ring_color`
-    focus_ring: Option<String>,
-    /// `appearance.titlebar_color`
-    titlebar: Option<String>,
-    /// `appearance.shadow_color`
-    shadow: Option<String>,
-    /// `overview.backdrop_color`
-    backdrop: Option<String>,
-}
-
-/// Parse `[colors] override` when it is set, else the section's own key.
-fn color_with_override(
-    override_value: &Option<String>,
-    override_field: &str,
-    value: &str,
-    field: &str,
-) -> Result<[f32; 4], String> {
-    match override_value {
-        Some(value) => parse_color(value, override_field),
-        None => parse_color(value, field),
-    }
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -1400,78 +1305,91 @@ impl Default for RawBindings {
     }
 }
 
-/// Every directly bindable action: its config key and its fallback keys, space
-/// separated. An action the config does not mention gets the keys listed here,
-/// which for everything outside [`FALLBACK_CONFIG`]'s set is nothing at all -
-/// unmentioned is unbound.
-///
-/// These have to stay in step with `FALLBACK_CONFIG`: that text is what a
-/// `config.toml` merges over, and this column is what a `config.d/` drop-in
-/// that owns `[bindings]` whole falls back to.
 /// Every bindable action's config key and the keys it has when the config
 /// does not mention it, for a settings UI to list. `workspace.*` covers the
 /// unnumbered `[bindings.workspace]` actions; the numbered ones are lists of
 /// nine and not single actions.
 pub fn default_bindings() -> Vec<(&'static str, &'static [&'static str])> {
-    DEFAULT_BINDINGS
-        .iter()
-        .map(|&(name, _, keys)| (name, keys))
-        .chain([
-            ("workspace.previous", [].as_slice()),
-            ("workspace.next", [].as_slice()),
-            ("workspace.move_previous", [].as_slice()),
-            ("workspace.move_next", [].as_slice()),
-        ])
+    action_entries()
+        .map(|(_, name, keys)| (name, keys))
         .collect()
 }
 
+/// `(group, name, default_keys)` in Settings display order.
+pub(super) fn action_entries()
+-> impl Iterator<Item = (&'static str, &'static str, &'static [&'static str])> {
+    const WORKSPACE: &[(&str, &str, &[&str])] = &[
+        ("workspaces", "workspace.previous", &[]),
+        ("workspaces", "workspace.next", &[]),
+        ("workspaces", "workspace.move_previous", &[]),
+        ("workspaces", "workspace.move_next", &[]),
+    ];
+    let split = DEFAULT_BINDINGS
+        .iter()
+        .position(|&(group, _, _, _)| group == "monitors")
+        .unwrap_or(DEFAULT_BINDINGS.len());
+    DEFAULT_BINDINGS[..split]
+        .iter()
+        .map(|&(g, n, _, k)| (g, n, k))
+        .chain(WORKSPACE.iter().copied())
+        .chain(
+            DEFAULT_BINDINGS[split..]
+                .iter()
+                .map(|&(g, n, _, k)| (g, n, k)),
+        )
+}
+
+/// Every directly bindable action: its Settings group, config key and fallback
+/// keys. These have to stay in step with `FALLBACK_CONFIG`: that text is what a
+/// `config.toml` merges over, and this column is what a `config.d/` drop-in
+/// that owns `[bindings]` whole falls back to.
 #[rustfmt::skip]
-const DEFAULT_BINDINGS: &[(&str, Action, &[&str])] = &[
-    ("focus_left",                 Action::FocusLeft,                         &["Super+h", "Super+Left"]),
-    ("focus_right",                Action::FocusRight,                        &["Super+l", "Super+Right"]),
-    ("focus_up",                   Action::FocusUp,                           &["Super+k", "Super+Up"]),
-    ("focus_down",                 Action::FocusDown,                         &["Super+j", "Super+Down"]),
-    ("swap_left",                  Action::SwapLeft,                          &["Super+Shift+h", "Super+Shift+Left"]),
-    ("swap_right",                 Action::SwapRight,                         &["Super+Shift+l", "Super+Shift+Right"]),
-    ("swap_up",                    Action::SwapUp,                            &["Super+Shift+k", "Super+Shift+Up"]),
-    ("swap_down",                  Action::SwapDown,                          &["Super+Shift+j", "Super+Shift+Down"]),
-    ("consume_or_expel_left",      Action::ConsumeOrExpelLeft,                &[]),
-    ("consume_or_expel_right",     Action::ConsumeOrExpelRight,               &[]),
-    ("tab_group_left",             Action::TabGroupLeft,                      &[]),
-    ("tab_group_right",            Action::TabGroupRight,                     &[]),
-    ("previous_tab",               Action::PreviousTab,                       &[]),
-    ("next_tab",                   Action::NextTab,                           &[]),
-    ("tab_group_drag",             Action::TabGroupDrag,                      &[]),
-    ("cycle_column_width",         Action::CycleColumnWidth,                  &[]),
-    ("cycle_layout",               Action::CycleLayout,                       &[]),
-    ("switch_layout_scrolling",    Action::SwitchLayout(LayoutMode::Scrolling), &[]),
-    ("switch_layout_dwindle",      Action::SwitchLayout(LayoutMode::Dwindle), &[]),
-    ("switch_layout_master_stack", Action::SwitchLayout(LayoutMode::MasterStack), &[]),
-    ("switch_layout_monocle",      Action::SwitchLayout(LayoutMode::Monocle), &[]),
-    ("switch_layout_floating",     Action::SwitchLayout(LayoutMode::Floating), &[]),
-    ("decrease_column_width",      Action::DecreaseColumnWidth,               &[]),
-    ("increase_column_width",      Action::IncreaseColumnWidth,               &[]),
-    ("decrease_row_height",        Action::DecreaseRowHeight,                 &[]),
-    ("increase_row_height",        Action::IncreaseRowHeight,                 &[]),
-    ("decrease_master_count",      Action::DecreaseMasterCount,               &[]),
-    ("increase_master_count",      Action::IncreaseMasterCount,               &[]),
-    ("toggle_floating",            Action::ToggleFloating,                    &[]),
-    ("minimize_window",            Action::MinimizeWindow,                    &[]),
-    ("restore_minimized",          Action::RestoreMinimized,                  &[]),
-    ("close_window",               Action::CloseWindow,                       &["Super+q", "Super+BackSpace"]),
-    ("toggle_fullscreen",          Action::ToggleFullscreen,                  &[]),
-    ("toggle_maximize",            Action::ToggleMaximize,                    &[]),
-    ("toggle_overview",            Action::ToggleOverview,                    &[]),
-    ("toggle_scratchpad_overview", Action::ToggleScratchpadOverview,          &[]),
-    ("focus_monitor_left",         Action::FocusMonitorLeft,                  &[]),
-    ("focus_monitor_right",        Action::FocusMonitorRight,                 &[]),
-    ("focus_monitor_up",           Action::FocusMonitorUp,                    &[]),
-    ("focus_monitor_down",         Action::FocusMonitorDown,                  &[]),
-    ("move_to_monitor_left",       Action::MoveToMonitorLeft,                 &[]),
-    ("move_to_monitor_right",      Action::MoveToMonitorRight,                &[]),
-    ("move_to_monitor_up",         Action::MoveToMonitorUp,                   &[]),
-    ("move_to_monitor_down",       Action::MoveToMonitorDown,                 &[]),
-    ("quit",                       Action::Quit,                              &["Super+Shift+Escape"]),
+const DEFAULT_BINDINGS: &[(&str, &str, Action, &[&str])] = &[
+    ("focus",    "focus_left",                 Action::FocusLeft,                             &["Super+h", "Super+Left"]),
+    ("focus",    "focus_right",                Action::FocusRight,                            &["Super+l", "Super+Right"]),
+    ("focus",    "focus_up",                   Action::FocusUp,                               &["Super+k", "Super+Up"]),
+    ("focus",    "focus_down",                 Action::FocusDown,                             &["Super+j", "Super+Down"]),
+    ("focus",    "swap_left",                  Action::SwapLeft,                              &["Super+Shift+h", "Super+Shift+Left"]),
+    ("focus",    "swap_right",                 Action::SwapRight,                             &["Super+Shift+l", "Super+Shift+Right"]),
+    ("focus",    "swap_up",                    Action::SwapUp,                                &["Super+Shift+k", "Super+Shift+Up"]),
+    ("focus",    "swap_down",                  Action::SwapDown,                              &["Super+Shift+j", "Super+Shift+Down"]),
+    ("windows",  "close_window",               Action::CloseWindow,                           &["Super+q", "Super+BackSpace"]),
+    ("windows",  "toggle_floating",            Action::ToggleFloating,                        &[]),
+    ("windows",  "toggle_maximize",            Action::ToggleMaximize,                        &[]),
+    ("windows",  "toggle_fullscreen",          Action::ToggleFullscreen,                      &[]),
+    ("windows",  "minimize_window",            Action::MinimizeWindow,                        &[]),
+    ("windows",  "restore_minimized",          Action::RestoreMinimized,                      &[]),
+    ("windows",  "consume_or_expel_left",      Action::ConsumeOrExpelLeft,                    &[]),
+    ("windows",  "consume_or_expel_right",     Action::ConsumeOrExpelRight,                   &[]),
+    ("layout",   "cycle_layout",               Action::CycleLayout,                           &[]),
+    ("layout",   "switch_layout_scrolling",    Action::SwitchLayout(LayoutMode::Scrolling),   &[]),
+    ("layout",   "switch_layout_dwindle",      Action::SwitchLayout(LayoutMode::Dwindle),     &[]),
+    ("layout",   "switch_layout_master_stack", Action::SwitchLayout(LayoutMode::MasterStack), &[]),
+    ("layout",   "switch_layout_monocle",      Action::SwitchLayout(LayoutMode::Monocle),     &[]),
+    ("layout",   "switch_layout_floating",     Action::SwitchLayout(LayoutMode::Floating),    &[]),
+    ("sizing",   "cycle_column_width",         Action::CycleColumnWidth,                      &[]),
+    ("sizing",   "decrease_column_width",      Action::DecreaseColumnWidth,                   &[]),
+    ("sizing",   "increase_column_width",      Action::IncreaseColumnWidth,                   &[]),
+    ("sizing",   "decrease_row_height",        Action::DecreaseRowHeight,                     &[]),
+    ("sizing",   "increase_row_height",        Action::IncreaseRowHeight,                     &[]),
+    ("sizing",   "decrease_master_count",      Action::DecreaseMasterCount,                   &[]),
+    ("sizing",   "increase_master_count",      Action::IncreaseMasterCount,                   &[]),
+    ("monitors", "focus_monitor_left",         Action::FocusMonitorLeft,                      &[]),
+    ("monitors", "focus_monitor_right",        Action::FocusMonitorRight,                     &[]),
+    ("monitors", "focus_monitor_up",           Action::FocusMonitorUp,                        &[]),
+    ("monitors", "focus_monitor_down",         Action::FocusMonitorDown,                      &[]),
+    ("monitors", "move_to_monitor_left",       Action::MoveToMonitorLeft,                     &[]),
+    ("monitors", "move_to_monitor_right",      Action::MoveToMonitorRight,                    &[]),
+    ("monitors", "move_to_monitor_up",         Action::MoveToMonitorUp,                       &[]),
+    ("monitors", "move_to_monitor_down",       Action::MoveToMonitorDown,                     &[]),
+    ("tabs",     "tab_group_left",             Action::TabGroupLeft,                          &[]),
+    ("tabs",     "tab_group_right",            Action::TabGroupRight,                         &[]),
+    ("tabs",     "previous_tab",               Action::PreviousTab,                           &[]),
+    ("tabs",     "next_tab",                   Action::NextTab,                               &[]),
+    ("tabs",     "tab_group_drag",             Action::TabGroupDrag,                          &[]),
+    ("session",  "toggle_overview",            Action::ToggleOverview,                        &[]),
+    ("session",  "toggle_scratchpad_overview", Action::ToggleScratchpadOverview,              &[]),
+    ("session",  "quit",                       Action::Quit,                                  &["Super+Shift+Escape"]),
 ];
 
 #[derive(Deserialize, serde::Serialize)]
@@ -1644,75 +1562,109 @@ fn parse(source: &str) -> Result<Config, String> {
     parse_value(toml::from_str(source).map_err(|error: toml::de::Error| error.to_string())?)
 }
 
-/// A finite number inside `range`.
-///
-/// The bounds are `{:?}`-formatted so a whole number still reads as `1.0`
-/// rather than `1`, which is how every one of these messages is worded.
-fn parse_layout(raw: RawLayout) -> Result<LayoutConfig, String> {
-    if raw.enabled_layouts.is_empty() {
+/// Pre-processes legacy keys, `[colors]` overrides, and `layout.default` fallback
+/// directly on the `toml::Value` so the real config structs can deserialize directly.
+fn prepare_document(document: &mut toml::Value) -> Result<(), String> {
+    let Some(root) = document.as_table_mut() else {
+        return Ok(());
+    };
+    if let Some(layout) = root.get_mut("layout").and_then(toml::Value::as_table_mut) {
+        let legacy: Vec<_> = [
+            "column_width",
+            "preset_column_widths",
+            "center_focused_column",
+        ]
+        .into_iter()
+        .filter_map(|k| layout.remove(k).map(|v| (k, v)))
+        .collect();
+        if !legacy.is_empty() {
+            let scrolling = layout
+                .entry("scrolling")
+                .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+            if let Some(scrolling) = scrolling.as_table_mut() {
+                for (k, v) in legacy {
+                    scrolling.entry(k).or_insert(v);
+                }
+            }
+            tracing::warn!(
+                "column_width, preset_column_widths and center_focused_column belong in [layout.scrolling] now; reading them from [layout] for the moment"
+            );
+        }
+        if !layout.contains_key("default")
+            && let Some(first) = layout
+                .get("enabled_layouts")
+                .and_then(toml::Value::as_array)
+                .and_then(|arr| arr.first())
+                .cloned()
+        {
+            layout.insert("default".into(), first);
+        }
+    }
+    if let Some(security) = root.get_mut("security").and_then(toml::Value::as_table_mut)
+        && let Some(val) = security.remove("privileged_clients")
+    {
+        let _: Vec<String> = val.try_into().map_err(|e: toml::de::Error| e.to_string())?;
+        tracing::warn!(
+            "security.privileged_clients is no longer used and can be removed; \
+             system-installed programs are trusted automatically, and clipboard \
+             access is granted with security.clipboard_clients"
+        );
+    }
+    if let Some(colors_val) = root.remove("colors") {
+        let colors = colors_val
+            .as_table()
+            .ok_or_else(|| "colors must be a table".to_string())?;
+        const MAP: &[(&str, &str, &str)] = &[
+            ("focus_ring", "appearance", "focus_ring_color"),
+            ("titlebar", "appearance", "titlebar_color"),
+            ("shadow", "appearance", "shadow_color"),
+            ("backdrop", "overview", "backdrop_color"),
+        ];
+        for (key, value) in colors {
+            let Some(&(_, section, target)) = MAP.iter().find(|&&(k, _, _)| k == key) else {
+                return Err(format!("unknown field `{key}` in [colors]"));
+            };
+            let s = value
+                .as_str()
+                .ok_or_else(|| format!("colors.{key} must be a string"))?;
+            parse_color(s, &format!("colors.{key}"))?;
+            let sec = root
+                .entry(section)
+                .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+            if let Some(table) = sec.as_table_mut() {
+                table.insert(target.into(), value.clone());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_layout(layout: &LayoutConfig) -> Result<(), String> {
+    if layout.enabled_layouts.is_empty() {
         return Err("layout.enabled_layouts must not be empty".into());
     }
-    if raw
+    if layout
         .enabled_layouts
         .iter()
         .enumerate()
-        .any(|(index, layout)| raw.enabled_layouts[..index].contains(layout))
+        .any(|(index, item)| layout.enabled_layouts[..index].contains(item))
     {
         return Err("layout.enabled_layouts must not contain duplicates".into());
     }
-    // Unset means the first layout in the cycle, so trimming `enabled_layouts`
-    // never needs a matching edit here.
-    let default = raw.default.unwrap_or(raw.enabled_layouts[0]);
-    if !raw.enabled_layouts.contains(&default) {
+    if !layout.enabled_layouts.contains(&layout.default) {
         return Err(format!(
             "layout.default must be one of layout.enabled_layouts, not {}",
-            default.name()
+            layout.default.name()
         ));
     }
-
-    // The scrolling keys moved to [layout.scrolling] on 2026-10-27. Reading
-    // them from [layout] is only for configs written before that, and can go
-    // once a release or two has shipped the warning.
-    let legacy = RawScrolling {
-        column_width: raw.column_width,
-        preset_column_widths: raw.preset_column_widths,
-        center_focused_column: raw.center_focused_column,
-        lone_window_full_width: None,
-    };
-    if legacy.column_width.is_some()
-        || legacy.preset_column_widths.is_some()
-        || legacy.center_focused_column.is_some()
-    {
-        tracing::warn!(
-            "column_width, preset_column_widths and center_focused_column belong in [layout.scrolling] now; reading them from [layout] for the moment"
-        );
-    }
-    let defaults = ScrollingConfig::default();
-    let current = raw.scrolling;
-    let scrolling = ScrollingConfig {
-        column_width: current
-            .column_width
-            .or(legacy.column_width)
-            .unwrap_or(defaults.column_width),
-        preset_column_widths: current
-            .preset_column_widths
-            .or(legacy.preset_column_widths)
-            .unwrap_or(defaults.preset_column_widths),
-        center_focused_column: current
-            .center_focused_column
-            .or(legacy.center_focused_column)
-            .unwrap_or(defaults.center_focused_column),
-        lone_window_full_width: current
-            .lone_window_full_width
-            .unwrap_or(defaults.lone_window_full_width),
-    };
     finite_in(
         "layout.scrolling.column_width",
-        scrolling.column_width,
+        layout.scrolling.column_width,
         0.1..=1.0,
     )?;
-    if scrolling.preset_column_widths.is_empty()
-        || scrolling
+    if layout.scrolling.preset_column_widths.is_empty()
+        || layout
+            .scrolling
             .preset_column_widths
             .iter()
             .any(|width| !width.is_finite() || !(0.1..=1.0).contains(width))
@@ -1721,31 +1673,37 @@ fn parse_layout(raw: RawLayout) -> Result<LayoutConfig, String> {
             "layout.scrolling.preset_column_widths must contain values between 0.1 and 1.0".into(),
         );
     }
-
-    // The same bounds a split can be dragged or keyed to.
     finite_in(
         "layout.master_stack.master_ratio",
-        raw.master_stack.master_ratio,
+        layout.master_stack.master_ratio,
         0.1..=0.9,
     )?;
-    if !(1..=16).contains(&raw.master_stack.master_count) {
-        return Err("layout.master_stack.master_count must be between 1 and 16".into());
-    }
+    in_range(
+        "layout.master_stack.master_count",
+        layout.master_stack.master_count,
+        1..=16,
+    )?;
     finite_in(
         "layout.dwindle.split_ratio",
-        raw.dwindle.split_ratio,
+        layout.dwindle.split_ratio,
         0.1..=0.9,
     )?;
+    Ok(())
+}
 
-    Ok(LayoutConfig {
-        enabled_layouts: raw.enabled_layouts,
-        default,
-        tab_grouping: raw.tab_grouping,
-        scrolling,
-        master_stack: raw.master_stack,
-        dwindle: raw.dwindle,
-        monocle: raw.monocle,
-    })
+fn in_range<T: PartialOrd + std::fmt::Display>(
+    field: &str,
+    value: T,
+    range: std::ops::RangeInclusive<T>,
+) -> Result<(), String> {
+    if !range.contains(&value) {
+        return Err(format!(
+            "{field} must be between {} and {}",
+            range.start(),
+            range.end()
+        ));
+    }
+    Ok(())
 }
 
 fn finite_in(field: &str, value: f64, range: std::ops::RangeInclusive<f64>) -> Result<(), String> {
@@ -1759,13 +1717,13 @@ fn finite_in(field: &str, value: f64, range: std::ops::RangeInclusive<f64>) -> R
     Ok(())
 }
 
-/// An upper bound on a size or a duration.
-fn at_most<T: PartialOrd + std::fmt::Display>(
+/// An upper bound on a non-negative size or duration.
+fn at_most<T: PartialOrd + Default + std::fmt::Display>(
     field: &str,
     value: T,
     maximum: T,
 ) -> Result<(), String> {
-    if value > maximum {
+    if value < T::default() || value > maximum {
         return Err(format!("{field} must be at most {maximum}"));
     }
     Ok(())
@@ -1779,106 +1737,76 @@ fn executable(field: &str, command: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn parse_value(document: toml::Value) -> Result<Config, String> {
-    let raw: RawConfig = document
+fn parse_value(mut document: toml::Value) -> Result<Config, String> {
+    prepare_document(&mut document)?;
+    let mut raw: RawConfig = document
         .try_into()
         .map_err(|error: toml::de::Error| error.to_string())?;
-    let layout = parse_layout(raw.layout)?;
-    at_most("appearance.gaps", raw.appearance.gaps, 256)?;
-    if raw.appearance.focus_ring_width > raw.appearance.gaps {
+    validate_layout(&raw.layout)?;
+    let a = &mut raw.appearance;
+    for (field, value, max) in [
+        ("appearance.gaps", a.gaps, 256),
+        ("appearance.blur_radius", a.blur_radius, 64),
+        ("appearance.corner_radius", a.corner_radius, 64),
+        ("appearance.shadow_radius", a.shadow_radius, 64),
+    ] {
+        at_most(field, value, max)?;
+    }
+    if a.focus_ring_width < 0 || a.focus_ring_width > a.gaps {
         return Err(
             "appearance.focus_ring_width cannot exceed appearance.gaps, which defaults to 0 - set gaps as well"
                 .into(),
         );
     }
-    at_most("appearance.blur_radius", raw.appearance.blur_radius, 64)?;
-    if let Some(radius) = raw.appearance.window_blur_radius {
-        at_most("appearance.window_blur_radius", radius, 64)?;
-    }
-    if let Some(radius) = raw.appearance.shell_blur_radius {
-        at_most("appearance.shell_blur_radius", radius, 64)?;
-    }
-    at_most("appearance.corner_radius", raw.appearance.corner_radius, 64)?;
-    at_most("appearance.shadow_radius", raw.appearance.shadow_radius, 64)?;
-    finite_in(
-        "appearance.shadow_opacity",
-        raw.appearance.shadow_opacity,
-        0.0..=1.0,
-    )?;
-    for (name, offset) in [
-        ("shadow_offset_x", raw.appearance.shadow_offset_x),
-        ("shadow_offset_y", raw.appearance.shadow_offset_y),
+    for (field, value) in [
+        ("appearance.window_blur_radius", a.window_blur_radius),
+        ("appearance.shell_blur_radius", a.shell_blur_radius),
     ] {
-        if !(-64..=64).contains(&offset) {
-            return Err(format!("appearance.{name} must be between -64 and 64"));
+        if let Some(radius) = value {
+            at_most(field, radius, 64)?;
         }
     }
-    finite_in("appearance.opacity", raw.appearance.opacity, 0.1..=1.0)?;
-    if !(16..=48).contains(&raw.appearance.titlebar_height) {
-        return Err("appearance.titlebar_height must be between 16 and 48".into());
+    for (field, value, range) in [
+        ("appearance.shadow_opacity", a.shadow_opacity, 0.0..=1.0),
+        ("appearance.opacity", f64::from(a.opacity), 0.1..=1.0),
+        ("animations.slowdown", raw.animations.slowdown, 0.1..=100.0),
+        ("overview.zoom", raw.overview.zoom, OVERVIEW_ZOOM_RANGE),
+    ] {
+        finite_in(field, value, range)?;
     }
-    let titlebar_color = color_with_override(
-        &raw.colors.titlebar,
-        "colors.titlebar",
-        &raw.appearance.titlebar_color,
-        "appearance.titlebar_color",
-    )?;
+    for (field, value, range) in [
+        ("appearance.shadow_offset_x", a.shadow_offset_x, -64..=64),
+        ("appearance.shadow_offset_y", a.shadow_offset_y, -64..=64),
+        ("appearance.titlebar_height", a.titlebar_height, 16..=48),
+    ] {
+        in_range(field, value, range)?;
+    }
+    a.shadow_color = premultiply(a.shadow_color, a.shadow_opacity as f32);
     at_most("animations.duration_ms", raw.animations.duration_ms, 5000)?;
-    finite_in("animations.slowdown", raw.animations.slowdown, 0.1..=100.0)?;
+    raw.animations.duration = Duration::from_secs_f64(
+        f64::from(raw.animations.duration_ms) / 1000.0 * raw.animations.slowdown,
+    );
     for (name, value) in [
-        ("cursor_theme", &raw.theme.cursor_theme),
-        ("icon_theme", &raw.theme.icon_theme),
-        ("gtk_theme", &raw.theme.gtk_theme),
-        ("qt_style", &raw.theme.qt_style),
-        ("qt_platform_theme", &raw.theme.qt_platform_theme),
-        ("font", &raw.theme.font),
-        ("titlebar_font", &raw.theme.titlebar_font),
+        ("theme.cursor_theme", &raw.theme.cursor_theme),
+        ("theme.icon_theme", &raw.theme.icon_theme),
+        ("theme.gtk_theme", &raw.theme.gtk_theme),
+        ("theme.qt_style", &raw.theme.qt_style),
+        ("theme.qt_platform_theme", &raw.theme.qt_platform_theme),
+        ("theme.font", &raw.theme.font),
+        ("theme.titlebar_font", &raw.theme.titlebar_font),
+        ("backend.connector", &raw.backend.connector),
     ] {
-        if value.as_ref().is_some_and(|value| value.trim().is_empty()) {
-            return Err(format!("theme.{name} cannot be empty"));
+        if value.as_ref().is_some_and(|v| v.trim().is_empty()) {
+            return Err(format!("{name} cannot be empty"));
         }
     }
-    if raw
-        .theme
-        .cursor_size
-        .is_some_and(|size| !(1..=256).contains(&size))
-    {
-        return Err("theme.cursor_size must be between 1 and 256".into());
+    if let Some(size) = raw.theme.cursor_size {
+        in_range("theme.cursor_size", size, 1..=256)?;
     }
-    let focus_ring_color = color_with_override(
-        &raw.colors.focus_ring,
-        "colors.focus_ring",
-        &raw.appearance.focus_ring_color,
-        "appearance.focus_ring_color",
-    )?;
-    let shadow_color = premultiply(
-        color_with_override(
-            &raw.colors.shadow,
-            "colors.shadow",
-            &raw.appearance.shadow_color,
-            "appearance.shadow_color",
-        )?,
-        raw.appearance.shadow_opacity as f32,
-    );
-    finite_in("overview.zoom", raw.overview.zoom, OVERVIEW_ZOOM_RANGE)?;
-    let backdrop_color = color_with_override(
-        &raw.colors.backdrop,
-        "colors.backdrop",
-        &raw.overview.backdrop_color,
-        "overview.backdrop_color",
-    )?;
     if let Some(path) = &raw.backend.drm_device
         && !path.is_absolute()
     {
         return Err("backend.drm_device must be an absolute path".into());
-    }
-    if raw
-        .backend
-        .connector
-        .as_ref()
-        .is_some_and(|connector| connector.trim().is_empty())
-    {
-        return Err("backend.connector cannot be empty".into());
     }
     if raw
         .security
@@ -1887,13 +1815,6 @@ fn parse_value(document: toml::Value) -> Result<Config, String> {
         .any(|name| name.trim().is_empty())
     {
         return Err("security.clipboard_clients entries cannot be empty".into());
-    }
-    if raw.security.privileged_clients.is_some() {
-        tracing::warn!(
-            "security.privileged_clients is no longer used and can be removed; \
-             system-installed programs are trusted automatically, and clipboard \
-             access is granted with security.clipboard_clients"
-        );
     }
     for (index, command) in raw.autostart.commands.iter().enumerate() {
         executable(&format!("autostart.commands[{index}]"), command)?;
@@ -1951,7 +1872,7 @@ fn parse_value(document: toml::Value) -> Result<Config, String> {
     }
 
     let mut scratchpads = Vec::new();
-    for (name, scratchpad) in raw.scratchpads {
+    for (name, mut scratchpad) in raw.scratchpads {
         if name.trim().is_empty() {
             return Err("scratchpad names cannot be empty".into());
         }
@@ -1996,24 +1917,13 @@ fn parse_value(document: toml::Value) -> Result<Config, String> {
             scratchpad.margin,
             256,
         )?;
-        scratchpads.push(ScratchpadConfig {
-            name,
-            command: scratchpad.command,
-            app_id: scratchpad.app_id,
-            edge: scratchpad.edge,
-            size: scratchpad.size,
-            position: scratchpad.position,
-            margin: scratchpad.margin.into(),
-            autostart: scratchpad.autostart,
-            hide_on_focus_loss: scratchpad.hide_on_focus_loss,
-        });
+        scratchpad.name = name;
+        scratchpads.push(scratchpad);
     }
 
     let mut bindings = Vec::new();
     let workspace = raw.bindings.workspace;
     let numbered_scratchpads = raw.bindings.numbered_scratchpads;
-    let command_bindings = raw.bindings.commands;
-    let scratchpad_bindings = raw.bindings.scratchpads;
     if workspace.switch.len() != 9 || workspace.r#move.len() != 9 {
         return Err("bindings.workspace switch and move must each contain exactly 9 lists".into());
     }
@@ -2023,15 +1933,14 @@ fn parse_value(document: toml::Value) -> Result<Config, String> {
                 .into(),
         );
     }
-    if let Some(unknown) = raw
-        .bindings
-        .actions
-        .keys()
-        .find(|name| !DEFAULT_BINDINGS.iter().any(|(known, _, _)| known == name))
-    {
+    if let Some(unknown) = raw.bindings.actions.keys().find(|name| {
+        !DEFAULT_BINDINGS
+            .iter()
+            .any(|(_, known, _, _)| known == name)
+    }) {
         return Err(format!("unknown binding action `{unknown}`"));
     }
-    for (name, action, defaults) in DEFAULT_BINDINGS {
+    for (_, name, action, defaults) in DEFAULT_BINDINGS {
         match raw.bindings.actions.get(*name) {
             Some(values) => {
                 for value in values {
@@ -2052,34 +1961,45 @@ fn parse_value(document: toml::Value) -> Result<Config, String> {
         }
         Ok(())
     };
-    bind_list(&workspace.previous, Action::PreviousWorkspace)?;
-    bind_list(&workspace.next, Action::NextWorkspace)?;
-    bind_list(&workspace.move_previous, Action::MoveToPreviousWorkspace)?;
-    bind_list(&workspace.move_next, Action::MoveToNextWorkspace)?;
-    for (index, values) in workspace.switch.iter().enumerate() {
-        bind_list(values, Action::SwitchWorkspace(index))?;
+    for (values, action) in [
+        (&workspace.previous, Action::PreviousWorkspace),
+        (&workspace.next, Action::NextWorkspace),
+        (&workspace.move_previous, Action::MoveToPreviousWorkspace),
+        (&workspace.move_next, Action::MoveToNextWorkspace),
+    ] {
+        bind_list(values, action)?;
     }
-    for (index, values) in workspace.r#move.iter().enumerate() {
-        bind_list(values, Action::MoveToWorkspace(index))?;
-    }
-    for (index, values) in numbered_scratchpads.toggle.iter().enumerate() {
-        bind_list(values, Action::ToggleNumberedScratchpad(index))?;
-    }
-    for (index, values) in numbered_scratchpads.assign.iter().enumerate() {
-        bind_list(values, Action::AssignNumberedScratchpad(index))?;
+    for (lists, ctor) in [
+        (
+            &workspace.switch,
+            Action::SwitchWorkspace as fn(usize) -> Action,
+        ),
+        (&workspace.r#move, Action::MoveToWorkspace),
+        (
+            &numbered_scratchpads.toggle,
+            Action::ToggleNumberedScratchpad,
+        ),
+        (
+            &numbered_scratchpads.assign,
+            Action::AssignNumberedScratchpad,
+        ),
+    ] {
+        for (index, values) in lists.iter().enumerate() {
+            bind_list(values, ctor(index))?;
+        }
     }
     let mut binding_commands = Vec::new();
-    for (value, command) in command_bindings {
+    for (value, command) in raw.bindings.commands {
         executable(&format!("bindings.commands.{value}"), &command)?;
-        let action = Action::LaunchCommand(binding_commands.len());
-        add_binding(&mut bindings, &value, action)?;
+        add_binding(
+            &mut bindings,
+            &value,
+            Action::LaunchCommand(binding_commands.len()),
+        )?;
         binding_commands.push(command);
     }
-    for (value, name) in scratchpad_bindings {
-        let Some(index) = scratchpads
-            .iter()
-            .position(|scratchpad| scratchpad.name == name)
-        else {
+    for (value, name) in raw.bindings.scratchpads {
+        let Some(index) = scratchpads.iter().position(|s| s.name == name) else {
             return Err(format!(
                 "bindings.scratchpads.{value} names unknown scratchpad `{name}`"
             ));
@@ -2088,48 +2008,14 @@ fn parse_value(document: toml::Value) -> Result<Config, String> {
     }
 
     Ok(Config {
-        layout,
-        appearance: AppearanceConfig {
-            gaps: raw.appearance.gaps.into(),
-            smart_gaps: raw.appearance.smart_gaps,
-            focus_ring_width: raw.appearance.focus_ring_width.into(),
-            focus_ring_color,
-            corner_radius: raw.appearance.corner_radius.into(),
-            shadow: raw.appearance.shadow,
-            shadow_radius: raw.appearance.shadow_radius.into(),
-            shadow_color,
-            shadow_offset_x: raw.appearance.shadow_offset_x.into(),
-            shadow_offset_y: raw.appearance.shadow_offset_y.into(),
-            overview_shadows: raw.appearance.overview_shadows,
-            blur: raw.appearance.blur,
-            blur_radius: raw.appearance.blur_radius.into(),
-            window_blur: raw.appearance.window_blur,
-            window_blur_radius: raw.appearance.window_blur_radius.map(Into::into),
-            shell_blur: raw.appearance.shell_blur,
-            shell_blur_radius: raw.appearance.shell_blur_radius.map(Into::into),
-            transparency: raw.appearance.transparency,
-            opacity: raw.appearance.opacity as f32,
-            titlebars: raw.appearance.titlebars,
-            titlebar_height: raw.appearance.titlebar_height.into(),
-            titlebar_color,
-        },
-        animations: AnimationConfig {
-            enabled: raw.animations.enabled,
-            duration: Duration::from_secs_f64(
-                f64::from(raw.animations.duration_ms) / 1000.0 * raw.animations.slowdown,
-            ),
-        },
-        overview: OverviewConfig {
-            zoom: raw.overview.zoom,
-            backdrop_color,
-            scratchpad_position: raw.overview.scratchpad_position,
-        },
+        layout: raw.layout,
+        appearance: raw.appearance,
+        animations: raw.animations,
+        overview: raw.overview,
         input: raw.input,
         theme: raw.theme,
         backend: raw.backend,
-        security: SecurityConfig {
-            clipboard_clients: raw.security.clipboard_clients,
-        },
+        security: raw.security,
         monitors,
         autostart: raw.autostart.commands,
         scratchpads,
@@ -2196,24 +2082,16 @@ fn premultiply(color: [f32; 4], alpha: f32) -> [f32; 4] {
 }
 
 fn parse_transform(value: &str) -> Result<Transform, String> {
-    if value.eq_ignore_ascii_case("normal") {
-        Ok(Transform::Normal)
-    } else if value == "90" {
-        Ok(Transform::_90)
-    } else if value == "180" {
-        Ok(Transform::_180)
-    } else if value == "270" {
-        Ok(Transform::_270)
-    } else if value.eq_ignore_ascii_case("flipped") {
-        Ok(Transform::Flipped)
-    } else if value.eq_ignore_ascii_case("flipped-90") {
-        Ok(Transform::Flipped90)
-    } else if value.eq_ignore_ascii_case("flipped-180") {
-        Ok(Transform::Flipped180)
-    } else if value.eq_ignore_ascii_case("flipped-270") {
-        Ok(Transform::Flipped270)
-    } else {
-        Err(format!("unknown monitor transform `{value}`"))
+    match value.to_ascii_lowercase().as_str() {
+        "normal" => Ok(Transform::Normal),
+        "90" => Ok(Transform::_90),
+        "180" => Ok(Transform::_180),
+        "270" => Ok(Transform::_270),
+        "flipped" => Ok(Transform::Flipped),
+        "flipped-90" => Ok(Transform::Flipped90),
+        "flipped-180" => Ok(Transform::Flipped180),
+        "flipped-270" => Ok(Transform::Flipped270),
+        _ => Err(format!("unknown monitor transform `{value}`")),
     }
 }
 

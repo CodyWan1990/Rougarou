@@ -1,46 +1,26 @@
 use super::*;
 
-/// Everything off, which is the state the config's own `Default` impls
-/// describe. Each test below turns on only what it is about.
 fn appearance() -> AppearanceConfig {
     AppearanceConfig {
         gaps: 15,
-        smart_gaps: false,
         focus_ring_width: 1,
         focus_ring_color: [0.0, 0.0, 0.0, 1.0],
-        corner_radius: 0,
-        shadow: None,
-        shadow_radius: 0,
         shadow_color: [0.0, 0.0, 0.0, 0.0],
-        shadow_offset_x: 0,
         shadow_offset_y: 0,
-        overview_shadows: true,
-        blur: false,
-        blur_radius: 0,
-        window_blur: None,
-        window_blur_radius: None,
-        shell_blur: None,
-        shell_blur_radius: None,
-        transparency: false,
-        opacity: 1.0,
-        titlebars: false,
-        titlebar_height: 24,
         titlebar_color: [0.0, 0.0, 0.0, 1.0],
+        ..AppearanceConfig::default()
     }
 }
 
 #[test]
 fn every_rounded_shader_gets_the_same_curve() {
-    for source in [WINDOW_SHADER, RING_SHADER, SHADOW_SHADER] {
-        let spliced = with_rounded_box(source);
-        assert!(
-            !spliced.contains("//_ROUNDED_BOX_"),
-            "placeholder survived splicing"
-        );
-        assert_eq!(spliced.matches("float rounded_box").count(), 1);
+    for source in [window_shader(), ring_shader(), shadow_shader()] {
+        assert_eq!(source.matches("float rounded_box").count(), 1);
     }
     // `#version` has to stay the very first line of the texture shader.
-    assert!(with_rounded_box(WINDOW_SHADER).starts_with("#version 100"));
+    assert!(window_shader().starts_with("#version 100"));
+    assert!(downsample_shader().starts_with("#version 100"));
+    assert!(upsample_shader().starts_with("#version 100"));
 }
 
 #[test]

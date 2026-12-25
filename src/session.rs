@@ -123,21 +123,14 @@ impl Rougarou {
     pub(crate) fn session_output_removed(&mut self, output: &Output) {
         let name = output.name();
         self.session.lock_surfaces.remove(&name);
-        let blanked = if let LockStatus::Pending {
+        if let LockStatus::Pending {
             queued, presented, ..
         } = &mut self.session.lock
         {
             queued.remove(&name);
             presented.remove(&name);
-            self.scroller
-                .monitors_iter()
-                .all(|o| presented.contains(&o.name()))
-        } else {
-            false
-        };
-        if blanked {
-            self.confirm_lock();
         }
+        self.maybe_confirm_lock();
     }
 
     /// Size every lock surface to its output again, after a mode, scale or
@@ -209,11 +202,18 @@ impl Rougarou {
         if queued.contains(&name) {
             presented.insert(name);
         }
-        let blanked = self
+        self.maybe_confirm_lock();
+    }
+
+    fn maybe_confirm_lock(&mut self) {
+        let LockStatus::Pending { presented, .. } = &self.session.lock else {
+            return;
+        };
+        if self
             .scroller
             .monitors_iter()
-            .all(|output| presented.contains(&output.name()));
-        if blanked {
+            .all(|output| presented.contains(&output.name()))
+        {
             self.confirm_lock();
         }
     }

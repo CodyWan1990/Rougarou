@@ -101,7 +101,7 @@ type ConstrainedWindowElement = CropRenderElement<
 ///
 /// The turbofish this saves - naming both the renderer and the element type -
 /// was written out at five call sites, and is the same every time.
-fn surface_elements<T>(
+pub(crate) fn surface_elements<T>(
     source: &T,
     renderer: &mut GlesRenderer,
     location: Point<i32, Physical>,
@@ -214,13 +214,31 @@ fn fill(
     pixels: &mut [u8],
     width: usize,
     xs: std::ops::Range<usize>,
-    height: usize,
+    ys: std::ops::Range<usize>,
     color: [u8; 3],
 ) {
-    for y in 0..height {
+    for y in ys {
         for x in xs.clone() {
             let pixel = (y * width + x) * 4;
             pixels[pixel..pixel + 4].copy_from_slice(&[color[0], color[1], color[2], 255]);
+        }
+    }
+}
+
+fn rasterize_sdf(
+    pixels: &mut [u8],
+    width: usize,
+    xs: std::ops::Range<usize>,
+    ys: std::ops::Range<usize>,
+    color: [u8; 3],
+    mut coverage_at: impl FnMut(f32, f32) -> f32,
+) {
+    for y in ys {
+        for x in xs.clone() {
+            let coverage = coverage_at(x as f32 + 0.5, y as f32 + 0.5).clamp(0.0, 1.0);
+            if coverage > 0.0 {
+                blend(pixels, width, x, y, color, (coverage * 255.0) as u16);
+            }
         }
     }
 }
@@ -281,22 +299,21 @@ fn title_pixels(font: &Font, size: Size<i32, Physical>, scale: f32, look: &BarLo
         } else {
             plain
         };
-        fill(&mut pixels, width, start..end, height, background);
+        fill(&mut pixels, width, start..end, 0..height, background);
         let text = match (look.buttons, active) {
             (true, true) => ink,
             (true, false) => faded(text_on(plain), plain),
             (false, _) => text_on(background),
         };
-        // In a titlebar holding a tab group, a rule under the active tab says
-        // which one the window is showing.
         if look.buttons && active && look.titles.len() > 1 {
             let rule = (2.0 * scale).round().max(1.0) as usize;
-            for y in height.saturating_sub(rule)..height {
-                for x in start..end {
-                    let pixel = (y * width + x) * 4;
-                    pixels[pixel..pixel + 3].copy_from_slice(&ink);
-                }
-            }
+            fill(
+                &mut pixels,
+                width,
+                start..end,
+                height.saturating_sub(rule)..height,
+                ink,
+            );
         }
 
         let available = end.saturating_sub(start + padding * 2) as f32;
@@ -315,21 +332,26 @@ fn title_pixels(font: &Font, size: Size<i32, Physical>, scale: f32, look: &BarLo
         for glyph in layout.glyphs() {
             let (_, coverage) = font.rasterize_config(glyph.key);
             for glyph_y in 0..glyph.height {
+                let y = glyph.y.round() as i32 + glyph_y as i32;
+                if y < 0 || y >= size.h {
+                    continue;
+                }
                 for glyph_x in 0..glyph.width {
-                    let x = glyph.x.round() as i32 + glyph_x as i32;
-                    let y = glyph.y.round() as i32 + glyph_y as i32;
-                    if x < start as i32 || x >= end as i32 || y < 0 || y >= size.h {
+                    let alpha = coverage[glyph_y * glyph.width + glyph_x] as u16;
+                    if alpha == 0 {
                         continue;
                     }
-                    let alpha = coverage[glyph_y * glyph.width + glyph_x] as u16;
-                    blend(&mut pixels, width, x as usize, y as usize, text, alpha);
+                    let x = glyph.x.round() as i32 + glyph_x as i32;
+                    if x >= start as i32 && x < end as i32 {
+                        blend(&mut pixels, width, x as usize, y as usize, text, alpha);
+                    }
                 }
             }
         }
     }
 
     if buttons_width > 0 {
-        fill(&mut pixels, width, titles_width..width, height, plain);
+        fill(&mut pixels, width, titles_width..width, 0..height, plain);
         let side = buttons_width / BAR_BUTTONS.len();
         for (index, part) in BAR_BUTTONS.into_iter().enumerate() {
             let left = titles_width + index * side;
@@ -351,7 +373,6 @@ fn title_pixels(font: &Font, size: Size<i32, Physical>, scale: f32, look: &BarLo
     pixels
 }
 
-/// The rounded square behind a hovered button, inset from the button's edges.
 fn draw_hover_square(
     pixels: &mut [u8],
     width: usize,
@@ -363,27 +384,24 @@ fn draw_hover_square(
 ) {
     let inset = 3.0 * scale;
     let radius = 4.0 * scale;
-    let half_width = side as f32 / 2.0 - inset;
-    let half_height = height as f32 / 2.0 - inset;
-    let center_x = left as f32 + side as f32 / 2.0;
-    let center_y = height as f32 / 2.0;
-    for y in 0..height {
-        for x in left..(left + side).min(width) {
-            // Signed distance to a rounded rectangle: negative inside.
-            let dx = (x as f32 + 0.5 - center_x).abs() - (half_width - radius);
-            let dy = (y as f32 + 0.5 - center_y).abs() - (half_height - radius);
-            let outside = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius;
-            let coverage = (0.5 - outside).clamp(0.0, 1.0);
-            if coverage > 0.0 {
-                blend(pixels, width, x, y, color, (coverage * 255.0) as u16);
-            }
-        }
-    }
+    let half_w = side as f32 / 2.0 - inset - radius;
+    let half_h = height as f32 / 2.0 - inset - radius;
+    let cx = left as f32 + side as f32 / 2.0;
+    let cy = height as f32 / 2.0;
+    rasterize_sdf(
+        pixels,
+        width,
+        left..(left + side).min(width),
+        0..height,
+        color,
+        |x, y| {
+            let dx = (x - cx).abs() - half_w;
+            let dy = (y - cy).abs() - half_h;
+            0.5 - (dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius)
+        },
+    );
 }
 
-/// A titlebar button's icon, centred in its square, anti-aliased by each
-/// pixel's distance from the stroke: a bar for minimize, a square outline for
-/// float/tile, a cross for close.
 #[allow(clippy::too_many_arguments)]
 fn draw_button_icon(
     pixels: &mut [u8],
@@ -395,42 +413,31 @@ fn draw_button_icon(
     ink: [u8; 3],
     icon: BarPart,
 ) {
+    if icon == BarPart::Title {
+        return;
+    }
     let half = side.min(height) as f32 * 0.18;
     let stroke = (1.25 * scale).max(1.0);
-    let center_x = left as f32 + side as f32 / 2.0;
-    let center_y = height as f32 / 2.0;
-    for y in 0..height {
-        for x in left..(left + side).min(width) {
-            let dx = x as f32 + 0.5 - center_x;
-            let dy = y as f32 + 0.5 - center_y;
-            let distance = match icon {
-                BarPart::Title => return,
-                BarPart::Minimize => {
-                    if dx.abs() > half + stroke {
-                        continue;
-                    }
-                    dy.abs()
-                }
-                BarPart::Float => {
-                    let outside = dx.abs().max(dy.abs());
-                    if outside > half + stroke {
-                        continue;
-                    }
-                    (outside - half).abs()
-                }
-                BarPart::Close => {
-                    if dx.abs() > half + stroke || dy.abs() > half + stroke {
-                        continue;
-                    }
-                    (dx - dy).abs().min((dx + dy).abs()) / std::f32::consts::SQRT_2
-                }
-            };
-            let coverage = (stroke / 2.0 + 0.5 - distance).clamp(0.0, 1.0);
-            if coverage > 0.0 {
-                blend(pixels, width, x, y, ink, (coverage * 255.0) as u16);
+    let cx = left as f32 + side as f32 / 2.0;
+    let cy = height as f32 / 2.0;
+    let pad = half + stroke + 1.0;
+    let xs = ((cx - pad).floor().max(left as f32) as usize)
+        ..((cx + pad).ceil() as usize).min(left + side).min(width);
+    let ys = ((cy - pad).floor().max(0.0) as usize)..((cy + pad).ceil() as usize).min(height);
+    rasterize_sdf(pixels, width, xs, ys, ink, |x, y| {
+        let (dx, dy) = (x - cx, y - cy);
+        let distance = match icon {
+            BarPart::Minimize if dx.abs() <= half + stroke => dy.abs(),
+            BarPart::Float if dx.abs().max(dy.abs()) <= half + stroke => {
+                (dx.abs().max(dy.abs()) - half).abs()
             }
-        }
-    }
+            BarPart::Close if dx.abs() <= half + stroke && dy.abs() <= half + stroke => {
+                (dx - dy).abs().min((dx + dy).abs()) / std::f32::consts::SQRT_2
+            }
+            _ => return 0.0,
+        };
+        stroke / 2.0 + 0.5 - distance
+    });
 }
 
 fn bundled_font() -> Font {
@@ -480,38 +487,25 @@ fn system_font(family: &str) -> Option<Font> {
 }
 
 fn fitted_tab_title(font: &Font, title: &str, size: f32, available: f32) -> String {
-    let clean = title
-        .chars()
-        .map(|character| {
-            if character.is_control() {
-                '�'
-            } else {
-                character
-            }
-        })
-        .collect::<String>();
-    let width = |text: &str| {
-        text.chars()
-            .map(|character| font.metrics(character, size).advance_width)
-            .sum::<f32>()
-    };
-    if width(&clean) <= available {
-        return clean;
-    }
     let ellipsis = '…';
     let limit = (available - font.metrics(ellipsis, size).advance_width).max(0.0);
-    let mut fitted = String::new();
+    let mut out = String::with_capacity(title.len());
     let mut used = 0.0;
-    for character in clean.chars() {
-        let advance = font.metrics(character, size).advance_width;
-        if used + advance > limit {
-            break;
+    let mut cut = 0;
+    for ch in title.chars() {
+        let ch = if ch.is_control() { '\u{FFFD}' } else { ch };
+        used += font.metrics(ch, size).advance_width;
+        out.push(ch);
+        if used <= limit {
+            cut = out.len();
         }
-        fitted.push(character);
-        used += advance;
+        if used > available {
+            out.truncate(cut);
+            out.push(ellipsis);
+            return out;
+        }
     }
-    fitted.push(ellipsis);
-    fitted
+    out
 }
 
 /// What the output is wiped to before anything is drawn: black behind a
@@ -527,53 +521,15 @@ pub fn clear_color(state: &Rougarou, output: &Output) -> [f32; 4] {
     }
 }
 
-pub struct Effects {
-    /// Kept between frames so its id and commit counter stay stable; rebuilding
-    /// it every frame would damage the ring area forever and the compositor
-    /// would never idle.
-    ring: Option<PixelShaderElement>,
-    ring_program: Option<GlesPixelProgram>,
-    shadow_program: Option<GlesPixelProgram>,
-    /// One cached shadow per window per output, kept for the same reason the
-    /// ring is: a fresh `PixelShaderElement` takes a fresh id every frame, and
-    /// the damage tracker would then repaint it forever.
-    shadows: HashMap<String, HashMap<Id, PixelShaderElement>>,
-    unfocused_rings: HashMap<String, HashMap<Id, PixelShaderElement>>,
-    blur_programs: Option<BlurPrograms>,
-    blur_commit: CommitCounter,
-    window_program: Option<GlesTexProgram>,
-    /// Bumped on every appearance change so window elements take a fresh id and
-    /// the damage tracker repaints them, even when nothing has moved.
-    generation: usize,
-    appearance: AppearanceConfig,
-    /// One stable id per workspace card, kept for the same reason the ring is:
-    /// a fresh id every frame would damage the card forever.
-    overview_cards: [Id; crate::layout::WORKSPACE_COUNT],
-    /// Cached alongside the card height and ring size they were built for.
-    /// `update_uniforms` damages unconditionally, so rebuilding these every
-    /// frame would keep the compositor repainting for as long as the overview
-    /// is open.
-    overview_shadows: [Option<(i32, PixelShaderElement)>; crate::layout::WORKSPACE_COUNT],
-    overview_ring: Option<((i32, i32), PixelShaderElement)>,
-    /// Of its own, for sharing one with `overview_ring` would make the two
-    /// evict each other every frame.
-    drop_ring: Option<((i32, i32), PixelShaderElement)>,
-    /// The card for a new workspace, with the size its label was drawn for.
-    new_workspace: Option<(Size<i32, Physical>, MemoryRenderBuffer)>,
-    /// One stable id per dimmed window.
-    overview_dims: HashMap<usize, Id>,
-    /// Marks where a dragged window would snap.
-    snap_id: Id,
-    snap_commit: CommitCounter,
-    tab_font: Font,
-    /// The family `tab_font` was looked up for; `None` is the bundled font.
-    tab_font_family: Option<String>,
-    /// Background font lookup in flight so `fc-match` never blocks rendering.
-    tab_font_loading: Option<std::sync::mpsc::Receiver<(String, Option<Font>)>>,
-    tab_buffers: HashMap<String, HashMap<BarKey, TabBuffer>>,
+#[derive(Default)]
+struct OutputCache {
+    shadows: HashMap<Id, PixelShaderElement>,
+    unfocused_rings: HashMap<Id, PixelShaderElement>,
+    tab_buffers: HashMap<BarKey, (BarCacheKey, MemoryRenderBuffer)>,
 }
 
-struct TabBuffer {
+#[derive(PartialEq, Eq)]
+struct BarCacheKey {
     size: Size<i32, Physical>,
     scale: u64,
     active: usize,
@@ -581,7 +537,36 @@ struct TabBuffer {
     hovered: Option<BarPart>,
     titles: Vec<String>,
     generation: usize,
-    buffer: MemoryRenderBuffer,
+}
+
+/// Everything cached here is kept between frames so its id and commit counter
+/// stay stable. A fresh element every frame, or a needless `update_uniforms`,
+/// damages its area forever and the compositor never idles.
+pub struct Effects {
+    ring: Option<PixelShaderElement>,
+    ring_program: Option<GlesPixelProgram>,
+    shadow_program: Option<GlesPixelProgram>,
+    outputs: HashMap<String, OutputCache>,
+    blur_programs: Option<BlurPrograms>,
+    blur_commit: CommitCounter,
+    window_program: Option<GlesTexProgram>,
+    /// Bumped on every appearance change so window elements take a fresh id and
+    /// the damage tracker repaints them, even when nothing has moved.
+    generation: usize,
+    appearance: AppearanceConfig,
+    overview_cards: [Id; crate::layout::WORKSPACE_COUNT],
+    overview_shadows: [Option<(i32, PixelShaderElement)>; crate::layout::WORKSPACE_COUNT],
+    overview_ring: Option<((i32, i32), PixelShaderElement)>,
+    /// Apart from `overview_ring`, or the two would evict each other every frame.
+    drop_ring: Option<((i32, i32), PixelShaderElement)>,
+    new_workspace: Option<(Size<i32, Physical>, MemoryRenderBuffer)>,
+    overview_dims: HashMap<usize, Id>,
+    snap_id: Id,
+    snap_commit: CommitCounter,
+    tab_font: Font,
+    tab_font_family: Option<String>,
+    /// A background lookup in flight, so `fc-match` never blocks rendering.
+    tab_font_loading: Option<std::sync::mpsc::Receiver<(String, Option<Font>)>>,
 }
 
 impl Effects {
@@ -590,9 +575,8 @@ impl Effects {
             .blur_enabled()
             .then(|| compile_blur(renderer))
             .flatten();
-        // Both of these are compiled up front rather than on demand: the
-        // overview needs them for its selection ring and its card shadows even
-        // when the desktop's own ring and shadows are switched off.
+        // Compiled up front: the overview needs both even when the desktop's own
+        // ring and shadows are off.
         let ring_program = compile_ring(renderer);
         let shadow_program = compile_shadow(renderer);
         let window_program = window_effects(&appearance)
@@ -602,8 +586,7 @@ impl Effects {
             ring: None,
             ring_program,
             shadow_program,
-            shadows: HashMap::new(),
-            unfocused_rings: HashMap::new(),
+            outputs: HashMap::new(),
             blur_programs,
             blur_commit: CommitCounter::default(),
             window_program,
@@ -620,7 +603,6 @@ impl Effects {
             tab_font: bundled_font(),
             tab_font_family: None,
             tab_font_loading: None,
-            tab_buffers: HashMap::new(),
         }
     }
 
@@ -637,7 +619,9 @@ impl Effects {
         let appearance = state.config.appearance;
         if self.appearance != appearance {
             if self.appearance.corner_radius != appearance.corner_radius {
-                self.unfocused_rings.clear();
+                for cache in self.outputs.values_mut() {
+                    cache.unfocused_rings.clear();
+                }
             }
             if self.appearance.blur_radius != appearance.blur_radius
                 || self.appearance.window_blur != appearance.window_blur
@@ -659,14 +643,14 @@ impl Effects {
             if self.shadow_program.is_none() && appearance.shadow_enabled() {
                 self.shadow_program = compile_shadow(renderer);
             }
-            if appearance.shadow_enabled() {
-                for per_output in self.shadows.values_mut() {
-                    for shadow in per_output.values_mut() {
+            for cache in self.outputs.values_mut() {
+                if appearance.shadow_enabled() {
+                    for shadow in cache.shadows.values_mut() {
                         shadow.update_uniforms(shadow_uniforms(&appearance));
                     }
+                } else {
+                    cache.shadows.clear();
                 }
-            } else {
-                self.shadows.clear();
             }
             self.generation = self.generation.wrapping_add(1);
             self.overview_ring = None;
@@ -810,27 +794,61 @@ impl Effects {
         let output_name = output.name();
         let mut tab_elements = self.title_elements(renderer, state, output, &output_name, scale);
 
-        // One pass over the windows on this output, not one per element - and
-        // all three consumers below want the same answer anyway.
-        // See `Rougarou::window_render_states`: an `Id` hashes by identity.
         #[allow(clippy::mutable_key_type)]
         let window_states = state.window_render_states(output);
+        let cache = self.outputs.entry(output_name).or_default();
         for element in space_elements {
             let window_state = window_states.get(element.id()).copied();
             let root_state = window_state.filter(|window| !window.subsurface);
-            let blur = self.blur_elements(state, &element, scale, output_bounds, root_state);
-            let shadow = self.shadow_element(&output_name, element.id(), root_state);
+            let blur = blur_elements(
+                &self.appearance,
+                self.blur_programs.as_ref(),
+                self.blur_commit,
+                state,
+                &element,
+                scale,
+                output_bounds,
+                root_state,
+            );
+            let shadow = root_state
+                .filter(|_| self.appearance.shadow_enabled())
+                .and_then(|w| {
+                    cached_window_shader(
+                        &mut cache.shadows,
+                        element.id(),
+                        self.shadow_program.as_ref()?,
+                        shadow_area(w.frame, &self.appearance),
+                        || shadow_uniforms(&self.appearance),
+                    )
+                });
             let focused = focused_root.as_ref().is_some_and(|id| id == element.id());
-            let unfocused_ring = if focused {
-                None
-            } else {
-                self.unfocused_ring(&output_name, element.id(), root_state)
-            };
+            let unfocused_ring = (!focused).then_some(root_state).flatten().and_then(|w| {
+                cached_window_shader(
+                    &mut cache.unfocused_rings,
+                    element.id(),
+                    self.ring_program.as_ref()?,
+                    ring_area(w.frame, UNFOCUSED_RING_WIDTH),
+                    || {
+                        vec![
+                            Uniform::new("corner_radius", self.appearance.corner_radius as f32),
+                            Uniform::new("ring_width", UNFOCUSED_RING_WIDTH as f32),
+                            Uniform::new("ring_color", UNFOCUSED_RING_COLOR),
+                        ]
+                    },
+                )
+            });
             let tab = tab_elements
                 .iter()
                 .position(|(root, _)| root == element.id())
                 .map(|index| tab_elements.swap_remove(index).1);
-            elements.extend(self.window_element(element, scale, window_state));
+            elements.extend(window_element(
+                &self.appearance,
+                self.window_program.as_ref(),
+                self.generation,
+                element,
+                scale,
+                window_state,
+            ));
             elements.extend(tab.map(PawRenderElements::Memory));
             if focused {
                 elements.extend(focus_ring.take().map(PawRenderElements::Shader));
@@ -840,18 +858,14 @@ impl Effects {
             // Last, so it draws first and everything else lands on top of it.
             elements.extend(shadow.map(PawRenderElements::Shader));
         }
-        // Windows on other outputs keep their shadows; this one's are gone as
-        // soon as the window is.
-        if let Some(per_output) = self.shadows.get_mut(&output_name) {
-            per_output.retain(|id, _| {
-                window_states
-                    .get(id)
-                    .is_some_and(|window| !window.subsurface)
-            });
-        }
-        if let Some(per_output) = self.unfocused_rings.get_mut(&output_name) {
-            per_output.retain(|id, _| window_states.contains_key(id));
-        }
+        cache.shadows.retain(|id, _| {
+            window_states
+                .get(id)
+                .is_some_and(|window| !window.subsurface)
+        });
+        cache
+            .unfocused_rings
+            .retain(|id, _| window_states.contains_key(id));
         Ok(elements)
     }
 
@@ -865,63 +879,62 @@ impl Effects {
         scale: Scale<f64>,
     ) -> Vec<(Id, MemoryRenderBufferRenderElement<GlesRenderer>)> {
         let bars = state.title_bars(output);
-        if let Some(per_output) = self.tab_buffers.get_mut(output_name) {
-            per_output.retain(|id, _| bars.iter().any(|bar| bar.key == *id));
-        }
         if bars.is_empty() {
+            if let Some(cache) = self.outputs.get_mut(output_name) {
+                cache.tab_buffers.clear();
+            }
             return Vec::new();
         }
-        let per_output = if self.tab_buffers.contains_key(output_name) {
-            self.tab_buffers.get_mut(output_name).unwrap()
-        } else {
-            self.tab_buffers.entry(output_name.to_owned()).or_default()
-        };
+        let per_output = &mut self
+            .outputs
+            .entry(output_name.to_owned())
+            .or_default()
+            .tab_buffers;
+        per_output.retain(|id, _| bars.iter().any(|bar| bar.key == *id));
         bars.into_iter()
             .filter_map(|bar| {
                 let size = bar.geometry.size.to_f64().to_physical(scale).to_i32_round();
                 if size.w <= 0 || size.h <= 0 {
                     return None;
                 }
-                let scale_bits = scale.x.to_bits();
-                let cached = per_output.get(&bar.key).is_some_and(|cached| {
-                    cached.size == size
-                        && cached.scale == scale_bits
-                        && cached.active == bar.active
-                        && cached.focused == bar.focused
-                        && cached.hovered == bar.hovered
-                        && cached.titles == bar.titles
-                        && cached.generation == self.generation
-                });
-                if !cached {
-                    let buffer = title_buffer(
+                let key = BarCacheKey {
+                    size,
+                    scale: scale.x.to_bits(),
+                    active: bar.active,
+                    focused: bar.focused,
+                    hovered: bar.hovered,
+                    titles: bar.titles,
+                    generation: self.generation,
+                };
+                let make = |key: &BarCacheKey| {
+                    title_buffer(
                         &self.tab_font,
                         size,
                         scale.x as f32,
                         &BarLook {
-                            titles: &bar.titles,
-                            active: bar.active,
-                            focused: bar.focused,
+                            titles: &key.titles,
+                            active: key.active,
+                            focused: key.focused,
                             buttons: bar.buttons,
-                            hovered: bar.hovered,
+                            hovered: key.hovered,
                             focus_color: self.appearance.focus_ring_color,
                             bar_color: self.appearance.titlebar_color,
                         },
-                    );
-                    per_output.insert(
-                        bar.key,
-                        TabBuffer {
-                            size,
-                            scale: scale_bits,
-                            active: bar.active,
-                            focused: bar.focused,
-                            hovered: bar.hovered,
-                            titles: bar.titles,
-                            generation: self.generation,
-                            buffer,
-                        },
-                    );
-                }
-                let buffer = &per_output.get(&bar.key)?.buffer;
+                    )
+                };
+                let buffer = match per_output.entry(bar.key) {
+                    std::collections::hash_map::Entry::Occupied(mut occ) => {
+                        if occ.get().0 != key {
+                            let buf = make(&key);
+                            *occ.get_mut() = (key, buf);
+                        }
+                        &occ.into_mut().1
+                    }
+                    std::collections::hash_map::Entry::Vacant(vac) => {
+                        let buf = make(&key);
+                        &vac.insert((key, buf)).1
+                    }
+                };
                 let position = bar.geometry.loc.to_f64().to_physical(scale);
                 MemoryRenderBufferRenderElement::from_buffer(
                     renderer,
@@ -1124,38 +1137,32 @@ impl Effects {
         elements
     }
 
-    /// The ring around the selected preview. Unlike the desktop's focus ring
-    /// this keeps a fixed width and ignores `focus_ring_width` entirely: in the
-    /// overview the ring is the cursor, not decoration, and a ring scaled down
-    /// with the card comes out a single pixel wide and disappears.
     fn overview_ring(
         &mut self,
         window: Rectangle<i32, Logical>,
         zoom: f64,
     ) -> Option<PixelShaderElement> {
         let radius = (f64::from(self.appearance.corner_radius) * zoom).round() as i32;
-        let program = self.ring_program.clone()?;
         let color = self.appearance.focus_ring_color;
-        Some(cached_ring(
-            program,
+        cached_ring(
+            self.ring_program.as_ref()?,
             &mut self.overview_ring,
             window,
             OVERVIEW_RING_WIDTH,
             radius,
             color,
-        ))
+        )
     }
 
-    /// The ring around the workspace a dragged window would land on.
     fn drop_ring(&mut self, card: Rectangle<i32, Logical>) -> Option<PixelShaderElement> {
-        Some(cached_ring(
-            self.ring_program.clone()?,
+        cached_ring(
+            self.ring_program.as_ref()?,
             &mut self.drop_ring,
             card,
             OVERVIEW_RING_WIDTH,
             0,
             self.appearance.focus_ring_color,
-        ))
+        )
     }
 
     /// What it says on the empty card that shows while a window is dragged.
@@ -1205,9 +1212,6 @@ impl Effects {
         .map(PawRenderElements::Memory)
     }
 
-    /// The shadow that lifts one workspace card off the backdrop. Its spread is
-    /// a fraction of the card, so it shrinks with the card during the animation
-    /// instead of staying window-sized and swamping it.
     fn overview_shadow(
         &mut self,
         workspace: usize,
@@ -1216,164 +1220,26 @@ impl Effects {
         if !self.appearance.overview_shadows {
             return None;
         }
-        let program = self.shadow_program.clone()?;
         let spread = ((f64::from(card.size.h) * OVERVIEW_SHADOW_SPREAD).round() as i32).max(1);
         let offset = (f64::from(card.size.h) * OVERVIEW_SHADOW_OFFSET).round() as i32;
         let area = Rectangle::new(
             (card.loc.x - spread, card.loc.y - spread + offset).into(),
             card.size + (spread * 2, spread * 2).into(),
         );
-        let shadow = match &mut self.overview_shadows[workspace] {
-            Some((cached, shadow)) if *cached == card.size.h => shadow,
-            slot => {
-                let shadow = PixelShaderElement::new(
-                    program,
-                    area,
-                    None,
-                    1.0,
-                    vec![
-                        Uniform::new("corner_radius", 0.0f32),
-                        Uniform::new("spread", spread as f32),
-                        Uniform::new("shadow_color", OVERVIEW_SHADOW_COLOR),
-                        Uniform::new("window_offset", [0.0f32, offset as f32]),
-                    ],
-                    Kind::Unspecified,
-                );
-                &mut slot.insert((card.size.h, shadow)).1
-            }
-        };
-        shadow.resize(area, None);
-        Some(shadow.clone())
-    }
-
-    /// Wraps a window in the corner/opacity shader. Anything that is not a
-    /// window - layer surfaces, the cursor - is passed through untouched. A
-    /// window with no effect to apply is only cropped to its geometry, so the
-    /// opaque fast path survives.
-    fn window_element(
-        &self,
-        element: SpaceElements,
-        scale: Scale<f64>,
-        window_state: Option<WindowRenderState>,
-    ) -> Option<PawRenderElements> {
-        let radius = self.appearance.corner_radius as f64 * scale.x;
-        if !matches!(element, SpaceElements::Element(_)) {
-            return Some(PawRenderElements::Space(element));
-        }
-        let Some(WindowRenderState {
-            client: window,
-            opacity,
-            ..
-        }) = window_state
-        else {
-            return Some(PawRenderElements::Space(element));
-        };
-        let window = window.to_f64().to_physical(scale).to_i32_round();
-        let program = window_effects(&self.appearance)
-            .then(|| self.window_program.clone())
-            .flatten();
-        let Some(program) = program else {
-            return cropped_to_window(element, scale, window);
-        };
-        let (elem_size, geo_offset, geo_size) =
-            window_shader_geometry(window, element.geometry(scale));
-        Some(PawRenderElements::Window(WindowShaderElement {
-            id: element.id().namespaced(window_namespace(self.generation)),
-            inner: element,
-            program,
-            uniforms: vec![
-                Uniform::new("elem_size", elem_size),
-                Uniform::new("geo_offset", geo_offset),
-                Uniform::new("geo_size", geo_size),
-                Uniform::new("corner_radius", radius as f32),
-                Uniform::new("opacity", opacity),
-            ],
-            opacity,
-            opaque_inset: (opacity >= 1.0).then_some((window, radius.ceil() as i32)),
-        }))
-    }
-
-    fn blur_elements(
-        &self,
-        state: &Rougarou,
-        element: &SpaceRenderElements<GlesRenderer, WaylandSurfaceRenderElement<GlesRenderer>>,
-        scale: Scale<f64>,
-        output_bounds: Rectangle<i32, Physical>,
-        window_state: Option<WindowRenderState>,
-    ) -> Vec<BlurElement> {
-        let is_window = matches!(element, SpaceRenderElements::Element(_));
-        let (enabled, logical_radius) = if is_window {
-            (
-                self.appearance.window_blur_enabled(),
-                self.appearance.effective_window_blur_radius(),
-            )
-        } else {
-            (
-                self.appearance.shell_blur_enabled(),
-                self.appearance.effective_shell_blur_radius(),
-            )
-        };
-        if !enabled {
-            return Vec::new();
-        }
-        let Some(programs) = &self.blur_programs else {
-            return Vec::new();
-        };
-        let geometry = element.geometry(scale);
-        let rectangles: Vec<Rectangle<i32, Physical>> =
-            if let Some(region) = requested_blur_region(state, element.id()) {
-                region_rectangles(
-                    &region,
-                    geometry.size.to_f64().to_logical(scale).to_i32_round(),
-                )
-                .into_iter()
-                .map(|rectangle| {
-                    Rectangle::new(
-                        geometry.loc + rectangle.loc.to_physical_precise_round(scale),
-                        rectangle.size.to_physical_precise_round(scale),
-                    )
-                })
-                .collect()
-            } else if is_window {
-                let Some(WindowRenderState {
-                    client: window_geometry,
-                    ..
-                }) = window_state
-                else {
-                    return Vec::new();
-                };
-                let window_geometry = window_geometry.to_f64().to_physical(scale).to_i32_round();
-                Rectangle::subtract_rects_many_in_place(
-                    vec![Rectangle::from_size(geometry.size)],
-                    element.opaque_regions(scale),
-                )
-                .into_iter()
-                .map(|mut rectangle| {
-                    rectangle.loc += geometry.loc;
-                    rectangle
-                })
-                .filter_map(|rectangle| rectangle.intersection(window_geometry))
-                .collect()
-            } else {
-                return Vec::new();
-            };
-
-        let radius = (logical_radius as f64 * scale.x).ceil() as i32;
-        rectangles
-            .into_iter()
-            .enumerate()
-            .filter_map(|(index, area)| {
-                let area = area.intersection(output_bounds)?;
-                Some(BlurElement {
-                    id: element.id().namespaced(index),
-                    commit: self.blur_commit,
-                    capture: padded_rectangle(area, radius, output_bounds)?,
-                    area,
-                    radius: radius as u32,
-                    programs: programs.clone(),
-                })
-            })
-            .collect()
+        Some(cached_shader(
+            &mut self.overview_shadows[workspace],
+            card.size.h,
+            self.shadow_program.as_ref()?,
+            area,
+            || {
+                vec![
+                    Uniform::new("corner_radius", 0.0f32),
+                    Uniform::new("spread", spread as f32),
+                    Uniform::new("shadow_color", OVERVIEW_SHADOW_COLOR),
+                    Uniform::new("window_offset", [0.0f32, offset as f32]),
+                ]
+            },
+        ))
     }
 
     fn focus_ring(
@@ -1390,13 +1256,13 @@ impl Effects {
         {
             return None;
         }
-        let program = self.ring_program.clone()?;
         let mut window = focused_window?;
         window.loc -= state.output_geometry(output)?.loc;
         let area = ring_area(window, width);
+        let program = self.ring_program.as_ref()?;
         let ring = self.ring.get_or_insert_with(|| {
             PixelShaderElement::new(
-                program,
+                program.clone(),
                 area,
                 None,
                 1.0,
@@ -1404,84 +1270,183 @@ impl Effects {
                 Kind::Unspecified,
             )
         });
-        // Only bumps the commit counter when the area actually moved.
         ring.resize(area, None);
         Some(ring.clone())
     }
+}
 
-    fn unfocused_ring(
-        &mut self,
-        output_name: &str,
-        element: &Id,
-        window_state: Option<WindowRenderState>,
-    ) -> Option<PixelShaderElement> {
-        let area = ring_area(window_state?.frame, UNFOCUSED_RING_WIDTH);
-        if let Some(ring) = self
-            .unfocused_rings
-            .get_mut(output_name)
-            .and_then(|per_output| per_output.get_mut(element))
-        {
-            ring.resize(area, None);
-            return Some(ring.clone());
+fn cached_shader<K: PartialEq>(
+    slot: &mut Option<(K, PixelShaderElement)>,
+    key: K,
+    program: &GlesPixelProgram,
+    area: Rectangle<i32, Logical>,
+    uniforms: impl FnOnce() -> Vec<Uniform<'static>>,
+) -> PixelShaderElement {
+    let elem = match slot {
+        Some((cached, elem)) if *cached == key => elem,
+        slot => {
+            let elem = PixelShaderElement::new(
+                program.clone(),
+                area,
+                None,
+                1.0,
+                uniforms(),
+                Kind::Unspecified,
+            );
+            &mut slot.insert((key, elem)).1
         }
-        let program = self.ring_program.clone()?;
-        let ring = PixelShaderElement::new(
-            program,
+    };
+    elem.resize(area, None);
+    elem.clone()
+}
+
+#[allow(clippy::mutable_key_type)]
+fn cached_window_shader(
+    map: &mut HashMap<Id, PixelShaderElement>,
+    id: &Id,
+    program: &GlesPixelProgram,
+    area: Rectangle<i32, Logical>,
+    uniforms: impl FnOnce() -> Vec<Uniform<'static>>,
+) -> Option<PixelShaderElement> {
+    let elem = map.entry(id.clone()).or_insert_with(|| {
+        PixelShaderElement::new(
+            program.clone(),
             area,
             None,
             1.0,
-            vec![
-                Uniform::new("corner_radius", self.appearance.corner_radius as f32),
-                Uniform::new("ring_width", UNFOCUSED_RING_WIDTH as f32),
-                Uniform::new("ring_color", UNFOCUSED_RING_COLOR),
-            ],
+            uniforms(),
             Kind::Unspecified,
-        );
-        self.unfocused_rings
-            .entry(output_name.to_owned())
-            .or_default()
-            .insert(element.clone(), ring.clone());
-        Some(ring)
-    }
+        )
+    });
+    elem.resize(area, None);
+    Some(elem.clone())
+}
 
-    /// The shadow for one window, or `None` for anything that is not a window's
-    /// root surface. Uniforms depend only on the appearance config, so the
-    /// cached element only ever has to be moved.
-    fn shadow_element(
-        &mut self,
-        output_name: &str,
-        element: &Id,
-        window_state: Option<WindowRenderState>,
-    ) -> Option<PixelShaderElement> {
-        let appearance = self.appearance;
-        if !appearance.shadow_enabled() {
-            return None;
-        }
-        let window = window_state?.frame;
-        let area = shadow_area(window, &appearance);
-        if let Some(shadow) = self
-            .shadows
-            .get_mut(output_name)
-            .and_then(|per_output| per_output.get_mut(element))
-        {
-            shadow.resize(area, None);
-            return Some(shadow.clone());
-        }
-        let program = self.shadow_program.clone()?;
-        let shadow = PixelShaderElement::new(
-            program,
-            area,
-            None,
-            1.0,
-            shadow_uniforms(&appearance),
-            Kind::Unspecified,
-        );
-        self.shadows
-            .entry(output_name.to_owned())
-            .or_default()
-            .insert(element.clone(), shadow.clone());
-        Some(shadow)
+fn window_element(
+    appearance: &AppearanceConfig,
+    window_program: Option<&GlesTexProgram>,
+    generation: usize,
+    element: SpaceElements,
+    scale: Scale<f64>,
+    window_state: Option<WindowRenderState>,
+) -> Option<PawRenderElements> {
+    let radius = appearance.corner_radius as f64 * scale.x;
+    if !matches!(element, SpaceElements::Element(_)) {
+        return Some(PawRenderElements::Space(element));
     }
+    let Some(WindowRenderState {
+        client: window,
+        opacity,
+        ..
+    }) = window_state
+    else {
+        return Some(PawRenderElements::Space(element));
+    };
+    let window = window.to_f64().to_physical(scale).to_i32_round();
+    let program = window_effects(appearance)
+        .then(|| window_program.cloned())
+        .flatten();
+    let Some(program) = program else {
+        return cropped_to_window(element, scale, window);
+    };
+    let (elem_size, geo_offset, geo_size) = window_shader_geometry(window, element.geometry(scale));
+    Some(PawRenderElements::Window(WindowShaderElement {
+        id: element.id().namespaced(window_namespace(generation)),
+        inner: element,
+        program,
+        elem_size,
+        geo_offset,
+        geo_size,
+        corner_radius: radius as f32,
+        opacity,
+        opaque_inset: (opacity >= 1.0).then_some((window, radius.ceil() as i32)),
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn blur_elements(
+    appearance: &AppearanceConfig,
+    blur_programs: Option<&BlurPrograms>,
+    blur_commit: CommitCounter,
+    state: &Rougarou,
+    element: &SpaceRenderElements<GlesRenderer, WaylandSurfaceRenderElement<GlesRenderer>>,
+    scale: Scale<f64>,
+    output_bounds: Rectangle<i32, Physical>,
+    window_state: Option<WindowRenderState>,
+) -> Vec<BlurElement> {
+    let is_window = matches!(element, SpaceRenderElements::Element(_));
+    let (enabled, logical_radius) = if is_window {
+        (
+            appearance.window_blur_enabled(),
+            appearance.effective_window_blur_radius(),
+        )
+    } else {
+        (
+            appearance.shell_blur_enabled(),
+            appearance.effective_shell_blur_radius(),
+        )
+    };
+    if !enabled {
+        return Vec::new();
+    }
+    let Some(programs) = blur_programs else {
+        return Vec::new();
+    };
+    let geometry = element.geometry(scale);
+    let rectangles: Vec<Rectangle<i32, Physical>> =
+        if let Some(region) = requested_blur_region(state, element.id()) {
+            region_rectangles(
+                &region,
+                geometry.size.to_f64().to_logical(scale).to_i32_round(),
+            )
+            .into_iter()
+            .map(|rectangle| {
+                Rectangle::new(
+                    geometry.loc + rectangle.loc.to_physical_precise_round(scale),
+                    rectangle.size.to_physical_precise_round(scale),
+                )
+            })
+            .collect()
+        } else if is_window {
+            let Some(WindowRenderState {
+                client: window_geometry,
+                ..
+            }) = window_state
+            else {
+                return Vec::new();
+            };
+            let window_geometry = window_geometry.to_f64().to_physical(scale).to_i32_round();
+            Rectangle::subtract_rects_many_in_place(
+                vec![Rectangle::from_size(geometry.size)],
+                element.opaque_regions(scale),
+            )
+            .into_iter()
+            .map(|mut rectangle| {
+                rectangle.loc += geometry.loc;
+                rectangle
+            })
+            .filter_map(|rectangle| rectangle.intersection(window_geometry))
+            .collect()
+        } else {
+            return Vec::new();
+        };
+
+    let radius = (logical_radius as f64 * scale.x).ceil() as i32;
+    rectangles
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, area)| {
+            let area = area.intersection(output_bounds)?;
+            Some(BlurElement {
+                id: element.id().namespaced(index),
+                commit: blur_commit,
+                capture: padded_rectangle(area, radius, output_bounds)?,
+                area,
+                radius: radius as u32,
+                programs: programs.clone(),
+            })
+        })
+        .collect()
 }
 
 fn layer_visible_over_fullscreen(layer: Layer, interactivity: KeyboardInteractivity) -> bool {
@@ -1496,7 +1461,7 @@ fn compile_shadow(renderer: &mut GlesRenderer) -> Option<GlesPixelProgram> {
         UniformName::new("window_offset", UniformType::_2f),
     ];
     renderer
-        .compile_custom_pixel_shader(with_rounded_box(SHADOW_SHADER), &uniforms)
+        .compile_custom_pixel_shader(shadow_shader(), &uniforms)
         .map_err(|error: GlesError| tracing::warn!(?error, "window shadow shader unavailable"))
         .ok()
 }
@@ -1551,25 +1516,25 @@ fn compile_window(renderer: &mut GlesRenderer) -> Option<GlesTexProgram> {
         UniformName::new("opacity", UniformType::_1f),
     ];
     renderer
-        .compile_custom_texture_shader(with_rounded_box(WINDOW_SHADER), &uniforms)
+        .compile_custom_texture_shader(window_shader(), &uniforms)
         .map_err(|error: GlesError| {
             tracing::warn!(?error, "rounded corners and window opacity unavailable")
         })
         .ok()
 }
 
-/// A window drawn through the corner/opacity shader. Smithay honours a frame's
-/// texture-program override for any element that does not bring its own
-/// program, which is exactly what surface elements do.
+/// A window drawn through the corner/opacity shader. Stores `Copy` uniform values
+/// inline so undamaged frames do zero heap allocation.
 #[derive(Debug)]
 pub struct WindowShaderElement {
     id: Id,
     inner: SpaceElements,
     program: GlesTexProgram,
-    uniforms: Vec<Uniform<'static>>,
-    /// The `opacity` uniform, kept for [`Element::alpha`].
+    elem_size: [f32; 2],
+    geo_offset: [f32; 2],
+    geo_size: [f32; 2],
+    corner_radius: f32,
     opacity: f32,
-    /// Window rectangle and corner inset, while the window is still opaque.
     opaque_inset: Option<(Rectangle<i32, Physical>, i32)>,
 }
 
@@ -1651,7 +1616,16 @@ impl RenderElement<GlesRenderer> for WindowShaderElement {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        frame.override_default_tex_program(self.program.clone(), self.uniforms.clone());
+        frame.override_default_tex_program(
+            self.program.clone(),
+            vec![
+                Uniform::new("elem_size", self.elem_size),
+                Uniform::new("geo_offset", self.geo_offset),
+                Uniform::new("geo_size", self.geo_size),
+                Uniform::new("corner_radius", self.corner_radius),
+                Uniform::new("opacity", self.opacity),
+            ],
+        );
         let result = self
             .inner
             .draw(frame, src, dst, damage, opaque_regions, cache);
@@ -1669,8 +1643,8 @@ fn compile_blur(renderer: &mut GlesRenderer) -> Option<BlurPrograms> {
     ];
     let result = (|| {
         Ok(BlurPrograms {
-            downsample: renderer.compile_custom_texture_shader(DOWNSAMPLE_SHADER, &uniforms)?,
-            upsample: renderer.compile_custom_texture_shader(UPSAMPLE_SHADER, &uniforms)?,
+            downsample: renderer.compile_custom_texture_shader(downsample_shader(), &uniforms)?,
+            upsample: renderer.compile_custom_texture_shader(upsample_shader(), &uniforms)?,
         })
     })();
     result
@@ -1753,39 +1727,27 @@ fn pyramid_sizes(size: Size<i32, Buffer>, levels: usize) -> Vec<Size<i32, Buffer
     sizes
 }
 
-/// The ring shader drawn around `window`, reusing `slot` whenever the size it
-/// was built for still holds. A fresh `PixelShaderElement` carries a fresh id,
-/// which damages forever and stops the compositor ever idling, so every ring
-/// goes through here rather than being rebuilt per frame.
 fn cached_ring(
-    program: GlesPixelProgram,
+    program: &GlesPixelProgram,
     slot: &mut Option<((i32, i32), PixelShaderElement)>,
     window: Rectangle<i32, Logical>,
     width: i32,
     radius: i32,
     color: [f32; 4],
-) -> PixelShaderElement {
-    let area = ring_area(window, width);
-    let ring = match slot {
-        Some((cached, ring)) if *cached == (width, radius) => ring,
-        slot => {
-            let ring = PixelShaderElement::new(
-                program,
-                area,
-                None,
-                1.0,
-                vec![
-                    Uniform::new("corner_radius", radius as f32),
-                    Uniform::new("ring_width", width as f32),
-                    Uniform::new("ring_color", color),
-                ],
-                Kind::Unspecified,
-            );
-            &mut slot.insert(((width, radius), ring)).1
-        }
-    };
-    ring.resize(area, None);
-    ring.clone()
+) -> Option<PixelShaderElement> {
+    Some(cached_shader(
+        slot,
+        (width, radius),
+        program,
+        ring_area(window, width),
+        || {
+            vec![
+                Uniform::new("corner_radius", radius as f32),
+                Uniform::new("ring_width", width as f32),
+                Uniform::new("ring_color", color),
+            ]
+        },
+    ))
 }
 
 /// The window rectangle grown by the ring width on every side.
@@ -1850,7 +1812,7 @@ fn compile_ring(renderer: &mut GlesRenderer) -> Option<GlesPixelProgram> {
         UniformName::new("ring_color", UniformType::_4f),
     ];
     renderer
-        .compile_custom_pixel_shader(with_rounded_box(RING_SHADER), &uniforms)
+        .compile_custom_pixel_shader(ring_shader(), &uniforms)
         .map_err(|error: GlesError| tracing::warn!(?error, "focus ring shader unavailable"))
         .ok()
 }

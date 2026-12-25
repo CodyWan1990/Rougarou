@@ -4,199 +4,105 @@ use toml::Value;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-/// What a key can ask the shell for: a name for its label, the message, and its group in Settings.
-const SHELL: &[(&str, &str, &str)] = &[
-    ("launcher", "panel-toggle launcher", "panels"),
-    ("control-center", "panel-toggle control-center", "panels"),
-    ("clipboard", "panel-toggle clipboard", "panels"),
-    ("session-panel", "panel-toggle session", "panels"),
-    ("wallpaper-picker", "panel-toggle wallpaper", "panels"),
-    ("themes-open", "panel-toggle themes", "panels"),
-    ("settings-toggle", "settings-toggle", "panels"),
-    ("window-switcher", "window-switcher", "panels"),
-    ("panel-close", "panel-close", "panels"),
-    ("bar-toggle", "bar-toggle", "panels"),
-    ("dock-toggle", "dock-toggle", "panels"),
-    ("screenshot-region", "screenshot-region", "screenshot"),
-    ("screenshot-window", "screenshot-window", "screenshot"),
+/// What a key can ask the shell for: group -> `(name, message)` where `""` means `message == name`.
+const SHELL: &[(&str, &[(&str, &str)])] = &[
     (
-        "screenshot-fullscreen",
-        "screenshot-fullscreen",
+        "panels",
+        &[
+            ("launcher", "panel-toggle launcher"),
+            ("control-center", "panel-toggle control-center"),
+            ("clipboard", "panel-toggle clipboard"),
+            ("session-panel", "panel-toggle session"),
+            ("wallpaper-picker", "panel-toggle wallpaper"),
+            ("themes-open", "panel-toggle themes"),
+            ("settings-toggle", ""),
+            ("window-switcher", ""),
+            ("panel-close", ""),
+            ("bar-toggle", ""),
+            ("dock-toggle", ""),
+        ],
+    ),
+    (
         "screenshot",
+        &[
+            ("screenshot-region", ""),
+            ("screenshot-window", ""),
+            ("screenshot-fullscreen", ""),
+            ("screenshot-annotate", ""),
+            ("annotate", ""),
+        ],
     ),
-    ("screenshot-annotate", "screenshot-annotate", "screenshot"),
-    ("annotate", "annotate", "screenshot"),
-    ("volume-up", "volume-up", "audio"),
-    ("volume-down", "volume-down", "audio"),
-    ("volume-mute", "volume-mute", "audio"),
-    ("mic-mute", "mic-mute", "audio"),
-    ("mic-volume-up", "mic-volume-up", "audio"),
-    ("mic-volume-down", "mic-volume-down", "audio"),
-    ("media-toggle", "media toggle", "audio"),
-    ("media-next", "media next", "audio"),
-    ("media-previous", "media previous", "audio"),
-    ("media-stop", "media stop", "audio"),
-    ("media-next-player", "media next-player", "audio"),
-    ("media-previous-player", "media previous-player", "audio"),
-    ("brightness-up", "brightness-up", "display"),
-    ("brightness-down", "brightness-down", "display"),
-    ("keyboard-backlight-up", "keyboard-backlight-up", "display"),
     (
-        "keyboard-backlight-down",
-        "keyboard-backlight-down",
+        "audio",
+        &[
+            ("volume-up", ""),
+            ("volume-down", ""),
+            ("volume-mute", ""),
+            ("mic-mute", ""),
+            ("mic-volume-up", ""),
+            ("mic-volume-down", ""),
+            ("media-toggle", "media toggle"),
+            ("media-next", "media next"),
+            ("media-previous", "media previous"),
+            ("media-stop", "media stop"),
+            ("media-next-player", "media next-player"),
+            ("media-previous-player", "media previous-player"),
+        ],
+    ),
+    (
         "display",
+        &[
+            ("brightness-up", ""),
+            ("brightness-down", ""),
+            ("keyboard-backlight-up", ""),
+            ("keyboard-backlight-down", ""),
+            ("keyboard-backlight-toggle", ""),
+            ("nightlight-toggle", ""),
+            ("nightlight-force-toggle", ""),
+            ("caffeine-toggle", ""),
+        ],
     ),
     (
-        "keyboard-backlight-toggle",
-        "keyboard-backlight-toggle",
-        "display",
-    ),
-    ("nightlight-toggle", "nightlight-toggle", "display"),
-    (
-        "nightlight-force-toggle",
-        "nightlight-force-toggle",
-        "display",
-    ),
-    ("caffeine-toggle", "caffeine-toggle", "display"),
-    ("theme-next", "theme-next", "themes"),
-    ("theme-previous", "theme-previous", "themes"),
-    ("theme-mode-toggle", "theme-mode-toggle", "themes"),
-    ("theme-wallpaper-next", "theme-wallpaper-next", "themes"),
-    (
-        "theme-wallpaper-previous",
-        "theme-wallpaper-previous",
         "themes",
+        &[
+            ("theme-next", ""),
+            ("theme-previous", ""),
+            ("theme-mode-toggle", ""),
+            ("theme-wallpaper-next", ""),
+            ("theme-wallpaper-previous", ""),
+            ("theme-wallpaper-random", ""),
+            ("wallpaper-next", ""),
+            ("wallpaper-previous", ""),
+            ("wallpaper-random", ""),
+        ],
     ),
-    ("theme-wallpaper-random", "theme-wallpaper-random", "themes"),
-    ("wallpaper-next", "wallpaper-next", "themes"),
-    ("wallpaper-previous", "wallpaper-previous", "themes"),
-    ("wallpaper-random", "wallpaper-random", "themes"),
     (
-        "notification-dnd-toggle",
-        "notification-dnd-toggle",
         "system",
-    ),
-    (
-        "notification-clear-active",
-        "notification-clear-active",
-        "system",
-    ),
-    (
-        "notification-invoke-latest",
-        "notification-invoke-latest",
-        "system",
-    ),
-    (
-        "notification-clear-history",
-        "notification-clear-history",
-        "system",
-    ),
-    ("clipboard-clear", "clipboard-clear", "system"),
-    ("power-cycle", "power-cycle", "system"),
-    ("wifi-toggle", "wifi-toggle", "system"),
-    ("bluetooth-toggle", "bluetooth-toggle", "system"),
-    ("network-toggle", "network-toggle", "system"),
-    ("keyboard-layout-cycle", "keyboard-layout-cycle", "system"),
-    ("osd-toggle", "osd-toggle", "system"),
-    ("config-reload", "config-reload", "system"),
-    ("session-lock", "session lock", "session"),
-    ("session-suspend", "session suspend", "session"),
-    (
-        "session-lock-and-suspend",
-        "session lock-and-suspend",
-        "session",
-    ),
-    ("session-logout", "session logout", "session"),
-    ("session-reboot", "session reboot", "session"),
-    ("session-shutdown", "session shutdown", "session"),
-];
-
-/// The groups of the compositor's own shortcuts in Settings, in the order they are shown.
-const ACTIONS: &[(&str, &[&str])] = &[
-    (
-        "focus",
         &[
-            "focus_left",
-            "focus_right",
-            "focus_up",
-            "focus_down",
-            "swap_left",
-            "swap_right",
-            "swap_up",
-            "swap_down",
-        ],
-    ),
-    (
-        "windows",
-        &[
-            "close_window",
-            "toggle_floating",
-            "toggle_maximize",
-            "toggle_fullscreen",
-            "minimize_window",
-            "restore_minimized",
-            "consume_or_expel_left",
-            "consume_or_expel_right",
-        ],
-    ),
-    (
-        "layout",
-        &[
-            "cycle_layout",
-            "switch_layout_scrolling",
-            "switch_layout_dwindle",
-            "switch_layout_master_stack",
-            "switch_layout_monocle",
-            "switch_layout_floating",
-        ],
-    ),
-    (
-        "sizing",
-        &[
-            "cycle_column_width",
-            "decrease_column_width",
-            "increase_column_width",
-            "decrease_row_height",
-            "increase_row_height",
-            "decrease_master_count",
-            "increase_master_count",
-        ],
-    ),
-    (
-        "workspaces",
-        &[
-            "workspace.previous",
-            "workspace.next",
-            "workspace.move_previous",
-            "workspace.move_next",
-        ],
-    ),
-    (
-        "monitors",
-        &[
-            "focus_monitor_left",
-            "focus_monitor_right",
-            "focus_monitor_up",
-            "focus_monitor_down",
-            "move_to_monitor_left",
-            "move_to_monitor_right",
-            "move_to_monitor_up",
-            "move_to_monitor_down",
-        ],
-    ),
-    (
-        "tabs",
-        &[
-            "tab_group_left",
-            "tab_group_right",
-            "previous_tab",
-            "next_tab",
-            "tab_group_drag",
+            ("notification-dnd-toggle", ""),
+            ("notification-clear-active", ""),
+            ("notification-invoke-latest", ""),
+            ("notification-clear-history", ""),
+            ("clipboard-clear", ""),
+            ("power-cycle", ""),
+            ("wifi-toggle", ""),
+            ("bluetooth-toggle", ""),
+            ("network-toggle", ""),
+            ("keyboard-layout-cycle", ""),
+            ("osd-toggle", ""),
+            ("config-reload", ""),
         ],
     ),
     (
         "session",
-        &["toggle_overview", "toggle_scratchpad_overview", "quit"],
+        &[
+            ("session-lock", "session lock"),
+            ("session-suspend", "session suspend"),
+            ("session-lock-and-suspend", "session lock-and-suspend"),
+            ("session-logout", "session logout"),
+            ("session-reboot", "session reboot"),
+            ("session-shutdown", "session shutdown"),
+        ],
     ),
 ];
 
@@ -239,19 +145,11 @@ fn normalized(value: &Value) -> Result<Value> {
 /// `written` is what the config files say, `bindings` the same with the defaults filled in.
 fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
     let mut rows = vec![];
-    let known = default_bindings();
-    for (group, name) in ACTIONS
-        .iter()
-        .flat_map(|(group, names)| names.iter().map(move |name| (group, name)))
-    {
-        let (name, keys) = known
-            .iter()
-            .find(|(known, _)| known == name)
-            .ok_or_else(|| format!("Unknown action {name}"))?;
+    for (group, name, keys) in action_entries() {
         let defaults: Vec<_> = keys.iter().map(|s| s.to_string()).collect();
         rows.push(Entry {
             id: name.replace(['.', '_'], "-"),
-            group: format!("rougarou-keys-{}", group),
+            group: format!("rougarou-keys-{group}"),
             message: None,
             own: super::editor::get(written, name).is_some(),
             keys: match super::editor::get(&bindings, name) {
@@ -262,28 +160,44 @@ fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
             kind: Kind::Action(name),
         });
     }
-    let defaults = Value::try_from(RawBindings::default())?;
-    for (group, field, label) in [
-        ("workspace", "switch", "Switch to workspace"),
-        ("workspace", "move", "Move window to workspace"),
-        ("numbered_scratchpads", "toggle", "Toggle scratchpad"),
-        ("numbered_scratchpads", "assign", "Assign to scratchpad"),
+    let raw: RawBindings = bindings.clone().try_into()?;
+    let default_raw = RawBindings::default();
+    for (group, field, label, lists, default_lists) in [
+        (
+            "workspace",
+            "switch",
+            "Switch to workspace",
+            &raw.workspace.switch,
+            &default_raw.workspace.switch,
+        ),
+        (
+            "workspace",
+            "move",
+            "Move window to workspace",
+            &raw.workspace.r#move,
+            &default_raw.workspace.r#move,
+        ),
+        (
+            "numbered_scratchpads",
+            "toggle",
+            "Toggle scratchpad",
+            &raw.numbered_scratchpads.toggle,
+            &default_raw.numbered_scratchpads.toggle,
+        ),
+        (
+            "numbered_scratchpads",
+            "assign",
+            "Assign to scratchpad",
+            &raw.numbered_scratchpads.assign,
+            &default_raw.numbered_scratchpads.assign,
+        ),
     ] {
         for i in 0..crate::layout::WORKSPACE_COUNT {
-            let keys = bindings
-                .get(group)
-                .and_then(|v| v.get(field))
-                .and_then(|v| v.get(i))
-                .ok_or("Missing numbered bindings")?
-                .clone()
-                .try_into()?;
-            let default_keys = defaults
-                .get(group)
-                .and_then(|v| v.get(field))
-                .and_then(|v| v.get(i))
+            let keys = lists.get(i).ok_or("Missing numbered bindings")?.clone();
+            let default_keys = default_lists
+                .get(i)
                 .ok_or("Missing default numbered bindings")?
-                .clone()
-                .try_into()?;
+                .clone();
             rows.push(Entry {
                 id: format!("{label} {}", i + 1),
                 group: "rougarou-keys-workspaces".into(),
@@ -295,40 +209,42 @@ fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
             });
         }
     }
-    let raw: RawBindings = bindings.clone().try_into()?;
     let mut commands: Vec<(String, Vec<String>)> = raw.commands.into_iter().collect();
     let exe = env::current_exe()?;
-    for (name, message, group) in SHELL {
-        let mut argv = vec![exe.to_string_lossy().into_owned(), "msg".to_string()];
-        argv.extend(message.split_whitespace().map(String::from));
-        let mut keys = vec![];
-        commands.retain(|(chord, cmd)| {
-            let ours = cmd.len() == argv.len()
-                && cmd[1..] == argv[1..]
-                && (cmd[0] == argv[0]
-                    || matches!(
-                        Path::new(&cmd[0]).file_name().and_then(|s| s.to_str()),
-                        Some("rougarou")
-                    ));
-            if ours {
-                keys.push(chord.clone());
-            }
-            !ours
-        });
-        let defaults: Vec<_> = FIRST_RUN_KEYS
-            .iter()
-            .filter(|(_, m)| m == message)
-            .map(|(key, _)| key.to_string())
-            .collect();
-        rows.push(Entry {
-            id: name.to_string(),
-            group: format!("shell-keys-{group}"),
-            message: Some(message),
-            own: keys != defaults,
-            keys,
-            defaults,
-            kind: Kind::Shell(argv),
-        });
+    for (group, entries) in SHELL {
+        for &(name, msg) in *entries {
+            let message = if msg.is_empty() { name } else { msg };
+            let mut argv = vec![exe.to_string_lossy().into_owned(), "msg".to_string()];
+            argv.extend(message.split_whitespace().map(String::from));
+            let mut keys = vec![];
+            commands.retain(|(chord, cmd)| {
+                let ours = cmd.len() == argv.len()
+                    && cmd[1..] == argv[1..]
+                    && (cmd[0] == argv[0]
+                        || matches!(
+                            Path::new(&cmd[0]).file_name().and_then(|s| s.to_str()),
+                            Some("rougarou")
+                        ));
+                if ours {
+                    keys.push(chord.clone());
+                }
+                !ours
+            });
+            let defaults: Vec<_> = FIRST_RUN_KEYS
+                .iter()
+                .filter(|(_, m)| *m == message)
+                .map(|(key, _)| key.to_string())
+                .collect();
+            rows.push(Entry {
+                id: name.to_string(),
+                group: format!("shell-keys-{group}"),
+                message: Some(message),
+                own: keys != defaults,
+                keys,
+                defaults,
+                kind: Kind::Shell(argv),
+            });
+        }
     }
     Ok(Editor {
         path,
@@ -355,16 +271,7 @@ fn claim(map: &mut toml::Table, key: &str, value: Value) -> Result<()> {
 
 fn put(next: &mut Value, entry: &Entry, keys: Vec<String>) -> Result<()> {
     match &entry.kind {
-        Kind::Action(name) => {
-            let (table, field) = match name.split_once('.') {
-                Some((group, field)) => (next.get_mut(group).ok_or("Missing bindings")?, field),
-                None => (next, *name),
-            };
-            table
-                .as_table_mut()
-                .ok_or("Missing bindings")?
-                .insert(field.into(), Value::try_from(&keys)?);
-        }
+        Kind::Action(name) => super::editor::set(next, name, Some(Value::try_from(&keys)?))?,
         Kind::Numbered(group, field, i) => {
             let slot = next
                 .get_mut(*group)
@@ -408,11 +315,7 @@ impl Editor {
         let watcher = ConfigWatcher::new(path.into());
         let layers = watcher.layers();
         let (doc, sources) = ConfigWatcher::read(&layers)?;
-        let target = path
-            .parent()
-            .ok_or("Missing config directory")?
-            .join(OVERLAY_DIR)
-            .join("keybinds.toml");
+        let target = super::editor::overlay_path(path, "keybinds.toml")?;
         for (layer, source) in layers.iter().zip(sources).skip(1) {
             if layer < &target {
                 continue;
@@ -557,17 +460,9 @@ impl Editor {
         // A key left at its default is not written, so that only real choices show as changed.
         let mut written = next.clone();
         for (name, keys) in default_bindings() {
-            if super::editor::get(&written, name) != Some(&Value::try_from(keys)?) {
-                continue;
+            if super::editor::get(&written, name) == Some(&Value::try_from(keys)?) {
+                super::editor::set(&mut written, name, None)?;
             }
-            let (table, field) = match name.split_once('.') {
-                Some((group, field)) => (&mut written[group], field),
-                None => (&mut written, name),
-            };
-            table
-                .as_table_mut()
-                .ok_or("Missing bindings")?
-                .remove(field);
         }
         let overlay = toml::Table::from_iter([("bindings".into(), written.clone())]);
         let text = toml::to_string_pretty(&overlay)?;

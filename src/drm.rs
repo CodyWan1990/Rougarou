@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     io,
     path::PathBuf,
     time::{Duration, Instant},
@@ -25,10 +24,9 @@ use smithay::{
             Bind, BufferType, ExportMem, ImportDma, ImportEgl, ImportMemWl, Offscreen, buffer_type,
             damage::OutputDamageTracker,
             element::{
-                AsRenderElements, Kind, RenderElement,
+                Kind, RenderElement,
                 memory::MemoryRenderBufferRenderElement,
                 solid::{SolidColorBuffer, SolidColorRenderElement},
-                surface::WaylandSurfaceRenderElement,
                 utils::{CropRenderElement, Relocate, RelocateRenderElement},
             },
             gles::{GlesRenderer, GlesTarget, GlesTexture},
@@ -70,7 +68,6 @@ use tracing::{debug, error, info, trace, warn};
 
 use crate::{
     config::{MonitorConfig, ThemeConfig, VrrPolicy},
-    cursor::CursorSettings,
     render::{Effects, PawRenderElements, clear_color},
     screencopy::CaptureTarget,
     state::Rougarou,
@@ -225,14 +222,7 @@ pub struct DirectBackend {
     outputs: Vec<ActiveOutput>,
     /// The monitors are switched off until there is input again.
     screens_off: bool,
-    cursor: Option<crate::cursor::Cursor>,
-    /// Parsed XCursor theme for `cursor_settings`, reused across icon misses.
-    cursor_theme: Option<xcursor::CursorTheme>,
-    /// Every shape looked up for `cursor_settings` (`None` caches negative misses).
-    cursor_cache: HashMap<CursorIcon, Option<crate::cursor::Cursor>>,
-    /// What `cursor_cache` was filled for; a theme change empties it.
-    cursor_settings: CursorSettings,
-    cursor_fallback: SolidColorBuffer,
+    cursors: crate::cursor::CursorCache,
     capture_formats: Vec<(Fourcc, Vec<Modifier>)>,
     /// Reusable offscreen texture for SHM screencopy frames.
     capture_texture: Option<(Fourcc, Size<i32, smithay::utils::Buffer>, GlesTexture)>,
@@ -306,10 +296,7 @@ pub fn init(
         formats,
     );
 
-    let cursor_settings = state.cursor_settings(&state.config.theme);
-    let cursor = crate::cursor::Cursor::load(&cursor_settings, CursorIcon::Default)
-        .map_err(|error| warn!(?error, "could not load cursor theme; using fallback cursor"))
-        .ok();
+    let cursors = crate::cursor::CursorCache::new(state.cursor_settings(&state.config.theme));
     let mut capture_formats = Vec::<(Fourcc, Vec<Modifier>)>::new();
     for format in renderer.egl_context().dmabuf_render_formats().iter() {
         if !matches!(format.code, Fourcc::Xrgb8888 | Fourcc::Argb8888) {
@@ -332,11 +319,7 @@ pub fn init(
         scanner: DrmScanner::new(),
         outputs: Vec::new(),
         screens_off: false,
-        cursor_theme: Some(xcursor::CursorTheme::load(cursor_settings.theme_name())),
-        cursor_cache: HashMap::from([(CursorIcon::Default, cursor.clone())]),
-        cursor,
-        cursor_settings,
-        cursor_fallback: SolidColorBuffer::new((12, 12), [1.0, 1.0, 1.0, 1.0]),
+        cursors,
         capture_formats,
         capture_texture: None,
         effects,
@@ -556,107 +539,96 @@ fn select_device(session: &LibSeatSession, configured: Option<PathBuf>) -> io::R
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no DRM device found for this seat"))
 }
 
-/// Arms the next composition for `crtc`, reporting whether it was armed.
-///
-/// The caller owns `repaint_scheduled`, and only this timer's callback clears
-/// it, so a failure that went unreported would leave the flag set and
-/// `render_output` would skip that output forever. Panicking instead would take
-/// the whole session down over fd exhaustion, which clears on its own.
+/// Runs `f` once after `delay`, reporting whether it was armed.
+fn schedule_crtc_timer(
+    handle: &LoopHandle<'static, Rougarou>,
+    delay: Duration,
+    label: &'static str,
+    f: impl FnOnce(&mut Rougarou) + 'static,
+) -> bool {
+    let mut f = Some(f);
+    match handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
+        if let Some(f) = f.take() {
+            f(state);
+        }
+        TimeoutAction::Drop
+    }) {
+        Ok(_) => true,
+        Err(error) => {
+            warn!(?error, "failed to {label}");
+            false
+        }
+    }
+}
+
+/// Arms the next composition for `crtc`. The caller owns `repaint_scheduled` and
+/// only this callback clears it, so an unreported failure would stop that output.
 #[must_use]
 fn schedule_repaint(
     handle: &LoopHandle<'static, Rougarou>,
     crtc: crtc::Handle,
     delay: Duration,
 ) -> bool {
-    let scheduled = handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
+    schedule_crtc_timer(handle, delay, "schedule DRM repaint", move |state| {
         with_backend(state, |backend, state| {
-            if let Some(output) = backend
-                .outputs
-                .iter_mut()
-                .find(|output| output.crtc == crtc)
-            {
+            if let Some(output) = backend.output_by_crtc_mut(crtc) {
                 output.repaint_scheduled = false;
             }
-            backend.render_output(state, crtc)
+            backend.render_output(state, crtc);
         });
-        TimeoutAction::Drop
-    });
-    match scheduled {
-        Ok(_) => true,
-        Err(error) => {
-            warn!(?error, "failed to schedule DRM repaint");
-            false
-        }
-    }
+    })
 }
 
-/// Send `crtc`'s frame callbacks after `delay`, about when the next vblank
-/// would have been, instead of now.
+/// Send `crtc`'s frame callbacks about when the next vblank would have been.
 ///
-/// A frame that drew nothing queues no flip, so there is no vblank to pace the
-/// callbacks. Sent at once, a client that commits without damage, or any
-/// client on an idle monitor while the pointer moves on another, would be
-/// redrawn as fast as commits and input arrive rather than once a refresh.
+/// A frame that drew nothing queues no flip, so nothing paces the callbacks.
+/// Sent at once, an idle client would be redrawn as fast as input arrives.
 fn defer_frame_callbacks(
     handle: &LoopHandle<'static, Rougarou>,
     crtc: crtc::Handle,
     delay: Duration,
 ) -> bool {
-    let scheduled = handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
-        let mut output = None;
-        with_backend(state, |backend, _| {
-            if let Some(active) = backend
-                .outputs
-                .iter_mut()
-                .find(|active| active.crtc == crtc)
-            {
-                active.frame_callbacks_deferred = false;
-                output = Some(active.output.clone());
-            }
-        });
-        if let Some(output) = output {
+    schedule_crtc_timer(handle, delay, "defer frame callbacks", move |state| {
+        if let Some(output) = with_backend(state, |backend, _| {
+            let active = backend.output_by_crtc_mut(crtc)?;
+            active.frame_callbacks_deferred = false;
+            Some(active.output.clone())
+        })
+        .flatten()
+        {
             state.send_frames(&output);
         }
-        TimeoutAction::Drop
-    });
-    match scheduled {
-        Ok(_) => true,
-        Err(error) => {
-            warn!(?error, "failed to defer frame callbacks");
-            false
-        }
-    }
+    })
 }
 
 /// Run `f` with the backend moved out of `state`, so both are mutable at once.
-///
-/// The backend is absent under `--nested`, and *also* absent to anything that
-/// re-enters while `f` is running - a redraw reached from inside a render, say.
-/// That second case silently drops a frame, so say so rather than letting it
-/// look like the nested no-op.
-fn with_backend(state: &mut Rougarou, f: impl FnOnce(&mut DirectBackend, &mut Rougarou)) {
+/// `None` when nested, or when re-entered from within `f`.
+fn with_backend<R>(
+    state: &mut Rougarou,
+    f: impl FnOnce(&mut DirectBackend, &mut Rougarou) -> R,
+) -> Option<R> {
     let Some(mut backend) = state.direct.take() else {
         trace!("no DRM backend for this call; nested session, or re-entered from within one");
-        return;
+        return None;
     };
-    f(&mut backend, state);
+    let result = f(&mut backend, state);
     state.direct = Some(backend);
+    Some(result)
 }
 
 /// Entries per channel in `output`'s hardware gamma table, or `None` when it
 /// cannot be set: nested, or a CRTC with no gamma table at all.
 pub fn gamma_size(state: &mut Rougarou, output: &Output) -> Option<u32> {
-    let mut size = None;
     with_backend(state, |backend, _| {
-        size = backend
+        backend
             .outputs
             .iter()
             .find(|active| active.output == *output)
             .and_then(|active| backend.manager.device().get_crtc(active.crtc).ok())
             .map(|info| info.gamma_length())
-            .filter(|length| *length > 0);
-    });
-    size
+            .filter(|length| *length > 0)
+    })
+    .flatten()
 }
 
 /// Load `ramp` - red, green and blue back to back - into `output`'s gamma
@@ -666,18 +638,14 @@ pub fn set_gamma(
     output: &Output,
     ramp: Option<&[u16]>,
 ) -> Result<(), String> {
-    let mut result = Err("no hardware gamma on this backend".to_string());
     with_backend(state, |backend, _| {
-        let Some(crtc) = backend
+        let crtc = backend
             .outputs
             .iter()
             .find(|active| active.output == *output)
             .map(|active| active.crtc)
-        else {
-            result = Err("the output is not driven by DRM".to_string());
-            return;
-        };
-        result = match ramp {
+            .ok_or_else(|| "the output is not driven by DRM".to_string())?;
+        match ramp {
             Some(ramp) => backend.load_gamma(crtc, ramp),
             None => backend
                 .manager
@@ -690,9 +658,9 @@ pub fn set_gamma(
                         &crate::gamma::linear_ramp(info.gamma_length() as usize),
                     )
                 }),
-        };
-    });
-    result
+        }
+    })
+    .unwrap_or_else(|| Err("no hardware gamma on this backend".to_string()))
 }
 
 /// Switches every monitor off, or on again. Windows stay where they are, and
@@ -730,45 +698,6 @@ pub fn redraw(state: &mut Rougarou) {
     with_backend(state, |backend, state| backend.render(state));
 }
 
-/// Make `icon` the drawn cursor, loading it only on a cache miss.
-///
-/// A theme change empties the cache; within one theme every shape is read from
-/// disk at most once. See [`DirectBackend::cursor_cache`] for why that matters.
-fn set_cursor(
-    state: &mut Rougarou,
-    settings: &CursorSettings,
-    icon: CursorIcon,
-) -> Result<(), String> {
-    let mut result = Ok(());
-    with_backend(state, |backend, _| {
-        if backend.cursor_settings != *settings {
-            backend.cursor_cache.clear();
-            backend.cursor_theme = Some(xcursor::CursorTheme::load(settings.theme_name()));
-            backend.cursor_settings = settings.clone();
-        }
-        if let Some(cached) = backend.cursor_cache.get(&icon) {
-            if let Some(cursor) = cached {
-                backend.cursor = Some(cursor.clone());
-            }
-            return;
-        }
-        let theme = backend
-            .cursor_theme
-            .get_or_insert_with(|| xcursor::CursorTheme::load(settings.theme_name()));
-        match crate::cursor::Cursor::load_with_theme(theme, settings.pixel_size(), icon) {
-            Ok(cursor) => {
-                backend.cursor_cache.insert(icon, Some(cursor.clone()));
-                backend.cursor = Some(cursor);
-            }
-            Err(error) => {
-                backend.cursor_cache.insert(icon, None);
-                result = Err(format!("could not load cursor theme: {error}"));
-            }
-        }
-    });
-    result
-}
-
 /// The configured theme changed; reload whatever shape is currently showing.
 pub fn reload_cursor(state: &mut Rougarou, theme: &ThemeConfig) -> Result<(), String> {
     let settings = state.cursor_settings(theme);
@@ -776,39 +705,28 @@ pub fn reload_cursor(state: &mut Rougarou, theme: &ThemeConfig) -> Result<(), St
         CursorImageStatus::Named(icon) => icon,
         _ => CursorIcon::Default,
     };
-    set_cursor(state, &settings, icon)
+    with_backend(state, |backend, _| backend.cursors.select(&settings, icon)).unwrap_or(Ok(()))
 }
 
 /// A client asked for a named shape.
 pub fn select_cursor_icon(state: &mut Rougarou, icon: CursorIcon) {
-    let mut needs_reload = false;
-    with_backend(state, |backend, state| {
-        if backend.cursor_settings.matches(
+    if let Some(Err(error)) = with_backend(state, |backend, state| {
+        backend.cursors.select_matching(
             &state.cursor_defaults,
             state.config.theme.cursor_theme.as_deref(),
             state.config.theme.cursor_size,
-        ) && let Some(cached) = backend.cursor_cache.get(&icon)
-        {
-            if let Some(cursor) = cached {
-                backend.cursor = Some(cursor.clone());
-            }
-            return;
-        }
-        needs_reload = true;
-    });
-    if needs_reload {
-        let settings = state.cursor_settings(&state.config.theme);
-        if let Err(error) = set_cursor(state, &settings, icon) {
-            warn!(%error, %icon, "could not load requested cursor shape");
-        }
+            icon,
+        )
+    }) {
+        warn!(%error, %icon, "could not load requested cursor shape");
     }
 }
 
 pub fn apply_monitor_changes(state: &mut Rougarou, monitors: &[MonitorConfig]) -> Vec<String> {
-    let mut errors = Vec::new();
-    with_backend(state, |backend, state| {
-        errors = backend.apply_monitor_changes(state, monitors)
-    });
+    let errors = with_backend(state, |backend, state| {
+        backend.apply_monitor_changes(state, monitors)
+    })
+    .unwrap_or_default();
     state.configure_lock_surfaces();
     errors
 }
@@ -1328,8 +1246,8 @@ impl DirectBackend {
             };
         Self::add_cursor(
             &mut self.renderer,
-            &self.cursor,
-            &self.cursor_fallback,
+            &self.cursors.current,
+            &self.cursors.fallback,
             state,
             &active.output,
             &mut elements,
@@ -1421,30 +1339,21 @@ impl DirectBackend {
         }
     }
 
+    fn output_by_crtc_mut(&mut self, crtc: crtc::Handle) -> Option<&mut ActiveOutput> {
+        self.outputs.iter_mut().find(|output| output.crtc == crtc)
+    }
+
     fn render_capture(
         &mut self,
         state: &mut Rougarou,
         capture: crate::screencopy::PendingCapture,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        match self.render_capture_into(state, &capture) {
-            Ok(size) => {
-                let now = Duration::from(state.clock.now());
-                capture.frame.success(
-                    Transform::Normal,
-                    vec![Rectangle::<i32, smithay::utils::Buffer>::from_size(
-                        (size.w, size.h).into(),
-                    )],
-                    now,
-                );
-                Ok(())
-            }
-            Err(error) => {
-                capture
-                    .frame
-                    .fail(smithay::wayland::image_copy_capture::CaptureFailureReason::Unknown);
-                Err(error)
-            }
-        }
+        let result = self.render_capture_into(state, &capture);
+        capture.complete(
+            result.as_ref().ok().copied(),
+            Duration::from(state.clock.now()),
+        );
+        result.map(|_| ())
     }
 
     fn render_capture_into(
@@ -1567,20 +1476,19 @@ impl DirectBackend {
                     .to_f64()
                     .to_physical(scale)
                     .to_i32_round();
-                let elements = AsRenderElements::<GlesRenderer>::render_elements::<
-                    WaylandSurfaceRenderElement<GlesRenderer>,
-                >(&window, &mut self.renderer, location, scale, 1.0)
-                .into_iter()
-                .map(PawRenderElements::Cursor)
-                .collect();
+                let elements =
+                    crate::render::surface_elements(&window, &mut self.renderer, location, scale)
+                        .into_iter()
+                        .map(PawRenderElements::Cursor)
+                        .collect();
                 (output, scale, crop, elements, [0.0, 0.0, 0.0, 0.0])
             }
         };
         if draw_cursor {
             Self::add_cursor(
                 &mut self.renderer,
-                &self.cursor,
-                &self.cursor_fallback,
+                &self.cursors.current,
+                &self.cursors.fallback,
                 state,
                 &target_output,
                 &mut elements,
@@ -1635,14 +1543,11 @@ impl DirectBackend {
                     .unwrap_or_default()
             });
             let position = (local - hotspot.to_f64()).to_physical(scale).to_i32_round();
-            let cursor = AsRenderElements::<GlesRenderer>::render_elements::<
-                WaylandSurfaceRenderElement<GlesRenderer>,
-            >(
+            let cursor = crate::render::surface_elements(
                 &SurfaceTree::from_surface(surface),
                 renderer,
                 position,
                 scale,
-                1.0,
             );
             elements.splice(0..0, cursor.into_iter().map(PawRenderElements::Cursor));
             return;
@@ -1786,7 +1691,7 @@ fn select_mode(
 ) -> Result<DrmMode, io::Error> {
     let preferred = preferred_mode(connector)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "connector has no modes"))?;
-    match requested_mode(connector, config) {
+    match requested_mode_with_preferred(connector, preferred, config) {
         Ok(mode) => Ok(mode),
         Err(error) => {
             warn!(connector = %connector_name(connector), %error, "requested mode unavailable; using preferred mode");
@@ -1801,6 +1706,14 @@ fn requested_mode(
 ) -> Result<DrmMode, io::Error> {
     let preferred = preferred_mode(connector)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "connector has no modes"))?;
+    requested_mode_with_preferred(connector, preferred, config)
+}
+
+fn requested_mode_with_preferred(
+    connector: &connector::Info,
+    preferred: DrmMode,
+    config: Option<&MonitorConfig>,
+) -> Result<DrmMode, io::Error> {
     let Some(config) = config else {
         return Ok(preferred);
     };
@@ -1817,13 +1730,15 @@ fn requested_mode(
         .refresh
         .map(|refresh| (refresh * 1000.0).round() as i32)
         .unwrap_or(preferred_refresh);
-    let modes = connector
-        .modes()
-        .iter()
-        .map(|mode| (mode.size(), Mode::from(*mode).refresh))
-        .collect::<Vec<_>>();
-    let selected =
-        best_mode(&modes, target_size, target_refresh).map(|index| connector.modes()[index]);
+    let selected = best_mode_iter(
+        connector
+            .modes()
+            .iter()
+            .map(|mode| (mode.size(), Mode::from(*mode).refresh)),
+        target_size,
+        target_refresh,
+    )
+    .map(|index| connector.modes()[index]);
     let Some(selected) = selected else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -1848,17 +1763,26 @@ fn requested_mode(
     }
 }
 
+fn best_mode_iter(
+    modes: impl IntoIterator<Item = ((u16, u16), i32)>,
+    target_size: (u16, u16),
+    target_refresh: i32,
+) -> Option<usize> {
+    modes
+        .into_iter()
+        .enumerate()
+        .filter(|(_, (size, _))| *size == target_size)
+        .min_by_key(|(_, (_, refresh))| (*refresh - target_refresh).abs())
+        .map(|(index, _)| index)
+}
+
+#[cfg(test)]
 fn best_mode(
     modes: &[((u16, u16), i32)],
     target_size: (u16, u16),
     target_refresh: i32,
 ) -> Option<usize> {
-    modes
-        .iter()
-        .enumerate()
-        .filter(|(_, (size, _))| *size == target_size)
-        .min_by_key(|(_, (_, refresh))| (*refresh - target_refresh).abs())
-        .map(|(index, _)| index)
+    best_mode_iter(modes.iter().copied(), target_size, target_refresh)
 }
 
 fn refresh_matches(actual: i32, requested: i32) -> bool {

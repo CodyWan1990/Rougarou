@@ -197,29 +197,22 @@ impl XwmHandler for Rougarou {
         }
     }
 
-    /// Iconify, as a game's own minimize or a Wine taskbar asks for it.
     fn minimize_request(&mut self, _xwm: XwmId, window: X11Surface) {
-        if let Some(managed) = self.window_for_x11_surface(&window).cloned() {
-            self.minimize_window(&managed);
-        }
+        self.with_x11_window(&window, |s, w| s.minimize_window(&w));
     }
 
     fn unminimize_request(&mut self, _xwm: XwmId, window: X11Surface) {
-        if let Some(managed) = self.window_for_x11_surface(&window).cloned() {
-            self.restore_window(managed.id());
-        }
+        self.with_x11_window(&window, |s, w| {
+            s.restore_window(w.id());
+        });
     }
 
     fn maximize_request(&mut self, _xwm: XwmId, window: X11Surface) {
-        if let Some(managed) = self.window_for_x11_surface(&window).cloned() {
-            self.maximize_requested(&managed, true);
-        }
+        self.with_x11_window(&window, |s, w| s.maximize_requested(&w, true));
     }
 
     fn unmaximize_request(&mut self, _xwm: XwmId, window: X11Surface) {
-        if let Some(managed) = self.window_for_x11_surface(&window).cloned() {
-            self.maximize_requested(&managed, false);
-        }
+        self.with_x11_window(&window, |s, w| s.maximize_requested(&w, false));
     }
 
     fn fullscreen_request(&mut self, _xwm: XwmId, window: X11Surface) {
@@ -258,9 +251,7 @@ impl XwmHandler for Rougarou {
         _timestamp: u32,
         _currently_active: Option<X11Surface>,
     ) {
-        if let Some(window) = self.window_for_x11_surface(&window).cloned() {
-            self.focus_window(&window);
-        }
+        self.with_x11_window(&window, |s, w| s.focus_window(&w));
     }
 
     fn allow_selection_access(&mut self, _xwm: XwmId, selection: SelectionTarget) -> bool {
@@ -339,5 +330,17 @@ impl XwmHandler for Rougarou {
     fn disconnected(&mut self, _xwm: XwmId) {
         self.xwm = None;
         tracing::warn!("XWayland window manager disconnected");
+    }
+}
+
+impl Rougarou {
+    fn with_x11_window(
+        &mut self,
+        window: &X11Surface,
+        f: impl FnOnce(&mut Self, smithay::desktop::Window),
+    ) {
+        if let Some(managed) = self.window_for_x11_surface(window).cloned() {
+            f(self, managed);
+        }
     }
 }

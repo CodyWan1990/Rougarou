@@ -79,16 +79,6 @@ impl Rougarou {
         }
     }
 
-    fn release_gamma(&mut self, output: &str) {
-        let before = self.gamma.controls.len();
-        self.gamma
-            .controls
-            .retain(|control| control.output != output);
-        if self.gamma.controls.len() != before {
-            self.restore_linear_gamma(output);
-        }
-    }
-
     /// An output is going away: its control can no longer do anything.
     pub(crate) fn gamma_output_removed(&mut self, output: &Output) {
         let name = output.name();
@@ -201,7 +191,8 @@ impl Dispatch<ZwlrGammaControlV1, GammaControlData> for Rougarou {
                     Err(error) => {
                         tracing::warn!(%error, output = %data.output, "rejected a gamma ramp");
                         resource.failed();
-                        state.release_gamma(&data.output);
+                        state.gamma.controls.remove(index);
+                        state.restore_linear_gamma(&data.output);
                     }
                 }
             }

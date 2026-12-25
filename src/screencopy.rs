@@ -134,6 +134,26 @@ impl ScreencopyState {
     }
 }
 
+impl PendingCapture {
+    pub fn complete(
+        self,
+        size: Option<Size<i32, smithay::utils::Physical>>,
+        now: std::time::Duration,
+    ) {
+        if let Some(size) = size {
+            self.frame.success(
+                smithay::utils::Transform::Normal,
+                vec![smithay::utils::Rectangle::from_size(
+                    (size.w, size.h).into(),
+                )],
+                now,
+            );
+        } else {
+            self.frame.fail(CaptureFailureReason::Unknown);
+        }
+    }
+}
+
 impl Rougarou {
     pub(crate) fn capture_window_added(&mut self, window: &Window) {
         self.ipc.touch();
@@ -214,22 +234,22 @@ impl Rougarou {
         if size.w <= 0 || size.h <= 0 {
             return None;
         }
-        let Some(backend) = self.direct.as_ref() else {
-            return matches!(target, CaptureTarget::Output(_)).then(|| BufferConstraints {
-                size: (size.w, size.h).into(),
-                shm: vec![wl_shm::Format::Xrgb8888, wl_shm::Format::Argb8888],
-                dma: None,
-            });
+        let dma = match self.direct.as_ref() {
+            Some(backend) => {
+                let formats = backend.capture_formats();
+                (!formats.is_empty()).then(|| DmabufConstraints {
+                    node: backend.render_node(),
+                    formats,
+                })
+            }
+            None if matches!(target, CaptureTarget::Output(_)) => None,
+            None => return None,
         };
-        let formats = backend.capture_formats();
         Some(BufferConstraints {
             size: Size::<i32, BufferCoords>::from((size.w, size.h)),
             // The two 8-bit formats every client can be asked to accept.
             shm: vec![wl_shm::Format::Xrgb8888, wl_shm::Format::Argb8888],
-            dma: (!formats.is_empty()).then(|| DmabufConstraints {
-                node: backend.render_node(),
-                formats,
-            }),
+            dma,
         })
     }
 }

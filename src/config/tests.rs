@@ -1552,3 +1552,16 @@ fn atomic_editor_write_recovers_from_stale_temp_files() {
     editor::write(&target, "a = 1\n").unwrap();
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "a = 1\n");
 }
+
+#[test]
+fn settings_show_values_as_they_were_written() {
+    let doc: toml::Value = toml::from_str(
+        "[appearance]\nopacity = 0.9\nshadow_color = \"#aB1234\"\nshadow_opacity = 0.0\n",
+    )
+    .unwrap();
+    let shown = editor::effective(&doc).unwrap();
+    let appearance = &shown["appearance"];
+    assert_eq!(appearance["opacity"].as_float(), Some(0.9));
+    assert_eq!(appearance["shadow_color"].as_str(), Some("#aB1234"));
+    assert_eq!(appearance["titlebar_color"].as_str(), Some("#1f1f24"));
+}

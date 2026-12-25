@@ -86,6 +86,14 @@ pub struct Editor {
     pub document: Value,
 }
 
+pub(super) fn overlay_path(config: &Path, name: &str) -> Result<PathBuf> {
+    Ok(config
+        .parent()
+        .ok_or("Missing config directory")?
+        .join(OVERLAY_DIR)
+        .join(name))
+}
+
 impl Editor {
     pub fn open() -> Result<Self> {
         Self::read(config_path()?)
@@ -109,12 +117,7 @@ impl Editor {
     /// The configuration as it would be without this editor's own file.
     pub fn base(&self) -> Result<Value> {
         let watcher = ConfigWatcher::new(self.path.clone());
-        let target = self
-            .path
-            .parent()
-            .ok_or("Missing config directory")?
-            .join(OVERLAY_DIR)
-            .join("shell.toml");
+        let target = overlay_path(&self.path, "shell.toml")?;
         let layers: Vec<_> = watcher
             .layers()
             .into_iter()
@@ -159,12 +162,7 @@ impl Editor {
         if groups.iter().any(|g| doc.get(g) != self.document.get(g)) {
             return Err("Configuration changed. Reopen this page.".into());
         }
-        let target = self
-            .path
-            .parent()
-            .ok_or("Missing config directory")?
-            .join(OVERLAY_DIR)
-            .join("shell.toml");
+        let target = overlay_path(&self.path, "shell.toml")?;
         let mut overlay = Value::Table(Default::default());
         let mut slot = 1;
         for (i, path) in layers.iter().enumerate().skip(1) {
@@ -208,18 +206,25 @@ impl Editor {
 }
 
 pub fn effective(doc: &Value) -> Result<Value> {
-    let raw: RawConfig = doc.clone().try_into()?;
     let validated = parse_value(doc.clone())?;
     let mut values = Value::Table(Default::default());
     for (key, value) in [
-        ("layout", Value::try_from(validated.layout)?),
-        ("input", Value::try_from(raw.input)?),
-        ("backend", Value::try_from(raw.backend)?),
-        ("appearance", Value::try_from(raw.appearance)?),
-        ("animations", Value::try_from(raw.animations)?),
-        ("overview", Value::try_from(raw.overview)?),
+        ("layout", Value::try_from(&validated.layout)?),
+        ("input", Value::try_from(validated.input)?),
+        ("backend", Value::try_from(&validated.backend)?),
+        ("appearance", Value::try_from(validated.appearance)?),
+        ("animations", Value::try_from(validated.animations)?),
+        ("overview", Value::try_from(validated.overview)?),
     ] {
         set(&mut values, key, Some(value))?;
+        // What was written wins over its parsed form, which has lost precision
+        // to `f32` and, for the shadow, its colour to premultiplication.
+        if key != "layout"
+            && let Some(written) = doc.get(key)
+            && let Some(slot) = values.get_mut(key)
+        {
+            merge(slot, written.clone());
+        }
     }
     if let Some(theme) = doc.get("theme") {
         set(&mut values, "theme", Some(theme.clone()))?;

@@ -117,7 +117,9 @@ pub fn init(
                         .map_err(|error| tracing::warn!(?error, "failed to render frame"))
                         .ok()?;
                     if capture_pending
-                        && first_frame.get_or_insert_with(std::time::Instant::now).elapsed()
+                        && first_frame
+                            .get_or_insert_with(std::time::Instant::now)
+                            .elapsed()
                             >= std::time::Duration::from_secs(5)
                     {
                         capture_pending = false;
@@ -126,7 +128,8 @@ pub fn init(
                     if save_preview || !requests.is_empty() {
                         let size = damage.size;
                         let rect = Rectangle::from_size((size.w, size.h).into());
-                        capture = Some(renderer.copy_framebuffer(&framebuffer, rect, Fourcc::Abgr8888));
+                        capture =
+                            Some(renderer.copy_framebuffer(&framebuffer, rect, Fourcc::Abgr8888));
                     }
                     Some(state.take_presentation_feedback(&output, &result.states))
                 })();
@@ -160,14 +163,20 @@ pub fn init(
                         let size = damage.size;
                         if !requests.is_empty() {
                             let frame = crate::shell::draw::preview_pixels(size.w, size.h, pixels)?;
-                            let bytes: Vec<u8> = frame.iter().flat_map(|word| word.to_ne_bytes()).collect();
+                            // SAFETY: `frame` is a contiguous `Vec<u32>` with no padding; reinterpreting as native-endian bytes avoids a full-screen copy.
+                            let bytes = unsafe {
+                                std::slice::from_raw_parts(
+                                    frame.as_ptr().cast::<u8>(),
+                                    std::mem::size_of_val(frame.as_slice()),
+                                )
+                            };
+                            let now = std::time::Duration::from(state.clock.now());
                             for request in requests.drain(..) {
-                                if crate::drm::copy_to_shm(&request.frame.buffer(), &bytes, size).is_ok() {
-                                    request.frame.success(Transform::Normal,
-                                        vec![Rectangle::from_size((size.w, size.h).into())], state.clock.now());
-                                } else {
-                                    request.frame.fail(smithay::wayland::image_copy_capture::CaptureFailureReason::Unknown);
-                                }
+                                let ok =
+                                    crate::drm::copy_to_shm(&request.frame.buffer(), bytes, size)
+                                        .ok()
+                                        .map(|()| size);
+                                request.complete(ok, now);
                             }
                         }
                         if save_preview {
@@ -183,7 +192,9 @@ pub fn init(
                     }
                 }
                 for request in requests {
-                    request.frame.fail(smithay::wayland::image_copy_capture::CaptureFailureReason::Unknown);
+                    request
+                        .frame
+                        .fail(smithay::wayland::image_copy_capture::CaptureFailureReason::Unknown);
                 }
             }
             WinitEvent::CloseRequested => state.begin_shutdown(),
