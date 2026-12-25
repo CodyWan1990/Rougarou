@@ -135,12 +135,15 @@ If a picture of a look is gone, nothing changes and you get a message. Pictures 
 
 **From wallpaper** has three styles: balanced, vivid and muted. The colors follow when the picture changes. With several monitors, you choose whose picture leads.
 
+### Window colors
+
+The focus ring, titlebars and overview backdrop follow the theme. For a focus ring of your own, choose **Focus ring color** under **More**, Borders. Colors you set in `config.toml` are kept.
+
 ### Colors for other apps
 
 **Apps** can color Alacritty, btop, Cava, Emacs, Foot, Ghostty, GTK, Helix, KDE, Kitty, Qt, Starship and WezTerm. Everything is off until you turn it on.
 
 - **Kitty, Starship and WezTerm** keep your own config as it is. Rougarou makes one of its own from it, in `~/.config/rougarou/`, and only what you open in Rougarou uses that. Other desktops show your own colors. Keep editing your own file; changes arrive by themselves, for Kitty when it reloads its config.
-- **Window borders** are Rougarou's own: the focus ring, titlebars and the overview backdrop. They replace the colors set in `config.toml` while it is on.
 - **The other apps** have one config for every desktop, so their colors show everywhere. Rougarou writes a theme file and adds a line to the app's own settings. Before the first change, it copies those settings to `~/.local/state/rougarou/backups/`.
 - Turning an app off puts its settings back. If you edited them in the meantime, your edits stay.
 - `rougarou theme --restore` turns all of them off at once. Run it before you uninstall Rougarou.

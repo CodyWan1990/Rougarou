@@ -22,6 +22,8 @@ pub type Outcome = Result<String, String>;
 
 /// Not an app: whether apps should be dark or light at all.
 const SCHEME: &str = "color-scheme";
+/// Not an app either: the focus ring, titlebars and overview backdrop.
+const WINDOWS: &str = "rougarou";
 /// Seconds a script may take.
 const LIMIT: &str = "30";
 /// Which apps there are, and how each takes colours.
@@ -37,7 +39,7 @@ const OWN: [(&str, &str, &str); 3] = [
 
 /// Whether an app's colours also show on other desktops.
 pub fn shared(id: &str) -> bool {
-    id != "rougarou" && OWN.iter().all(|(own, ..)| *own != id)
+    id != WINDOWS && OWN.iter().all(|(own, ..)| *own != id)
 }
 
 fn config_home() -> PathBuf {
@@ -107,6 +109,18 @@ struct Wanted {
     palette: Option<Value>,
     light: bool,
     edited: Vec<Option<SystemTime>>,
+    /// The user's own focus ring, titlebar and backdrop colours, where the palette's are not wanted.
+    windows: [Option<u32>; 3],
+}
+
+/// The colours that the compositor's config sets itself.
+fn configured(doc: &toml::Value) -> [Option<u32>; 3] {
+    [
+        ("appearance", "focus_ring_color"),
+        ("appearance", "titlebar_color"),
+        ("overview", "backdrop_color"),
+    ]
+    .map(|(section, key)| super::style::parse_hex(doc.get(section)?.get(key)?.as_str()?))
 }
 
 #[derive(Default)]
@@ -142,10 +156,10 @@ impl Shell {
             return;
         }
         let (theme, settings) = (&self.settings.theme, &self.settings);
-        let list: Vec<String> = theme
-            .apps
-            .iter()
-            .cloned()
+        // Release 15 had the windows among the apps.
+        let list: Vec<String> = [WINDOWS.into()]
+            .into_iter()
+            .chain(theme.apps.iter().filter(|id| *id != WINDOWS).cloned())
             .chain(theme.sync_color_scheme.then(|| SCHEME.into()))
             .collect();
         // Rougarou's configs are made from the user's, so they follow those.
@@ -157,28 +171,37 @@ impl Shell {
                     .and_then(|m| m.modified())
                     .ok()
             })
+            // shortcut: only config.toml is watched, colors set in another drop-in wait for the next theme change.
+            .chain([fs::metadata(config_home().join("rougarou/config.toml"))
+                .and_then(|m| m.modified())
+                .ok()])
             .collect();
+        let windows = [settings.spec(&theme.focus_ring_color), None, None];
         if apps.last.as_ref().is_some_and(|l| {
             l.light == settings.light
                 && l.edited == edited
+                && l.windows == windows
                 && l.palette == settings.palette
                 && l.apps == list
         }) {
             return;
         }
-        let wanted = Wanted {
+        let mut wanted = Wanted {
             apps: list,
             palette: settings.palette.clone(),
             light: settings.light,
             edited,
+            windows,
         };
         apps.last = Some(wanted.clone());
         let Some(place) = Place::here() else { return };
         apps.told.retain(|id, _| wanted.apps.contains(id));
-        if wanted.apps.is_empty() && place.on().is_empty() {
-            return;
-        }
         apps.job = Some(std::thread::spawn(move || {
+            if let Ok(editor) = crate::config::editor::Editor::open() {
+                for (own, set) in wanted.windows.iter_mut().zip(configured(&editor.document)) {
+                    *own = own.or(set);
+                }
+            }
             let done = place.update(&wanted);
             listen::wake();
             done
@@ -305,7 +328,15 @@ impl Place {
             return done;
         };
         let mode = if wanted.light { "light" } else { "dark" };
-        let tokens = tokens(&palette[mode], wanted.light);
+        let mut tokens = tokens(&palette[mode], wanted.light);
+        for (name, own) in ["window_ring", "window_titlebar", "window_backdrop"]
+            .into_iter()
+            .zip(wanted.windows)
+        {
+            if let Some(own) = own {
+                tokens.insert(name.into(), own);
+            }
+        }
         for id in &wanted.apps {
             let outcome = catalog["templates"]
                 .get(id)
@@ -656,6 +687,7 @@ pub fn restore() -> super::Result<()> {
         palette: None,
         light: false,
         edited: vec![],
+        windows: [None; 3],
     });
     if on.is_empty() {
         println!("No app has Rougarou's colors, so there is nothing to put back.");
@@ -879,6 +911,9 @@ fn tokens(palette: &Value, light: bool) -> HashMap<String, u32> {
             ("surface_container_highest", step(0.08, 0.45, 0.55)),
             ("background", surface),
             ("on_background", text),
+            ("window_ring", of("primary")),
+            ("window_titlebar", variant),
+            ("window_backdrop", surface),
             ("outline_variant", of("outline")),
             ("outline", readable(of("outline"), surface, 3.)),
             (
@@ -1066,6 +1101,7 @@ mod tests {
             palette: Some(palette()),
             light,
             edited: vec![],
+            windows: [None; 3],
         }
     }
 
@@ -1393,6 +1429,19 @@ mod tests {
                     .eq_ignore_ascii_case(palette()[mode]["mPrimary"].as_str().unwrap())
             );
         }
+        // Colours of the user's own stay, the others still follow.
+        let mut own = wanted(&["rougarou"], false);
+        own.windows =
+            configured(&toml::from_str("[appearance]\nfocus_ring_color = '#123456'\n").unwrap());
+        place.update(&own);
+        let doc: toml::Table = fs::read_to_string(&path).unwrap().parse().unwrap();
+        assert_eq!(doc["colors"]["focus_ring"].as_str(), Some("#123456"));
+        assert!(
+            doc["colors"]["backdrop"]
+                .as_str()
+                .unwrap()
+                .eq_ignore_ascii_case(palette()["dark"]["mSurface"].as_str().unwrap())
+        );
         assert_eq!(
             fs::read_to_string(place.keep.join("rougarou/1-theme.toml")).unwrap(),
             old

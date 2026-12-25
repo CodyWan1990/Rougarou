@@ -564,6 +564,7 @@ swap_pct_critical_threshold = 80.0
 apps = []
 builtin = "Tokyo-Night"
 custom_palette = ""
+focus_ring_color = ""
 mode = "dark"
 pure_black_dark = false
 source = "builtin"

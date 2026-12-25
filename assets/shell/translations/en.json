@@ -2308,6 +2308,10 @@
         "global-shadow-direction": {
           "description": "Direction shadows are cast from surfaces and windows"
         },
+        "focus-ring-color": {
+          "label": "Focus ring color",
+          "description": "The border around the focused window. Default follows the theme."
+        },
         "input-borders": {
           "description": "Draw outlines around text fields and other inputs throughout the shell",
           "label": "Input Borders"

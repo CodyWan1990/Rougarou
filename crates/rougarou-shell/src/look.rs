@@ -382,6 +382,8 @@ pub struct Theme {
     /// The monitor whose picture gives the colours.
     pub wallpaper_monitor: String,
     pub sync_color_scheme: bool,
+    /// A role or `#rrggbb`. Empty follows the compositor's config, and without one the palette.
+    pub focus_ring_color: String,
     /// The apps that get the colours too.
     pub apps: Vec<String>,
 }

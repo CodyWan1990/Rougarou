@@ -15,6 +15,7 @@ shell.button_borders | appearance.button-borders | toggle |  |  | button outline
 shell.input_borders | appearance.input-borders | toggle |  |  | input text box field outline border flat minimal
 shell.popup_borders | appearance.popup-borders | toggle |  |  | popup menu dropdown outline border flat minimal
 shell.card_borders | appearance.card-borders | toggle |  |  | card section outline border flat minimal
+theme.focus_ring_color | appearance.focus-ring-color | color none |  |  | window focus ring border outline accent color
 # appearance motion
 shell.animation.enabled | appearance.animations | toggle |  |  | motion window
 shell.animation.speed | appearance.animation-speed | slider 0.1 4.0 0.05 |  |  | motion

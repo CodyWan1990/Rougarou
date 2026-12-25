@@ -80,6 +80,7 @@ wallpaper_scheme = "balanced"  # balanced, vivid or muted
 wallpaper_monitor = "DP-1"     # whose picture gives the colors; leave it out for the main one
 mode = "dark"                  # dark, light or auto
 apps = ["kitty", "gtk"]        # apps that get the colors; rougarou theme --list-templates lists them
+focus_ring_color = ""          # a role such as "primary", or "#rrggbb"; empty follows the theme, or config.toml if it sets one
 sync_color_scheme = false      # tell GTK apps and browsers about dark and light
 ```
 
