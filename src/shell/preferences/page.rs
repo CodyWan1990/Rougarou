@@ -698,8 +698,8 @@ impl Page {
     ) -> f64 {
         let settings = v.settings;
         let c = v.c;
-        c.behind(
-            || {
+        v.behind(
+            |v| {
                 // The card's own padding and that of its header.
                 let pad = SPACE_LG;
                 let (left, room, mut at) = (x + pad, w - 2. * pad, y + pad);

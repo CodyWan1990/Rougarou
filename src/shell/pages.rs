@@ -657,6 +657,7 @@ impl Page<'_> {
                 inner,
             );
             let at = y + SPACE_MD + title + SPACE_SM;
+            v.c.private.set(prompt.reveal);
             let text = if prompt.reveal {
                 self.query.to_owned()
             } else {

@@ -14,7 +14,6 @@ unsafe extern "C" {
     fn cairo_image_surface_create(format: i32, width: i32, height: i32) -> Ptr;
     fn cairo_push_group(ctx: Ptr);
     fn cairo_pop_group_to_source(ctx: Ptr);
-    fn cairo_pop_group(ctx: Ptr) -> Ptr;
     fn cairo_save(ctx: Ptr);
     fn cairo_restore(ctx: Ptr);
     fn cairo_translate(ctx: Ptr, x: f64, y: f64);
@@ -44,6 +43,7 @@ unsafe extern "C" {
     fn cairo_image_surface_get_height(s: Ptr) -> i32;
     fn cairo_set_source_surface(c: Ptr, s: Ptr, x: f64, y: f64);
     fn cairo_scale(c: Ptr, x: f64, y: f64);
+    fn cairo_get_matrix(c: Ptr, matrix: *mut [f64; 6]);
     fn cairo_paint(c: Ptr);
     fn cairo_mask_surface(c: Ptr, mask: Ptr, x: f64, y: f64);
     fn cairo_close_path(c: Ptr);
@@ -81,6 +81,8 @@ unsafe extern "C" {
     fn pango_font_description_free(f: Ptr);
     fn pango_layout_set_font_description(l: Ptr, f: Ptr);
     pub fn g_object_unref(o: Ptr);
+    fn g_object_ref(o: Ptr) -> Ptr;
+    fn pango_layout_copy(l: Ptr) -> Ptr;
     fn pango_layout_get_context(l: Ptr) -> Ptr;
     fn pango_layout_context_changed(l: Ptr);
     fn pango_layout_get_font_description(l: Ptr) -> Ptr;
@@ -131,12 +133,44 @@ pub struct Line {
 
 impl Line {
     /// Shortens the middle of a text that does not fit, not its end.
-    pub fn middle(self) -> Self {
+    pub fn middle(&self) -> Self {
+        let own = self.own();
         unsafe {
-            pango_layout_set_ellipsize(self.layout, 2);
+            pango_layout_set_ellipsize(own.layout, 2);
         }
-        self
+        own
     }
+
+    /// The same text in a layout of its own: the kept ones are shared, so they must not change.
+    fn own(&self) -> Self {
+        Self {
+            // SAFETY: a line always holds a live layout.
+            layout: unsafe { pango_layout_copy(self.layout) },
+            ..*self
+        }
+    }
+}
+
+impl Clone for Line {
+    fn clone(&self) -> Self {
+        Self {
+            // SAFETY: a line always holds a live layout.
+            layout: unsafe { g_object_ref(self.layout) },
+            ..*self
+        }
+    }
+}
+
+/// Everything the shape of a text depends on.
+#[derive(PartialEq, Eq, Hash)]
+struct Shaped {
+    family: String,
+    text: String,
+    weight: i32,
+    /// Lines at most, or none for a single one.
+    rows: Option<i32>,
+    /// Size, scale, width and the drawing matrix, which decides the hinting.
+    numbers: [u64; 7],
 }
 
 impl Drop for Line {
@@ -393,6 +427,10 @@ pub struct Canvas {
     pub scale: f64,
     pub w: i32,
     pub h: i32,
+    /// Whether this pass only finds out how much room things take.
+    pub measuring: std::cell::Cell<bool>,
+    /// Set before a password is shown as typed, so its shaped text is not kept.
+    pub private: std::cell::Cell<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -542,20 +580,6 @@ pub fn families() -> Vec<String> {
 }
 
 impl Canvas {
-    /// Draws `front` first, to learn how much room it takes, and then `back` behind it.
-    pub fn behind<T>(&self, front: impl FnOnce() -> T, back: impl FnOnce(&T)) -> T {
-        unsafe {
-            cairo_push_group(self.ctx);
-            let out = front();
-            let drawn = cairo_pop_group(self.ctx);
-            back(&out);
-            cairo_set_source(self.ctx, drawn);
-            cairo_paint(self.ctx);
-            cairo_pattern_destroy(drawn);
-            out
-        }
-    }
-
     pub fn ink(&self, shapes: &[Shape]) {
         ink(self.ctx, shapes);
     }
@@ -581,6 +605,8 @@ impl Canvas {
                 scale,
                 w: (w as f64 / scale).round() as i32,
                 h: (h as f64 / scale).round() as i32,
+                measuring: false.into(),
+                private: false.into(),
             };
             draw(&mut canvas);
         }
@@ -963,8 +989,49 @@ impl Canvas {
             .round()
     }
 
+    /// Shaping a text costs far more than drawing it, and most texts are the same every frame.
+    fn shaped(
+        &self,
+        font: Font,
+        text: &str,
+        (max, rows): (Option<f64>, Option<i32>),
+        measure: impl FnOnce() -> Line,
+    ) -> Line {
+        if self.private.get() {
+            return measure();
+        }
+        thread_local! { static LINES: std::cell::RefCell<std::collections::HashMap<Shaped, Line>> = std::cell::RefCell::default(); }
+        let mut matrix = [0.; 6];
+        // SAFETY: cairo_matrix_t is six doubles: xx, yx, xy, yy, x0, y0.
+        unsafe { cairo_get_matrix(self.ctx, &mut matrix) };
+        let [xx, yx, xy, yy, ..] = matrix;
+        let key = Shaped {
+            family: font.family.into(),
+            text: text.into(),
+            weight: font.weight,
+            rows,
+            numbers: [font.size, self.scale, max.unwrap_or(-1.), xx, yx, xy, yy].map(f64::to_bits),
+        };
+        if let Some(line) = LINES.with_borrow(|lines| lines.get(&key).cloned()) {
+            return line;
+        }
+        let line = measure();
+        LINES.with_borrow_mut(|lines| {
+            if lines.len() >= 1024 {
+                lines.clear();
+            }
+            lines.insert(key, line.clone());
+        });
+        line
+    }
+
     /// Measures a single line, ellipsized to `max` when given.
     pub fn line(&self, font: Font, text: &str, max: Option<f64>) -> Line {
+        let max = max.map(|max| max.max(0.));
+        self.shaped(font, text, (max, None), || self.measure(font, text, max))
+    }
+
+    fn measure(&self, font: Font, text: &str, max: Option<f64>) -> Line {
         let (cap_ink_h, reach) = self.font_metrics(font);
         let mut logical = Extents::default();
         let unit = 1024. * self.scale;
@@ -987,6 +1054,13 @@ impl Canvas {
 
     /// Measures text wrapped to `width`, keeping at most `rows` lines.
     pub fn block(&self, font: Font, text: &str, width: f64, rows: i32) -> Line {
+        let width = width.max(0.);
+        self.shaped(font, text, (Some(width), Some(rows)), || {
+            self.measure_block(font, text, width, rows)
+        })
+    }
+
+    fn measure_block(&self, font: Font, text: &str, width: f64, rows: i32) -> Line {
         let one = self.line(font, "H", None);
         let layout = self.layout(font, text, Some(width));
         let mut logical = Extents::default();
@@ -1010,11 +1084,12 @@ impl Canvas {
 
     /// A block with each of its lines centred in `width`.
     pub fn centred(&self, block: &Line, x: f64, y: f64, width: f64, color: u32) {
+        let block = block.own();
         unsafe {
             pango_layout_set_alignment(block.layout, 1);
             pango_layout_set_width(block.layout, (width * self.scale * 1024.) as i32);
         }
-        self.write(block, x, y, color);
+        self.write(&block, x, y, color);
     }
 
     pub fn write(&self, line: &Line, x: f64, y: f64, color: u32) {
@@ -1425,6 +1500,21 @@ pub(super) fn write_png(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shown_passwords_are_not_kept() {
+        let font = Font {
+            family: "sans",
+            size: 14.,
+            weight: 400,
+        };
+        Canvas::paint(&mut [0; 40 * 20 * 4], 40, 20, 1., |c| {
+            let kept = c.line(font, "same", None);
+            assert_eq!(c.line(font, "same", None).layout, kept.layout);
+            c.private.set(true);
+            assert_ne!(c.line(font, "same", None).layout, kept.layout);
+        });
+    }
+
     #[test]
     fn drawing_a_button_after_text_preserves_the_gap() {
         for scale in [1, 2] {

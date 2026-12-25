@@ -621,8 +621,8 @@ impl Page {
             settings.role("on_surface_variant"),
             settings.role("on_surface"),
         );
-        c.behind(
-            || {
+        v.behind(
+            |v| {
                 let (left, wide, mut at) = (x + SPACE_LG, w - 2. * SPACE_LG, y + SPACE_MD);
                 let mut from = left;
                 for (mods, count) in &layers {
@@ -1272,8 +1272,8 @@ impl Page {
         let id = entry.map_or_else(|| row.path.join("."), |(_, e)| format!("bindings.{}", e.id));
         let sure = self.confirm.as_ref() == Some(&id);
         let lit = entry.is_some_and(|(i, _)| self.lit == Some(i));
-        c.behind(
-            || {
+        v.behind(
+            |v| {
                 let line = v.height(FONT_BODY);
                 let title =
                     v.c.block(v.font(FONT_BODY, 700), &row.title, column - SPACE_MD, 2);

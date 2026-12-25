@@ -27,6 +27,30 @@ pub struct View<'a> {
 }
 
 impl View<'_> {
+    /// Goes through `front` without drawing, to learn how much room it takes.
+    pub fn measure<T>(&mut self, mut front: impl FnMut(&mut View) -> T) -> T {
+        let (c, mut out) = (self.c, None);
+        let nested = c.measuring.replace(true);
+        c.clip([0.; 4], [0.; 4], || {
+            out = Some(front(&mut View {
+                c,
+                settings: self.settings,
+                pointer: self.pointer,
+                hits: &mut vec![],
+            }));
+        });
+        c.measuring.set(nested);
+        out.expect("clip runs its closure")
+    }
+
+    /// Draws `front` over a `back` that depends on how much room `front` takes.
+    pub fn behind<T>(&mut self, mut front: impl FnMut(&mut View) -> T, back: impl FnOnce(&T)) -> T {
+        if !self.c.measuring.get() {
+            back(&self.measure(&mut front));
+        }
+        front(self)
+    }
+
     pub fn font(&self, size: f64, weight: i32) -> Font<'_> {
         Font {
             family: &self.settings.font_family,

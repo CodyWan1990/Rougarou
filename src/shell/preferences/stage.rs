@@ -466,32 +466,27 @@ impl Page {
             tall
         };
         let area = [x + SPACE_LG, y + SPACE_LG, w - 2. * SPACE_LG, tall];
-        let (settings, c) = (v.settings, v.c);
-        let said = c.behind(
-            || match page.as_str() {
-                "effects" => self.show_effects(v, area),
-                "bar" | "dock" => self.show_edges(v, area),
-                "launcher" => self.show_panel(v, area, "launcher"),
-                "panels" => self.show_panel(v, area, "control_center"),
-                "notifications" => self.show_popups(v, area),
-                "security" => self.show_lock(v, area),
-                "calendar" => self.show_sun(v, area),
-                "scratchpads" => self.show_pads(v, area),
-                "rougarou" => self.show_layouts(v, area),
-                "screenshot" => self.show_shot(v, area),
-                _ => {
-                    self.show_session(v, [area[0], area[1], area[2], TALL]);
-                    self.show_away(v, [area[0], area[1] + TALL, area[2], TALL])
-                }
-            },
-            |_| {
-                c.fill(
-                    [x, y, w, tall + 2. * SPACE_LG],
-                    [settings.radius(14.); 4],
-                    style::alpha(settings.role("surface_variant"), 0.4),
-                )
-            },
+        v.c.fill(
+            [x, y, w, tall + 2. * SPACE_LG],
+            [v.settings.radius(14.); 4],
+            style::alpha(v.settings.role("surface_variant"), 0.4),
         );
+        let said = match page.as_str() {
+            "effects" => self.show_effects(v, area),
+            "bar" | "dock" => self.show_edges(v, area),
+            "launcher" => self.show_panel(v, area, "launcher"),
+            "panels" => self.show_panel(v, area, "control_center"),
+            "notifications" => self.show_popups(v, area),
+            "security" => self.show_lock(v, area),
+            "calendar" => self.show_sun(v, area),
+            "scratchpads" => self.show_pads(v, area),
+            "rougarou" => self.show_layouts(v, area),
+            "screenshot" => self.show_shot(v, area),
+            _ => {
+                self.show_session(v, [area[0], area[1], area[2], TALL]);
+                self.show_away(v, [area[0], area[1] + TALL, area[2], TALL])
+            }
+        };
         (y + tall + 2. * SPACE_LG + SPACE_MD, said)
     }
 

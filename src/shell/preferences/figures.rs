@@ -699,8 +699,8 @@ impl Page {
     fn hooks(&self, v: &mut View, rows: &[&Row], [x, mut y, w]: [f64; 3]) -> f64 {
         let (c, settings, pointer) = (v.c, v.settings, v.pointer);
         for row in rows {
-            let end = c.behind(
-                || {
+            let end = v.behind(
+                |v| {
                     let stacked = w < 560.;
                     let part = if stacked {
                         w

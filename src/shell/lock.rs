@@ -937,6 +937,7 @@ impl Page<'_> {
             }
             end -= row + SPACE_SM;
         }
+        v.c.private.set(self.reveal);
         let dots = if self.reveal {
             None
         } else {

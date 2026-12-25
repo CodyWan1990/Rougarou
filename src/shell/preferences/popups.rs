@@ -1232,20 +1232,10 @@ impl Page {
         }
         .min(w - 48.);
         let (pad, room) = (12. + SPACE_SM, wide - 2. * (12. + SPACE_SM));
-        let (mut natural, mut unused) = (0., vec![]);
-        v.c.clip([0.; 4], [0.; 4], || {
-            natural = body(
-                &mut View {
-                    c: v.c,
-                    settings: v.settings,
-                    pointer: None,
-                    hits: &mut unused,
-                },
-                0.,
-                0.,
-                room,
-            )
-        });
+        // Measured away from its place, where the pointer would touch the wrong things.
+        let pointer = v.pointer.take();
+        let natural = v.measure(|v| body(v, 0., 0., room));
+        v.pointer = pointer;
         let around = 2. * pad + SMALL + SPACE_SM;
         let tall = (natural + around).min(h - 48.);
         let card = [(w - wide) / 2., (h - tall) / 2., wide, tall];

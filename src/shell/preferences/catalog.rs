@@ -1233,7 +1233,7 @@ fn specs(kind: &str) -> impl Iterator<Item = &'static (&'static str, &'static st
     let own = kinds()
         .iter()
         .find(|k| k.id == kind && !k.glyph.starts_with('-'));
-    let key = |line: &str| line.split(' ').next().unwrap_or_default().to_string();
+    let key = |line: &'static str| line.split(' ').next().unwrap_or_default();
     let taken: Vec<_> = own
         .iter()
         .flat_map(|k| &k.rows)

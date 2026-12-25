@@ -236,8 +236,8 @@ impl Page {
             let c = v.c;
             let settings = v.settings;
             let start = at;
-            at = c.behind(
-                || {
+            at = v.behind(
+                |v| {
                     let mut top = start + SPACE_XS;
                     for row in run {
                         if top > start + SPACE_XS {
@@ -385,8 +385,8 @@ impl Page {
     /// A card as wide as the page, for lists and the like. Returns where it ends.
     fn broad(&self, v: &mut View, row: &Row, [x, y, w]: [f64; 3]) -> f64 {
         let (settings, c) = (v.settings, v.c);
-        let end = c.behind(
-            || {
+        let end = v.behind(
+            |v| {
                 let mut at = y + PAD;
                 if !row.title.is_empty() {
                     at = self.title(v, row, [x + PAD, at, w - 2. * PAD], 1) + SPACE_SM;
