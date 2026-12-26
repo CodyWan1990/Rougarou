@@ -92,7 +92,7 @@ For Arch:
 
 ```sh
 git ls-files -co --exclude-standard -z | tar --null -T - \
-  --transform='s,^,rougarou-0.2.0alpha1/,S' -czf packaging/arch/rougarou-0.2.0alpha1.tar.gz
+  --transform='s,^,rougarou-0.2.0alpha1.2/,S' -czf packaging/arch/rougarou-0.2.0alpha1.2.tar.gz
 (cd packaging/arch && makepkg -s)
 ```
 
@@ -102,7 +102,7 @@ The package adds **Rougarou** to the session list of the login screen, which sta
 
 A tag on GitHub makes COPR build the package, run the tests and publish it. If either fails, nothing is published.
 
-1. Raise the version in three places: `0.2.0-alpha.2` in `Cargo.toml`, `0.2.0~alpha2` in the Fedora recipe and `0.2.0alpha2` in the Arch one (also in the commands above). Run `cargo check` to bring `Cargo.lock` along. `rpm` sorts alpha, beta and the finished `0.2.0` in that order.
+1. Raise the version in three places: `0.2.0-alpha.2` in `Cargo.toml`, `0.2.0~alpha2` in the Fedora recipe and `0.2.0alpha2` in the Arch one (also in the commands above). Run `cargo check` to bring `Cargo.lock` along. `rpm` sorts alpha, beta and the finished `0.2.0` in that order. A smaller update in between is `0.2.0-alpha.1.2`, which comes after alpha 1 and before alpha 2.
 2. Run `cargo test --locked` and `sh packaging/fedora/srpm.sh /tmp/srpm`, which stops when the versions differ.
 3. Commit, then `git tag v0.2.0-alpha.2` and push the commit and the tag.
 4. When COPR is done, attach its packages to a release on GitHub. COPR deletes old versions after 14 days, and these are how people go back. Do it once for each version of Fedora:

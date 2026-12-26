@@ -1,5 +1,5 @@
 pkgname=rougarou
-pkgver=0.2.0alpha1
+pkgver=0.2.0alpha1.2
 pkgrel=1
 pkgdesc='Rougarou Wayland desktop'
 arch=('x86_64' 'aarch64')
@@ -12,7 +12,7 @@ optdepends=('wireplumber: volume' 'libpulse: audio devices and application volum
             'brightnessctl: backlight' 'curl: weather' 'upower: battery'
             'networkmanager: network controls' 'bluez-utils: Bluetooth controls'
             'power-profiles-daemon: power profiles' 'ffmpeg: screen recording' 'udisks2: USB drives'
-            'ddcutil: brightness of external monitors' 'modemmanager: mobile data' 'cups: printers' 'kitty: default terminal')
+            'ddcutil: brightness of external monitors' 'modemmanager: mobile data' 'cups: printers' 'nss-mdns: network printers' 'linux-firmware: Wi-Fi and Bluetooth adapters' 'kitty: default terminal')
 source=("$pkgname-$pkgver.tar.gz")
 sha256sums=('SKIP')
 

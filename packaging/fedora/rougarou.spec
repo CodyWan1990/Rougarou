@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           rougarou
-Version:        0.2.0~alpha1
+Version:        0.2.0~alpha1.2
 Release:        1%{?dist}
 Summary:        Rougarou Wayland desktop
 License:        MIT AND Apache-2.0 AND BSD-3-Clause AND ISC AND OFL-1.1 AND Zlib
@@ -58,6 +58,16 @@ Suggests:       ddcutil
 Suggests:       ModemManager
 Suggests:       cups-client
 Suggests:       upower
+# Finds network printers by their .local names.
+Recommends:     (nss-mdns if cups)
+# Without its firmware an adapter does not start.
+Recommends:     (atheros-firmware if NetworkManager-wifi)
+Recommends:     (brcmfmac-firmware if NetworkManager-wifi)
+Recommends:     (iwlbluetooth-firmware if NetworkManager-wifi)
+Recommends:     (iwlwifi-mld-firmware if NetworkManager-wifi)
+Recommends:     (iwlwifi-mvm-firmware if NetworkManager-wifi)
+Recommends:     (mt7xxx-firmware if NetworkManager-wifi)
+Recommends:     (realtek-firmware if NetworkManager-wifi)
 Suggests:       kitty
 
 %description

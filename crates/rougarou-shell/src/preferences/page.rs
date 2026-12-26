@@ -26,6 +26,33 @@ pub fn key(row: &Row) -> String {
     format!("{}|{}", row.section, row.group)
 }
 
+/// Says once for a whole group that it does nothing. Returns where to go on.
+fn resting(v: &mut View, x: f64, y: f64, w: f64) -> f64 {
+    let settings = v.settings;
+    let banner = [x, y, w, 36.];
+    v.c.fill(
+        banner,
+        [settings.radius(8.); 4],
+        style::alpha(settings.role("on_surface_variant"), 0.1),
+    );
+    v.c.glyph(
+        style::glyph("info-circle"),
+        FONT_TITLE,
+        x + 20.,
+        y + 18.,
+        settings.role("on_surface_variant"),
+    );
+    v.text(
+        "These settings are saved but don’t take effect yet.",
+        (FONT_CAPTION, 700),
+        x + 38.,
+        y + 18.,
+        w - 50.,
+        settings.role("on_surface"),
+    );
+    y + 44.
+}
+
 impl Page {
     pub fn shown(&self) -> Vec<&Row> {
         let query = self.query.trim().to_lowercase();
@@ -629,28 +656,7 @@ impl Page {
                     // One line for all of them.
                     self.idle.set(group.iter().all(|r| r.idle));
                     if self.idle.get() {
-                        let banner = [x, y, w, 36.];
-                        v.c.fill(
-                            banner,
-                            [settings.radius(8.); 4],
-                            style::alpha(settings.role("on_surface_variant"), 0.1),
-                        );
-                        v.c.glyph(
-                            style::glyph("info-circle"),
-                            FONT_TITLE,
-                            x + 20.,
-                            y + 18.,
-                            settings.role("on_surface_variant"),
-                        );
-                        v.text(
-                            "These settings are saved but don’t take effect yet.",
-                            (FONT_CAPTION, 700),
-                            x + 38.,
-                            y + 18.,
-                            w - 50.,
-                            settings.role("on_surface"),
-                        );
-                        y += 44.;
+                        y = resting(v, x, y, w);
                     }
                     y = self.figure_of(v, group, [x, y, w]) + SPACE_LG;
                     self.idle.set(false);
@@ -775,6 +781,10 @@ impl Page {
                         at = self.app_cards(v, rows, left, at, room) + SPACE_SM;
                     }
                     let rows = if cards { &[] } else { rows };
+                    if !rows.is_empty() && rows.iter().all(|r| r.idle) {
+                        at = resting(v, left, at, room);
+                        self.idle.set(true);
+                    }
                     // In a narrow window, controls end at the card's edge.
                     c.clip([left - 12., at - 2., room + 24., 1e5], [0.; 4], || {
                         for run in rows.chunk_by(|a, b| {
@@ -821,6 +831,7 @@ impl Page {
                             }
                         }
                     });
+                    self.idle.set(false);
                     at -= SPACE_SM;
                 }
                 at + pad

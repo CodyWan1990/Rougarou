@@ -115,7 +115,7 @@ Change any of them in **Settings → Keyboard & Shortcuts**. The lock screen has
 
 This is an alpha, so some of it is still missing:
 
-- Some settings are saved but do nothing yet. The Settings window marks most of them "Not active yet".
+- Some settings are saved but do nothing yet. The Settings window marks them "Not active yet".
 - Fingerprint login and HDR are not there yet.
 - [What works](docs/STATUS.md) has the long list.
 

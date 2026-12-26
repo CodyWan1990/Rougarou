@@ -758,10 +758,10 @@ fn unread_settings_say_so() {
     let before = known(&user);
     let mut wrong = vec![];
     for row in &page.rows {
-        // Keys are on a page of their own, this window reads the next three itself, and no guess below names a palette.
+        // The compositor reads its own, this window reads the next three itself, and no guess below names a palette.
         let key = row.path.join(".");
         if row.path.is_empty()
-            || ["rougarou", "keybinds"].contains(&row.path[0].as_str())
+            || row.path[0] == "rougarou"
             || [
                 "accessibility.ui_scale",
                 "shell.settings_expand_all_groups",
