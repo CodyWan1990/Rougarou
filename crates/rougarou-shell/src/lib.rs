@@ -1824,12 +1824,12 @@ impl Shell {
             let job = self.radios.swap_remove(i);
             let (radio, request) = (job.radio, job.request);
             let result = job.finish();
-            self.status.radios[radio as usize] = result.ok();
+            self.status.radios[radio as usize] = result.as_ref().ok().copied();
             self.status.switching[radio as usize] = false;
             if request != Request::Status
                 && let Err(error) = result
             {
-                self.notify(radio.name().into(), error.into());
+                self.notify(radio.name().into(), error);
             }
             self.refresh_status();
         }

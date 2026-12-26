@@ -203,8 +203,74 @@ pub struct Ap {
     pub mhz: u32,
 }
 
+/// Why a radio cannot be switched on, and what to do about it.
+pub type Trouble = (&'static str, &'static str);
+
+const FIRMWARE: &str = "Install the firmware package for it, then restart.";
+
+/// `seen` is whether the kernel knows of a Wi-Fi card, also one whose driver did not start.
+fn wifi_trouble(manager: Option<&Value>, seen: bool) -> Option<Trouble> {
+    let Some(manager) = manager else {
+        return Some(("NetworkManager is not running", "Install or start it."));
+    };
+    // Not every version tells: 1 is that there is an adapter.
+    let absent = manager["RadioFlags"]["data"]
+        .as_u64()
+        .is_some_and(|f| f & 1 == 0);
+    if absent && seen {
+        Some(("The Wi-Fi adapter did not start", FIRMWARE))
+    } else if absent {
+        Some((
+            "No Wi-Fi adapter found",
+            "If you have one, its driver or firmware may be missing.",
+        ))
+    } else if manager["WirelessHardwareEnabled"]["data"] == false {
+        Some((
+            "Wi-Fi is switched off by the hardware",
+            "Use its switch or key, or look in the BIOS.",
+        ))
+    } else {
+        None
+    }
+}
+
+/// `seen` is whether the kernel has an adapter; `blocked` is by software and by hardware.
+fn bluetooth_trouble(b: &Bluetooth, seen: bool, blocked: [bool; 2]) -> Option<Trouble> {
+    match () {
+        _ if !b.ok => Some((
+            "The Bluetooth service is not running",
+            "Install or start bluez.",
+        )),
+        _ if b.adapter.is_empty() && seen => {
+            Some(("The Bluetooth adapter did not start", FIRMWARE))
+        }
+        _ if b.adapter.is_empty() => Some((
+            "No Bluetooth adapter found",
+            "If you have one, its driver or firmware may be missing.",
+        )),
+        _ if blocked[1] => Some((
+            "Bluetooth is switched off by the hardware",
+            "Use its switch or key, or look in the BIOS.",
+        )),
+        _ if blocked[0] => Some((
+            "Bluetooth is blocked",
+            "Run “rfkill unblock bluetooth” in a terminal.",
+        )),
+        _ => None,
+    }
+}
+
+fn entries(path: &str) -> impl Iterator<Item = std::path::PathBuf> {
+    std::fs::read_dir(path)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+}
+
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Network {
+    pub trouble: Option<Trouble>,
     pub ok: bool,
     pub wifi: bool,
     pub title: String,
@@ -282,6 +348,19 @@ fn fields(line: &str) -> Vec<String> {
 }
 
 impl Network {
+    /// Why Wi-Fi cannot be switched on.
+    pub fn trouble() -> Option<Trouble> {
+        let manager = "org.freedesktop.NetworkManager";
+        // shortcut: finds PCI cards only, USB ones get the more general advice
+        let seen = entries("/sys/bus/pci/devices").any(|card| {
+            std::fs::read_to_string(card.join("class")).is_ok_and(|c| c.starts_with("0x0280"))
+        });
+        wifi_trouble(
+            properties(manager, "/org/freedesktop/NetworkManager", manager).as_ref(),
+            seen,
+        )
+    }
+
     pub fn wired(&self) -> bool {
         self.active.is_some()
             && !self.aps.iter().any(|a| a.active)
@@ -458,6 +537,7 @@ impl Network {
             ]);
             modem.asked(&objects.map_or(Value::Null, |v| v["data"][0].clone()))
         });
+        out.trouble = Self::trouble();
         out
     }
 }
@@ -477,6 +557,7 @@ pub struct Device {
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Bluetooth {
+    pub trouble: Option<Trouble>,
     pub ok: bool,
     pub adapter: String,
     pub powered: bool,
@@ -486,6 +567,11 @@ pub struct Bluetooth {
 }
 
 impl Bluetooth {
+    /// Why it cannot be switched on.
+    pub fn trouble() -> Option<Trouble> {
+        Self::read().trouble
+    }
+
     /// Whether the first adapter is on, after switching it if asked to.
     pub fn radio(set: Option<bool>) -> Result<bool> {
         let now = Self::read();
@@ -561,7 +647,7 @@ impl Bluetooth {
     }
 
     fn read() -> Self {
-        json(&[
+        let mut out = json(&[
             "busctl",
             "--json=short",
             "call",
@@ -571,7 +657,16 @@ impl Bluetooth {
             "GetManagedObjects",
         ])
         .map(|v| Self::parse(&v["data"][0]))
-        .unwrap_or_default()
+        .unwrap_or_default();
+        let seen = entries("/sys/class/bluetooth").next().is_some();
+        let own = out.adapter.rsplit('/').next().unwrap_or_default();
+        let blocked = ["soft", "hard"].map(|by| {
+            entries(&format!("/sys/class/bluetooth/{own}"))
+                .filter(|p| p.to_string_lossy().contains("/rfkill"))
+                .any(|p| std::fs::read_to_string(p.join(by)).is_ok_and(|n| n.trim() == "1"))
+        });
+        out.trouble = bluetooth_trouble(&out, seen, blocked);
+        out
     }
 }
 
@@ -1063,6 +1158,42 @@ fn network_lines_become_a_connection_and_grouped_networks() {
         Network::parse("", "", "", false, |_| unreachable!()).detail,
         "Wi-Fi is off"
     );
+}
+
+#[test]
+fn a_radio_that_cannot_start_says_why() {
+    let wifi = |flags: u64, on: bool, seen| {
+        let manager =
+            serde_json::json!({"RadioFlags":{"data":flags},"WirelessHardwareEnabled":{"data":on}});
+        wifi_trouble(Some(&manager), seen).map(|t| t.0)
+    };
+    assert_eq!(wifi(3, true, true), None);
+    assert_eq!(wifi(2, true, true), Some("The Wi-Fi adapter did not start"));
+    assert_eq!(wifi(0, false, false), Some("No Wi-Fi adapter found"));
+    assert_eq!(
+        wifi(1, false, true),
+        Some("Wi-Fi is switched off by the hardware")
+    );
+    assert!(wifi_trouble(None, true).is_some());
+    // An older version that does not say is believed.
+    assert!(wifi_trouble(Some(&serde_json::json!({})), false).is_none());
+
+    let mut b = Bluetooth {
+        ok: true,
+        ..Default::default()
+    };
+    let blue = |b: &Bluetooth, seen, blocked| bluetooth_trouble(b, seen, blocked).map(|t| t.0);
+    assert_eq!(
+        blue(&b, true, [false; 2]),
+        Some("The Bluetooth adapter did not start")
+    );
+    assert_eq!(
+        blue(&b, false, [false; 2]),
+        Some("No Bluetooth adapter found")
+    );
+    b.adapter = "/org/bluez/hci0".into();
+    assert_eq!(blue(&b, true, [false; 2]), None);
+    assert_eq!(blue(&b, true, [true, false]), Some("Bluetooth is blocked"));
 }
 
 #[test]

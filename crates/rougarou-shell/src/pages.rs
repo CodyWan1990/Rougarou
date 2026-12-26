@@ -855,8 +855,14 @@ impl Page<'_> {
         let rows = |n: usize| n as f64 * (44. + SPACE_XS);
         let active: Vec<_> = net.aps.iter().filter(|a| a.active).collect();
         let mut card = BUTTON + 2. * SPACE_MD;
+        let nothing = match net.trouble {
+            Some((what, advice)) => format!("{what}\n{advice}"),
+            None if net.wifi => "No networks in range".into(),
+            None => "Wi-Fi is off".into(),
+        };
         if net.aps.is_empty() {
-            card += SPACE_SM + body;
+            let block = v.c.block(v.font(FONT_BODY, 400), &nothing, inner, 4);
+            card += SPACE_SM + block.h.max(body);
         }
         for (list, headed) in [(&active, false), (&saved, true), (&others, true)] {
             if !list.is_empty() {
@@ -899,17 +905,7 @@ impl Page<'_> {
         }
         at += BUTTON;
         if net.aps.is_empty() {
-            self.note(
-                v,
-                if net.wifi {
-                    "No networks in range"
-                } else {
-                    "Wi-Fi is off"
-                },
-                left,
-                at + SPACE_SM,
-                inner,
-            );
+            self.note(v, &nothing, left, at + SPACE_SM, inner);
         }
         for (list, head) in [(&active, ""), (&saved, "Saved"), (&others, "Available")] {
             if list.is_empty() {
@@ -1091,6 +1087,7 @@ impl Page<'_> {
         y += card + SPACE_MD;
         let none = match () {
             _ if !b.ok => Some(("Bluetooth is unavailable", "Its service is not running.")),
+            _ if b.trouble.is_some() => b.trouble,
             _ if !b.powered => Some(("Bluetooth is off", "Turn it on to see your devices.")),
             _ if b.devices.is_empty() => {
                 Some(("No devices yet", "Scan to look for devices nearby."))
@@ -3302,6 +3299,7 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
         chosen: [name("n1"), name("n2")],
     });
     state.feed.network = Some(Network {
+        trouble: None,
         ok: true,
         wifi: true,
         title: name("Home"),
@@ -3329,6 +3327,7 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
             .collect(),
     });
     state.feed.bluetooth = Some(Bluetooth {
+        trouble: None,
         ok: true,
         adapter: name("/org/bluez/hci0"),
         powered: true,

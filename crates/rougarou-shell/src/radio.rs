@@ -46,7 +46,16 @@ impl Radio {
         }
     }
 
-    fn run(self, request: Request) -> Result<bool, &'static str> {
+    fn run(self, request: Request) -> Result<bool, String> {
+        if request != Request::Status {
+            let trouble = match self {
+                Self::Wifi => Network::trouble(),
+                Self::Bluetooth => Bluetooth::trouble(),
+            };
+            if let Some((what, advice)) = trouble {
+                return Err(format!("{what}. {advice}"));
+            }
+        }
         self.apply(request, |set| {
             let read = |set| {
                 match self {
@@ -58,7 +67,7 @@ impl Radio {
                     if set.is_some() {
                         tracing::warn!(%error, radio = self.name(), "radio request failed");
                     }
-                    "service unavailable or access denied"
+                    "The service is unavailable or refused.".to_string()
                 })
             };
             let mut now = read(set)?;
@@ -77,8 +86,8 @@ impl Radio {
     fn apply(
         self,
         request: Request,
-        mut call: impl FnMut(Option<bool>) -> Result<bool, &'static str>,
-    ) -> Result<bool, &'static str> {
+        mut call: impl FnMut(Option<bool>) -> Result<bool, String>,
+    ) -> Result<bool, String> {
         let target = match request {
             Request::Status => return call(None),
             Request::Toggle => !call(None)?,
@@ -87,7 +96,7 @@ impl Radio {
         call(Some(target))?;
         let current = call(None)?;
         if current != target {
-            return Err("power state did not change");
+            return Err("It did not switch.".into());
         }
         Ok(current)
     }
@@ -96,7 +105,7 @@ impl Radio {
 pub struct Job {
     pub radio: Radio,
     pub request: Request,
-    worker: JoinHandle<Result<bool, &'static str>>,
+    worker: JoinHandle<Result<bool, String>>,
     client: Option<UnixStream>,
 }
 
@@ -123,13 +132,16 @@ impl Job {
         self.worker.is_finished()
     }
 
-    pub fn finish(self) -> Result<bool, &'static str> {
-        let result = self.worker.join().unwrap_or(Err("radio check failed"));
+    pub fn finish(self) -> Result<bool, String> {
+        let result = self
+            .worker
+            .join()
+            .unwrap_or_else(|_| Err("The check failed.".into()));
         if let Some(mut stream) = self.client {
-            let reply = match result {
+            let reply = match &result {
                 Ok(true) => "on".to_owned(),
                 Ok(false) => "off".to_owned(),
-                Err(message) => format!("error: {} {message}", self.radio.name()),
+                Err(message) => format!("error: {}: {message}", self.radio.name()),
             };
             let _ = stream.write_all(reply.as_bytes());
         }
@@ -182,7 +194,7 @@ mod tests {
             Radio::Wifi
                 .apply(Request::Toggle, |set| {
                     assert!(set.is_none());
-                    Err("unavailable")
+                    Err("unavailable".into())
                 })
                 .is_err()
         );
