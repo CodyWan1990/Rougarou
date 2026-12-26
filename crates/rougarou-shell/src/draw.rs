@@ -17,6 +17,7 @@ unsafe extern "C" {
     fn cairo_save(ctx: Ptr);
     fn cairo_restore(ctx: Ptr);
     fn cairo_translate(ctx: Ptr, x: f64, y: f64);
+    fn cairo_rotate(ctx: Ptr, angle: f64);
     fn cairo_paint_with_alpha(ctx: Ptr, alpha: f64);
     fn cairo_surface_destroy(s: Ptr);
     fn cairo_surface_write_to_png(s: Ptr, path: *const c_char) -> i32;
@@ -1252,6 +1253,19 @@ impl Canvas {
         let (iw, ih) = (f64::from(iw.max(1)), f64::from(ih.max(1)));
         let size = (w / iw).min(h / ih) * iw.max(ih);
         self.picture(icon, x + (w - size) / 2., y + (h - size) / 2., size, 1.);
+    }
+
+    /// Draws turned by `angle`, around a point.
+    pub fn turned(&self, x: f64, y: f64, angle: f64, draw: impl FnOnce()) {
+        // SAFETY: `self.ctx` is a valid Cairo context.
+        unsafe {
+            cairo_save(self.ctx);
+            cairo_translate(self.ctx, x, y);
+            cairo_rotate(self.ctx, angle);
+            cairo_translate(self.ctx, -x, -y);
+        }
+        draw();
+        unsafe { cairo_restore(self.ctx) }
     }
 
     /// Draws at `factor` of the size, around a point.

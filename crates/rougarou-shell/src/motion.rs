@@ -15,6 +15,10 @@ struct Track {
 pub struct Motion {
     tracks: HashMap<String, Track>,
     last: Option<Instant>,
+    /// What runs on its own, what it is about and since when.
+    runs: HashMap<String, (String, Instant)>,
+    /// When to draw again, for what moves slowly.
+    pub next: Option<Instant>,
     /// Another frame is needed.
     pub moving: bool,
     /// Duration multiplier; 0 turns animations off.
@@ -24,10 +28,40 @@ pub struct Motion {
 impl Motion {
     pub fn begin(&mut self, pace: f64) {
         self.moving = false;
+        self.next = None;
         self.pace = pace;
     }
     pub fn end(&mut self) {
         self.last = self.moving.then(Instant::now);
+    }
+
+    /// Asks to be drawn again after `wait`.
+    pub fn again(&mut self, wait: Duration) {
+        let at = Instant::now() + wait;
+        self.next = Some(self.next.map_or(at, |next| next.min(at)));
+    }
+
+    /// Seconds since `key` started to be about `what`, or `None` to have it start over next time.
+    pub fn since(&mut self, key: &str, what: Option<&str>) -> f64 {
+        let Some(what) = what else {
+            self.runs.remove(key);
+            return 0.;
+        };
+        match self.runs.get(key) {
+            Some((old, start)) if old == what => start.elapsed().as_secs_f64(),
+            _ => {
+                self.runs.insert(key.into(), (what.into(), Instant::now()));
+                0.
+            }
+        }
+    }
+
+    /// As if everything that runs had started earlier.
+    #[cfg(test)]
+    pub fn age(&mut self, seconds: u64) {
+        for (_, start) in self.runs.values_mut() {
+            *start -= Duration::from_secs(seconds);
+        }
     }
 
     /// Where a value is now.

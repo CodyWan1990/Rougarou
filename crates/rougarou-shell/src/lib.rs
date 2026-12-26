@@ -210,6 +210,8 @@ struct Surface {
     place: Option<(bar::Place, settings::AutoHide, Layer)>,
     region: Option<((u32, u32), bool, bar::Place)>,
     motion: motion::Motion,
+    /// Slow movement goes on only once the compositor has shown the last step, which it does less often for what is covered.
+    waiting: bool,
     /// What the last committed picture was: its hash, size and scale.
     shown: Option<(u64, i32, i32, u64)>,
     pointer: Option<(f64, f64)>,
@@ -626,6 +628,9 @@ fn run() -> Result<()> {
             state.poll_apps();
         }
         state.poll_events();
+        for s in &mut state.surfaces {
+            s.dirty |= !s.waiting && s.motion.next.is_some_and(|at| at <= Instant::now());
+        }
         state.paint()?;
         state.paint_popups()?;
         state.paint_lock()?;
@@ -673,6 +678,15 @@ impl Shell {
 
     /// How long the main loop may sleep. Whatever arrives wakes it; this is for things that happen by themselves.
     fn patience(&self) -> Duration {
+        self.surfaces
+            .iter()
+            .filter(|s| !s.waiting)
+            .filter_map(|s| s.motion.next)
+            .map(|at| at.saturating_duration_since(Instant::now()))
+            .fold(self.pause(), Duration::min)
+    }
+
+    fn pause(&self) -> Duration {
         // The rest of a command follows right behind its connection.
         if self.control.waiting() {
             return Duration::from_millis(3);
@@ -990,6 +1004,7 @@ impl Shell {
             region: None,
             shown: None,
             motion: Default::default(),
+            waiting: false,
             pointer: None,
             drag: None,
             scroll: 0.,
@@ -1586,6 +1601,7 @@ impl Shell {
                     continue;
                 }
             }
+            let mut waiting = s.waiting;
             if popping
                 || (opacity < 1. && s.kind != Kind::Toast)
                 || motion.moving
@@ -1599,6 +1615,13 @@ impl Shell {
     &self.qh,
     smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()),
 );
+                waiting = false;
+            } else if motion.next.is_some() && !waiting {
+                surface.frame(
+    &self.qh,
+    smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()),
+);
+                waiting = true;
             }
             if let Some((cards, _)) = &popup {
                 self.popup_regions(i, cards);
@@ -1612,6 +1635,7 @@ impl Shell {
                 );
             }
             s.extra.present(surface, s.size, scale, &buffer)?;
+            self.surfaces[i].waiting = waiting;
             self.surfaces[i].shown = shown;
             self.surfaces[i].dirty = false;
             self.surfaces[i].hits = hits;

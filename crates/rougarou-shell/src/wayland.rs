@@ -220,7 +220,7 @@ impl CompositorHandler for Shell {
             .iter_mut()
             .find(|s| s.layer.wl_surface() == surface)
         {
-            s.dirty = true;
+            s.dirty |= !std::mem::take(&mut s.waiting);
         }
     }
     fn surface_enter(

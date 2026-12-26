@@ -34,6 +34,8 @@ Select a workspace number to switch. The dock combines pins and matching running
 
 The default bar shows selected readings. The bar hides readings when space is limited. Wi-Fi and Bluetooth switches talk to NetworkManager and BlueZ directly. The network widget names the network you are on and shows a shield while a VPN is up; the Bluetooth widget can name the connected device. Both follow changes as they happen.
 
+Long titles in the media and active window widgets can scroll, always or while you point at them (**Title Scroll**). The media widget can also fill up as the song plays and turn its album art.
+
 Widgets grouped in **Settings > Bar** share one capsule with its own colors, border and spacing. With **Accordion** on, it shows only its first widget until you point at it.
 
 **Settings → Bar** controls visibility, placement, widget lists and styles, reserved space, layer and auto-hide. Move the pointer to the configured edge to reveal a hidden bar. Smart mode hides it on occupied workspaces. The shell uses `[bar.default]` or, if absent, `[bar.main]`. Workspace alerts use the displayed numbers starting at 1 and clear when you return.

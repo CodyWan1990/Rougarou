@@ -288,10 +288,24 @@ fn capsule(settings: &Settings, bar: &look::Bar, o: &Options, kind: &str) -> Opt
 
 /// The longest a network or a device is named.
 const NAME: f64 = 140.;
+/// Seconds between two steps of what moves all the time.
+const STEP: f64 = 1. / 30.;
+/// Seconds a long title stands still before it moves.
+const REST: f64 = 2.;
+/// Seconds album art takes to turn once.
+const TURN: f64 = 12.;
 
 enum Art<'a> {
     Glyph(char, u32),
     Text(Line, u32),
+    /// A title that is too long: as it is cut off, whole, and whether it waits for the pointer.
+    Roll {
+        cut: Line,
+        whole: Line,
+        text: String,
+        color: u32,
+        hover: bool,
+    },
     /// A file, and the color to draw its shape in instead of its own.
     Picture(std::path::PathBuf, Option<u32>),
     App(&'a App),
@@ -331,6 +345,10 @@ struct Widget<'a> {
     capsule: Option<Capsule>,
     ink: u32,
     dot: bool,
+    /// How much of its background is filled, and the seconds until all of it is while that goes on.
+    progress: Option<(f64, Option<f64>)>,
+    /// How far its picture is turned, and whether it keeps turning.
+    spin: Option<(f64, bool)>,
     /// The capsule it shares with others.
     group: Option<&'a look::Group>,
 }
@@ -645,6 +663,22 @@ impl<'a> Bar<'a> {
                 action: None,
             }
         };
+        // A title in the room there is, moving through it if that is not enough.
+        let title = |text: &str, color: u32, room: f64| {
+            let mut piece = label(text, color, Some(room));
+            let mode = o.str("title_scroll");
+            let whole = c.line(font(body), text, None);
+            if matches!(mode, "always" | "on_hover") && whole.w > room.ceil() {
+                piece.art = Art::Roll {
+                    cut: c.line(font(body), text, Some(room)),
+                    whole,
+                    text: text.into(),
+                    color,
+                    hover: mode == "on_hover",
+                };
+            }
+            piece
+        };
         // A glyph button, or the configured image in its place.
         let icon = |fallback: &str, own: &str, color: u32| {
             let path = o.str("custom_image");
@@ -704,9 +738,12 @@ impl<'a> Bar<'a> {
                 capsule,
                 ink,
                 dot,
+                progress: None,
+                spin: None,
                 group,
             })
         };
+        let (mut progress, mut spin) = (None, None);
         let (mut pieces, mut gap, mut limits, mut dot) = (vec![], SPACE_XS, (0., f64::MAX), false);
         match kind {
             "workspaces" => {
@@ -888,7 +925,7 @@ impl<'a> Bar<'a> {
                 }
                 if display != "icon_only" && !vertical {
                     let room = max - pieces.first().map_or(0., |p| p.w + SPACE_XS);
-                    pieces.push(label(&ui::window_name(w), ink, Some(room)));
+                    pieces.push(title(&ui::window_name(w), ink, room));
                 }
                 if !vertical {
                     limits = (min.min(max), max);
@@ -1186,12 +1223,19 @@ impl<'a> Bar<'a> {
                         o.num("min_length").unwrap_or(80.) * scale,
                         o.num("max_length").unwrap_or(220.) * scale,
                     );
-                    pieces.push(label(
-                        &text,
-                        color,
-                        Some(max - pieces.first().map_or(0., |p| p.w + SPACE_XS)),
-                    ));
+                    let room = max - pieces.first().map_or(0., |p| p.w + SPACE_XS);
+                    pieces.push(title(&text, color, room));
                     limits = (min.min(max), max);
+                }
+                if o.on("rotate_album_art", false) && art.is_some() {
+                    // From where the song is, so it stays put while paused.
+                    spin = track.map(|t| (t.elapsed() % TURN / TURN, t.playing));
+                }
+                if o.on("show_progress", false) && !o.on("album_art_only", false) {
+                    progress = track.filter(|t| t.length > 0.).map(|t| {
+                        let left = t.length - t.elapsed();
+                        (t.elapsed() / t.length, t.playing.then_some(left))
+                    });
                 }
             }
             "sysmon" => {
@@ -1349,7 +1393,11 @@ impl<'a> Bar<'a> {
             "spacer" => limits.0 = o.num("length").unwrap_or(20.) * scale,
             _ => return None,
         }
-        done(pieces, gap, limits, dot)
+        done(pieces, gap, limits, dot).map(|w| Widget {
+            progress,
+            spin,
+            ..w
+        })
     }
 
     pub fn draw(&self, c: &Canvas, place: &Place, motion: &mut Motion, hits: &mut Vec<Hit>) {
@@ -1602,6 +1650,17 @@ impl<'a> Bar<'a> {
                 );
             }
         }
+        if let Some((part, left)) = w.progress {
+            let long = w.main + 2. * w.pad;
+            let done = rect(content - w.pad, 0., long * part.clamp(0., 1.), cfg.thickness);
+            let color = style::alpha(settings.role("primary"), 0.25);
+            c.clip(done, [0.; 4], || c.fill(shell, [radius(shell); 4], color));
+            if let Some(left) = left.filter(|l| *l > 0.) {
+                // Until it has grown by a pixel.
+                let pixel = left / (long * (1. - part)).max(1.);
+                motion.again(Duration::from_secs_f64(pixel.clamp(0.1, 60.)));
+            }
+        }
         if cfg.hover_highlight && !matches!(w.kind, "workspaces" | "tray") {
             let glow = motion.ease(
                 &format!("{}/hover/{at}", w.id),
@@ -1636,14 +1695,49 @@ impl<'a> Bar<'a> {
                     );
                 }
                 Art::Text(line, color) => c.write(line, r[0], r[1], *color),
+                Art::Roll {
+                    cut,
+                    whole,
+                    text,
+                    color,
+                    hover,
+                } => {
+                    let on = motion.pace > 0. && (!hover || inside(zone));
+                    let key = format!("{}/title", w.id);
+                    let time = motion.since(&key, on.then_some(text));
+                    let (speed, gap) = (30. * w.scale, 40. * w.scale);
+                    let round = whole.w + gap;
+                    // It rests before every round.
+                    let going = time % (REST + round / speed) - REST;
+                    if going <= 0. {
+                        c.write(cut, r[0], r[1], *color);
+                    } else {
+                        c.clip(r, [0.; 4], || {
+                            let x = r[0] - going * speed;
+                            c.write(whole, x, r[1], *color);
+                            c.write(whole, x + round, r[1], *color);
+                        });
+                    }
+                    if on {
+                        motion.again(Duration::from_secs_f64((-going).max(STEP)));
+                    }
+                }
                 Art::Picture(path, tint) => {
                     let round = if w.kind == "media" { r[2] / 2. } else { 0. };
+                    let (part, turning) = w.spin.unwrap_or_default();
+                    let turning = turning && motion.pace > 0.;
+                    let angle = part * std::f64::consts::TAU;
                     draw::with_image(path, |icon| {
                         c.clip(r, [round; 4], || match tint {
                             Some(color) => c.tinted(icon, r[0], r[1], r[2], *color),
-                            None => c.picture(icon, r[0], r[1], r[2], 1.),
+                            None => c.turned(r[0] + r[2] / 2., r[1] + r[3] / 2., angle, || {
+                                c.picture(icon, r[0], r[1], r[2], 1.)
+                            }),
                         })
                     });
+                    if turning {
+                        motion.again(Duration::from_secs_f64(STEP));
+                    }
                 }
                 Art::App(app) => {
                     if let Some(icon) = app.icon() {
@@ -2032,7 +2126,7 @@ pub fn shows(settings: &Settings, kinds: &[&str]) -> bool {
 
 #[cfg(test)]
 pub(super) fn paint(toml: &str, state: &Value, status: &Status, width: i32) -> (Vec<Hit>, Vec<u8>) {
-    paint_at(toml, state, status, width, None)
+    paint_at(toml, state, status, width, None, &mut Motion::default())
 }
 
 #[cfg(test)]
@@ -2042,6 +2136,7 @@ fn paint_at(
     status: &Status,
     width: i32,
     pointer: Option<(f64, f64)>,
+    motion: &mut Motion,
 ) -> (Vec<Hit>, Vec<u8>) {
     let settings = Settings::read(toml);
     let place = place(settings.bars.get("DP-1"), &settings.shadow, true, false);
@@ -2062,7 +2157,7 @@ fn paint_at(
             weather: None,
             pointer,
         }
-        .draw(c, &place, &mut Motion::default(), &mut hits);
+        .draw(c, &place, motion, &mut hits);
     });
     (hits, data)
 }
@@ -2075,7 +2170,7 @@ fn a_shared_capsule_holds_its_widgets_and_folds() {
             "[bar.main]\nposition='{edge}'\nstart=['a','group:g']\ncenter=[]\nend=['d']\nwidget_spacing=6\n[[bar.main.capsule_group]]\nid='g'\nmembers=['b','c']\n{look}\n{}{}{}{}",
             text("a"), text("b"), text("c"), text("d")
         );
-        let (hits, data) = paint_at(&toml, &json!({}), &Status::default(), 600, pointer);
+        let (hits, data) = paint_at(&toml, &json!({}), &Status::default(), 600, pointer, &mut Motion::default());
         let ids: Vec<_> = hits
             .iter()
             .filter_map(|h| match &h.action {
@@ -2110,6 +2205,65 @@ fn a_shared_capsule_holds_its_widgets_and_folds() {
     // On the side of the screen they are below each other.
     let side = show("", "left", None).0;
     assert!(side.windows(2).all(|w| w[0].2 < w[1].2));
+}
+
+#[test]
+fn long_titles_move_and_media_shows_how_far_it_is() {
+    let mut status = Status::default();
+    let show = |status: &Status, options: &str, pointer, motion: &mut Motion| {
+        let text = format!("[bar.main]\nstart=['probe']\ncenter=[]\nend=[]\n[widget.probe]\ntype='media'\n{options}");
+        motion.begin(motion.pace);
+        paint_at(&text, &json!({}), status, 600, pointer, motion).1
+    };
+    let moving = || {
+        let mut motion = Motion::default();
+        motion.begin(1.);
+        motion
+    };
+    // Whether it changed ten seconds later, and whether it asks to be drawn again.
+    let runs = |status: &Status, options: &str, pointer, mut motion: Motion| {
+        let before = show(status, options, pointer, &mut motion);
+        motion.age(10);
+        let after = show(status, options, pointer, &mut motion);
+        (before != after, motion.next.is_some())
+    };
+    status.media = Some(status::Track {
+        title: "Quite a long name for a song that nobody could ever fit on a bar".into(),
+        length: 100.,
+        position: 40.,
+        ..Default::default()
+    });
+    let over = Some((60., 10.));
+    let (always, hover) = ("title_scroll='always'", "title_scroll='on_hover'");
+    assert_eq!(runs(&status, always, None, moving()), (true, true));
+    assert_eq!(runs(&status, hover, None, moving()), (false, false));
+    assert_eq!(runs(&status, hover, over, moving()), (true, true));
+    // It stays as it is without animations, and when there is room for all of it.
+    assert_eq!(runs(&status, always, None, Motion::default()), (false, false));
+    let still = "title_scroll='always'\nmax_length=580";
+    assert_eq!(runs(&status, still, None, moving()), (false, false));
+
+    let look = |status: &Status, options: &str| {
+        let mut motion = moving();
+        (show(status, options, None, &mut motion), motion.next.is_some())
+    };
+    // Only what is playing goes on by itself.
+    for option in ["show_progress=true", "rotate_album_art=true"] {
+        let track = |playing, position| {
+            let mut status = Status::default();
+            status.media = Some(status::Track {
+                art: Some(settings::asset("rougarou-default-bg.png")),
+                length: 100.,
+                playing,
+                position,
+                ..Default::default()
+            });
+            status
+        };
+        assert_ne!(look(&track(false, 40.), option).0, look(&track(false, 43.), option).0);
+        assert_eq!(look(&track(false, 40.), "").0, look(&track(false, 43.), "").0);
+        assert!(look(&track(true, 40.), option).1 && !look(&track(false, 40.), option).1);
+    }
 }
 
 #[test]
