@@ -244,7 +244,12 @@ On a laptop, a warning appears when the battery drops to the **Battery Warning T
 
 **When you're away** (Settings › Power & Session): lock, switch the screens off, sleep or run a command. Locking after 10 minutes is on from the start.
 
-Lock with **Super+Alt+L** if it is bound to `rougarou msg session lock`, from the session menu, with `loginctl lock-session`, or by letting the system sleep (`[lockscreen] lock_before_suspend`). The compositor shows nothing but the lock screen until the password is accepted, also while the shell restarts after a crash. **Escape** clears the field.
+Lock with **Super+Alt+L** if it is bound to `rougarou msg session lock`, from the session menu, with `loginctl lock-session`, or by letting the system sleep (`[lockscreen] lock_before_suspend`). The compositor shows nothing but the lock screen until it is unlocked, also while the shell restarts after a crash. **Escape** clears the field.
+
+Two options in Settings › Lock & Privacy are off from the start:
+
+- **Grace Period**: when the screen locks because you were away, moving the mouse or pressing a key opens it again without a password for that many seconds. Locking it yourself, sleep and a restarted shell always ask for the password.
+- **Desktop Capture**: shows your desktop behind the login box instead of the wallpaper. It is always blurred enough that text cannot be read, also with **Blur Intensity** at 0.
 
 Passwords go to the `login` PAM service. Test yours without locking anything:
 

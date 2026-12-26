@@ -190,7 +190,7 @@ impl Shell {
         }
     }
 
-    fn end_fade(&mut self) {
+    pub fn end_fade(&mut self) {
         self.idle.fade = None;
         self.surfaces.retain(|s| s.kind != Kind::Fade);
     }
@@ -209,10 +209,15 @@ impl Shell {
             "screen_off" => self.control.action(json!({"cmd":"set-screens","on":false})),
             "command" => self.idle_command(&behavior.command),
             "lock" | "suspend" | "lock_and_suspend" => {
-                if let Err(error) = self.leave(&session::Entry {
-                    action: behavior.action.clone(),
-                    ..Default::default()
-                }) {
+                let left = if behavior.action == "lock" {
+                    self.lock_idle()
+                } else {
+                    self.leave(&session::Entry {
+                        action: behavior.action.clone(),
+                        ..Default::default()
+                    })
+                };
+                if let Err(error) = left {
                     self.notify("Idle".into(), error.to_string());
                 }
             }

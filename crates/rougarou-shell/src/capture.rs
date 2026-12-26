@@ -165,6 +165,8 @@ pub enum Mode {
     Window,
     Screen,
     Annotate,
+    /// Not the tool: the pictures go behind the lock screen.
+    Lock,
 }
 
 /// One monitor being captured.
@@ -228,6 +230,10 @@ impl Capture {
             pipes: vec![],
         }
     }
+    /// Forgets the pictures for the lock screen that are still to come.
+    pub fn skip_lock(&mut self) {
+        self.request.take_if(|r| r.mode == Mode::Lock);
+    }
     /// Drops what the closed panel showed.
     pub fn clear(&mut self) {
         self.shot = None;
@@ -266,17 +272,44 @@ impl Shell {
         mode: Mode,
         shapes: Option<(String, Vec<draw::Shape>)>,
     ) -> Result<()> {
+        let options = if self.settings.shell.screenshot.show_cursor {
+            Options::PaintCursors
+        } else {
+            Options::empty()
+        };
+        let grabs = self.grabs(options)?;
+        self.control.action(json!({"cmd":"window-geometry"}));
+        self.close();
+        self.capture.request = Some(Request {
+            grabs,
+            mode,
+            shapes,
+            windows: None,
+            started: Instant::now(),
+        });
+        Ok(())
+    }
+
+    /// Takes a picture of every monitor for the lock screen, which `start_lock` gets.
+    pub fn grab_for_lock(&mut self) -> Result<()> {
+        self.capture.request = Some(Request {
+            grabs: self.grabs(Options::empty())?,
+            mode: Mode::Lock,
+            shapes: None,
+            windows: None,
+            started: Instant::now(),
+        });
+        Ok(())
+    }
+
+    /// Starts capturing every monitor.
+    fn grabs(&self, options: Options) -> Result<Vec<Grab>> {
         let Some((sources, manager)) = &self.capture.managers else {
             return Err("Screen capture unavailable".into());
         };
         if self.capture.busy() {
             return Err("Capture already in progress".into());
         }
-        let options = if self.settings.shell.screenshot.show_cursor {
-            Options::PaintCursors
-        } else {
-            Options::empty()
-        };
         let grabs = self
             .outputs
             .outputs()
@@ -296,16 +329,7 @@ impl Shell {
         if grabs.is_empty() {
             return Err("No display".into());
         }
-        self.control.action(json!({"cmd":"window-geometry"}));
-        self.close();
-        self.capture.request = Some(Request {
-            grabs,
-            mode,
-            shapes,
-            windows: None,
-            started: Instant::now(),
-        });
-        Ok(())
+        Ok(grabs)
     }
 
     /// Draws on the screen itself, on the focused monitor.
@@ -342,8 +366,23 @@ impl Shell {
     /// Opens the tool once every monitor is there. It does not wait long for the windows, which it can do without.
     fn capture_ready(&mut self) {
         const PATIENCE: Duration = Duration::from_millis(500);
+        // Locking waits for its pictures, but not for long.
+        const LOCK_PATIENCE: Duration = Duration::from_millis(300);
+        if let Some(request) = self.capture.request.take_if(|r| {
+            r.mode == Mode::Lock
+                && (r.grabs.iter().all(|g| g.image.is_some())
+                    || r.started.elapsed() > LOCK_PATIENCE)
+        }) {
+            let pictures = request
+                .grabs
+                .into_iter()
+                .filter_map(|mut g| Some((g.output.clone(), g.image.take()?)))
+                .collect();
+            return self.start_lock(pictures);
+        }
         if !self.capture.request.as_ref().is_some_and(|r| {
-            r.grabs.iter().all(|g| g.image.is_some())
+            r.mode != Mode::Lock
+                && r.grabs.iter().all(|g| g.image.is_some())
                 && (r.windows.is_some() || r.started.elapsed() > PATIENCE)
         }) {
             return;
@@ -404,7 +443,7 @@ impl Shell {
             Mode::Region if self.settings.shell.screenshot.remember_last_region => {
                 shot.selection = last_region(&shot.screens[at].name, shot.screens[at].size)
             }
-            Mode::Region => {}
+            Mode::Region | Mode::Lock => {}
             Mode::Window => shot.selection = focused[at].0,
             Mode::Screen => shot = shot.whole(draw::Tool::Select),
             Mode::Annotate => shot = shot.whole(draw::Tool::Pen),
@@ -471,7 +510,14 @@ impl Shell {
     }
 
     fn failed_capture(&mut self) {
-        self.capture.request = None;
+        if self
+            .capture
+            .request
+            .take()
+            .is_some_and(|r| r.mode == Mode::Lock)
+        {
+            return self.start_lock(vec![]);
+        }
         self.notify("Screenshot".into(), "Could not capture the screen.".into());
     }
 

@@ -1,7 +1,7 @@
 //! The lock screen: a surface over every output that takes a password.
 //!
 //! The compositor does the locking. It shows nothing but these surfaces until this client asks it to unlock,
-//! which happens only after PAM accepted the password. If the shell dies meanwhile the session stays locked,
+//! which happens only after PAM accepted the password, or during the grace period after locking on its own. If the shell dies meanwhile the session stays locked,
 //! and the next shell takes the lock over.
 use super::*;
 use bus::{
@@ -33,6 +33,8 @@ use wayland_client::protocol::wl_surface::WlSurface;
 /// The PAM service to ask. Every distribution has it, and an unknown one would refuse every password.
 const SERVICE: &CStr = c"login";
 const LONGEST: usize = 512;
+/// How much a picture of the desktop is blurred at least.
+const LEAST_BLUR: f64 = 0.375;
 
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 pub struct Config {
@@ -41,6 +43,9 @@ pub struct Config {
     pub lock_before_suspend: bool,
     pub blur_intensity: f64,
     pub tint_intensity: f64,
+    /// Shows a blurred picture of the desktop instead of the wallpaper.
+    pub blurred_desktop: bool,
+    pub grace_period_seconds: f64,
     pub wallpaper: String,
     /// Outputs that show the login box, the others stay black. Empty means all.
     pub monitors: Vec<String>,
@@ -207,6 +212,67 @@ struct Screen {
     hits: Vec<ui::Hit>,
 }
 
+/// How a lock that waits for a picture of the desktop is to start.
+#[derive(Clone, Copy, Default)]
+pub struct Wish {
+    suspend: bool,
+    /// Nobody asked for it: it came from being away.
+    idle: bool,
+}
+
+/// The time during which moving or typing is enough to unlock.
+struct Grace {
+    until: Duration,
+    /// Where the pointer was at first. A nudge does not count.
+    rest: Option<(f64, f64)>,
+}
+
+impl Grace {
+    fn new(seconds: f64) -> Option<Self> {
+        // Not `min`, which would make the most of a value that is no number.
+        let long = Duration::try_from_secs_f64(seconds.clamp(0., 60.)).ok()?;
+        (!long.is_zero()).then(|| Self {
+            until: awake() + long,
+            rest: None,
+        })
+    }
+    fn holds(&self) -> bool {
+        awake() < self.until
+    }
+    /// Whether what the pointer did means that somebody is there.
+    fn woken(&mut self, kind: &PointerEventKind, (x, y): (f64, f64)) -> bool {
+        match kind {
+            // The pointer enters by itself as the lock screen appears below it.
+            PointerEventKind::Enter { .. } => {
+                self.rest = Some((x, y));
+                false
+            }
+            PointerEventKind::Motion { .. } => {
+                let (from, to) = *self.rest.get_or_insert((x, y));
+                (x - from).hypot(y - to) > 8.
+            }
+            PointerEventKind::Press { .. } | PointerEventKind::Axis { .. } => true,
+            _ => false,
+        }
+    }
+}
+
+/// Time since the start, also what the system slept through: nobody may wake it into an old grace period.
+fn awake() -> Duration {
+    // SAFETY: `now` is a valid place for the answer, and all zeros is a valid `timespec`.
+    let now = unsafe {
+        let mut now: libc::timespec = std::mem::zeroed();
+        libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut now);
+        now
+    };
+    Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
+}
+
+type Pictures = (
+    Option<wallpaper::Image>,
+    Vec<(WlOutput, wallpaper::Image)>,
+);
+
 pub struct Lock {
     session: SessionLock,
     screens: Vec<Screen>,
@@ -217,8 +283,10 @@ pub struct Lock {
     error: String,
     /// Suspend as soon as the screen is locked.
     suspend: bool,
-    loading: Option<JoinHandle<Option<wallpaper::Image>>>,
-    picture: Option<wallpaper::Image>,
+    grace: Option<Grace>,
+    loading: Option<JoinHandle<Pictures>>,
+    /// The wallpaper, and the desktop of the monitors that were captured.
+    pictures: Pictures,
 }
 
 impl Lock {
@@ -229,7 +297,7 @@ impl Lock {
     }
     /// Whether a thread or process is at work for it.
     pub fn busy(&self) -> bool {
-        self.loading.is_some() || self.checking.is_some()
+        self.loading.is_some() || self.checking.is_some() || self.grace.is_some()
     }
     /// Whether the compositor has confirmed that nothing else is on screen.
     pub fn locked(&self) -> bool {
@@ -751,6 +819,8 @@ struct Page<'a> {
     reveal: bool,
     busy: bool,
     ready: bool,
+    /// No password is needed yet.
+    grace: bool,
     caps: bool,
     layout: Option<String>,
     error: &'a str,
@@ -813,6 +883,7 @@ impl Page<'_> {
         let (message, wrong) = match () {
             _ if self.busy => (tr("lockscreen.authenticating"), false),
             _ if !self.error.is_empty() => (self.error, true),
+            _ if self.ready && self.grace => ("Move the mouse or press a key to unlock.", false),
             _ if self.caps && look.show_caps_lock => (tr("lockscreen.caps-lock-on"), false),
             _ if !self.ready => (tr("lockscreen.waiting"), false),
             _ if look.show_unlock_hint => (tr("lockscreen.ready"), false),
@@ -999,10 +1070,72 @@ impl Shell {
         if !self.settings.lockscreen.enabled {
             return Err("The lock screen is turned off in Settings.".into());
         }
-        self.begin_lock()?;
+        self.lock_with(Wish {
+            suspend,
+            idle: false,
+        })
+    }
+
+    /// Locks because nobody is there. For a while, whoever comes right back needs no password.
+    pub fn lock_idle(&mut self) -> Result<()> {
+        if !self.settings.lockscreen.enabled {
+            return Err("The lock screen is turned off in Settings.".into());
+        }
+        self.lock_with(Wish {
+            suspend: false,
+            idle: true,
+        })
+    }
+
+    /// Locks, after taking a picture of the desktop if that is to be its background.
+    fn lock_with(&mut self, wish: Wish) -> Result<()> {
+        if let Some(old) = &mut self.locking {
+            old.suspend |= wish.suspend;
+            old.idle &= wish.idle;
+            return Ok(());
+        }
+        if self.lock.is_none() && self.settings.lockscreen.blurred_desktop {
+            // Neither the menu this came from nor the dark of the idle fade belongs in it.
+            self.close();
+            self.end_fade();
+            match self.grab_for_lock() {
+                Ok(()) => {
+                    self.locking = Some(wish);
+                    return Ok(());
+                }
+                Err(error) => tracing::warn!(%error, "no picture of the desktop to lock with"),
+            }
+        }
+        self.lock_now(wish, vec![])
+    }
+
+    /// The pictures are there, or as many as came in time.
+    pub fn start_lock(&mut self, pictures: Vec<(WlOutput, wallpaper::Image)>) {
+        if let Some(wish) = self.locking.take()
+            && let Err(error) = self.lock_now(wish, pictures)
+        {
+            tracing::error!(%error, "session lock action failed");
+            self.notify("Lock unavailable".into(), error.to_string());
+        }
+    }
+
+    fn lock_now(
+        &mut self,
+        Wish { suspend, idle }: Wish,
+        pictures: Vec<(WlOutput, wallpaper::Image)>,
+    ) -> Result<()> {
+        let fresh = self.lock.is_none();
+        self.begin_lock(pictures)?;
         let Some(lock) = &mut self.lock else {
             return Ok(());
         };
+        if !idle {
+            // Somebody wants it locked, or it is about to sleep.
+            lock.grace = None;
+            lock.dirty();
+        } else if fresh {
+            lock.grace = Grace::new(self.settings.lockscreen.grace_period_seconds);
+        }
         if suspend && lock.locked() {
             return self.leave(&session::Entry {
                 action: "suspend".into(),
@@ -1014,7 +1147,7 @@ impl Shell {
     }
 
     /// Locks whatever the settings say: also used to take over the lock of a shell that died.
-    pub fn begin_lock(&mut self) -> Result<()> {
+    pub fn begin_lock(&mut self, desktops: Vec<(WlOutput, wallpaper::Image)>) -> Result<()> {
         if self.lock.is_some() {
             return Ok(());
         }
@@ -1050,10 +1183,17 @@ impl Shell {
             checking: None,
             error: String::new(),
             suspend: false,
+            grace: None,
             loading: Some(std::thread::spawn(move || {
-                wallpaper::Image::load(&path).map(|image| soften(image, blur))
+                // What was on the screen must not be readable, however little blur is set.
+                let desktops = desktops
+                    .into_iter()
+                    .map(|(output, image)| (output, soften(image, blur.max(LEAST_BLUR))))
+                    .collect();
+                let picture = wallpaper::Image::load(&path).map(|image| soften(image, blur));
+                (picture, desktops)
             })),
-            picture: None,
+            pictures: (None, vec![]),
         });
         for output in self.outputs.outputs().collect::<Vec<_>>() {
             self.lock_output(output);
@@ -1123,8 +1263,23 @@ impl Shell {
         self.redraw();
     }
 
+    /// Whether the grace period lasts, in which case whoever is there gets in.
+    fn welcome(&mut self) -> bool {
+        let still = self
+            .lock
+            .as_ref()
+            .is_some_and(|l| l.grace.as_ref().is_some_and(Grace::holds));
+        if still {
+            self.unlock();
+        }
+        still
+    }
+
     pub fn lock_key(&mut self, key: xkb::Keysym, text: String) {
         use xkb::{Keysym as K, compose::Status};
+        if self.welcome() {
+            return;
+        }
         let ctrl = self
             .keys
             .as_ref()
@@ -1164,6 +1319,12 @@ impl Shell {
     pub fn lock_pointer(&mut self, conn: &Connection, event: &PointerEvent) {
         if let (PointerEventKind::Enter { .. }, Some(p)) = (&event.kind, &self.pointer) {
             let _ = p.set_cursor(conn, CursorIcon::Default);
+        }
+        if let Some(grace) = self.lock.as_mut().and_then(|l| l.grace.as_mut())
+            && grace.woken(&event.kind, event.position)
+            && self.welcome()
+        {
+            return;
         }
         let Some(s) = self.lock.as_mut().and_then(|l| {
             l.screens
@@ -1236,7 +1397,7 @@ impl Shell {
                     if self.settings.lockscreen.enabled
                         && self.settings.lockscreen.lock_before_suspend
                     {
-                        let res = self.begin_lock();
+                        let res = self.lock_with(Wish::default());
                         if res.is_err() {
                             lock_failed = true;
                         }
@@ -1248,6 +1409,8 @@ impl Shell {
                 Event::Lock => self.lock_session(false),
                 // Only root and this user may send it, for instance from another console.
                 Event::Unlock => {
+                    self.locking = None;
+                    self.capture.skip_lock();
                     self.unlock();
                     Ok(())
                 }
@@ -1258,12 +1421,19 @@ impl Shell {
             }
         }
         // Only release the sleep inhibitor once the lock is confirmed (or locking was not requested).
-        if self.guard.sleeping && !lock_failed && self.lock.as_ref().is_none_or(Lock::locked) {
+        if self.guard.sleeping
+            && !lock_failed
+            && self.locking.is_none()
+            && self.lock.as_ref().is_none_or(Lock::locked)
+        {
             self.guard.release();
         }
         let Some(lock) = &mut self.lock else { return };
         if let Some(job) = lock.loading.take_if(|job| job.is_finished()) {
-            lock.picture = job.join().ok().flatten();
+            lock.pictures = job.join().unwrap_or_default();
+            lock.dirty();
+        }
+        if lock.grace.take_if(|g| !g.holds()).is_some() {
             lock.dirty();
         }
         const PAM_TIMEOUT: Duration = Duration::from_secs(30);
@@ -1355,7 +1525,9 @@ impl Shell {
                 }
                 let surface = settings.role("surface") | 0xff000000;
                 c.fill([0., 0., w, h], [0.; 4], surface);
-                if let Some(image) = &lock.picture {
+                let (wall, desktops) = &lock.pictures;
+                let desktop = desktops.iter().find(|(o, _)| *o == s.output);
+                if let Some(image) = desktop.map(|d| &d.1).or(wall.as_ref()) {
                     c.background(image, 1.);
                     c.fill(
                         [0., 0., w, h],
@@ -1369,6 +1541,7 @@ impl Shell {
                     reveal: lock.reveal,
                     busy,
                     ready,
+                    grace: lock.grace.is_some(),
                     caps,
                     layout: layout.clone(),
                     error: &lock.error,
@@ -1486,6 +1659,31 @@ mod tests {
     }
 
     #[test]
+    fn grace_ends_and_needs_more_than_a_nudge() {
+        for none in [0., -5., f64::NAN] {
+            assert!(Grace::new(none).is_none());
+        }
+        let mut grace = Grace::new(5.).unwrap();
+        assert!(grace.holds() && grace.until - awake() <= Duration::from_secs(5));
+        let (enter, motion) = (
+            PointerEventKind::Enter { serial: 0 },
+            PointerEventKind::Motion { time: 0 },
+        );
+        // It enters wherever it was, and a table that shakes is nobody.
+        assert!(!grace.woken(&enter, (500., 300.)));
+        assert!(!grace.woken(&motion, (503., 304.)));
+        assert!(grace.woken(&motion, (512., 300.)));
+        let press = PointerEventKind::Press {
+            time: 0,
+            button: 0x110,
+            serial: 0,
+        };
+        assert!(grace.woken(&press, (500., 300.)));
+        grace.until = awake();
+        assert!(!grace.holds());
+    }
+
+    #[test]
     fn typed_passwords_are_bounded_and_wiped() {
         let mut secret = Secret::new();
         let start = secret.0.as_ptr();
@@ -1544,6 +1742,7 @@ mod tests {
                     reveal: false,
                     busy,
                     ready: true,
+                    grace: false,
                     caps: true,
                     layout: Some("English (US)".into()),
                     error: "Wrong",

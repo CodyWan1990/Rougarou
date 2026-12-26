@@ -1239,7 +1239,7 @@ pub fn heading(row: &Row, nav: &[Nav]) -> (String, &'static str) {
 
 /// Settings that are saved but that nothing uses so far. A name also stands for what is below it.
 pub const IDLE: &str = "bar.concave_edge_corners bar.contact_shadow dock.concave_edge_corners dock.launcher_custom_image
-    dock.launcher_custom_image_colorize lockscreen.blurred_desktop lockscreen.edge_smoothness lockscreen.fingerprint lockscreen.grace_period_seconds lockscreen.transition lockscreen.transition_duration
+    dock.launcher_custom_image_colorize lockscreen.edge_smoothness lockscreen.fingerprint lockscreen.transition lockscreen.transition_duration
     lockscreen_widgets.enabled  shell.app_icon_color shell.app_icon_colorize shell.external_ip_enabled shell.input_borders shell.keyboard_layout shell.lang
     shell.panel_anchor_bar
     shell.password_style shell.readline_shortcuts

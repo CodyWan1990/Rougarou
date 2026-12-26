@@ -3048,7 +3048,7 @@
         },
         "grace-period": {
           "description":
-              "Allow passwordless unlock for this many seconds after locking; any keypress or mouse movement unlocks. Set to 0 to always require the password",
+              "When the screen locks because you are away, any keypress or mouse movement unlocks it without the password for this many seconds. Set to 0 to always require the password",
           "label": "Grace Period"
         },
         "lock-before-suspend": {

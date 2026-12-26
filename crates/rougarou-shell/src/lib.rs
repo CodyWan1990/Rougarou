@@ -270,6 +270,7 @@ struct Shell {
     locks: smithay_client_toolkit::session_lock::SessionLockState,
     lock: Option<lock::Lock>,
     guard: lock::Guard,
+    locking: Option<lock::Wish>,
     switcher: switcher::Panel,
     picker: picker::Panel,
     shelf: shelf::Shelf,
@@ -395,6 +396,7 @@ fn run() -> Result<()> {
         auth: Default::default(),
         locks: smithay_client_toolkit::session_lock::SessionLockState::new(&globals, &qh),
         lock: None,
+        locking: None,
         guard: if status.direct {
             lock::Guard::start()
         } else {
@@ -470,7 +472,7 @@ fn run() -> Result<()> {
     }
     // The last shell died while the session was locked.
     if std::env::var_os(crate::LOCKED).is_some() {
-        state.begin_lock()?;
+        state.begin_lock(vec![])?;
     }
     state
         .status

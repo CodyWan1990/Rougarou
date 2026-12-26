@@ -15,7 +15,7 @@ Rougarou is an alpha. "Works" below means it is built and in use, not that every
 | Keyboard shortcuts | A keyboard and mouse to click on, recording, conflict checks, app and command shortcuts | |
 | Themes and wallpaper | A quick switcher for looks and bars, saved looks with a picture for each monitor, your own color themes, colors from a picture, app theming, slideshows, light and dark by time of day | |
 | Notifications | Actions, pictures, Do Not Disturb, the last 50 messages, also after a restart, replying inline | |
-| Lock and session | Password login, locking before sleep and when idle, session menu, permission prompts (polkit) | Fingerprint login, a grace period, widgets on the lock screen |
+| Lock and session | Password login, locking before sleep and when idle, session menu, permission prompts (polkit) | Fingerprint login, transitions, widgets on the lock screen |
 | Screenshots | Window, area or monitor; drawing on them; save or copy | Opening a picture file to draw on, several monitors in one shot |
 | Clipboard | History, in memory only | Keeping history after a restart, pasting automatically |
 | Desktop | Hooks, night light, hot corners, icons, a clock, weather and events on the wallpaper, USB drives | Dragging and renaming desktop icons |
