@@ -789,7 +789,23 @@ impl ShellSupervisor {
                 state.begin_shutdown();
                 return false;
             }
-            Ok(Some(status)) => tracing::warn!(%status, "desktop shell exited"),
+            Ok(Some(status)) => {
+                // At most one start a second: a shell that dies at once must not use up its retries
+                // in a blink, or spin on a locked session, which never gives up.
+                let rest = Duration::from_secs(1).saturating_sub(self.started.elapsed());
+                if !rest.is_zero()
+                    && state
+                        .loop_handle
+                        .insert_source(Timer::from_duration(rest), |_, _, _| {
+                            CHILD_EXITED.store(true, Ordering::Release);
+                            TimeoutAction::Drop
+                        })
+                        .is_ok()
+                {
+                    return true;
+                }
+                tracing::warn!(%status, "desktop shell exited");
+            }
             Err(error) => {
                 tracing::error!(%error, "lost shell process");
                 return false;

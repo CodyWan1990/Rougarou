@@ -4,6 +4,7 @@ use look::Fill;
 use std::{
     ffi::{CString, c_char, c_void},
     path::{Path, PathBuf},
+    sync::Arc,
     thread::JoinHandle,
 };
 
@@ -396,7 +397,9 @@ impl Effect {
 struct Decoded {
     image: Image,
     preview: Image,
-    raw: Vec<u8>,
+    raw: Arc<Vec<u8>>,
+    /// What it replaces at full size, if a transition needs that and it was dropped.
+    old: Option<Image>,
 }
 
 /// Largest compressed wallpaper payload kept in RAM so `current` can be dropped
@@ -409,7 +412,9 @@ pub struct Background {
     worker: Option<JoinHandle<Option<Decoded>>>,
     current: Option<Image>,
     preview: Option<std::rc::Rc<Image>>,
-    raw: Option<Vec<u8>>,
+    raw: Option<Arc<Vec<u8>>>,
+    /// Decodes the current picture again after `compact`.
+    restoring: Option<JoinHandle<Option<Image>>>,
     /// What the current picture replaces, if anything, and how.
     previous: Option<(Option<Image>, Instant, Effect)>,
 }
@@ -417,16 +422,20 @@ pub struct Background {
 fn make_preview(image: &Image) -> Image {
     const WIDE: f64 = 1000.;
     let high = WIDE * f64::from(image.h) / f64::from(image.w.max(1));
-    shrink(image, WIDE, high).unwrap_or_else(|| Image {
+    shrink(image, WIDE, high).unwrap_or_else(|| copy(image))
+}
+
+fn copy(image: &Image) -> Image {
+    Image {
         pixels: image.pixels.clone(),
         w: image.w,
         h: image.h,
-    })
+    }
 }
 
 impl Background {
     pub fn busy(&self) -> bool {
-        self.worker.is_some() || self.previous.is_some()
+        self.worker.is_some() || self.restoring.is_some() || self.previous.is_some()
     }
     pub fn changing(&self) -> bool {
         self.previous.is_some()
@@ -435,22 +444,44 @@ impl Background {
         self.current.is_some() || self.raw.is_some() || self.preview.is_some()
     }
 
-    /// Re-decodes the full-resolution image if it was compacted while idle.
-    pub fn ensure_loaded(&mut self) {
-        if self.current.is_some() {
-            return;
+    /// How to decode the picture again at full size. Takes a while, so not for the main thread.
+    fn restore(&self) -> impl FnOnce() -> Option<Image> + Send + 'static {
+        let (raw, request) = (self.raw.clone(), self.request.clone());
+        move || {
+            let (path, room) = request?;
+            let image = raw
+                .and_then(|raw| Image::from_bytes(&raw))
+                .or_else(|| Image::load(&path))?;
+            Some(reduce(image, room))
         }
-        let room = self
-            .request
-            .as_ref()
-            .map_or((i32::MAX, i32::MAX), |(_, r)| *r);
-        let decoded = self
-            .raw
-            .as_deref()
-            .and_then(Image::from_bytes)
-            .or_else(|| self.request.as_ref().and_then(|(p, _)| Image::load(p)));
-        if let Some(image) = decoded {
-            self.current = Some(reduce(image, room));
+    }
+
+    /// Whether it can be drawn now. If not, it is being decoded, and `busy` until then.
+    pub fn ready(&mut self) -> bool {
+        if self.current.is_some() || !self.has_image() {
+            return true;
+        }
+        match self.restoring.take() {
+            Some(job) if job.is_finished() => {
+                // The file may be gone. Then the small copy is all there is.
+                self.current = job
+                    .join()
+                    .ok()
+                    .flatten()
+                    .or_else(|| self.preview.as_deref().map(copy));
+                true
+            }
+            job => {
+                self.restoring = job.or_else(|| {
+                    let restore = self.restore();
+                    Some(std::thread::spawn(move || {
+                        let image = restore();
+                        listen::wake();
+                        image
+                    }))
+                });
+                false
+            }
         }
     }
 
@@ -458,6 +489,7 @@ impl Background {
     /// keeping the small preview and compressed source bytes so redraws can
     /// reconstruct it without holding ~32 MiB per 4K monitor permanently.
     pub fn compact(&mut self) {
+        self.restoring = None;
         if !self.changing()
             && self.preview.is_some()
             && (self.raw.is_some() || self.request.is_some())
@@ -479,10 +511,8 @@ impl Background {
             let result = self.worker.take().unwrap().join().ok().flatten();
             if self.request.as_ref().is_some_and(|(old, _)| old == path) {
                 if let Some(next) = result {
-                    if effect.is_some() && (self.has_image() || first) {
-                        self.ensure_loaded();
-                    }
-                    let old = self.current.replace(next.image);
+                    self.restoring = None;
+                    let old = self.current.replace(next.image).or(next.old);
                     self.preview = Some(std::rc::Rc::new(next.preview));
                     self.raw = (next.raw.len() <= MAX_CACHED_RAW_BYTES).then_some(next.raw);
                     self.previous = effect
@@ -504,9 +534,11 @@ impl Background {
                 .as_ref()
                 .is_none_or(|(old, had)| old != path || had.0 < room.0 || had.1 < room.1)
         {
+            let old = self.restore();
             self.request = Some((path.into(), room));
             let source = path.to_path_buf();
             let first = !self.has_image();
+            let restore = (effect.is_some() && !first && self.current.is_none()).then_some(old);
             self.worker = Some(std::thread::spawn(move || {
                 let load_raw = |p: &Path| {
                     let bytes = std::fs::read(p).ok()?;
@@ -527,7 +559,8 @@ impl Background {
                     Decoded {
                         image,
                         preview,
-                        raw,
+                        raw: Arc::new(raw),
+                        old: restore.and_then(|restore| restore()),
                     }
                 });
                 listen::wake();
@@ -681,14 +714,12 @@ pub fn span(outputs: &OutputState, output: &WlOutput) -> Option<[f64; 4]> {
 }
 
 impl Shell {
-    pub fn ensure_wall_loaded(&mut self, output: &str) {
-        if let Some(wall) = self.own_walls.get_mut(output)
-            && wall.has_image()
-        {
-            wall.ensure_loaded();
-        } else {
-            self.background.ensure_loaded();
-        }
+    pub fn wall_ready(&mut self, output: &str) -> bool {
+        self.own_walls
+            .get_mut(output)
+            .filter(|wall| wall.has_image())
+            .unwrap_or(&mut self.background)
+            .ready()
     }
     pub fn walls_busy(&self) -> bool {
         self.background.busy() || self.own_walls.values().any(Background::busy)
@@ -941,14 +972,17 @@ fn compacted_wallpaper_keeps_preview_and_restores_from_raw_bytes() {
         request: Some((PathBuf::from("/nonexistent/wall.png"), (40, 20))),
         current: Some(image),
         preview: Some(preview),
-        raw: Some(raw),
+        raw: Some(Arc::new(raw)),
         ..Default::default()
     };
     background.compact();
     assert!(background.current.is_none());
     assert!(background.has_image());
     assert!(background.small().is_some());
-    background.ensure_loaded();
+    assert!(!background.ready(), "decoded beside the main loop");
+    while !background.ready() {
+        std::thread::yield_now();
+    }
     let restored = background.current.as_ref().unwrap();
     assert_eq!((restored.w, restored.h, restored.pixels[0]), (40, 20, 0xff224466));
 }

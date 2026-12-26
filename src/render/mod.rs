@@ -236,6 +236,11 @@ pub struct Effects {
 }
 
 impl Effects {
+    /// The namespace of windows drawn through the corner/opacity shader in the last frame.
+    pub fn window_namespace(&self) -> usize {
+        window_namespace(self.generation)
+    }
+
     pub fn new(renderer: &mut GlesRenderer, appearance: AppearanceConfig) -> Self {
         let blur_programs = appearance
             .blur_enabled()

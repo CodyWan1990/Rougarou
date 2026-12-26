@@ -260,7 +260,7 @@ pub fn first_string(msg: &Message) -> Option<String> {
 }
 
 struct SharedBus(Bus);
-// SAFETY: access to `SharedBus` is strictly serialized behind a `Mutex`.
+// SAFETY: whoever takes it out of its slot is the only one using it.
 unsafe impl Send for SharedBus {}
 
 static USER_BUS: Mutex<Option<SharedBus>> = Mutex::new(None);
@@ -271,33 +271,35 @@ fn with_shared_bus<R>(
     f: impl Fn(&Bus) -> Result<R, (c_int, String)>,
 ) -> Result<R, String> {
     let slot = if user { &USER_BUS } else { &SYSTEM_BUS };
-    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
-    for attempt in 0..2 {
-        if guard.is_none() {
-            let opened = if user { Bus::user() } else { Bus::system() }
-                .ok_or_else(|| "the message bus is not available".to_string())?;
-            *guard = Some(SharedBus(opened));
-        }
-        let bus = &guard.as_ref().unwrap().0;
-        match f(bus) {
-            Ok(value) => return Ok(value),
-            Err((code, msg)) => {
-                let err = -code;
-                let disconnected = matches!(
-                    err,
-                    libc::ECONNRESET | libc::EPIPE | libc::ENOTCONN | libc::ESHUTDOWN | libc::EBADF
-                );
-                if disconnected {
-                    *guard = None;
-                    if attempt == 0 {
-                        continue;
-                    }
-                }
-                return Err(msg);
+    let slot = || slot.lock().unwrap_or_else(|e| e.into_inner());
+    // Taken out, not locked: pairing or a password prompt keeps a call waiting for minutes, and
+    // answering it takes other calls. Those open a connection of their own meanwhile.
+    let mut kept = slot().take();
+    loop {
+        let reused = kept.is_some();
+        let bus = match kept.take() {
+            Some(bus) => bus,
+            None => SharedBus(
+                if user { Bus::user() } else { Bus::system() }
+                    .ok_or("the message bus is not available")?,
+            ),
+        };
+        let result = f(&bus.0);
+        if let Err((code, _)) = &result
+            && matches!(
+                -code,
+                libc::ECONNRESET | libc::EPIPE | libc::ENOTCONN | libc::ESHUTDOWN | libc::EBADF
+            )
+        {
+            // The bus went away since the last call.
+            if reused {
+                continue;
             }
+        } else {
+            *slot() = Some(bus);
         }
+        return result.map_err(|(_, message)| message);
     }
-    Err("the message bus is not available".into())
 }
 
 /// What `busctl --json=short` does with these words, without starting it: `call` and
@@ -484,6 +486,29 @@ fn bus_calls_answer_in_the_shape_of_busctl() {
     assert!(all["data"][0]["Interfaces"]["data"].is_array());
     let failed = busctl(&["--user", "call", DBUS, "/", DBUS, "Nothing"], 5).unwrap_err();
     assert!(!failed.is_empty());
+}
+
+#[test]
+fn a_call_that_waits_does_not_hold_up_others() {
+    let (started, inside) = mpsc::channel();
+    let (release, wait) = mpsc::channel::<()>();
+    let slow = std::thread::spawn(move || {
+        with_shared_bus(true, |_| {
+            started.send(()).unwrap();
+            wait.recv().unwrap();
+            Ok(())
+        })
+    });
+    // A build host may have no session bus.
+    if inside.recv().is_err() {
+        return;
+    }
+    let (done, second) = mpsc::channel();
+    std::thread::spawn(move || done.send(with_shared_bus(true, |_| Ok(())).is_ok()));
+    let answered = second.recv_timeout(std::time::Duration::from_secs(5));
+    release.send(()).unwrap();
+    slow.join().unwrap().unwrap();
+    assert_eq!(answered, Ok(true));
 }
 
 /// Any D-Bus value. Variants are unwrapped; structs, arrays and dict entries are all lists.

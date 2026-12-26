@@ -108,25 +108,36 @@ impl Rougarou {
         }
     }
 
+    /// `window_namespace` is what [`Effects::window_namespace`](crate::render::Effects::window_namespace)
+    /// gave for the frame.
     pub fn take_presentation_feedback(
         &self,
         output: &Output,
         states: &RenderElementStates,
+        window_namespace: usize,
     ) -> OutputPresentationFeedback {
         let mut feedback = OutputPresentationFeedback::new(output);
+        // A window drawn through the corner/opacity shader goes by another id. Looked up by its
+        // own it counts as hidden, and gets one frame callback a second.
+        let namespace = |surface: &WlSurface| {
+            states
+                .element_render_state(surface)
+                .is_none()
+                .then_some(window_namespace)
+        };
         let update = |surface: &WlSurface, data: &smithay::wayland::compositor::SurfaceData| {
             update_surface_primary_scanout_output(
                 surface,
                 output,
                 data,
-                None,
+                namespace(surface),
                 states,
                 default_primary_scanout_output_compare,
             );
             refresh_fractional_scale(surface, data);
         };
         let flags = |surface: &WlSurface, _: &smithay::wayland::compositor::SurfaceData| {
-            surface_presentation_feedback_flags_from_states(surface, None, states)
+            surface_presentation_feedback_flags_from_states(surface, namespace(surface), states)
         };
         for window in self.windows_on(output) {
             window.with_surfaces(update);
@@ -153,7 +164,7 @@ impl Rougarou {
                             surface,
                             output,
                             data,
-                            None,
+                            namespace(surface),
                             states,
                             default_primary_scanout_output_compare,
                         );

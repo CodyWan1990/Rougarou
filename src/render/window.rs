@@ -160,6 +160,11 @@ impl Element for WindowShaderElement {
             return OpaqueRegions::default();
         };
         let origin = self.geometry(scale).loc;
+        // The shader blends the outermost pixel of every edge into what is behind it.
+        let window: Rectangle<i32, Physical> = Rectangle::new(
+            (window.loc.x + 1, window.loc.y + 1).into(),
+            ((window.size.w - 2).max(0), (window.size.h - 2).max(0)).into(),
+        );
         let horizontal = Rectangle::new(
             (window.loc.x - origin.x, window.loc.y + inset - origin.y).into(),
             (window.size.w, (window.size.h - inset * 2).max(0)).into(),

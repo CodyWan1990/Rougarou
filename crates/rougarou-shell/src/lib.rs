@@ -333,6 +333,13 @@ struct Shell {
 fn run() -> Result<()> {
     // It sees passwords and the clipboard.
     crate::restrict_process_memory();
+    // By default glibc raises this with every large block freed, and then keeps decoded pictures
+    // in the heaps of the threads that decoded them.
+    #[cfg(target_env = "gnu")]
+    // SAFETY: only sets a number of the allocator.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20);
+    }
     // Dates and sorting follow the locale. Numbers must keep their dots, so only these categories are set.
     unsafe {
         libc::setlocale(libc::LC_TIME, c"".as_ptr());
@@ -1340,6 +1347,15 @@ impl Shell {
             if !s.dirty || s.size.0 == 0 || s.size.1 == 0 {
                 continue;
             }
+            let name = output_name(&self.outputs, &s.output);
+            // It keeps what it shows until the picture is there.
+            if s.kind == Kind::Background
+                && self.settings.wall.on(&name)
+                && !self.wall_ready(&name)
+            {
+                continue;
+            }
+            let s = &self.surfaces[i];
             if s.kind == Kind::Fade {
                 // One pixel, enlarged by the compositor.
                 let dark = self.darkness();
@@ -1409,10 +1425,6 @@ impl Shell {
             } else {
                 0.
             });
-            let name = output_name(&self.outputs, &self.surfaces[i].output);
-            if self.surfaces[i].kind == Kind::Background && self.settings.wall.on(&name) {
-                self.ensure_wall_loaded(&name);
-            }
             let s = &self.surfaces[i];
             let scale = s.scale;
             let device = |n: u32| (f64::from(n) * scale).round();

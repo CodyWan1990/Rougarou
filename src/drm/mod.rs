@@ -863,7 +863,11 @@ impl DirectBackend {
                     true
                 };
                 if synced {
-                    let feedback = state.take_presentation_feedback(&active.output, &frame.states);
+                    let feedback = state.take_presentation_feedback(
+                        &active.output,
+                        &frame.states,
+                        self.effects.window_namespace(),
+                    );
                     if let Err(error) = active.kms.queue_frame(feedback) {
                         warn!(?error, "failed to queue DRM frame");
                     } else {

@@ -1,7 +1,7 @@
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use smithay::{
@@ -26,6 +26,24 @@ use crate::{
     render::{Effects, clear_color},
     state::Rougarou,
 };
+
+/// Asks for one frame after `delay`, unless one is already on its way.
+fn redraw_later(state: &Rougarou, armed: &Rc<Cell<bool>>, delay: Duration) {
+    if armed.replace(true) {
+        return;
+    }
+    let done = armed.clone();
+    let source = state
+        .loop_handle
+        .insert_source(Timer::from_duration(delay), move |_, _, state| {
+            done.set(false);
+            crate::drm::redraw(state);
+            TimeoutAction::Drop
+        });
+    if source.is_err() {
+        armed.set(false);
+    }
+}
 
 pub fn init(
     event_loop: &mut EventLoop<'static, Rougarou>,
@@ -84,7 +102,8 @@ pub fn init(
     let mut sequence = 0;
     let mut capture_armed = false;
     let capture_ready = Rc::new(Cell::new(false));
-    let anim_timer_armed = Rc::new(Cell::new(false));
+    let timer_armed = Rc::new(Cell::new(false));
+    let mut last_frame = Instant::now();
     let loop_handle = event_loop.handle();
     event_loop
         .handle()
@@ -109,8 +128,15 @@ pub fn init(
                 crate::drm::redraw(state);
             }
             WinitEvent::Redraw => {
-                let mut backend = backend.borrow_mut();
                 let frame_duration = crate::drm::frame_duration(&output);
+                // There is no vblank here to keep a busy client to the refresh rate.
+                let early = frame_duration.saturating_sub(last_frame.elapsed());
+                if !early.is_zero() {
+                    redraw_later(state, &timer_armed, early);
+                    return;
+                }
+                last_frame = Instant::now();
+                let mut backend = backend.borrow_mut();
                 let frame_target = state.clock.now() + frame_duration;
                 state.pre_repaint(&output, frame_target);
                 let window_size = backend.window_size();
@@ -166,7 +192,11 @@ pub fn init(
                         capture =
                             Some(renderer.copy_framebuffer(&framebuffer, rect, Fourcc::Abgr8888));
                     }
-                    Some(state.take_presentation_feedback(&output, &result.states))
+                    Some(state.take_presentation_feedback(
+                        &output,
+                        &result.states,
+                        effects.window_namespace(),
+                    ))
                 })();
                 if rendered_damage.is_some() || need_readback {
                     let submit_damage = rendered_damage.as_deref();
@@ -195,16 +225,8 @@ pub fn init(
                 state.send_frames(&output);
                 state.finish_frame();
 
-                if state.animations_active_on(&output) && !anim_timer_armed.replace(true) {
-                    let armed = anim_timer_armed.clone();
-                    let _ = loop_handle.insert_source(
-                        Timer::from_duration(frame_duration),
-                        move |_, _, state| {
-                            armed.set(false);
-                            crate::drm::redraw(state);
-                            TimeoutAction::Drop
-                        },
-                    );
+                if state.animations_active_on(&output) {
+                    redraw_later(state, &timer_armed, frame_duration);
                 }
 
                 // Smithay maps pixels with no EGL surface current, so submit the window first.

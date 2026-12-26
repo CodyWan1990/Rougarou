@@ -1,9 +1,8 @@
 //! Slow things done beside the main loop, and what follows from them on it.
 use super::{Shell, listen};
-use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::sync::mpsc;
 
 type Done = Box<dyn FnOnce(&mut Shell) + Send>;
-type Task = Box<dyn FnOnce() + Send>;
 
 #[derive(Clone)]
 pub struct Sender(mpsc::Sender<Done>);
@@ -13,33 +12,6 @@ impl Sender {
         let _ = self.0.send(Box::new(done));
         listen::wake();
     }
-}
-
-/// Shared bounded pool (4 worker threads) so periodic/UI background jobs reuse
-/// warm threads instead of spawning a fresh OS thread per task.
-fn pool() -> &'static mpsc::Sender<Task> {
-    static POOL: OnceLock<mpsc::Sender<Task>> = OnceLock::new();
-    POOL.get_or_init(|| {
-        const WORKERS: usize = 4;
-        let (tx, rx) = mpsc::channel::<Task>();
-        let rx = Arc::new(Mutex::new(rx));
-        for _ in 0..WORKERS {
-            let rx = rx.clone();
-            std::thread::spawn(move || {
-                loop {
-                    let task = {
-                        let Ok(guard) = rx.lock() else { return };
-                        guard.recv()
-                    };
-                    match task {
-                        Ok(run) => run(),
-                        Err(_) => return,
-                    }
-                }
-            });
-        }
-        tx
-    })
 }
 
 pub struct Work {
@@ -54,17 +26,18 @@ impl Default for Work {
 }
 
 impl Shell {
-    /// Runs `job` in the background pool and hands what it returns to `done`.
+    /// Runs `job` in the background and hands what it returns to `done`.
     pub fn work<T: Send + 'static>(
         &self,
         job: impl FnOnce() -> T + Send + 'static,
         done: impl FnOnce(&mut Self, T) + Send + 'static,
     ) {
         let tx = self.work.tx.clone();
-        let _ = pool().send(Box::new(move || {
+        // Not a pool: a recording or an update lasts as long as it likes, and must not take a place.
+        std::thread::spawn(move || {
             let result = job();
             tx.send(move |shell| done(shell, result));
-        }));
+        });
     }
 
     pub fn poll_work(&mut self) {

@@ -3115,9 +3115,6 @@ fn configure_window(window: &Window, rectangle: Rectangle<i32, Logical>, client_
             surface.send_pending_configure();
         }
     } else if let Some(surface) = window.x11_surface() {
-        if surface.geometry() == rectangle {
-            return;
-        }
         let result = if surface.sync_request_supported() {
             surface.configure_with_sync(rectangle, None)
         } else {
