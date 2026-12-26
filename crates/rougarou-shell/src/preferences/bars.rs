@@ -114,7 +114,7 @@ impl Page {
         }
         if !self.store.made_here(&at(old)) {
             return self.run(Act::Fail(
-                "This preset comes from a file of yours. Rename it there.".into(),
+                "This preset comes with Rougarou or from a file of yours. Save the bar under a new name instead.".into(),
             ));
         }
         let preset = self.store.own(&at(old))?;
@@ -157,7 +157,10 @@ impl Page {
                     "trash",
                     "",
                     Some("Delete it?"),
-                    Some(Act::Table(vec!["bar_presets".into()], name.clone())),
+                    // The one that comes with Rougarou, or with a file of the user's, stays.
+                    self.store
+                        .made_here(&at(name))
+                        .then(|| Act::Table(vec!["bar_presets".into()], name.clone())),
                 ),
                 (
                     "update",
@@ -255,4 +258,32 @@ fn a_saved_bar_brings_back_its_settings_and_all_its_widgets() {
         .remove("widget_spacing");
     assert!(worn(&older, Some(&now(&user))));
     assert!(changes(&read("widgets={}"), "main").is_none());
+}
+
+#[test]
+fn the_built_in_bar_can_be_gone_back_to() {
+    let read = |text: &str| toml::from_str::<Value>(text).unwrap();
+    let mut user = read("");
+    let own = |user: &Value| {
+        let all = settings::all(user.clone());
+        let now = settings::bar_in(&all, "bar.default");
+        (all["bar_presets"]["Default"].clone(), now)
+    };
+    let (preset, now) = own(&user);
+    assert!(worn(&preset, now.as_ref()));
+    crate::config::editor::set(
+        &mut user,
+        "bar.default.start",
+        Some(read("a=['cpu']")["a"].clone()),
+    )
+    .unwrap();
+    let (preset, now) = own(&user);
+    assert!(!worn(&preset, now.as_ref()));
+    for (path, value) in changes(&preset, "default").unwrap() {
+        crate::config::editor::put(&mut user, &path, value).unwrap();
+    }
+    assert!(worn(&preset, own(&user).1.as_ref()));
+    // One saved in its place counts alone, whatever the built-in one had on it.
+    let mine = read("bar_presets.Default={settings={start=['cpu']},widgets={}}");
+    assert_eq!(own(&mine).0, mine["bar_presets"]["Default"]);
 }

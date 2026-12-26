@@ -26,26 +26,26 @@ capsule = false
 capsule_border_width = 1.0
 capsule_fill = "surface_variant"
 capsule_group = []
-capsule_opacity = 1.0
-capsule_padding = 6.0
-capsule_thickness = 0.76
-center = [ "clock" ]
+capsule_opacity = 0.6
+capsule_padding = 7.0
+capsule_thickness = 0.78
+center = [ "launcher", "clock" ]
 compositor_blur = true
 concave_edge_corners = false
 contact_shadow = false
 enabled = true
-end = [ "media", "volume", "spacer", "wallpaper", "clipboard", "notifications", "spacer", "drives", "privacy", "tray", "spacer", "session" ]
+end = [ "media", "audio_visualizer", "ram", "themes", "volume", "spacer", "notifications", "clipboard", "tray", "bluetooth", "network", "drives", "spacer", "settings", "session" ]
 font_scale = 1.0
-font_weight = 500
+font_weight = 400
 hover_highlight = true
 layer = "top"
 margin_edge = 0
-margin_ends = 0
+margin_ends = 5
 margin_opposite_edge = 0
-padding = 15
+padding = 0
 panel_overlap = 0
 position = "top"
-radius = 0
+radius = 10
 radius_bottom_left = 0
 radius_bottom_right = 0
 radius_top_left = 0
@@ -56,9 +56,10 @@ shadow = true
 show_on_workspace_switch = true
 show_tooltip = true
 smart_auto_hide = false
-start = [ "control-center", "workspaces", "rougarou_layout", "launcher" ]
+start = [ "control-center", "workspaces", "rougarou_layout", "active_window" ]
 thickness = 28
 widget_spacing = 6
+widget_style = "glass"
 
 [bar.default.dead_zone]
 
@@ -615,17 +616,25 @@ unit = "metric"
 icon_size = 14.0
 max_length = 260.0
 min_length = 80.0
-title_scroll = "none"
+title_scroll = "on_hover"
 type = "active_window"
 
+[widget.audio_visualizer]
+bands = 20
+centered = false
+mirrored = true
+type = "audio_visualizer"
+width = 120
+
 [widget.clock]
-format = "{:%h %d, %Y. %H:%M %p}"
+format = "{:%A, %B %-d %Y, %-I:%M %p}"
+look = "icon"
 type = "clock"
 
 [widget.control-center]
 custom_image = "rougarou.png"
 scale = 1.5
-style = "none"
+style = "glass"
 type = "control-center"
 
 [widget.cpu]
@@ -645,6 +654,7 @@ hide_when_single_layout = false
 type = "keyboard_layout"
 
 [widget.launcher]
+glyph = "rocket"
 type = "launcher"
 
 [widget.lock_keys]
@@ -660,7 +670,8 @@ art_size = 16.0
 hide_when_no_media = true
 max_length = 220.0
 min_length = 80.0
-title_scroll = "none"
+show_progress = true
+title_scroll = "on_hover"
 type = "media"
 
 [widget.network_rx]
@@ -684,6 +695,11 @@ hide_inactive = true
 [widget.ram]
 stat = "ram_used"
 type = "sysmon"
+visualization = "none"
+
+[widget.session]
+style = "capsule"
+type = "session"
 
 [widget.spacer]
 interactive = false
@@ -696,7 +712,7 @@ type = "sysmon"
 [widget.workspaces]
 focused_output_only = true
 scale = 1.2
-style = "underline"
+style = "regular"
 type = "workspaces"
 underline_width = 1.5
 

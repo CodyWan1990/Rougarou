@@ -318,9 +318,19 @@ pub fn section<T: serde::de::DeserializeOwned>(user: Option<&Value>, path: &str)
     values.try_into().map_err(io::Error::other)
 }
 
+/// The name of the built-in bar among the saved ones.
+const PRESET: &str = "Default";
+
 /// Every setting's built-in value, for the bars `user` names.
 pub fn defaults(user: &Value) -> Value {
     let mut doc = built_in().clone();
+    // The bar that comes with Rougarou, to go back to, until one is saved in its place.
+    if user.get("bar_presets").and_then(|p| p.get(PRESET)).is_none()
+        && let Some(bar) = bar_in(&doc, "bar.default")
+    {
+        let presets = toml::Table::from_iter([(PRESET.to_owned(), bar)]);
+        merge(&mut doc, Value::Table(toml::Table::from_iter([("bar_presets".into(), presets.into())])));
+    }
     let names: Vec<&String> = user
         .get("bar")
         .and_then(Value::as_table)

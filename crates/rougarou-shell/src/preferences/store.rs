@@ -842,7 +842,7 @@ fn overrides_conditions_and_inheritance_read_through_the_layers() {
     let bar = path("bar.main.monitor.DP-1");
     let key = |name: &str| resolve(&format!("~.{name}"), &bar);
     assert_eq!(store.get(&key("thickness")), Some(20.into()));
-    assert_eq!(store.get(&key("padding")), Some(15.into()));
+    assert_eq!(store.get(&key("padding")), Some(0.into()));
     assert!(store.own(&key("padding")).is_none() && store.own(&path("bar.default")).is_none());
     // Saving what the file already says is no override.
     assert!(

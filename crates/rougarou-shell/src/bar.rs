@@ -2879,7 +2879,7 @@ fn network_and_bluetooth_say_what_they_are_connected_to() {
 fn configured_lanes_keep_monitor_actions_and_hide_empty_notifications() {
     let state = json!({"outputs":[{"name":"DP-1","active":1,"occupied":[false,true,false]}]});
     let (hits, _) = paint(
-        "[bar.main]\nstart=['launcher','workspaces']\ncenter=['clock']\nend=['notifications','caffeine','volume','settings']\n[widget.notifications]\nhide_when_no_unread=true\n[widget.workspaces]\nstyle='regular'",
+        "[bar.main]\nmargin_ends=0\nwidget_style='none'\nstart=['launcher','workspaces']\ncenter=['clock']\nend=['notifications','caffeine','volume','settings']\n[widget.notifications]\nhide_when_no_unread=true\n[widget.workspaces]\nstyle='regular'",
         &state,
         &Status::default(),
         1024,
@@ -2912,7 +2912,7 @@ fn surfaces_reserve_only_the_bar_itself() {
         (place.size, place.zone, place.margin),
         ((0, 42), 28, [0; 4])
     );
-    assert_eq!(place.body(800., 42.), [0., 0., 800., 28.]);
+    assert_eq!(place.body(800., 42.), [5., 0., 790., 28.]);
     let floating = strip(
         Edge::Left,
         30.,
@@ -3192,7 +3192,7 @@ fn outer_lanes_stop_at_the_centre_and_the_end_lane_goes_first() {
     assert!(edges(&crowded, "a").1 <= edges(&crowded, "b").0 + 1);
     // One that has the room is not cut at all.
     let (hits, _) = paint(
-        "[bar.main]\nstart=[]\ncenter=[]\nend=['b']\npadding=20\n[widget.b]\ntype='text'\ntext='right'",
+        "[bar.main]\nmargin_ends=0\nstart=[]\ncenter=[]\nend=['b']\npadding=20\n[widget.b]\ntype='text'\ntext='right'",
         &json!({}),
         &Status::default(),
         420,

@@ -773,7 +773,7 @@ fn defaults_and_monitor_overrides_match_the_original() {
             bar.widget_spacing,
             bar.capsule_thickness
         ),
-        (28., 15., 6., 0.76)
+        (28., 0., 6., 0.78)
     );
     let defaults = super::settings::defaults(&Value::Table(Table::new()));
     let from_toml = self::bar(defaults.get("bar").and_then(|b| b.get("default")))
@@ -784,7 +784,7 @@ fn defaults_and_monitor_overrides_match_the_original() {
         from_toml.show_on_workspace_switch
     );
     assert_eq!(bar.thickness, from_toml.thickness);
-    assert_eq!(bar.end.len(), 12);
+    assert_eq!(bar.end.len(), 15);
     let doc: Value = toml::from_str(
         "radius=4\nicon_size=40\nmonitor.DP-2={position='left',pinned=['kitty'],radius_top_left=9}",
     )

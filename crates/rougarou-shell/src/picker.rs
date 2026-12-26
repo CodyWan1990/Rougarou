@@ -106,9 +106,10 @@ fn shades(colors: &Colors, light: bool, lead: &Path) -> Option<themes::Look> {
 
 /// The saved bars among the user's settings. Those that cannot be used are left out.
 fn bars(user: &toml::Value, now: &Settings, output: &str, wall: &Path) -> Vec<Saved> {
-    let current = settings::bar_in(&settings::all(user.clone()), &now.bar_id);
+    let all = settings::all(user.clone());
+    let current = settings::bar_in(&all, &now.bar_id);
     let id = now.bar_id.trim_start_matches("bar.");
-    user.get("bar_presets")
+    all.get("bar_presets")
         .and_then(toml::Value::as_table)
         .into_iter()
         .flatten()
@@ -575,11 +576,11 @@ fn bars_stand_at_their_edge_of_the_screen() {
         [x + bx, y + by, w, h]
     };
     assert_eq!(
-        at("bar.default.position='bottom'\nbar.default.thickness=30"),
+        at("bar.default.position='bottom'\nbar.default.thickness=30\nbar.default.margin_ends=0"),
         [0., 770., 1280., 30.]
     );
     assert_eq!(
-        at("bar.default.position='right'\nbar.default.thickness=40"),
+        at("bar.default.position='right'\nbar.default.thickness=40\nbar.default.margin_ends=0"),
         [1240., 0., 40., 800.]
     );
     assert_eq!(
@@ -604,9 +605,11 @@ fn saved_bars_and_looks_are_offered_as_they_would_be() {
         .iter()
         .map(|s| (s.name.as_str(), s.on, s.about.as_str()))
         .collect();
-    assert_eq!(shown[0], ("Low", false, "Bottom  ·  1 widget"));
-    assert_eq!((shown.len(), shown[1].0, shown[1].1), (2, "Side", true));
-    let What::Bar { settings, .. } = &saved[0].what else {
+    // The built-in one is always there.
+    assert_eq!((shown.len(), shown[0].0, shown[0].1), (3, "Default", false));
+    assert_eq!(shown[1], ("Low", false, "Bottom  ·  1 widget"));
+    assert_eq!((shown[2].0, shown[2].1), ("Side", true));
+    let What::Bar { settings, .. } = &saved[1].what else {
         panic!("a bar")
     };
     assert!(settings.light && settings.bars.base.position == look::Edge::Bottom);
