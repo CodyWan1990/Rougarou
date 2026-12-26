@@ -94,7 +94,7 @@ pub fn environment() -> Vec<(String, PathBuf)> {
 /// Where the scripts are that belong to this version. Others may not match what gets kept of an app's settings.
 fn scripts() -> Option<PathBuf> {
     [
-        "/usr/share/rougarou",
+        super::settings::INSTALLED,
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/shell"),
     ]
     .iter()
@@ -109,14 +109,15 @@ struct Wanted {
     palette: Option<Value>,
     light: bool,
     edited: Vec<Option<SystemTime>>,
-    /// The user's own focus ring, titlebar and backdrop colours, where the palette's are not wanted.
-    windows: [Option<u32>; 3],
+    /// The user's own focus ring, border, titlebar and backdrop colours, where the palette's are not wanted.
+    windows: [Option<u32>; 4],
 }
 
 /// The colours that the compositor's config sets itself.
-fn configured(doc: &toml::Value) -> [Option<u32>; 3] {
+fn configured(doc: &toml::Value) -> [Option<u32>; 4] {
     [
         ("appearance", "focus_ring_color"),
+        ("appearance", "unfocused_border_color"),
         ("appearance", "titlebar_color"),
         ("overview", "backdrop_color"),
     ]
@@ -176,7 +177,7 @@ impl Shell {
                 .and_then(|m| m.modified())
                 .ok()])
             .collect();
-        let windows = [settings.spec(&theme.focus_ring_color), None, None];
+        let windows = [settings.spec(&theme.focus_ring_color), None, None, None];
         if apps.last.as_ref().is_some_and(|l| {
             l.light == settings.light
                 && l.edited == edited
@@ -329,9 +330,14 @@ impl Place {
         };
         let mode = if wanted.light { "light" } else { "dark" };
         let mut tokens = tokens(&palette[mode], wanted.light);
-        for (name, own) in ["window_ring", "window_titlebar", "window_backdrop"]
-            .into_iter()
-            .zip(wanted.windows)
+        for (name, own) in [
+            "window_ring",
+            "window_border",
+            "window_titlebar",
+            "window_backdrop",
+        ]
+        .into_iter()
+        .zip(wanted.windows)
         {
             if let Some(own) = own {
                 tokens.insert(name.into(), own);
@@ -687,7 +693,7 @@ pub fn restore() -> super::Result<()> {
         palette: None,
         light: false,
         edited: vec![],
-        windows: [None; 3],
+        windows: [None; 4],
     });
     if on.is_empty() {
         println!("No app has Rougarou's colors, so there is nothing to put back.");
@@ -912,6 +918,7 @@ fn tokens(palette: &Value, light: bool) -> HashMap<String, u32> {
             ("background", surface),
             ("on_background", text),
             ("window_ring", of("primary")),
+            ("window_border", readable(of("outline"), surface, 3.)),
             ("window_titlebar", variant),
             ("window_backdrop", surface),
             ("outline_variant", of("outline")),
@@ -1101,7 +1108,7 @@ mod tests {
             palette: Some(palette()),
             light,
             edited: vec![],
-            windows: [None; 3],
+            windows: [None; 4],
         }
     }
 
@@ -1436,6 +1443,7 @@ mod tests {
         place.update(&own);
         let doc: toml::Table = fs::read_to_string(&path).unwrap().parse().unwrap();
         assert_eq!(doc["colors"]["focus_ring"].as_str(), Some("#123456"));
+        assert_ne!(doc["colors"]["unfocused_border"], doc["colors"]["backdrop"]);
         assert!(
             doc["colors"]["backdrop"]
                 .as_str()

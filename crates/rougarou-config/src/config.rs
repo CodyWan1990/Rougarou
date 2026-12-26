@@ -451,6 +451,10 @@ macro_rules! color_de {
 }
 
 color_de!(de_focus_ring_color, "appearance.focus_ring_color");
+color_de!(
+    de_unfocused_border_color,
+    "appearance.unfocused_border_color"
+);
 color_de!(de_shadow_color, "appearance.shadow_color");
 color_de!(de_titlebar_color, "appearance.titlebar_color");
 color_de!(de_backdrop_color, "overview.backdrop_color");
@@ -485,6 +489,13 @@ pub struct AppearanceConfig {
     pub focus_ring_width: i32,
     #[serde(deserialize_with = "de_focus_ring_color", serialize_with = "ser_color")]
     pub focus_ring_color: [f32; 4],
+    /// A border around the other windows, as wide as the focus ring.
+    pub unfocused_borders: bool,
+    #[serde(
+        deserialize_with = "de_unfocused_border_color",
+        serialize_with = "ser_color"
+    )]
+    pub unfocused_border_color: [f32; 4],
     pub corner_radius: i32,
     /// Optional explicit window shadow toggle (`None` follows `shadow_radius > 0`).
     pub shadow: Option<bool>,
@@ -524,6 +535,8 @@ impl Default for AppearanceConfig {
             smart_gaps: false,
             focus_ring_width: 0,
             focus_ring_color: [11.0 / 255.0, 61.0 / 255.0, 145.0 / 255.0, 1.0],
+            unfocused_borders: true,
+            unfocused_border_color: [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0, 1.0],
             corner_radius: 0,
             shadow: None,
             shadow_radius: 0,
@@ -1733,6 +1746,7 @@ fn prepare_document(document: &mut toml::Value) -> Result<(), String> {
             .ok_or_else(|| "colors must be a table".to_string())?;
         const MAP: &[(&str, &str, &str)] = &[
             ("focus_ring", "appearance", "focus_ring_color"),
+            ("unfocused_border", "appearance", "unfocused_border_color"),
             ("titlebar", "appearance", "titlebar_color"),
             ("shadow", "appearance", "shadow_color"),
             ("backdrop", "overview", "backdrop_color"),

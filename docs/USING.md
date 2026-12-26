@@ -157,7 +157,7 @@ If the bar you have now isn't saved, using another one asks first. The undo arro
 
 ### Window colors
 
-The focus ring, titlebars and overview backdrop follow the theme. For a focus ring of your own, choose **Focus ring color** under **More**, Borders. Colors you set in `config.toml` are kept.
+The focus ring, the borders of the other windows, titlebars and the overview backdrop follow the theme. **Unfocused window borders** under **Effects**, Windows turns the borders of the other windows off. For a focus ring of your own, choose **Focus ring color** under **More**, Borders. Colors you set in `config.toml` are kept.
 
 ### Colors for other apps
 

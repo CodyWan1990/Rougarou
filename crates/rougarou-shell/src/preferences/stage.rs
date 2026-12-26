@@ -561,10 +561,14 @@ impl Page {
                 }
                 // The ring sits in the gap.
                 let ring = of("focus_ring_width", 0.) * K;
-                if front && ring > 0. {
-                    let color = settings
-                        .spec(&settings.theme.focus_ring_color)
-                        .unwrap_or(settings.role("primary"));
+                if ring > 0. && (front || on("unfocused_borders")) {
+                    let color = if front {
+                        settings
+                            .spec(&settings.theme.focus_ring_color)
+                            .unwrap_or(settings.role("primary"))
+                    } else {
+                        settings.role("outline")
+                    };
                     c.border(shrink(rect, -ring), [0.; 4], ring, color);
                 }
             }

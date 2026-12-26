@@ -70,8 +70,6 @@ const OVERVIEW_SHADOW_COLOR: [f32; 4] = [0.0, 0.0, 0.0, 0.45];
 /// Logical pixels, held constant across zoom levels so the selection stays
 /// legible however far the workspaces are shrunk.
 const OVERVIEW_RING_WIDTH: i32 = 3;
-const UNFOCUSED_RING_WIDTH: i32 = 1;
-const UNFOCUSED_RING_COLOR: [f32; 4] = [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0, 1.0];
 
 /// Space elements as this compositor builds them.
 type SpaceElements = SpaceRenderElements<GlesRenderer, WaylandSurfaceRenderElement<GlesRenderer>>;
@@ -618,11 +616,6 @@ impl Effects {
     ) -> Result<Vec<PawRenderElements>, OutputNoMode> {
         let appearance = state.config.appearance;
         if self.appearance != appearance {
-            if self.appearance.corner_radius != appearance.corner_radius {
-                for cache in self.outputs.values_mut() {
-                    cache.unfocused_rings.clear();
-                }
-            }
             if self.appearance.blur_radius != appearance.blur_radius
                 || self.appearance.window_blur != appearance.window_blur
                 || self.appearance.window_blur_radius != appearance.window_blur_radius
@@ -644,6 +637,7 @@ impl Effects {
                 self.shadow_program = compile_shadow(renderer);
             }
             for cache in self.outputs.values_mut() {
+                cache.unfocused_rings.clear();
                 if appearance.shadow_enabled() {
                     for shadow in cache.shadows.values_mut() {
                         shadow.update_uniforms(shadow_uniforms(&appearance));
@@ -658,7 +652,7 @@ impl Effects {
             self.new_workspace = None;
             self.overview_shadows = std::array::from_fn(|_| None);
             if let Some(ring) = &mut self.ring {
-                ring.update_uniforms(ring_uniforms(&appearance));
+                ring.update_uniforms(ring_uniforms(&appearance, appearance.focus_ring_color));
             }
             self.appearance = appearance;
             if self.blur_programs.is_some() {
@@ -822,19 +816,15 @@ impl Effects {
                     )
                 });
             let focused = focused_root.as_ref().is_some_and(|id| id == element.id());
-            let unfocused_ring = (!focused).then_some(root_state).flatten().and_then(|w| {
+            let bordered =
+                !focused && appearance.unfocused_borders && appearance.focus_ring_width > 0;
+            let unfocused_ring = bordered.then_some(root_state).flatten().and_then(|w| {
                 cached_window_shader(
                     &mut cache.unfocused_rings,
                     element.id(),
                     self.ring_program.as_ref()?,
-                    ring_area(w.frame, UNFOCUSED_RING_WIDTH),
-                    || {
-                        vec![
-                            Uniform::new("corner_radius", self.appearance.corner_radius as f32),
-                            Uniform::new("ring_width", UNFOCUSED_RING_WIDTH as f32),
-                            Uniform::new("ring_color", UNFOCUSED_RING_COLOR),
-                        ]
-                    },
+                    ring_area(w.frame, appearance.focus_ring_width),
+                    || ring_uniforms(&appearance, appearance.unfocused_border_color),
                 )
             });
             let tab = tab_elements
@@ -1266,7 +1256,7 @@ impl Effects {
                 area,
                 None,
                 1.0,
-                ring_uniforms(&appearance),
+                ring_uniforms(&appearance, appearance.focus_ring_color),
                 Kind::Unspecified,
             )
         });
@@ -1758,11 +1748,11 @@ fn ring_area(window: Rectangle<i32, Logical>, width: i32) -> Rectangle<i32, Logi
     )
 }
 
-fn ring_uniforms(appearance: &AppearanceConfig) -> Vec<Uniform<'static>> {
+fn ring_uniforms(appearance: &AppearanceConfig, color: [f32; 4]) -> Vec<Uniform<'static>> {
     vec![
         Uniform::new("corner_radius", appearance.corner_radius as f32),
         Uniform::new("ring_width", appearance.focus_ring_width as f32),
-        Uniform::new("ring_color", appearance.focus_ring_color),
+        Uniform::new("ring_color", color),
     ]
 }
 

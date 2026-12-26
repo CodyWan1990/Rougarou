@@ -2124,6 +2124,10 @@
             "label": "Focus ring width",
             "description": "Border around the focused window. It sits inside the gap, so gaps grow to fit it."
           },
+          "unfocused-borders": {
+            "label": "Unfocused window borders",
+            "description": "Border around the other windows too, as wide as the focus ring and in the theme's outline color."
+          },
           "focus-ring-color": {
             "label": "Focus ring color",
             "description": "As #rrggbb."

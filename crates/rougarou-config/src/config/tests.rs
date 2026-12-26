@@ -115,11 +115,15 @@ fn layout_options_parse_validate_and_migrate() {
 #[test]
 fn colors_section_overrides_the_look_sections() {
     let config = parse(&format!(
-        "{}\n[colors]\nfocus_ring = \"#ff0000\"\nbackdrop = \"#00ff00\"\n",
+        "{}\n[colors]\nfocus_ring = \"#ff0000\"\nunfocused_border = \"#0000ff\"\nbackdrop = \"#00ff00\"\n",
         EXAMPLE_CONFIG
     ))
     .unwrap();
     assert_eq!(config.appearance.focus_ring_color, [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(
+        config.appearance.unfocused_border_color,
+        [0.0, 0.0, 1.0, 1.0]
+    );
     assert_eq!(config.overview.backdrop_color, [0.0, 1.0, 0.0, 1.0]);
     // Unset keys keep the section's own colour.
     assert_eq!(

@@ -99,7 +99,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     start(mode, desktop)
 }
 
+/// Starts this program again under its full name and version. Fetch tools take the compositor's name from there, and
+/// leave the desktop out when both have the same one.
+fn take_name() {
+    use std::os::unix::process::CommandExt;
+    const NAME: &str = concat!("Rougarou ", env!("CARGO_PKG_VERSION"));
+    let mut args = std::env::args_os();
+    if args.next().is_some_and(|name| name == NAME) {
+        return;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        // Only comes back when it failed, and then the short name has to do.
+        let error = std::process::Command::new(exe).arg0(NAME).args(args).exec();
+        tracing::warn!(%error, "the full name could not be set");
+    }
+}
+
 fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
+    take_name();
     let clock = Instant::now();
     restrict_process_memory();
     // Key bindings run `rougarou msg`, also from a build that is not installed.

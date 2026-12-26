@@ -3,5 +3,6 @@
 
 [colors]
 focus_ring = "{{colors.window_ring.default.hex}}"
+unfocused_border = "{{colors.window_border.default.hex}}"
 titlebar = "{{colors.window_titlebar.default.hex}}"
 backdrop = "{{colors.window_backdrop.default.hex}}"

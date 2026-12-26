@@ -33,6 +33,7 @@ accessibility.high_contrast | accessibility.high-contrast | toggle |  |  | acces
 rougarou.appearance.gaps | rougarou.appearance.gaps | slider 0 64 1 int |  |  | 
 rougarou.appearance.smart_gaps | rougarou.appearance.smart-gaps | toggle |  |  | 
 rougarou.appearance.focus_ring_width | rougarou.appearance.focus-ring-width | slider 0 16 1 int |  |  | 
+rougarou.appearance.unfocused_borders | rougarou.appearance.unfocused-borders | toggle |  | rougarou.appearance.focus_ring_width | unfocused inactive window border outline ring
 rougarou.appearance.titlebars | rougarou.appearance.titlebars | toggle |  |  | 
 rougarou.appearance.titlebar_height | rougarou.appearance.titlebar-height | slider 16 48 1 int | adv | rougarou.appearance.titlebars | 
 # effects shadows

@@ -116,8 +116,15 @@ pub(super) fn root(kind: &str, fallback: &str) -> io::Result<PathBuf> {
     }))
 }
 
+/// Tests and debug builds go with the files beside them, not with those of an installed release.
+pub const INSTALLED: &str = if cfg!(any(test, debug_assertions)) {
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/shell")
+} else {
+    "/usr/share/rougarou"
+};
+
 pub fn asset(name: &str) -> PathBuf {
-    let installed = Path::new("/usr/share/rougarou").join(name);
+    let installed = Path::new(INSTALLED).join(name);
     if installed.is_file() {
         installed
     } else {

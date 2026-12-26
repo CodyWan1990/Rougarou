@@ -97,6 +97,10 @@ smart_gaps = false
 # needs gaps to sit in as well as a width.
 focus_ring_width = 1
 focus_ring_color = "#0b3d91"
+# A border around the windows without the focus, as wide as the ring. A width of
+# 0 hides both. The theme sets its color unless you do here. Default: true.
+unfocused_borders = true
+#unfocused_border_color = "#555555"
 # Rounded window corners in logical pixels; zero disables them.
 # At most 64. Default: 0.
 corner_radius = 8
@@ -153,12 +157,14 @@ backdrop_color = "#1c1c1c"
 scratchpad_position = "centered"
 
 # Optional palette overrides. Each key, when set, replaces the colour key it
-# names: focus_ring -> appearance.focus_ring_color, titlebar ->
-# appearance.titlebar_color, shadow -> appearance.shadow_color, backdrop ->
+# names: focus_ring -> appearance.focus_ring_color, unfocused_border ->
+# appearance.unfocused_border_color, titlebar -> appearance.titlebar_color,
+# shadow -> appearance.shadow_color, backdrop ->
 # overview.backdrop_color. A theming tool can own this section in its own
 # config.d/ file without taking over [appearance] or [overview].
 #[colors]
 #focus_ring = "#0b3d91"
+#unfocused_border = "#555555"
 #titlebar = "#1f1f24"
 #shadow = "#000000"
 #backdrop = "#1c1c1c"
