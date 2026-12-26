@@ -1353,6 +1353,40 @@ pub fn widget_default(kind: &str, key: &str) -> Option<Value> {
         .remove("v")
 }
 
+/// What a widget's setting is called in its panel, where the bundled name takes some decoding.
+fn plain(kind: &str, key: &str) -> Option<&'static str> {
+    Some(match key {
+        "display" if kind != "active_window" => "Names",
+        "display" => "What to show",
+        "display_mode" => "Symbol",
+        "label_content" => "The text says",
+        "show_label" => "Text",
+        "show_glyph" => "Icon",
+        "show_value" => "Number",
+        "show_temperature" => "Temperature",
+        "show_condition" => "Sky in words",
+        "show_progress" => "Progress",
+        "glyph" => "Icon",
+        "mute_glyph" => "Icon when muted",
+        "glyph_position" => "Icon goes",
+        "custom_image_colorize" => "Color it like an icon",
+        "title_scroll" => "Titles that are too long",
+        "format" => "How the time is written",
+        "timezone" => "Time from",
+        "vpn_status" => "With a VPN on",
+        "stat" => "What it measures",
+        "visualization" => "Drawn as",
+        "highlight_color" => "Color when it runs high",
+        "warning_color" => "Color when it runs low",
+        "label_show_units" => "Units",
+        "label_min_width" => "Least width",
+        "custom_label" => "Text of your own",
+        "item_spacing" | "icon_spacing" => "Space between",
+        "hidden" => "Never show these",
+        _ => return None,
+    })
+}
+
 /// The settings of one bar widget.
 pub fn widget_rows(store: &Store, id: &str) -> Vec<Row> {
     let root = ["widget".to_string(), id.into()];
@@ -1362,6 +1396,9 @@ pub fn widget_rows(store: &Store, id: &str) -> Vec<Row> {
             let (spec, _) = line.rsplit_once('|').unwrap_or((line, ""));
             let mut row = row(spec, "widget", "widget", group, &root, "");
             row.idle = widget_idle(&kind, &row.path[2..].join("."));
+            if let Some(title) = plain(&kind, &row.path[2..].join(".")) {
+                row.title = title.into();
+            }
             if let Control::Time(time) = &mut row.control {
                 *time = match row.path.last().map(String::as_str) {
                     Some("vertical_format") => Time::Vertical,

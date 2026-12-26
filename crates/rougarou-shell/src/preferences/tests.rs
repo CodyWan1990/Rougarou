@@ -1160,7 +1160,9 @@ fn widget_in_reach(kind: &str) {
     // As it comes, with every switch on, and with the last of all choices and all that is advanced.
     for (tweak, width) in [(0, 1100), (1, 700), (2, 1100)] {
         page.asks.clear();
-        page.store = page.store.saved_with("widget", Toml::Table(Default::default()));
+        page.store = page
+            .store
+            .saved_with("widget", Toml::Table(Default::default()));
         page.store = page.store.saved_with("widget.probe.type", kind.into());
         page.store = page
             .store
@@ -1177,59 +1179,70 @@ fn widget_in_reach(kind: &str) {
         if tweak == 2 {
             page.flip("widget-presentation");
             page.flip("widget-behavior");
+            page.flip("widget-faces");
         }
-        let what = format!("{kind} {tweak}");
-        let (mut data, mut hits) = (vec![0; (width * HIGH * 4) as usize], vec![]);
-        Canvas::paint(&mut data, width, HIGH, 1., |c| {
-            page.draw(
-                &mut View {
-                    c,
-                    settings: &settings,
-                    pointer: None,
-                    hits: &mut hits,
-                },
-                width.into(),
-                HIGH.into(),
-            )
-        });
-        if let Some(out) = &out {
-            // Only the sheet, which swallows the clicks that hit nothing in it.
-            let card = hits
-                .iter()
-                .find(|h| matches!(h.action, Action::Settings(Act::Nothing)))
-                .unwrap()
-                .rect();
-            let (top, high) = (card[1] as i32, card[3] as i32);
-            let stride = (width * 4) as usize;
-            let rgba: Vec<u8> = data[top as usize * stride..(top + high) as usize * stride]
-                .chunks(stride)
-                .rev()
-                .flat_map(|row| row.chunks(4).flat_map(|p| [p[2], p[1], p[0], 255]))
-                .collect();
-            let file = out.join(format!("{kind}-{tweak}.png"));
-            super::super::draw::save_preview(&file, width, high, &rgba).unwrap();
-        }
-        assert_eq!(page.limits.borrow()[2], 0., "{what} does not fit the picture");
-        let tips = page.tips.borrow();
-        for row in catalog::widget_rows(&page.store, "probe") {
-            // Actions are folded away, and a picture has to be there to be coloured.
-            if !row.visible(&page.store)
-                || row.advanced && tweak != 2
-                || row.group == "actions"
-                || row.path[2] == "custom_image_colorize"
-                // A gap has no look of its own.
-                || kind == "spacer" && ["style", "underline_width"].contains(&row.path[2].as_str())
-            {
-                continue;
-            }
-            let found = tips.iter().filter(|t| t.title == row.title).any(|t| {
-                let [x, y, w, h] = t.at;
-                hits.iter().any(|hit| {
-                    let [a, b, c, d] = hit.rect();
-                    a >= x - 1. && b >= y - 1. && a + c <= x + w + 1. && b + d <= y + h + 1.
-                })
+        for part in 0..3 {
+            page.run(Act::Part(part));
+            page.tips.borrow_mut().clear();
+            let what = format!("{kind} {tweak} {part}");
+            let (mut data, mut hits) = (vec![0; (width * HIGH * 4) as usize], vec![]);
+            Canvas::paint(&mut data, width, HIGH, 1., |c| {
+                page.draw(
+                    &mut View {
+                        c,
+                        settings: &settings,
+                        pointer: None,
+                        hits: &mut hits,
+                    },
+                    width.into(),
+                    HIGH.into(),
+                )
             });
-            assert!(found, "{what}: {} is out of reach", row.path.join("."));
+            if let Some(out) = &out {
+                // Only the sheet, which swallows the clicks that hit nothing in it.
+                let card = hits
+                    .iter()
+                    .find(|h| matches!(h.action, Action::Settings(Act::Nothing)))
+                    .unwrap()
+                    .rect();
+                let (top, high) = (card[1] as i32, card[3] as i32);
+                let stride = (width * 4) as usize;
+                let rgba: Vec<u8> = data[top as usize * stride..(top + high) as usize * stride]
+                    .chunks(stride)
+                    .rev()
+                    .flat_map(|row| row.chunks(4).flat_map(|p| [p[2], p[1], p[0], 255]))
+                    .collect();
+                let file = out.join(format!("{kind}-{tweak}-{part}.png"));
+                super::super::draw::save_preview(&file, width, high, &rgba).unwrap();
+            }
+            assert_eq!(
+                page.limits.borrow()[2],
+                0.,
+                "{what} does not fit the picture"
+            );
+            let tips = page.tips.borrow();
+            for row in catalog::widget_rows(&page.store, "probe") {
+                // Actions are folded away, and a picture has to be there to be coloured.
+                if !row.visible(&page.store)
+                    || row.idle
+                    || benches::section(kind, &row) != part
+                    || row.advanced && tweak != 2
+                    || row.group == "actions"
+                    || row.path[2] == "custom_image_colorize"
+                    // A gap has no look of its own.
+                    || kind == "spacer" && ["style", "underline_width"].contains(&row.path[2].as_str())
+                {
+                    continue;
+                }
+                let found = tips.iter().filter(|t| t.title == row.title).any(|t| {
+                    let [x, y, w, h] = t.at;
+                    hits.iter().any(|hit| {
+                        let [a, b, c, d] = hit.rect();
+                        a >= x - 1. && b >= y - 1. && a + c <= x + w + 1. && b + d <= y + h + 1.
+                    })
+                });
+                assert!(found, "{what}: {} is out of reach", row.path.join("."));
+            }
         }
     }
 }

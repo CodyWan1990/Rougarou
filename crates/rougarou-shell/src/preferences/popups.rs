@@ -747,7 +747,11 @@ impl Page {
             (&form.error, settings.role("error"))
         };
         let note = v.c.block(v.font(FONT_CAPTION, 400), said, room, 5);
-        let over = if said.is_empty() { 0. } else { note.h + SPACE_MD };
+        let over = if said.is_empty() {
+            0.
+        } else {
+            note.h + SPACE_MD
+        };
         let each = caption + SPACE_XS + TALL + SPACE_SM;
         let tall = 2. * SPACE_MD
             + SMALL
@@ -757,7 +761,11 @@ impl Page {
             + SPACE_SM
             + TALL;
         let card = [(w - wide) / 2., ((h - tall) / 2.).max(0.), wide, tall];
-        v.c.fill([0., 0., w, h], [0.; 4], style::alpha(settings.role("shadow"), 0.38));
+        v.c.fill(
+            [0., 0., w, h],
+            [0.; 4],
+            style::alpha(settings.role("shadow"), 0.38),
+        );
         frame(v, card);
         let left = card[0] + SPACE_MD;
         let mut y = self.heading(v, [left, card[1] + SPACE_MD, room], &form.title);
@@ -766,7 +774,14 @@ impl Page {
             y += over;
         }
         for (i, blank) in form.blanks.iter().enumerate() {
-            v.text(blank.label, (FONT_CAPTION, 400), left, y + caption / 2., room, soft);
+            v.text(
+                blank.label,
+                (FONT_CAPTION, 400),
+                left,
+                y + caption / 2.,
+                room,
+                soft,
+            );
             self.input(
                 v,
                 &field_id(i, blank.secret),
@@ -784,7 +799,11 @@ impl Page {
 
     /// Moves the keyboard to a field of the open form.
     pub fn fill(&mut self, i: usize) {
-        let Some(Open { ask: Ask::Form(form), .. }) = self.asks.last() else {
+        let Some(Open {
+            ask: Ask::Form(form),
+            ..
+        }) = self.asks.last()
+        else {
             return;
         };
         let Some(blank) = form.blanks.get(i) else {
@@ -1249,6 +1268,13 @@ impl Page {
             Sheet::Group => groups(),
             Sheet::Entry(_) | Sheet::Export => vec![],
         };
+        let widget = matches!(sheet, Sheet::Widget(_));
+        let kind = match sheet {
+            Sheet::Widget(id) => self.store.kind(id),
+            _ => String::new(),
+        };
+        // A widget is set up in parts, except when only what was changed is shown.
+        let part = (widget && !self.changed_only).then_some(open.selected);
         let body = |v: &mut View, x: f64, mut y: f64, w: f64| {
             if let Sheet::Entry(control) = sheet {
                 return self.form(v, control, x, y, w);
@@ -1289,35 +1315,33 @@ impl Page {
                 }
                 return y;
             }
-            if let Sheet::Widget(id) = sheet {
-                y = self.widget_tools(v, id, x, y, w);
-            }
-            let widget = matches!(sheet, Sheet::Widget(_));
             let visible: Vec<_> = rows
                 .iter()
                 .filter(|r| {
                     r.visible(&self.store)
                         && (!r.advanced || self.store.on("shell.settings_show_advanced"))
                         && !(widget && self.changed_only && !self.changed(r))
+                        // What does nothing yet would only be in the way.
+                        && part.is_none_or(|p| !r.idle && super::benches::section(&kind, r) == p)
                 })
                 .collect();
             let mut visible = visible;
             if let Sheet::Widget(id) = sheet
-                && !self.changed_only
+                && let Some(part) = part
             {
                 // Every kind has a place of its own to set it up in, and what that leaves out follows as rows.
-                y = self.bench(v, id, &rows, &mut visible, [x, y, w]) + SPACE_MD;
+                y = self.bench(v, id, &rows, part, &mut visible, [x, y, w]) + SPACE_MD;
             }
             for group in visible.chunk_by(|a, b| a.group == b.group) {
                 let name = &group[0].group;
                 // What all widgets have in common waits below what is the widget's own.
                 let folds = name == "actions"
-                    || widget
-                        && !self.changed_only
+                    || part == Some(super::benches::MORE)
                         && ["presentation", "behavior"].contains(&name.as_str());
                 let id = format!("widget-{name}");
-                let open = !folds || self.flipped.contains(&format!("{}|{id}", self.page));
-                if !name.is_empty() {
+                let open = !folds || self.unfolded(&id);
+                // In a part of a widget's panel only what folds needs a name.
+                if !name.is_empty() && (folds || part.is_none()) {
                     let middle = y + SMALL / 2.;
                     v.text(
                         tr(&format!("settings.entities.widget.settings.groups.{name}")),
@@ -1343,6 +1367,16 @@ impl Page {
                     y += SMALL + SPACE_XS;
                 }
                 if open {
+                    // Under More that goes without saying.
+                    let calm: Vec<_> = group
+                        .iter()
+                        .map(|row| {
+                            let mut row = (*row).clone();
+                            row.advanced &= part.is_none();
+                            row
+                        })
+                        .collect();
+                    let group = &calm.iter().collect::<Vec<_>>();
                     y = if widget && name == "actions" && w >= 640. {
                         self.mouse(v, group, [x, y, w])
                     } else {
@@ -1350,7 +1384,11 @@ impl Page {
                     } + SPACE_SM;
                 }
             }
-            if let Sheet::Widget(id) = sheet {
+            if let Sheet::Widget(id) = sheet
+                && part != Some(super::benches::BASICS)
+                && part != Some(super::benches::LOOK)
+            {
+                y = self.widget_tools(v, id, x, y + SPACE_SM, w);
                 y = self.widget_reset(v, id, x, y, w);
             }
             y
@@ -1367,9 +1405,13 @@ impl Page {
         let pointer = v.pointer.take();
         let natural = v.measure(|v| body(v, 0., 0., room));
         v.pointer = pointer;
-        let around = 2. * pad + SMALL + SPACE_SM;
-        let tall = (natural + around).min(h - 48.);
-        let card = [(w - wide) / 2., (h - tall) / 2., wide, tall];
+        let tabs = if part.is_some() { TALL + SPACE_MD } else { 0. };
+        let around = 2. * pad + SMALL + SPACE_SM + tabs;
+        // The parts of a widget differ in height, and their tabs should stay under the pointer.
+        let top = part.map(|_| (h * 0.06).max(24.));
+        let tall = (natural + around).min(h - 2. * top.unwrap_or(24.));
+        let top = top.unwrap_or((h - tall) / 2.);
+        let card = [(w - wide) / 2., top, wide, tall];
         v.c.fill(
             [0., 0., w, h],
             [0.; 4],
@@ -1393,7 +1435,20 @@ impl Page {
             &title,
             trash,
         );
-        let area = [left, y, room, tall - around];
+        if let Some(part) = part {
+            let items = [
+                ("adjustments", "Basics"),
+                ("palette", "Look"),
+                ("dots", "More"),
+            ];
+            let items: Vec<_> = items
+                .into_iter()
+                .enumerate()
+                .map(|(i, (glyph, label))| (glyph, label, act(Act::Part(i))))
+                .collect();
+            v.tabs([left, y, room, TALL], &items, Some(part), true, false);
+        }
+        let area = [left, y + tabs, room, tall - around];
         let limit = v.scroll(area, open.scroll, natural > area[3] + 0.5, body);
         self.limits.borrow_mut()[2] = limit;
         card

@@ -226,6 +226,8 @@ pub enum Act {
     Page(String),
     Group(String),
     Tab(String),
+    /// A part of the open sheet.
+    Part(usize),
     Layer(String),
     Reveal(String, Option<usize>),
     ChangedOnly,
@@ -572,6 +574,11 @@ impl Page {
                     page::TABS.into()
                 });
                 self.tabs.insert(self.page.clone(), id);
+            }
+            Act::Part(part) => {
+                if let Some(open) = self.asks.last_mut() {
+                    (open.selected, open.scroll) = (part, 0.);
+                }
             }
             Act::Layer(mods) => self.layer = Some(mods),
             Act::Reveal(group, row) => self.reveal(group, row),

@@ -14,7 +14,7 @@ use super::tr;
 use super::{
     Act, Page, Slide,
     catalog::{self, Control, Row},
-    controls::{TALL, act, set},
+    controls::{SMALL, TALL, act, set},
     popups,
     store::{number, text, trimmed},
 };
@@ -240,8 +240,100 @@ fn state<'a>(key: &'a str, what: &'a str, label: &'a str) -> Flip<'a> {
     }
 }
 
+/// The parts a panel is split into: what the widget shows, how that looks, and what is seldom needed.
+pub const BASICS: usize = 0;
+pub const LOOK: usize = 1;
+pub const MORE: usize = 2;
+
+/// Which part of its panel a setting is in.
+pub fn section(kind: &str, row: &Row) -> usize {
+    let key = key(row);
+    if kind == "custom_button"
+        && ["actions.left", "actions.middle", "actions.right"].contains(&key.as_str())
+    {
+        return BASICS;
+    }
+    // What all widgets have in common.
+    if row.advanced {
+        return MORE;
+    }
+    match (kind, key.as_str()) {
+        // For these it is what they are about.
+        ("workspaces", "style") => BASICS,
+        ("caffeine" | "nightlight", "hide_when_off") => BASICS,
+        ("taskbar", "show_all_outputs" | "only_active_workspace") => BASICS,
+        (
+            "custom_button" | "control-center" | "clipboard" | "launcher" | "screenshot"
+            | "session" | "settings" | "themes" | "wallpaper" | "drives",
+            "glyph" | "custom_image" | "custom_image_colorize",
+        ) => BASICS,
+        (
+            _,
+            "look"
+            | "style"
+            | "underline_width"
+            | "glyph"
+            | "mute_glyph"
+            | "custom_image"
+            | "custom_image_colorize"
+            | "glyph_position"
+            | "icon_size"
+            | "art_size"
+            | "icon_scale"
+            | "item_spacing"
+            | "icon_spacing"
+            | "active_opacity"
+            | "inactive_opacity"
+            | "pill_scale"
+            | "active_pill_size"
+            | "inactive_pill_size"
+            | "color_1"
+            | "color_2"
+            | "change_color_on_hover"
+            | "tint",
+        ) => LOOK,
+        (_, key) if key.ends_with("color") => LOOK,
+        (
+            _,
+            "hide_when_plugged"
+            | "hide_when_full"
+            | "hide_when_off"
+            | "hide_when_adapter_off"
+            | "hide_when_no_connected_device"
+            | "hide_when_no_media"
+            | "hide_when_idle"
+            | "hide_when_single_layout"
+            | "hide_when_inactive"
+            | "show_when_unavailable"
+            | "show_when_idle"
+            | "show_empty_label"
+            | "title_scroll"
+            | "vertical_format"
+            | "tooltip_format"
+            | "timezone"
+            | "network_speed_unit"
+            | "network_speed_compact"
+            | "custom_label"
+            | "label_min_width"
+            | "label_show_units"
+            | "label_overrides"
+            | "labels_only_when_occupied"
+            | "focused_output_only"
+            | "show_all_outputs"
+            | "artist_first"
+            | "album_art_only"
+            | "show_vpn_label"
+            | "hidden"
+            | "hidden_workspaces",
+        ) => MORE,
+        _ => BASICS,
+    }
+}
+
 struct Bench<'a> {
     page: &'a Page,
+    /// Which part of the panel is open.
+    part: usize,
     rows: &'a [Row],
     kind: String,
     /// What the widget is set to, with what is being dragged right now.
@@ -278,7 +370,7 @@ fn disc(v: &View, x: f64, y: f64, r: f64, color: u32) {
 
 /// Places next to each other, in as many lines as they need.
 fn grid([x, y, w]: [f64; 3], n: usize, least: f64, high: f64) -> (impl Fn(usize) -> Rect, f64) {
-    let across = (((w + GAP) / (least + GAP)) as usize).clamp(1, n.max(1));
+    let across = (((w + GAP) / (least + GAP)) as usize).clamp(1, n.max(2));
     let each = (w - (across - 1) as f64 * GAP) / across as f64;
     let at = move |i: usize| {
         [
@@ -298,6 +390,7 @@ impl Page {
         v: &mut View,
         id: &str,
         rows: &'a [Row],
+        part: usize,
         left: &mut Vec<&'a Row>,
         at: [f64; 3],
     ) -> f64 {
@@ -313,7 +406,8 @@ impl Page {
         {
             options.insert(key.clone(), value.clone());
         }
-        let bench = self.workbench(v, rows, self.store.kind(id), options);
+        let mut bench = self.workbench(v, rows, self.store.kind(id), options);
+        bench.part = part;
         let end = bench.draw(v, at);
         let drawn = bench.drawn.borrow();
         left.retain(|row| !drawn.contains(&key(row)));
@@ -335,6 +429,7 @@ impl Page {
         let size = (base.bars.base.scale, base.bars.base.thickness);
         Bench {
             page: self,
+            part: BASICS,
             rows,
             kind,
             options,
@@ -399,8 +494,14 @@ impl Page {
 }
 
 impl<'a> Bench<'a> {
-    /// A setting, while it applies.
+    /// A setting of the part that is open, while it applies.
     fn row(&self, name: &str) -> Option<&'a Row> {
+        self.any(name)
+            .filter(|row| section(&self.kind, row) == self.part)
+    }
+
+    /// A setting while it applies, for the picture at the top, which all parts have.
+    fn any(&self, name: &str) -> Option<&'a Row> {
         self.rows
             .iter()
             .find(|row| key(row) == name && row.visible(&self.page.store))
@@ -528,23 +629,17 @@ impl<'a> Bench<'a> {
         run: Act,
         picture: &dyn Fn(&View, Rect),
     ) {
-        v.slab(rect, lit && !row.idle, v.over(rect));
+        v.slab(rect, lit, v.over(rect));
         self.mark(rect, row);
         let foot = v.height(FONT_CAPTION) + 10.;
         picture(v, [x + 8., y + 8., w - 16., h - foot - 12.]);
-        // A choice says so in its heading.
-        let label = if row.idle && !matches!(row.control, Control::Pick { .. }) {
-            format!("{label}  ·  {}", super::cards::IDLE)
-        } else {
-            label.into()
-        };
         let ink = v.settings.role(if lit {
             "on_surface"
         } else {
             "on_surface_variant"
         });
         let at = [x + w / 2., y + h - foot / 2. - 2., w - 16.];
-        middle(v, &label, (FONT_CAPTION, 700), at, ink);
+        middle(v, label, (FONT_CAPTION, 700), at, ink);
         if undo {
             self.undo(v, row, rect);
         }
@@ -562,6 +657,25 @@ impl<'a> Bench<'a> {
     /// The name of a setting whose choices follow. Returns where they start.
     fn head(&self, v: &mut View, row: &Row, [x, y, w]: [f64; 3]) -> f64 {
         self.page.title(v, row, [x + 2., y + 6., w - 4.], 1) + 8.
+    }
+
+    /// Below the first few of a long list: shows the others, or puts them away again.
+    fn all(&self, v: &mut View, id: &str, label: &str, [x, y, w]: [f64; 3]) -> f64 {
+        let (glyph, label) = if self.page.unfolded(id) {
+            ("chevron-up", "Show fewer")
+        } else {
+            ("chevron-down", label)
+        };
+        let wide = v.button_width(glyph, label);
+        let rect = [x + w - wide, y, wide, SMALL];
+        v.button(
+            rect,
+            glyph,
+            label,
+            Variant::Ghost,
+            act(Act::Group(id.into())),
+        );
+        y + SMALL + GAP
     }
 
     /// Every choice as the widget would look with it.
@@ -610,25 +724,29 @@ impl<'a> Bench<'a> {
     fn flips(&self, v: &mut View, all: &[Flip], at: [f64; 3], (least, high): (f64, f64)) -> f64 {
         let all: Vec<_> = all
             .iter()
-            .filter(|f| f.key.is_empty() || self.row(f.key).is_some())
+            .filter_map(|f| Some((f, self.row(f.key)?)))
             .collect();
         if all.is_empty() {
             return at[1];
         }
+        let mut at = at;
+        let title = if all.iter().all(|(flip, _)| flip.hides) {
+            "Also show it when"
+        } else if all.iter().all(|(flip, _)| PARTS.contains(&flip.key)) {
+            "Include"
+        } else {
+            ""
+        };
+        if !title.is_empty() {
+            let ink = v.settings.role("on_surface");
+            let line = v.height(FONT_CAPTION);
+            let place = (at[0] + 2., at[1] + 6. + line / 2.);
+            v.text(title, (FONT_CAPTION, 700), place.0, place.1, at[2], ink);
+            at[1] += line + 14.;
+        }
         let (place, end) = grid(at, all.len(), least, high);
-        for (i, flip) in all.into_iter().enumerate() {
+        for (i, (flip, row)) in all.into_iter().enumerate() {
             let (rect, m) = (place(i), moment(flip.what));
-            let Some(row) = self.row(flip.key) else {
-                // Nothing to switch, only how it is most of the time.
-                let [x, y, w, h] = rect;
-                v.slab(rect, true, false);
-                let foot = v.height(FONT_CAPTION) + 10.;
-                self.sample(v, &m, &[], [x + 8., y + 8., w - 16., h - foot - 12.], 1.25);
-                let at = [x + w / 2., y + h - foot / 2. - 2., w - 16.];
-                let ink = v.settings.role("on_surface");
-                middle(v, flip.label, (FONT_CAPTION, 700), at, ink);
-                continue;
-            };
             let on = self.on(flip.key);
             let mut label = if flip.label.is_empty() {
                 row.title.clone()
@@ -1214,12 +1332,11 @@ impl<'a> Bench<'a> {
             let color = v.settings.role("primary");
             v.c.glyph(glyph, n.min(h), x + w / 2., y + h / 2., color);
         });
-        self.flips(
-            v,
-            &[part("show_empty_label", "no window")],
-            [x + half + GAP, y, half],
-            (100., 104.),
-        )
+        if self.row("icon_size").is_some() {
+            y += 104. + GAP;
+        }
+        let empty = [part("show_empty_label", "no window")];
+        self.flips(v, &empty, [x, y, w], (200., 88.))
     }
 
     /// The bars themselves, as many, as wide and in the colours that are set.
@@ -1242,6 +1359,9 @@ impl<'a> Bench<'a> {
         let mut y = y + HERO + GAP;
         let keys = ["mirrored", "reversed", "centered"];
         let (place, end) = grid([x, y, w], keys.len(), 150., 92.);
+        if self.part == BASICS {
+            y = end;
+        }
         for (i, name) in keys.into_iter().enumerate() {
             let Some(row) = self.row(name) else { continue };
             let on = self.on(name);
@@ -1252,7 +1372,6 @@ impl<'a> Bench<'a> {
                 bars(v, inner(rect, 6.), 17, with)
             });
         }
-        y = end;
         y = self.dyes(
             v,
             &[("color_1", "volume"), ("color_2", "volume")],
@@ -1297,24 +1416,22 @@ impl<'a> Bench<'a> {
             1.5,
         );
         let mut y = y + HERO + GAP;
-        y = self.choice(v, "label_content", "", [x, y, w], (150., 88.));
         y = self.flips(
             v,
             &[
-                state("", "", "On battery"),
                 state("hide_when_plugged", "charging", "Plugged in"),
                 state("hide_when_full", "full", "Full"),
             ],
             [x, y, w],
             (150., 88.),
         );
+        y = self.flips(v, &[part("show_label", "")], [x, y, w], (150., 88.));
+        y = self.choice(v, "label_content", "", [x, y, w], (150., 88.));
+        y = self.choice(v, "display_mode", "", [x, y, w], (150., 88.));
         let half = (w - GAP) / 2.;
-        let end = self.choice(v, "display_mode", "", [x, y, half], (120., 88.));
-        // Level with the choices beside it.
-        let beside = [x + half + GAP, end - 88. - GAP, half];
-        self.flips(v, &[part("show_label", "")], beside, (120., 88.));
-        y = end;
-        self.on_bar(v, "low", [x + half + GAP, y, half, 58.], 1.2);
+        if self.row("warning_color").is_some() {
+            self.on_bar(v, "low", [x + half + GAP, y, half, 58.], 1.2);
+        }
         self.dyes(v, &[("warning_color", "battery-1")], [x, y, half])
     }
 
@@ -1360,7 +1477,6 @@ impl<'a> Bench<'a> {
         let y = self.flips(
             v,
             &[
-                state("", "", "Connected"),
                 state(
                     "hide_when_no_connected_device",
                     "alone",
@@ -1409,6 +1525,8 @@ impl<'a> Bench<'a> {
 
     /// A clock on the wall, faces for it, and places in the world.
     fn clock(&self, v: &mut View, [x, y, w]: [f64; 3]) -> f64 {
+        /// How many formats there are at first.
+        const FACES: usize = 7;
         const ZONES: [(&str, &str); 12] = [
             ("", "Here"),
             ("America/Los_Angeles", "Los Angeles"),
@@ -1457,9 +1575,16 @@ impl<'a> Bench<'a> {
             let faces = catalog::formats(catalog::Time::Clock);
             let chosen = self.page.preset(row, catalog::Time::Clock);
             let now = self.word("format");
-            let (place, end) = grid([x, y, w], faces.len() + 1, 200., 44.);
-            for i in 0..=faces.len() {
-                let rect @ [left, top, wide, high] = place(i);
+            // A handful with the chosen one, until all are asked for.
+            let few = chosen.filter(|i| *i >= FACES).into_iter();
+            let shown: Vec<_> = if self.page.unfolded("widget-faces") {
+                (0..=faces.len()).collect()
+            } else {
+                (0..FACES).chain(few).chain([faces.len()]).collect()
+            };
+            let (place, end) = grid([x, y, w], shown.len(), 200., 44.);
+            for (n, i) in shown.into_iter().enumerate() {
+                let rect @ [left, top, wide, high] = place(n);
                 let lit = chosen.unwrap_or(faces.len()) == i;
                 v.slab(rect, lit, v.over(rect));
                 let ink = v.settings.role(if lit { "primary" } else { "on_surface" });
@@ -1492,7 +1617,7 @@ impl<'a> Bench<'a> {
                 }
                 v.hits.push(bar::hit(rect, act(run)));
             }
-            y = end;
+            y = self.all(v, "widget-faces", "All formats", [x, end, w]);
             let path = row.path.clone();
             if chosen.is_none() {
                 self.page.input(
@@ -1581,6 +1706,9 @@ impl<'a> Bench<'a> {
             [x, y, w],
             240.,
         );
+        if self.part != MORE {
+            return end;
+        }
         // How both look, below what sets them.
         let side = [x + half / 2. - 28., end, 56., 104.];
         self.plate(v, side);
@@ -1714,10 +1842,7 @@ impl<'a> Bench<'a> {
         self.on_bar(v, "", place, 1.7);
         let y = self.flips(
             v,
-            &[
-                state("", "", "While it is on"),
-                state("hide_when_off", "off", "While it is off"),
-            ],
+            &[state("hide_when_off", "off", "It is off")],
             [x, y + HERO + GAP, w],
             (170., 92.),
         );
@@ -1858,7 +1983,7 @@ impl<'a> Bench<'a> {
             HERO - 66. - PAD - 6.,
         );
         for (i, (name, title, sign)) in keys.into_iter().enumerate() {
-            let Some(row) = self.row(name) else { continue };
+            let Some(row) = self.any(name) else { continue };
             let (cap @ [left, top, wide, high], on) = (place(i), self.on(name));
             let role = |name| v.settings.role(name);
             let r = v.settings.radius(10.);
@@ -1911,10 +2036,7 @@ impl<'a> Bench<'a> {
             v.hits.push(bar::hit(cap, act(run)));
         }
         let y = self.choice(v, "display", "", [x, y + HERO + GAP, w], (200., 88.));
-        let states = [
-            state("", "", "A lock is on"),
-            state("hide_when_off", "unlocked", "None is on"),
-        ];
+        let states = [state("hide_when_off", "unlocked", "None is on")];
         self.flips(v, &states, [x, y, w], (200., 88.))
     }
 
@@ -1977,7 +2099,6 @@ impl<'a> Bench<'a> {
         y = self.flips(
             v,
             &[
-                state("", "", "Playing"),
                 state("hide_when_idle", "paused", "Paused"),
                 state("hide_when_no_media", "silence", "Nothing to play"),
             ],
@@ -2094,10 +2215,7 @@ impl<'a> Bench<'a> {
             v.c.fill(bar, [2.5; 4], style::alpha(role("on_surface_variant"), 0.4));
         }
         let y = self.choice(v, "badge", "", [x, y + HERO + GAP, w], (150., 88.));
-        let states = [
-            state("", "", "Something new"),
-            state("hide_when_no_unread", "quiet", "Nothing new"),
-        ];
+        let states = [state("hide_when_no_unread", "quiet", "Nothing new")];
         self.flips(v, &states, [x, y, w], (200., 88.))
     }
 
@@ -2228,8 +2346,11 @@ impl<'a> Bench<'a> {
         self.scrub(v, "icon_spacing", [x, y, half, 104.], &|v, rect, _| {
             self.sample(v, &moment(""), &[("hide_inactive", false.into())], rect, 1.);
         });
+        if self.row("icon_spacing").is_some() {
+            y += 104. + GAP;
+        }
         let quiet = [state("hide_inactive", "quiet", "Nobody is there")];
-        self.flips(v, &quiet, [x + half + GAP, y, half], (100., 104.))
+        self.flips(v, &quiet, [x, y, w], (200., 88.))
     }
 
     /// Two widgets to pull apart.
@@ -2256,7 +2377,7 @@ impl<'a> Bench<'a> {
             }
             self.sample(v, &moment(""), over, [x + (w - long) / 2., y, long, h], 1.);
         };
-        if let Some(row) = self.row("length") {
+        if let Some(row) = self.any("length") {
             let n = self.num("length");
             let (pad, wide) = (56., w - 112.);
             let strip = [x + 12., y + 22., w - 24., 48.];
@@ -2306,9 +2427,15 @@ impl<'a> Bench<'a> {
 
     /// A wall of instruments, one of which goes on the bar.
     fn sysmon(&self, v: &mut View, [x, mut y, w]: [f64; 3]) -> f64 {
-        const ALL: [(&str, &[(&str, &str)]); 5] = [
+        type Part = (
+            &'static str,
+            &'static str,
+            &'static [(&'static str, &'static str)],
+        );
+        const ALL: [Part; 5] = [
             (
                 "Processor",
+                "cpu",
                 &[
                     ("cpu_usage", "Usage"),
                     ("cpu_temp", "Heat"),
@@ -2317,6 +2444,7 @@ impl<'a> Bench<'a> {
             ),
             (
                 "Graphics",
+                "device-desktop",
                 &[
                     ("gpu_usage", "Usage"),
                     ("gpu_temp", "Heat"),
@@ -2326,6 +2454,7 @@ impl<'a> Bench<'a> {
             ),
             (
                 "Memory",
+                "server",
                 &[
                     ("ram_used", "Used"),
                     ("ram_pct", "Used %"),
@@ -2334,6 +2463,7 @@ impl<'a> Bench<'a> {
             ),
             (
                 "Disk",
+                "database",
                 &[
                     ("disk_used", "Used"),
                     ("disk_used_pct", "Used %"),
@@ -2341,7 +2471,7 @@ impl<'a> Bench<'a> {
                     ("disk_free_pct", "Free %"),
                 ],
             ),
-            ("Network", &[("net_rx", "Down"), ("net_tx", "Up")]),
+            ("Network", "world", &[("net_rx", "Down"), ("net_tx", "Up")]),
         ];
         let mut m = moment("");
         // The readings are about whatever disk or connection it is set to.
@@ -2356,51 +2486,55 @@ impl<'a> Bench<'a> {
         self.sample(v, &m, &[], inner(place, 4.), 1.5);
         y += 72. + GAP;
         if let Some(row) = self.row("stat") {
-            const SIDE: f64 = 84.;
             let now = self.word("stat");
             y = self.head(v, row, [x, y, w]);
             let start = y;
-            for (group, stats) in ALL {
-                let ink = v.settings.role("on_surface_variant");
-                v.text(group, (FONT_CAPTION, 700), x + 2., y + 27., SIDE - 6., ink);
-                let each = (w - SIDE - 3. * GAP) / 4.;
-                for (i, (stat, name)) in stats.iter().enumerate() {
-                    let rect = [x + SIDE + i as f64 * (each + GAP), y, each, 54.];
-                    let lit = now == *stat;
-                    v.slab(rect, lit, v.over(rect));
-                    let (glyph, said, level) = bar::gauge(&m.status, stat);
-                    // Traffic has no end to be measured against.
-                    let level = match *stat {
-                        "net_rx" => 0.6,
-                        "net_tx" => 0.2,
-                        _ => level,
-                    };
-                    let (cx, cy) = (rect[0] + 27., y + 27.);
-                    let role = |name| v.settings.role(name);
-                    v.c.ring(cx, cy, 19., 4., 1., style::alpha(role("outline"), 0.8));
-                    v.c.ring(cx, cy, 19., 4., level, role("primary"));
-                    v.c.glyph(style::glyph(glyph), 15., cx, cy, role("on_surface"));
-                    let (left, room) = (rect[0] + 54., each - 60.);
-                    v.text(
-                        &said,
-                        (FONT_CAPTION, 700),
-                        left,
-                        cy - 9.,
-                        room,
-                        role("on_surface"),
-                    );
-                    v.text(
-                        name,
-                        (FONT_MINI, 400),
-                        left,
-                        cy + 10.,
-                        room,
-                        role("on_surface_variant"),
-                    );
-                    v.hits.push(bar::hit(rect, act(set(&row.path, *stat))));
+            let open = ALL
+                .iter()
+                .position(|(_, _, stats)| stats.iter().any(|(stat, _)| now == *stat))
+                .unwrap_or(0);
+            // First the part of the computer, then what there is to read from it.
+            let (place, end) = grid([x, y, w], ALL.len(), 110., 64.);
+            for (i, (group, glyph, stats)) in ALL.into_iter().enumerate() {
+                let (rect, lit) = (place(i), i == open);
+                v.slab(rect, lit, v.over(rect));
+                let ink = v
+                    .settings
+                    .role(if lit { "primary" } else { "on_surface_variant" });
+                let cx = rect[0] + rect[2] / 2.;
+                v.c.glyph(style::glyph(glyph), 22., cx, rect[1] + 23., ink);
+                let at = [cx, rect[1] + 48., rect[2] - 12.];
+                middle(v, group, (FONT_CAPTION, 700), at, ink);
+                if !lit {
+                    v.hits.push(bar::hit(rect, act(set(&row.path, stats[0].0))));
                 }
-                y += 54. + GAP;
             }
+            let stats = ALL[open].2;
+            let (place, end) = grid([x, end, w], stats.len(), 150., 54.);
+            for (i, (stat, name)) in stats.iter().enumerate() {
+                let rect @ [left, y, each, _] = place(i);
+                let lit = now == *stat;
+                v.slab(rect, lit, v.over(rect));
+                let (glyph, said, level) = bar::gauge(&m.status, stat);
+                // Traffic has no end to be measured against.
+                let level = match *stat {
+                    "net_rx" => 0.6,
+                    "net_tx" => 0.2,
+                    _ => level,
+                };
+                let (cx, cy) = (left + 27., y + 27.);
+                let role = |name| v.settings.role(name);
+                v.c.ring(cx, cy, 19., 4., 1., style::alpha(role("outline"), 0.8));
+                v.c.ring(cx, cy, 19., 4., level, role("primary"));
+                v.c.glyph(style::glyph(glyph), 15., cx, cy, role("on_surface"));
+                let (left, room) = (left + 54., each - 60.);
+                let ink = role("on_surface");
+                v.text(name, (FONT_CAPTION, 700), left, cy - 9., room, ink);
+                let quiet = role("on_surface_variant");
+                v.text(&said, (FONT_MINI, 400), left, cy + 10., room, quiet);
+                v.hits.push(bar::hit(rect, act(set(&row.path, *stat))));
+            }
+            y = end;
             self.mark([x, start, w, y - start], row);
         }
         y = self.fields(
@@ -2410,15 +2544,8 @@ impl<'a> Bench<'a> {
             240.,
         );
         let half = (w - GAP) / 2.;
-        let first = self.choice(v, "visualization", "", [x, y, half], (120., 88.));
-        let second = self.choice(
-            v,
-            "glyph_position",
-            "",
-            [x + half + GAP, y, half],
-            (120., 88.),
-        );
-        y = first.max(second);
+        y = self.choice(v, "visualization", "", [x, y, w], (150., 88.));
+        y = self.choice(v, "glyph_position", "", [x, y, w], (150., 88.));
         y = self.flips(
             v,
             &[
@@ -2430,24 +2557,26 @@ impl<'a> Bench<'a> {
             [x, y, w],
             (150., 88.),
         );
-        // From calm to critical, in the colour it takes on.
-        let alarm = self.ink(v, "highlight_color", "error");
-        let strip = [x + half + GAP, y, half, 58.];
-        let round = [v.settings.radius(10.); 4];
-        let calm = v.settings.role("surface_variant");
-        v.c.gradient(strip, round, false, &[(0., calm), (0.5, calm), (1., alarm)]);
-        let ink = v.settings.role("on_surface");
-        v.text(
-            "Calm",
-            (FONT_CAPTION, 600),
-            strip[0] + 14.,
-            y + 29.,
-            half / 3.,
-            ink,
-        );
-        let end = [strip[0] + half - 40., y + 29., 70.];
-        let on = super::super::generate::readable(ink, alarm, 4.5);
-        middle(v, "Critical", (FONT_CAPTION, 700), end, on);
+        if self.row("highlight_color").is_some() {
+            // From calm to critical, in the colour it takes on.
+            let alarm = self.ink(v, "highlight_color", "error");
+            let strip = [x + half + GAP, y, half, 58.];
+            let round = [v.settings.radius(10.); 4];
+            let calm = v.settings.role("surface_variant");
+            v.c.gradient(strip, round, false, &[(0., calm), (0.5, calm), (1., alarm)]);
+            let ink = v.settings.role("on_surface");
+            v.text(
+                "Calm",
+                (FONT_CAPTION, 600),
+                strip[0] + 14.,
+                y + 29.,
+                half / 3.,
+                ink,
+            );
+            let end = [strip[0] + half - 40., y + 29., 70.];
+            let on = super::super::generate::readable(ink, alarm, 4.5);
+            middle(v, "Critical", (FONT_CAPTION, 700), end, on);
+        }
         y = self.dyes(v, &[("highlight_color", "flame")], [x, y, half]);
         y = self.fields(v, &[("custom_label", "")], [x, y, w], 240.);
         y = self.scrubs(

@@ -1146,6 +1146,11 @@ impl Page {
         self.tabs.insert(self.page.clone(), displays::group(name));
     }
 
+    /// Whether something that starts folded away was opened.
+    pub fn unfolded(&self, group: &str) -> bool {
+        self.flipped.contains(&format!("{}|{group}", self.page))
+    }
+
     pub fn flip(&mut self, group: &str) {
         let id = format!("{}|{group}", self.page);
         if !self.flipped.remove(&id) {
