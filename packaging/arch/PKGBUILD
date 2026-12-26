@@ -1,5 +1,5 @@
 pkgname=rougarou
-pkgver=0.2.0alpha1.2
+pkgver=0.2.0alpha1.3
 pkgrel=1
 pkgdesc='Rougarou Wayland desktop'
 arch=('x86_64' 'aarch64')
