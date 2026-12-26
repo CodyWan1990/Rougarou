@@ -257,6 +257,10 @@ pub struct Status {
     pub online: Option<super::feed::Network>,
     pub paired: Option<super::feed::Bluetooth>,
     pub drives: Vec<super::drives::Drive>,
+    /// How many things were copied, and the last one if it is a colour.
+    pub clips: (usize, Option<u32>),
+    /// What the visualizer hears, while it listens.
+    pub sound: Option<[f64; super::spectrum::BANDS]>,
     /// Whether they were asked for at all.
     pub drives_known: bool,
     /// Who uses the microphone, the camera and the screen.

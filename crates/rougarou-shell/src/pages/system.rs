@@ -229,7 +229,12 @@ impl Page<'_> {
         let Some((glyph, text, color, _)) = lines.first() else {
             return;
         };
-        v.badge([x + SPACE_SM, y + SPACE_SM, SIDE], glyph, *color, false);
+        // Around the glyph, how much of it is in use right now.
+        let (cx, now) = (x + SPACE_SM + SIDE / 2., lines[0].3.last().copied().unwrap_or(0.));
+        art::disc(v.c, cx, middle, SIDE / 2., self.role("surface"));
+        v.c.ring(cx, middle, SIDE / 2., 3., 1., style::alpha(*color, 0.25));
+        v.c.ring(cx, middle, SIDE / 2., 3., now, *color);
+        v.c.glyph(style::glyph(glyph), 14., cx, middle, *color);
         let used = self.right(
             v,
             text,
@@ -272,6 +277,15 @@ impl Page<'_> {
         let area = [x, y + head + more + SPACE_XS, w, h - head - more - SPACE_XS];
         let base = y + h;
         v.c.clip([x, y, w, h], round, || {
+            let grid = style::alpha(self.role("outline"), 0.35);
+            for i in 1..12 {
+                let at = area[0] + area[2] * f64::from(i) / 12.;
+                v.c.fill([at, area[1], 1., area[3]], [0.; 4], grid);
+            }
+            for i in 1..=3 {
+                let at = base - area[3] * f64::from(i) / 4.;
+                v.c.fill([area[0], at, area[2], 1.], [0.; 4], grid);
+            }
             for (_, _, color, values) in lines.iter().rev() {
                 let step = area[2] / (values.len().max(2) - 1) as f64;
                 let points: Vec<_> = values

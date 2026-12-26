@@ -11,18 +11,13 @@ impl Page<'_> {
             return y + self.note(v, "No monitors available", x, y, w);
         }
         for (name, detail) in self.displays {
-            const SIDE: f64 = 40.;
-            let card = SIDE + ROW + 3. * SPACE_MD;
+            const SIDE: f64 = 118.;
+            const TALL: f64 = 88.;
+            let card = TALL + 2. * SPACE_MD;
             v.card([x, y, w, card], self.card());
             let (from, top) = (
-                left + SIDE + SPACE_SM,
-                y + SPACE_MD + (SIDE - body - small) / 2.,
-            );
-            v.badge(
-                [left, y + SPACE_MD, SIDE],
-                "device-desktop",
-                self.role("primary"),
-                false,
+                left + SIDE + SPACE_MD,
+                y + SPACE_MD + SPACE_XS,
             );
             v.text(
                 name,
@@ -62,31 +57,27 @@ impl Page<'_> {
             let wide = self
                 .right(v, &text, (FONT_BODY, 400), right, middle, 120., soft)
                 .max(44.);
-            let end = right - wide - SPACE_SM;
-            v.c.glyph(
-                style::glyph("brightness-low"),
-                FONT_TITLE,
-                left + 8.,
-                middle,
-                soft,
+            let end = right - wide - SPACE_MD;
+            let picture = [left, y + SPACE_MD, SIDE, TALL];
+            art::screen(v.c, picture, level, self.role("surface"), self.role("outline"));
+            // From dusk to daylight, with the sun to pull along.
+            let track = [from + 2., middle - 6., end - from - 4., 12.];
+            let shine = if level.is_some() { 1. } else { 0.3 };
+            v.c.gradient(
+                track,
+                [6.; 4],
+                false,
+                &[(0., 0xff1b_2140), (0.5, 0xffa0_5a5a), (1., 0xffff_d58a)]
+                    .map(|(at, color)| (at, style::alpha(color, shine))),
             );
-            v.c.glyph(
-                style::glyph("brightness-high"),
-                FONT_TITLE,
-                end - 8.,
-                middle,
-                soft,
-            );
-            v.slider(
-                [
-                    left + 16. + SPACE_SM,
-                    middle,
-                    end - 16. - SPACE_SM - left - 16. - SPACE_SM,
-                ],
-                (8., 18.),
-                level,
-                act(Act::Slide(key)),
-            );
+            v.c.border(track, [6.; 4], 1., self.role("outline"));
+            if let Some(level) = level.map(|n| n.clamp(0., 1.)) {
+                let at = (track[0] + track[2] * level).clamp(track[0] + 13., track[0] + track[2] - 13.);
+                art::disc(v.c, at, middle, 15., self.role("surface"));
+                art::sun(v.c, at, middle, 13., level, 0xffff_c24d);
+                let hit = [track[0], middle - 16., track[2], 32.];
+                v.hits.push(bar::hit(hit, act(Act::Slide(key))));
+            }
             y += card + SPACE_MD;
         }
         y - SPACE_MD
@@ -178,31 +169,46 @@ impl Page<'_> {
             self.role("primary"),
         );
         let top = y + SPACE_MD + BUTTON + SPACE_MD;
-        let art = inner.min(at - SPACE_MD - top).max(0.).floor();
+        // The record comes out of its sleeve on the right.
+        const OUT: f64 = 0.36;
+        let art = (inner / (1. + OUT)).min(at - SPACE_MD - top).max(0.).floor();
+        let sleeve = [
+            left + (inner - art * (1. + OUT)) / 2.,
+            top + (at - SPACE_MD - top - art) / 2.,
+            art,
+            art,
+        ];
+        let cover = track.and_then(|t| t.art.as_ref());
+        let r = art * 0.47;
+        let turn = track.filter(|_| self.settings.animations).map_or(0., |t| {
+            // As often as an LP.
+            (t.elapsed() / 1.8).fract() * std::f64::consts::TAU
+        });
+        let (rx, ry) = (sleeve[0] + art * (1. + OUT) - r, sleeve[1] + art / 2.);
+        art::vinyl(v.c, rx, ry, r, r * 0.36, turn, |at| {
+            v.c.fill(at, [0.; 4], self.role("primary"));
+            if let Some(path) = cover {
+                self.cover(v.c, path, at, 0.);
+            }
+        });
+        art::disc(v.c, rx, ry, (r * 0.05).max(2.), self.role("surface"));
+        let shade = [sleeve[0] + art, sleeve[1], 14., art];
+        v.c.gradient(shade, [0.; 4], false, &[(0., 0x7000_0000), (1., 0)]);
         if let Some(path) = track.and_then(|t| t.art.as_ref()) {
             self.cover(
                 v.c,
                 path,
-                [
-                    left + (inner - art) / 2.,
-                    top + (at - SPACE_MD - top - art) / 2.,
-                    art,
-                    art,
-                ],
-                self.settings.radius(12.),
+                sleeve,
+                self.settings.radius(6.),
             );
         } else {
-            let side = art.min(120.);
-            v.badge(
-                [
-                    left + (inner - side) / 2.,
-                    top + (at - SPACE_MD - top - side) / 2.,
-                    side,
-                ],
-                "disc",
-                self.role("primary"),
-                false,
-            );
+            let round = [self.settings.radius(6.); 4];
+            let (from, to) = (self.role("primary"), self.role("tertiary"));
+            let back = self.role("surface");
+            let stops = [(0., style::mix(back, from, 0.55)), (1., style::mix(back, to, 0.3))];
+            v.c.gradient(sleeve, round, true, &stops);
+            let (cx, cy) = (sleeve[0] + art / 2., ry);
+            v.c.glyph(style::glyph("music"), art * 0.36, cx, cy, self.role("on_surface"));
         }
 
         let value = track
@@ -369,7 +375,46 @@ impl Page<'_> {
             v.blank([x, y, w, h], "bell", title, text);
             return y + h;
         }
-        for n in shown {
+        // They hang on a thread from the newest to the oldest, with the days written on it.
+        const RAIL: f64 = 26.;
+        let (whole, x, w) = (x, x + RAIL, w - RAIL);
+        let thread = whole + 8.;
+        let mut from = y + SPACE_SM;
+        let mut last = None;
+        for (i, n) in shown.into_iter().enumerate() {
+            let line = |to: f64| {
+                v.c.fill([thread - 1., from, 2., to - from], [1.; 4], self.role("outline"))
+            };
+            let when = day(n.at);
+            if last.replace(when) != Some(when) {
+                let name = match when {
+                    _ if when == today => "Today".into(),
+                    _ if when == yesterday => "Yesterday".into(),
+                    _ => style::date("%A, %-d %B", n.at),
+                };
+                let tall = height(v, FONT_CAPTION);
+                let middle = y + tall / 2.;
+                if i > 0 {
+                    line(middle);
+                }
+                art::disc(v.c, thread, middle, 4., self.role("outline"));
+                v.text(&name, (FONT_CAPTION, 700), x, middle, w, soft);
+                from = middle;
+                y += tall + SPACE_SM;
+            }
+            let line = |to: f64| {
+                v.c.fill([thread - 1., from, 2., to - from], [1.; 4], self.role("outline"))
+            };
+            let knot = y + SPACE_MD + 18.;
+            line(knot);
+            from = knot;
+            // The newest one shines.
+            let color = self.role("primary");
+            if i == 0 {
+                art::disc(v.c, thread, knot, 8., style::alpha(color, 0.3));
+            }
+            art::disc(v.c, thread, knot, 5., if i == 0 { color } else { self.role("outline") });
+            v.c.fill([thread + 5., knot - 1., RAIL - 13., 2.], [0.; 4], self.role("outline"));
             let key = n.key.to_string();
             let open = self.state.expanded.contains(&key);
             let (left, room) = (x + SPACE_MD, w - 2. * SPACE_MD);
@@ -408,9 +453,6 @@ impl Page<'_> {
                 h += SPACE_SM + BUTTON;
             }
             v.card([x, y, w, h], self.card());
-            v.c.clip([x, y, w, h], [self.settings.radius(12.); 4], || {
-                v.c.fill([x, y, 3., h], [0.; 4], self.role("primary"))
-            });
             let icon = [x + SPACE_MD, y + SPACE_MD, 36., 36.];
             let file = std::path::Path::new(n.icon.strip_prefix("file://").unwrap_or(&n.icon));
             let app = || {

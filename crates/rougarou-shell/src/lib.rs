@@ -1,5 +1,6 @@
 mod appearance;
 mod apps;
+mod art;
 mod auth;
 mod bar;
 mod bus;
@@ -758,7 +759,7 @@ impl Shell {
         if self.control.waiting() {
             return Duration::from_millis(3);
         }
-        let media_spectrum = self.panel.as_deref() == Some("media")
+        let media_spectrum = self.center.spectrum.is_some()
             && self.status.media.as_ref().is_some_and(|t| t.playing);
         let osd_fading = self.status.osd.as_ref().is_some_and(|(_, start)| {
             start.elapsed() >= Duration::from_millis(self.settings.osd_delay_ms)
@@ -830,7 +831,7 @@ impl Shell {
         }
         let announced = self.settings.osd.enabled
             && self.settings.osd_texts[events::KINDS.iter().position(|k| *k == "media").unwrap()];
-        if announced || bar::shows(&self.settings, &["media"]) || self.lock.is_some() {
+        if announced || bar::shows(&self.settings, &["media", "audio_visualizer"]) || self.lock.is_some() {
             let players = self.players.get_or_insert_with(listen::Listener::players);
             if !self
                 .devices
@@ -1480,7 +1481,7 @@ impl Shell {
                         };
                         match panel {
                             auth::PANEL => self.auth.draw(v, place.body),
-                            "session" => self.session.draw(v, place.body, card),
+                            "session" => self.session.draw(v, place.body),
                             "launcher" | "dmenu" | "bar" | "keyboard" => launcher::View {
                                 panel,
                                 apps: &self.apps,
@@ -1537,6 +1538,7 @@ impl Shell {
                                 status: &self.status,
                                 tray: &self.tray,
                                 weather: self.center.feed.weather.as_ref(),
+                                pictures: Some(&self.pictures),
                                 pointer: s.pointer,
                             }
                             .draw(c, place, &mut motion, &mut hits);
@@ -1610,6 +1612,7 @@ impl Shell {
                         status: &self.status,
                         tray: &self.tray,
                         weather: self.center.feed.weather.as_ref(),
+                        pictures: Some(&self.pictures),
                         pointer: None,
                     };
                     return self.picker.draw(
@@ -1830,6 +1833,11 @@ impl Shell {
         // The graphs of the System tab show the card too.
         wanted.gpu |= self.panel.as_deref() == Some("system");
         let show_sysmon = bar::shows(&self.settings, &["sysmon"]);
+        let show_drives = bar::shows(&self.settings, &["drives"]);
+        if show_drives {
+            wanted.disks.extend(self.status.drives.iter().filter_map(|d| d.mount.clone()));
+        }
+        let before_drives = self.status.disks.clone();
         let show_battery = bar::shows(&self.settings, &["battery"]);
         let before_battery = show_battery.then(|| (self.status.battery, self.status.charge.clone(), self.status.flow.clone()));
         let before_sysmon = show_sysmon.then(|| {
@@ -1850,6 +1858,7 @@ impl Shell {
         {
             self.bar_status_dirty = true;
         }
+        self.bar_status_dirty |= show_drives && self.status.disks != before_drives;
         if let Some(prev) = before_sysmon {
             let now = (
                 self.status.cpu,

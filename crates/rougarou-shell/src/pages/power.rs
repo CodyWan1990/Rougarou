@@ -20,7 +20,7 @@ impl Page<'_> {
         };
         let (left, right, inner) = (x + SPACE_MD, x + w - SPACE_MD, w - 2. * SPACE_MD);
         let (fg, soft) = (self.role("on_surface"), self.role("on_surface_variant"));
-        let (title, small) = (height(v, FONT_TITLE), height(v, FONT_CAPTION));
+        let small = height(v, FONT_CAPTION);
         let top = y;
         // Opens a card with its heading and returns where its content starts.
         let card = |v: &View, y: f64, name: &str, content: f64| {
@@ -40,25 +40,34 @@ impl Page<'_> {
         for b in &p.batteries {
             let times = b.left > 0;
             let rows = usize::from(times) + usize::from(b.watts > 0.05);
-            let content = title + SPACE_SM + 8. + rows as f64 * (SPACE_SM + small);
+            const TALL: f64 = 96.;
+            let content = TALL;
             let mut at = card(v, y, "Battery", content);
-            v.c.glyph(
-                style::glyph(if matches!(b.state, 1 | 4 | 5) {
-                    "battery-plugged"
-                } else {
-                    battery_glyph(b.percent)
-                }),
-                FONT_TITLE,
-                left + 8.,
-                at + title / 2.,
-                fg,
-            );
-            let used = v.text(
+            let plugged = matches!(b.state, 1 | 4 | 5);
+            let color = self.role(match () {
+                _ if b.percent <= 20. && b.state == 2 => "error",
+                _ if plugged => "tertiary",
+                _ => "primary",
+            });
+            let long = (inner * 0.42).min(210.);
+            let picture = [left, at, long, TALL];
+            let back = self.role("surface");
+            art::battery(v.c, picture, b.percent / 100., color, fg, back);
+            if plugged {
+                let (cx, cy) = (left + long / 2. - 5., at + TALL / 2.);
+                art::disc(v.c, cx, cy, 19., back);
+                v.c.glyph(style::glyph("bolt"), 24., cx, cy, color);
+            }
+            // What is known about it stands beside it, in the middle.
+            let big = height(v, FONT_TITLE * 1.6);
+            let from = left + long + SPACE_LG;
+            at += (TALL - big - small - rows as f64 * (SPACE_XS + small)) / 2.;
+            v.text(
                 &format!("{:.0}%", b.percent),
-                (FONT_TITLE, 700),
-                left + 16. + SPACE_SM,
-                at + title / 2.,
-                80.,
+                (FONT_TITLE * 1.6, 700),
+                from,
+                at + big / 2.,
+                right - from,
                 fg,
             );
             let state = match b.state {
@@ -72,24 +81,13 @@ impl Page<'_> {
             };
             v.text(
                 state,
-                (FONT_BODY, 400),
-                left + 16. + 2. * SPACE_SM + used,
-                at + title / 2.,
-                inner / 2.,
-                soft,
+                (FONT_CAPTION, 700),
+                from,
+                at + big + small / 2.,
+                right - from,
+                color,
             );
-            at += title + SPACE_SM;
-            self.meter(
-                v,
-                [left, at, inner],
-                b.percent / 100.,
-                self.role(if b.percent <= 20. && b.state == 2 {
-                    "error"
-                } else {
-                    "primary"
-                }),
-            );
-            at += 8.;
+            at += big + small;
             let time = duration(b.left as u64 / 60);
             for (glyph, text) in [
                 (
@@ -108,20 +106,20 @@ impl Page<'_> {
                 ),
             ] {
                 let Some(text) = text else { continue };
-                at += SPACE_SM;
+                at += SPACE_XS;
                 v.c.glyph(
                     style::glyph(glyph),
                     FONT_CAPTION,
-                    left + 6.5,
+                    from + 6.5,
                     at + small / 2.,
                     soft,
                 );
                 v.text(
                     &text,
                     (FONT_CAPTION, 400),
-                    left + FONT_CAPTION + SPACE_XS,
+                    from + FONT_CAPTION + SPACE_XS,
                     at + small / 2.,
-                    inner,
+                    right - from - FONT_CAPTION - SPACE_XS,
                     soft,
                 );
                 at += small;
@@ -138,8 +136,25 @@ impl Page<'_> {
         .collect();
         if !order.is_empty() {
             let degraded = !p.degraded.is_empty();
-            let content = ROW + if degraded { SPACE_SM + small } else { 0. };
+            const DIAL: f64 = 86.;
+            let content = DIAL + ROW + if degraded { SPACE_SM + small } else { 0. };
             let at = card(v, y, "Power Profile", content);
+            let now = order.iter().position(|o| o.0 == p.profile);
+            let part = now.map_or(0., |i| (i as f64 + 0.5) / order.len() as f64);
+            let zones: Vec<_> = order
+                .iter()
+                .enumerate()
+                .map(|(i, o)| {
+                    let color = self.role(match o.0 {
+                        "performance" => "error",
+                        "power-saver" => "tertiary",
+                        _ => "primary",
+                    });
+                    style::alpha(color, if now == Some(i) { 1. } else { 0.3 })
+                })
+                .collect();
+            art::dial(v.c, x + w / 2., at + DIAL - SPACE_MD, DIAL - SPACE_SM, part, &zones, fg);
+            let at = at + DIAL;
             let items: Vec<_> = order
                 .iter()
                 .map(|o| {

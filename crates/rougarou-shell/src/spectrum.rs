@@ -1,4 +1,4 @@
-//! Loudness by frequency of what the speakers play, for the Media tab.
+//! Loudness by frequency of what the speakers play, for the Media tab and the bar.
 use std::{
     io::Read,
     process::{Child, Command, Stdio},

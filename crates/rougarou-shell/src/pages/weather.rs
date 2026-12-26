@@ -51,20 +51,17 @@ impl Page<'_> {
             v.c.write(&text, from + 56., top + title + SPACE_XS, soft);
         } else {
             let (code, day) = (now["weather_code"].as_i64(), now["is_day"] != 0);
-            let glyph = code.map_or("weather-cloud", |c| Weather::glyph(c, day));
+            let known = code.is_some();
+            // The text is on the sky.
+            let (fg, soft) = if known { (0xffff_ffff, 0xffdc_e6f2) } else { (fg, soft) };
             // The picture ends and the text starts at nine nineteenths.
             let from = x + 4. + (left - 16.) * 0.9 / 1.9;
-            v.c.glyph(
-                style::glyph(glyph),
-                96.8,
-                from - 48.4,
-                y + 68.,
-                if code.is_none() {
-                    soft
-                } else {
-                    self.role(if day { "primary" } else { "secondary" })
-                },
-            );
+            if let Some(code) = code {
+                let rect = [x, y, left, 136.];
+                art::sky(v.c, rect, self.settings.radius(12.), code, day);
+            } else {
+                v.c.glyph(style::glyph("weather-cloud"), 96.8, from - 48.4, y + 68., soft);
+            }
             let (from, room) = (from + SPACE_SM, x + left - 4. - from - SPACE_SM);
             let big = FONT_TITLE * 2.35;
             let (tall, small) = (height(v, big), height(v, FONT_CAPTION));
@@ -109,7 +106,7 @@ impl Page<'_> {
                 from,
                 at + body / 2.,
                 room,
-                self.role("primary"),
+                if known { soft } else { self.role("primary") },
             );
             at += body + SPACE_XS;
             v.text(&words, (FONT_BODY, 400), from, at + body / 2., room, fg);
@@ -370,11 +367,7 @@ impl Page<'_> {
         let use_ = self.state.screen.summary(self.state.range, day);
         let (left, inner) = (x + SPACE_MD, w - 2. * SPACE_MD);
         let (fg, soft) = (self.role("on_surface"), self.role("on_surface_variant"));
-        let (big, body, small) = (
-            height(v, 32.),
-            height(v, FONT_BODY),
-            height(v, FONT_CAPTION),
-        );
+        let (body, small) = (height(v, FONT_BODY), height(v, FONT_CAPTION));
         if let Some(day) = day {
             v.button(
                 [x, y, v.button_width("chevron-left", "Back"), BUTTON],
@@ -404,17 +397,26 @@ impl Page<'_> {
             return y + h;
         }
 
-        let card = big + SPACE_MD + 132. + SPACE_XS + small + 2. * SPACE_MD;
+        // Who had how much of it as a ring, and when it was beside that.
+        let card = 132. + SPACE_XS + small + 2. * SPACE_MD;
         v.card([x, y, w, card], self.card());
-        v.text(
-            &brief(use_.total),
-            (32., 700),
-            left,
-            y + SPACE_MD + big / 2.,
-            inner,
-            fg,
-        );
-        let (top, count) = (y + SPACE_MD + big + SPACE_MD, use_.bars.len());
+        let r = ((card - 2. * SPACE_MD) / 2.).min(inner * 0.18);
+        let (cx, cy, thick) = (left + r, y + card / 2., r * 0.24);
+        let ring = |part: f64, color: u32| v.c.ring(cx, cy, r, thick, part.min(1.), color);
+        ring(1., self.role("outline"));
+        let mut part: f64 = use_.apps.iter().take(5).map(|a| a.1 as f64).sum();
+        for (app, seconds, _) in use_.apps.iter().take(5).rev() {
+            // The later ones lie below the ones before them.
+            ring(part / use_.total.max(1) as f64, self.series(app));
+            part -= *seconds as f64;
+        }
+        let total = brief(use_.total);
+        let hole = 2. * (r - thick) - SPACE_LG;
+        let wide = v.c.line(v.font(32., 700), &total, None).w;
+        let line = v.c.line(v.font(32. * (hole / wide).min(1.), 700), &total, None);
+        v.c.write(&line, cx - line.w / 2., cy - line.h / 2., fg);
+        let (left, inner) = (left + 2. * r + SPACE_LG, inner - 2. * r - SPACE_LG);
+        let (top, count) = (y + SPACE_MD, use_.bars.len());
         let wide = (inner - 2. * (count - 1) as f64) / count as f64;
         let peak = use_.bars.iter().copied().max().unwrap_or(1).max(1) as f64;
         for (i, total) in use_.bars.iter().enumerate() {
@@ -423,7 +425,7 @@ impl Page<'_> {
             let mut rest = *total;
             for (app, _, bars) in use_.apps.iter().take(5) {
                 let h = bars[i] as f64 * 132. / peak;
-                v.c.fill([at, bottom - h, wide, h], [0.; 4], self.series(app));
+                v.c.fill([at, bottom - h, wide, h], [1.5; 4], self.series(app));
                 bottom -= h;
                 rest -= bars[i];
             }

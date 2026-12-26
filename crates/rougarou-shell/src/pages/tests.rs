@@ -106,6 +106,16 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
         profile: name("balanced"),
         degraded: name("lap"),
     });
+    state.feed.weather = Some(Weather {
+        place: name("Somewhere"),
+        doc: serde_json::json!({
+            "current": {"temperature_2m": 18.2, "apparent_temperature": 17., "weather_code": 2, "is_day": 1,
+                "wind_speed_10m": 12., "wind_direction_10m": 200., "uv_index": 3.},
+            "daily": {"time": ["2026-01-01", "2026-01-02", "2026-01-03"], "weather_code": [2, 61, 71],
+                "temperature_2m_max": [20., 14., 3.], "temperature_2m_min": [9., 6., -4.],
+                "sunrise": ["2026-01-01T07:10"], "sunset": ["2026-01-01T17:40"]},
+            "timezone": "Europe/Oslo", "elevation": 40.}),
+    });
     state.expanded.insert(name("/org/bluez/hci0/d0"));
     let today = crate::calendar::written(style::now());
     state.calendar.events = Some(
@@ -117,6 +127,7 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
             })
             .collect(),
     );
+    state.screen.sample();
     let mut status = Status::default();
     for i in 0..5 {
         status.remember(
@@ -124,6 +135,7 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
             &"many words in a long body ".repeat(12),
         );
     }
+    status.history[2].at -= 86400;
     status.history[1].id = Some(7);
     status.history[1].buttons = vec![name("Open"), name("Snooze")];
     status.sample(true, &Default::default());
@@ -137,6 +149,7 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
         can_next: true,
         player: name("p"),
         players: vec![name("p")],
+        art: Some(settings::asset("rougarou-default-bg.png")),
         ..Default::default()
     });
     let displays = [
@@ -148,7 +161,7 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
         muted: false,
     }); 3];
     for (toml, light) in [
-        ("shell.screen_time_enabled=true", false),
+        ("shell.screen_time_enabled=true\n[location]\nauto_locate=true", false),
         (
             "control_center={sidebar='full',width=600,calendar={show_week_numbers=true}}\nbar.default.position='left'\nshell.corner_radius_scale=1.0",
             true,

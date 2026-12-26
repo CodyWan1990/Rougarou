@@ -304,7 +304,9 @@ impl Shell {
             history.device.take().inspect(Device::destroy);
             (history.reading, history.live) = (None, None);
             history.store.entries.clear();
+            self.clip_changed();
         }
+        let (settings, history) = (&self.settings.shell, &mut self.history);
         if history.device.is_none()
             && let (Some(manager), Some(seat)) = (&history.manager, self.seats.seats().next())
         {

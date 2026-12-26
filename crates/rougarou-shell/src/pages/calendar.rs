@@ -240,6 +240,17 @@ impl Page<'_> {
             v.c.write(line, left + (wide - line.w) / 2., at, self.role(role));
             at += line.h;
         }
+        // Bound at the top, and torn off at the bottom.
+        for part in [0.2, 0.8] {
+            let at = left + wide * part;
+            art::disc(v.c, at, y + 14., 5., self.role("surface"));
+            v.c.fill([at - 2., y - 5., 4., 20.], [2.; 4], self.role("on_surface_variant"));
+        }
+        let mut at = left + 6.;
+        while at < left + wide - 6. {
+            art::disc(v.c, at, y + leaf, 2., self.role("surface"));
+            at += 9.;
+        }
         let area = [left, y + leaf, wide, h - leaf];
         let found = self.state.calendar.on(chosen);
         if found.is_empty() {

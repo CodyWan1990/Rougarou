@@ -97,6 +97,34 @@ fn css(text: &str) -> Option<u32> {
     ]))
 }
 
+/// What a copied text is, and the glyph for it.
+fn kind(text: &str) -> (&'static str, &'static str) {
+    let text = text.trim();
+    let one = !text.contains(char::is_whitespace);
+    let code = ["{", "}", ";", "=>", "()", "</"].iter().filter(|s| text.contains(**s)).count();
+    match () {
+        _ if css(text).is_some() => ("Color", "palette"),
+        _ if one && (text.starts_with("http://") || text.starts_with("https://")) => ("Link", "link"),
+        _ if one
+            && text.split_once('@').is_some_and(|(a, b)| {
+                !a.is_empty() && b.contains('.') && !b.contains(['@', '/', ':'])
+            }) =>
+        {
+            ("Email address", "mail")
+        }
+        _ if !text.contains('\n') && (text.starts_with("~/") || one && text.len() > 1 && text.starts_with('/')) => {
+            ("Path", "folder")
+        }
+        _ if text.contains(|c: char| c.is_ascii_digit())
+            && text.chars().all(|c| c.is_ascii_digit() || " +-.,:/()".contains(c)) =>
+        {
+            ("Number", "hash")
+        }
+        _ if code > 1 => ("Code", "code"),
+        _ => ("Text", "file-text"),
+    }
+}
+
 fn matches(store: &Store, query: &str) -> Vec<usize> {
     let query = query.trim().to_lowercase();
     store
@@ -147,7 +175,7 @@ impl Panel {
             let (glyph, role) = if entry.is_image() {
                 ("photo", "secondary")
             } else {
-                ("file-text", "primary")
+                (kind(&entry.title).1, "primary")
             };
             v.badge(
                 [lead, middle - THUMB / 2., THUMB],
@@ -444,8 +472,8 @@ impl Panel {
         }
         v.text(
             match entry {
-                Some(e) if e.is_image() => "Image Clipboard Entry",
-                Some(_) => "Text Clipboard Entry",
+                Some(e) if e.is_image() => "Image",
+                Some(e) => kind(&String::from_utf8_lossy(&e.data[..e.data.len().min(8000)])).0,
                 None => "Preview",
             },
             (FONT_TITLE, 700),
@@ -473,12 +501,27 @@ impl Panel {
 
         let top = top + height + SPACE_SM;
         let card = [left, top, inner, (bottom - SPACE_SM - top).max(0.)];
+        // A clipboard: the sheet that is chosen on top of the others, held by the clip.
         v.card(card, opacity);
+        let round = settings.radius(6.);
+        let sheet = [left + 12., top + 18., inner - 24., (card[3] - 34.).max(0.)];
+        let paper = settings.role("surface");
+        for back in (1..shown.len().min(3)).rev() {
+            let step = 4. * back as f64;
+            let at = [sheet[0] + step, sheet[1] + step, sheet[2] - 2. * step, sheet[3]];
+            c.fill(at, [round; 4], style::mix(paper, soft, 0.16 * back as f64));
+        }
+        c.fill(sheet, [round; 4], paper);
+        c.border(sheet, [round; 4], 1., settings.role("outline"));
+        let cx = left + inner / 2.;
+        c.fill([cx - 14., top + 1., 28., 16.], [8., 8., 0., 0.], soft);
+        art::disc(c, cx, top + 9., 4., settings.role("surface_variant"));
+        c.fill([cx - 34., top + 12., 68., 13.], [4.; 4], primary);
         let area = [
-            left + PAD,
-            top + PAD,
-            inner - 2. * PAD,
-            (card[3] - 2. * PAD).max(0.),
+            sheet[0] + PAD,
+            sheet[1] + PAD + 4.,
+            sheet[2] - 2. * PAD,
+            (sheet[3] - 2. * PAD - 4.).max(0.),
         ];
         let mut limit = 0.;
         c.clip(area, [0.; 4], || match entry {
@@ -577,6 +620,13 @@ impl Shell {
 
     /// Fits the panel to the entries there are now.
     pub fn clip_changed(&mut self) {
+        let all = &self.history.store.entries;
+        let last = all.iter().max_by_key(|e| e.at).filter(|e| !e.is_image());
+        let clips = (all.len(), last.and_then(|e| css(&e.title)));
+        if self.status.clips != clips {
+            self.status.clips = clips;
+            self.bar_status_dirty = true;
+        }
         if self.panel.as_deref() != Some("clipboard") {
             return;
         }
@@ -832,6 +882,18 @@ fn labels_colours_and_geometry_match_the_original() {
         ),
         (Some(0x80112233), Some(0x80010203), None, None, None)
     );
+    let kinds = [
+        ("https://a.org/x?y=1", "Link"),
+        ("me@a.org", "Email address"),
+        ("~/My Files/a.txt", "Path"),
+        ("+47 22 33 44", "Number"),
+        ("fn a() {\n}", "Code"),
+        ("#ff8800", "Color"),
+        ("Bring milk; and eggs", "Text"),
+    ];
+    for (text, name) in kinds {
+        assert_eq!(kind(text).0, name, "{text}");
+    }
     let settings = Settings::read("");
     let p = frame::place(&settings, "", "clipboard", (1698, 1382), SIZE, None);
     assert_eq!(

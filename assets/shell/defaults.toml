@@ -619,7 +619,6 @@ type = "active_window"
 
 [widget.clock]
 format = "{:%h %d, %Y. %H:%M %p}"
-style = "underline"
 type = "clock"
 
 [widget.control-center]
@@ -645,7 +644,6 @@ hide_when_single_layout = false
 type = "keyboard_layout"
 
 [widget.launcher]
-style = "capsule"
 type = "launcher"
 
 [widget.lock_keys]
@@ -677,7 +675,6 @@ device = "output"
 type = "volume"
 
 [widget.rougarou_layout]
-style = "capsule"
 type = "rougarou_layout"
 
 [widget.privacy]

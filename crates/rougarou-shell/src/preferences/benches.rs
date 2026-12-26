@@ -1,15 +1,16 @@
 //! Where a bar widget is set up: every kind has a place of its own, with the real widget in it
 //! as it would look in all the states that its settings are about.
 use super::super::{
-    Status, bar,
-    draw::{Rect, Shape, Tool},
+    Status, art, bar,
+    draw::Rect,
     drives, feed, settings,
     settings::Settings,
     status,
     style::{self, *},
     tray::Tray,
-    view::View,
+    view::{Variant, View},
 };
+use super::tr;
 use super::{
     Act, Page, Slide,
     catalog::{self, Control, Row},
@@ -46,6 +47,13 @@ struct Moment {
 }
 
 /// An ordinary afternoon, but for what `what` says.
+/// A song that is strong in the low notes.
+fn loudness() -> [f64; 32] {
+    std::array::from_fn(|i| {
+        (1. - i as f64 / 31. * 0.8) * (0.62 + 0.38 * (i as f64 * 2.3).sin().abs())
+    })
+}
+
 fn moment(what: &str) -> Moment {
     let mut s = Status::default();
     let level = |percent, muted| Some(status::Level { percent, muted });
@@ -77,18 +85,56 @@ fn moment(what: &str) -> Moment {
         ok: true,
         wifi: true,
         title: "Home".into(),
+        aps: vec![feed::Ap {
+            ssid: "Home".into(),
+            signal: 52,
+            secure: true,
+            enterprise: false,
+            active: true,
+            saved: None,
+            mhz: 5200,
+        }],
         ..Default::default()
     });
+    // A minute of ups and downs.
+    s.samples = (0..60)
+        .map(|i| {
+            let wave = |k: f64| {
+                0.5 + 0.3 * (f64::from(i) * k).sin() + 0.2 * (f64::from(i) * k * 2.7).cos()
+            };
+            status::Sample {
+                cpu: 60. * wave(0.31),
+                temp: Some(40. + 25. * wave(0.12)),
+                memory: 45. + 14. * wave(0.09),
+                gpu: Some(50. * wave(0.23)),
+                vram: Some(25.),
+                gpu_temp: Some(40. + 20. * wave(0.14)),
+                down: 2.4e6 * wave(0.52),
+                up: 3.1e5 * wave(0.37),
+            }
+        })
+        .collect();
     s.radios = [Some(true); 2];
     s.paired = Some(feed::Bluetooth {
         devices: vec![feed::Device {
             name: "Headphones".into(),
             connected: true,
+            battery: Some(80),
             ..Default::default()
         }],
         ..Default::default()
     });
-    s.drives = vec![drives::Drive::default(), drives::Drive::default()];
+    s.drives = ["/a", "/b"]
+        .map(|mount| {
+            let mut drive = drives::Drive::default();
+            drive.mount = Some(mount.into());
+            drive
+        })
+        .into();
+    s.disks.insert("/a".into(), (64e9, 24e9));
+    s.disks.insert("/b".into(), (16e9, 1e9));
+    s.sound = Some(loudness());
+    s.clips = (12, None);
     s.privacy[0] = vec!["Call".into()];
     (s.unread, s.caffeine) = (3, true);
     s.devices[super::super::devices::Panel::Power as usize] = "balanced".into();
@@ -217,11 +263,7 @@ fn inner([x, y, w, h]: Rect, by: f64) -> Rect {
 }
 
 fn line(v: &View, color: u32, points: &[(f64, f64)]) {
-    v.c.ink(&[Shape {
-        tool: Tool::Pen,
-        color,
-        points: points.to_vec(),
-    }]);
+    art::line(v.c, color, points);
 }
 
 /// Text centred on a point.
@@ -231,7 +273,7 @@ fn middle(v: &View, text: &str, (size, weight): (f64, i32), [x, y, w]: [f64; 3],
 }
 
 fn disc(v: &View, x: f64, y: f64, r: f64, color: u32) {
-    v.c.fill([x - r, y - r, 2. * r, 2. * r], [r; 4], color);
+    art::disc(v.c, x, y, r, color);
 }
 
 /// Places next to each other, in as many lines as they need.
@@ -271,14 +313,27 @@ impl Page {
         {
             options.insert(key.clone(), value.clone());
         }
-        let kind = self.store.kind(id);
+        let bench = self.workbench(v, rows, self.store.kind(id), options);
+        let end = bench.draw(v, at);
+        let drawn = bench.drawn.borrow();
+        left.retain(|row| !drawn.contains(&key(row)));
+        end
+    }
+
+    fn workbench<'a>(
+        &'a self,
+        v: &View,
+        rows: &'a [Row],
+        kind: String,
+        mut options: Table,
+    ) -> Bench<'a> {
         options.insert("type".into(), kind.clone().into());
         // Here it shows even while it is switched off on the bar.
         options.remove("enabled");
         let mut base = v.settings.clone();
         (base.weather.enabled, base.auto_locate) = (true, true);
         let size = (base.bars.base.scale, base.bars.base.thickness);
-        let bench = Bench {
+        Bench {
             page: self,
             rows,
             kind,
@@ -291,11 +346,55 @@ impl Page {
                 doc: json!({"current": {"temperature_2m": 18, "weather_code": 2, "is_day": 1}}),
             },
             drawn: Default::default(),
+        }
+    }
+
+    /// The styles for a whole bar, each on a piece of it. Returns where they end.
+    pub(super) fn bar_styles(&self, v: &mut View, path: &[String], at: [f64; 3]) -> f64 {
+        let old = [&path[..path.len() - 1], &["capsule".to_string()]].concat();
+        let own = self.store.get(path).map(|v| text(&v)).unwrap_or_default();
+        let old_way = self.store.get(&old).and_then(|v| v.as_bool()) == Some(true);
+        let now = match own.as_str() {
+            "" if old_way => "capsule",
+            "" => "none",
+            style => style,
         };
-        let end = bench.draw(v, at);
-        let drawn = bench.drawn.borrow();
-        left.retain(|row| !drawn.contains(&key(row)));
-        end
+        let shown = ["clock", "volume"].map(|kind| {
+            let options = Table::from_iter([("look".into(), "icon".into())]);
+            self.workbench(v, &[], kind.into(), options)
+        });
+        let (place, end) = grid(at, bar::STYLES.len(), 170., 104.);
+        for (i, style) in bar::STYLES.into_iter().enumerate() {
+            let rect @ [x, y, w, h] = place(i);
+            v.slab(rect, style == now, v.over(rect));
+            let foot = v.height(FONT_CAPTION) + 12.;
+            let piece = [x + 8., y + 8., w - 16., h - foot - 10.];
+            shown[0].scene(v, piece);
+            let strip = [piece[0] + 6., piece[1] + 8., piece[2] - 12., piece[3] - 16.];
+            shown[0].plate(v, strip);
+            let half = strip[2] / 2.;
+            for (bench, left) in shown.iter().zip([0., half]) {
+                let spot = [strip[0] + left, strip[1], half, strip[3]];
+                let over = [("style", Value::from(style))];
+                bench.sample(v, &moment(""), &over, inner(spot, 3.), 1.);
+            }
+            let label = format!("settings.widgets.options.style-{style}");
+            let ink = if style == now {
+                "on_surface"
+            } else {
+                "on_surface_variant"
+            };
+            let ink = v.settings.role(ink);
+            let foot = [x + w / 2., y + h - foot / 2. - 1., w - 16.];
+            middle(v, tr(&label), (FONT_CAPTION, 700), foot, ink);
+            // Only capsules have the colours and the outline that are set below.
+            let run = Act::Set(vec![
+                (path.to_vec(), Some(style.into())),
+                (old.clone(), Some((style == "capsule").into())),
+            ]);
+            v.hits.push(bar::hit(rect, act(run)));
+        }
+        end - GAP
     }
 }
 
@@ -349,14 +448,10 @@ impl<'a> Bench<'a> {
         for (key, value) in over {
             options.insert((*key).into(), value.clone());
         }
-        // Nothing of these two can be drawn here, so another widget wears their style.
-        if let Some(glyph) = match self.kind.as_str() {
-            "tray" => Some("message"),
-            "audio_visualizer" => Some("wave-sine"),
-            _ => None,
-        } {
+        // Nothing of it can be drawn here, so another widget wears its style.
+        if self.kind == "tray" {
             options.insert("type".into(), "custom_button".into());
-            options.insert("glyph".into(), glyph.into());
+            options.insert("glyph".into(), "message".into());
         }
         settings.widgets = Table::from_iter([(SAMPLE.to_string(), Value::Table(options))]);
         settings.bars.base.position = if m.side {
@@ -378,6 +473,7 @@ impl<'a> Bench<'a> {
                 status: &m.status,
                 tray: &self.tray,
                 weather: Some(&self.weather),
+                pictures: None,
                 pointer: None,
             };
             if last {
@@ -982,7 +1078,37 @@ impl<'a> Bench<'a> {
     }
 
     fn draw(&self, v: &mut View, at @ [x, y, w]: [f64; 3]) -> f64 {
-        let end = match self.kind.as_str() {
+        let end = self.kind(v, at);
+        let Some(end) = end else { return y };
+        let end = self.choice(v, "look", "", [x, end, w], (200., 88.));
+        if self.kind == "workspaces" {
+            return end;
+        }
+        let end = if self.kind == "spacer" {
+            // A gap has no look of its own, only its divider has a colour.
+            let mut drawn = self.drawn.borrow_mut();
+            drawn.extend(["style", "underline_width"].map(String::from));
+            end
+        } else {
+            self.style(v, [x, end, w])
+        };
+        let end = self.dyes(v, &[("color", "palette")], [x, end, w]);
+        if self.kind == "spacer" {
+            return end;
+        }
+        self.scrubs(
+            v,
+            &["underline_width"],
+            [x, end, w],
+            (200., 104.),
+            &|v, _, rect, _| {
+                self.sample(v, &moment(""), &[], rect, 1.);
+            },
+        )
+    }
+
+    fn kind(&self, v: &mut View, at: [f64; 3]) -> Option<f64> {
+        Some(match self.kind.as_str() {
             "active_window" => self.window(v, at),
             "audio_visualizer" => self.visualizer(v, at),
             "battery" => self.battery(v, at),
@@ -1012,32 +1138,34 @@ impl<'a> Bench<'a> {
             "control-center" | "clipboard" | "launcher" | "screenshot" | "session" | "settings"
             | "themes" | "wallpaper" => self.opener(v, at),
             // One that this shell does not know.
-            _ => return y,
-        };
-        if self.kind == "workspaces" {
+            _ => return None,
+        })
+    }
+
+    /// The styles, and a way to give the one that is chosen to the whole bar.
+    fn style(&self, v: &mut View, at @ [x, y, w]: [f64; 3]) -> f64 {
+        let end = self.choices(v, "style", at, (128., 88.), &|v, value, rect| {
+            // A capsule can have the colour of the tile, so a piece of the bar goes behind it.
+            self.plate(v, rect);
+            let over = [("style", value.clone())];
+            self.sample(v, &moment(""), &over, inner(rect, 4.), 1.25);
+        });
+        let own = self.word("style");
+        let Some(row) = self.row("style").filter(|_| end > y && !own.is_empty()) else {
             return end;
-        }
-        let end = if self.kind == "spacer" {
-            // A gap has no look of its own, only its divider has a colour.
-            let mut drawn = self.drawn.borrow_mut();
-            drawn.extend(["style", "underline_width"].map(String::from));
-            end
-        } else {
-            self.choice(v, "style", "", [x, end, w], (112., 88.))
         };
-        let end = self.dyes(v, &[("color", "palette")], [x, end, w]);
-        if self.kind == "spacer" {
-            return end;
-        }
-        self.scrubs(
-            v,
-            &["underline_width"],
-            [x, end, w],
-            (200., 104.),
-            &|v, _, rect, _| {
-                self.sample(v, &moment(""), &[], rect, 1.);
-            },
-        )
+        let label = "Use for the whole bar";
+        let wide = v.button_width("check", label);
+        let bar = vec!["bar".into(), catalog::bar(&self.page.store).to_string()];
+        let of = |key: &str| [bar.clone(), vec![key.into()]].concat();
+        let run = Act::Set(vec![
+            (of("widget_style"), Some(own.as_str().into())),
+            (of("capsule"), Some((own == "capsule").into())),
+            (row.path.clone(), Some("".into())),
+        ]);
+        let rect = [x + w - wide, end, wide, TALL];
+        v.button(rect, "check", label, Variant::Default, act(run));
+        end + TALL + GAP
     }
 
     // ---- One for each kind ----
@@ -1097,37 +1225,12 @@ impl<'a> Bench<'a> {
     /// The bars themselves, as many, as wide and in the colours that are set.
     fn visualizer(&self, v: &mut View, [x, y, w]: [f64; 3]) -> f64 {
         let shade = v.settings.role("surface");
-        let bars = |v: &View, [x, y, w, h]: Rect, count: usize, flags: [bool; 3]| {
-            let [mirrored, reversed, centered] = flags;
-            let (a, b) = (
+        let bars = |v: &View, rect: Rect, count: usize, flags: [bool; 3]| {
+            let colors = (
                 self.ink(v, "color_1", "primary"),
                 self.ink(v, "color_2", "primary"),
             );
-            let each = w / count as f64;
-            for i in 0..count {
-                let part = i as f64 / (count.max(2) - 1) as f64;
-                let mut t = if mirrored {
-                    (part - 0.5).abs() * 2.
-                } else {
-                    part
-                };
-                if reversed {
-                    t = 1. - t;
-                }
-                let level = (1. - t * 0.8) * (0.62 + 0.38 * (i as f64 * 2.3).sin().abs());
-                let tall = (h * level).max(2.);
-                let top = if centered {
-                    y + (h - tall) / 2.
-                } else {
-                    y + h - tall
-                };
-                let thick = (each * 0.66).max(1.);
-                v.c.fill(
-                    [x + i as f64 * each + (each - thick) / 2., top, thick, tall],
-                    [thick / 2.; 4],
-                    style::mix(a, b, part),
-                );
-            }
+            art::wave(v.c, rect, &loudness(), count, flags, colors, false);
         };
         let flags = ["mirrored", "reversed", "centered"].map(|k| self.on(k));
         let count = (self.num("bands") as usize).clamp(2, 128);
@@ -1178,29 +1281,15 @@ impl<'a> Bench<'a> {
         let role = |name| v.settings.role(name);
         let (bw, bh) = ((w * 0.42).min(300.), 92.);
         let [bx, by] = [x + w * 0.27 - bw / 2., y + (HERO - bh) / 2.];
-        let r = v.settings.radius(16.);
-        v.c.fill(
-            [bx + bw + 3., by + bh * 0.3, 9., bh * 0.4],
-            [0., 4., 4., 0.],
+        let back = style::alpha(role("surface"), 0.9);
+        art::battery(
+            v.c,
+            [bx, by, bw, bh],
+            0.62,
+            role("primary"),
             role("on_surface"),
+            back,
         );
-        v.c.fill([bx, by, bw, bh], [r; 4], style::alpha(role("surface"), 0.9));
-        v.c.border([bx, by, bw, bh], [r; 4], 3., role("on_surface"));
-        let cell = (bw - 16. - 4. * 5.) / 5.;
-        for i in 0..5 {
-            let color = role(if i < 3 { "primary" } else { "outline" });
-            let at = [
-                bx + 8. + f64::from(i) * (cell + 5.),
-                by + 8.,
-                cell,
-                bh - 16.,
-            ];
-            v.c.fill(
-                at,
-                [(r - 8.).max(2.); 4],
-                style::alpha(color, if i < 3 { 1. } else { 0.4 }),
-            );
-        }
         self.on_bar(
             v,
             "",
@@ -2611,44 +2700,25 @@ impl<'a> Bench<'a> {
         let input = self.word("device") == "input";
         let (cx, cy) = (x + w * 0.24, y + HERO / 2.);
         let accent = role("primary");
+        let (case, edge) = (role("surface"), role("outline"));
         if input {
-            v.c.fill([cx - 24., cy - 62., 48., 84.], [24.; 4], role("surface"));
-            for i in 0..5 {
-                let at = [cx - 14., cy - 46. + 11. * f64::from(i), 28., 4.];
-                v.c.fill(at, [2.; 4], if i > 1 { accent } else { role("outline") });
-            }
-            let cup: Vec<_> = (0..=16)
-                .map(|i| {
-                    let turn = std::f64::consts::PI * f64::from(i) / 16.;
-                    (cx + 38. * turn.cos(), cy - 4. + 38. * turn.sin())
-                })
-                .collect();
-            line(v, role("on_surface"), &cup);
-            line(v, role("on_surface"), &[(cx, cy + 34.), (cx, cy + 58.)]);
-            line(
-                v,
-                role("on_surface"),
-                &[(cx - 24., cy + 58.), (cx + 24., cy + 58.)],
+            art::microphone(
+                v.c,
+                cx,
+                cy,
+                1.,
+                0.6,
+                [case, edge, role("on_surface"), accent],
             );
         } else {
-            let case = [cx - 48., cy - 70., 96., 140.];
-            v.c.fill(case, [14.; 4], role("surface"));
-            v.c.border(case, [14.; 4], 1.5, role("outline"));
-            for (dy, r) in [(-38., 17.), (24., 36.)] {
-                disc(v, cx, cy + dy, r, role("surface_variant"));
-                v.c.ring(cx, cy + dy, r, 3., 1., accent);
-                disc(v, cx, cy + dy, r * 0.36, accent);
-            }
-            for i in 1..=3 {
-                let r = 40. + 18. * f64::from(i);
-                let wave: Vec<_> = (-6..=6)
-                    .map(|n| {
-                        let turn = f64::from(n) * 0.09;
-                        (cx + r * turn.cos() + 6., cy + r * turn.sin())
-                    })
-                    .collect();
-                line(v, style::alpha(accent, 1. - 0.25 * f64::from(i)), &wave);
-            }
+            art::speaker(
+                v.c,
+                cx,
+                cy,
+                1.,
+                1.,
+                [case, edge, role("surface_variant"), accent],
+            );
         }
         self.on_bar(v, "", [x + w * 0.52, cy - 56., w * 0.4, 48.], 1.5);
         self.on_bar(v, "muted", [x + w * 0.52, cy + 8., w * 0.4, 48.], 1.5);
@@ -2690,22 +2760,8 @@ impl<'a> Bench<'a> {
 
     /// The sky, with a cloud in front of the sun.
     fn weather(&self, v: &mut View, [x, y, w]: [f64; 3]) -> f64 {
-        let (rect, round) = ([x, y, w, HERO], [v.settings.radius(14.); 4]);
-        v.c.gradient(rect, round, true, &[(0., 0xff3f_8fd6), (1., 0xffb8_def5)]);
-        let (cx, cy) = (x + w * 0.24, y + 74.);
-        for (r, color) in [(56., 0x30ff_f0a0), (42., 0x60ff_e680), (32., 0xffff_d14a)] {
-            disc(v, cx - 24., cy - 14., r, color);
-        }
-        for (px, py, k) in [(cx, cy, 1.), (x + w * 0.82, y + 40., 0.55)] {
-            let white = 0xf5ff_ffff;
-            v.c.fill(
-                [px - 50. * k, py + 4. * k, 118. * k, 38. * k],
-                [19. * k; 4],
-                white,
-            );
-            disc(v, px - 14. * k, py + 6. * k, 26. * k, white);
-            disc(v, px + 24. * k, py + 2. * k, 32. * k, white);
-        }
+        let (rect, round) = ([x, y, w, HERO], v.settings.radius(14.));
+        art::sky(v.c, rect, round, 2, true);
         self.on_bar(v, "", [x + w * 0.44, y + HERO - 76., w * 0.5, 54.], 1.5);
         let y = y + HERO + GAP;
         let parts = [part("show_temperature", ""), part("show_condition", "")];
@@ -3118,5 +3174,67 @@ impl<'a> Bench<'a> {
             .map(|g| text(&g))
             .unwrap_or_default();
         self.gallery(v, "glyph", &fallback, icons, [x, y + HERO + GAP, w])
+    }
+}
+
+#[test]
+fn every_style_draws_every_widget_in_its_own_way() {
+    let m = moment("");
+    let own = "[bar.default]\ncapsule_radius=RADIUS\ncapsule_opacity=0.6\ncapsule_thickness=0.78\nwidget_style='STYLE'\nstart=['control-center','workspaces','rougarou_layout','launcher','active_window','taskbar','keyboard_layout','lock_keys','privacy']\ncenter=['clock','date','weather','bluetooth','network','drives']\nend=['media','cpu','ram','net','volume','brightness','battery','power_profile','caffeine','nightlight','themes','notifications','audio_visualizer','wallpaper','clipboard','theme_mode','session']\n[widget]\ndate={type='clock',format='{:%a %d %b}'}\nactive_window.max_length=120\nram={type='sysmon',stat='ram_used',visualization='ring'}\ncpu={type='sysmon',visualization='graph'}\nnet={type='sysmon',stat='net_rx',visualization='graph'}\n[weather]\nenabled=true\nauto_locate=true\n[theme]\nbuiltin='THEME'\n";
+    let weather = feed::Weather {
+        place: String::new(),
+        doc: json!({"current": {"temperature_2m": 18, "weather_code": 2, "is_day": 1}}),
+    };
+    let mut seen: Vec<(Vec<u8>, usize)> = vec![];
+    let (wide, high) = (2760, 34);
+    for (theme, radius, light) in [("Nord", "0", false), ("Tokyo-Night", "8", true)] {
+        for style in bar::STYLES {
+            let text = own
+                .replace("STYLE", style)
+                .replace("RADIUS", radius)
+                .replace("THEME", theme);
+            let mut settings = Settings::read(&text);
+            (settings.light, settings.night) = (light, [true, false]);
+            let place = bar::place(settings.bars.get(SAMPLE), &settings.shadow, true, false);
+            let (mut hits, mut data) = (vec![], vec![0; (wide * high * 4) as usize]);
+            super::super::draw::Canvas::paint(&mut data, wide, high, 1., |c| {
+                bar::Bar {
+                    output: SAMPLE,
+                    settings: &settings,
+                    state: &m.state,
+                    apps: &[],
+                    status: &m.status,
+                    tray: &Tray::idle(),
+                    weather: Some(&weather),
+                    pictures: None,
+                    pointer: None,
+                }
+                .draw(c, &place, &mut Default::default(), &mut hits)
+            });
+            seen.push((data, hits.len()));
+        }
+    }
+    assert!(
+        seen.iter().all(|s| s.1 == seen[0].1 && s.1 >= 31),
+        "a widget is missing"
+    );
+    for (i, a) in seen.iter().enumerate() {
+        assert!(
+            seen[..i].iter().all(|b| b.0 != a.0),
+            "style {i} is like another"
+        );
+    }
+    if let Some(out) = std::env::var_os("ROUGAROU_BENCHES") {
+        let rows: Vec<&[u8]> = seen
+            .iter()
+            .flat_map(|s| s.0.chunks(wide as usize * 4))
+            .collect();
+        let rgba: Vec<u8> = rows
+            .iter()
+            .rev()
+            .flat_map(|row| row.chunks(4).flat_map(|p| [p[2], p[1], p[0], 255]))
+            .collect();
+        let file = std::path::Path::new(&out).join("styles.png");
+        super::super::draw::save_preview(&file, wide, rows.len() as i32, &rgba).unwrap();
     }
 }

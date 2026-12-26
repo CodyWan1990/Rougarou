@@ -10,21 +10,10 @@ impl Page<'_> {
         let (title, small) = (height(v, FONT_TITLE), height(v, FONT_CAPTION));
         let top = if self.settings.overdrive { 150. } else { 100. };
         let each = (w - SPACE_MD) / 2.;
-        const SIDE: f64 = 40.;
-        let head = (title + small).max(SIDE);
-        let card = head + SPACE_SM + 18. + 2. * SPACE_MD + SPACE_XS;
-        let figure =
-            v.c.line(
-                v.font(FONT_BODY, 700),
-                if self.settings.overdrive {
-                    "150%"
-                } else {
-                    "100%"
-                },
-                None,
-            )
-            .w
-            .ceil();
+        // A narrow card shrinks the picture, never the words.
+        let scale = ((each - 90.) / 150.).clamp(0.55, 1.);
+        let side_w = 78. * scale;
+        let card = 112. + 2. * SPACE_SM;
         for input in [false, true] {
             let left = x + if input { each + SPACE_MD } else { 0. };
             v.card([left, y, each, card], self.card());
@@ -44,7 +33,7 @@ impl Page<'_> {
                     }
                 }
             };
-            let (at, middle) = (y + SPACE_MD, y + SPACE_MD + head / 2.);
+            let at = y + SPACE_MD;
             let key = if input { Key::Input } else { Key::Output };
             let value = node.map(|n| self.state.value(key, n.percent / top));
             let muted = node.is_some_and(|n| n.muted);
@@ -53,12 +42,6 @@ impl Page<'_> {
             } else {
                 ["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"]
             };
-            let glyph = match (input, muted) {
-                (true, true) => "microphone-mute",
-                (true, _) => "microphone",
-                (_, true) => "volume-mute",
-                _ => "volume-high",
-            };
             let color = self.role(if muted {
                 "error"
             } else if node.is_some() {
@@ -66,14 +49,29 @@ impl Page<'_> {
             } else {
                 "on_surface_variant"
             });
-            let side = [left, middle - SIDE / 2., SIDE];
-            if node.is_some() {
-                v.press(side, glyph, color, false, run(&[&mute], Source::Audio));
+            // What makes the sound or hears it; pressing that silences it.
+            let side = [left - SPACE_XS, y + SPACE_SM, side_w, card - 2. * SPACE_SM];
+            let (cx, cy) = (side[0] + (side_w / 2. - 6. * scale), y + card / 2.);
+            let level = value.filter(|_| !muted).map_or(0., |n| (n * top / 100.).min(1.));
+            let (case, edge) = (self.role("surface"), self.role("outline"));
+            if input {
+                let ink = self.role("on_surface_variant");
+                art::microphone(v.c, cx + 4. * scale, cy, 0.76 * scale, level, [case, edge, ink, color]);
             } else {
-                v.badge(side, glyph, color, false);
+                let cone = self.role("surface_variant");
+                art::speaker(v.c, cx - 4. * scale, cy, 0.68 * scale, level, [case, edge, cone, color]);
+            }
+            if muted {
+                v.badge([side[0] + side_w - 26., side[1] + side[3] - 26., 26.], "volume-mute", color, true);
+            }
+            if node.is_some() {
+                if v.over(side) {
+                    v.c.border(side, [self.settings.radius(10.); 4], 1., color);
+                }
+                v.hits.push(bar::hit(side, run(&[&mute], Source::Audio)));
             }
             v.tool(
-                [right - 24., middle - BUTTON / 2., 24., BUTTON],
+                [right - 24., at + title / 2. - BUTTON / 2., 24., BUTTON],
                 "more-vertical",
                 FONT_BODY,
                 "",
@@ -81,39 +79,31 @@ impl Page<'_> {
                 (!list.is_empty())
                     .then(|| act(Act::Menu(if input { Menu::Input } else { Menu::Output }))),
             );
-            let end = right - 24. - SPACE_XS;
-            let used = self.right(
-                v,
-                &format!("{:.0}%", value.unwrap_or(0.) * top),
-                (FONT_HEADER, 700),
-                end,
-                middle,
-                each / 2.,
-                self.role("on_surface"),
-            );
-            let (from, room) = (
-                left + SIDE + SPACE_SM,
-                end - used - SPACE_SM - left - SIDE - SPACE_SM,
-            );
-            self.heading(
-                v,
-                if input { "Input" } else { "Output" },
-                from,
-                at + (head - title - small) / 2. + title / 2.,
-                room,
-            );
+            let from = left + side_w + SPACE_SM;
+            let name = if input { "Input" } else { "Output" };
+            self.heading(v, name, from, at + title / 2., right - 24. - from);
             let line =
-                v.c.line(v.font(FONT_CAPTION, 400), label, Some(room))
+                v.c.line(v.font(FONT_CAPTION, 400), label, Some(right - from))
                     .middle();
             v.c.write(
                 &line,
                 from,
-                at + (head + title - small) / 2. + (small - line.h) / 2.,
+                at + title + (small - line.h) / 2.,
                 self.role("on_surface_variant"),
             );
-            v.slider(
-                [left, y + card - SPACE_MD - 9., right - left],
-                (8., 18.),
+            let meter = y + card - SPACE_MD - 14.;
+            v.text(
+                &format!("{:.0}%", value.unwrap_or(0.) * top),
+                (FONT_HEADER, 700),
+                from,
+                (at + title + small + meter) / 2.,
+                right - from,
+                self.role("on_surface"),
+            );
+            v.meter(
+                [from, meter, right - from],
+                16.,
+                top / 100.,
                 value,
                 act(Act::Slide(key)),
             );
@@ -122,6 +112,18 @@ impl Page<'_> {
         let y = y + card + SPACE_MD;
         let h = h - card - SPACE_MD;
         v.card([x, y, w, h], self.card());
+        let figure =
+            v.c.line(
+                v.font(FONT_BODY, 700),
+                if self.settings.overdrive {
+                    "150%"
+                } else {
+                    "100%"
+                },
+                None,
+            )
+            .w
+            .ceil();
         let (left, inner) = (x + SPACE_MD, w - 2. * SPACE_MD);
         self.titled(v, "apps", "Apps", left, y + SPACE_MD + title / 2., inner);
         let at = y + SPACE_MD + title + SPACE_SM;
@@ -219,9 +221,10 @@ impl Page<'_> {
                             self.role("on_surface_variant"),
                         );
                     }
-                    v.slider(
-                        [left, y + SPACE_SM + body + 10., right - left],
-                        (8., 18.),
+                    v.meter(
+                        [left, y + SPACE_SM + body + 11., right - left],
+                        9.,
+                        top / 100.,
                         Some(value),
                         act(Act::Slide(Key::Stream(n.id))),
                     );

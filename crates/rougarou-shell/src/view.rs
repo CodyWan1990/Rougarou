@@ -609,6 +609,44 @@ impl View<'_> {
             .push(bar::hit([left, middle - 16., room, 32.], action));
     }
 
+    /// A slider like the lights of a mixing desk. `top` is the loudness at its end, past 1 is too loud.
+    pub fn meter(
+        &mut self,
+        [x, middle, w]: [f64; 3],
+        high: f64,
+        top: f64,
+        value: Option<f64>,
+        action: Action,
+    ) {
+        const STEP: f64 = 7.;
+        let settings = self.settings;
+        let count = ((w + 2.) / STEP).floor().max(1.);
+        // Exactly from end to end.
+        let step = (w + 2.) / count;
+        let level = value.unwrap_or(0.).clamp(0., 1.);
+        for i in 0..count as i32 {
+            let loud = f64::from(i + 1) / count * top;
+            let color = settings.role(match () {
+                _ if loud > 1.001 => "error",
+                _ if loud > 0.8 => "tertiary",
+                _ => "primary",
+            });
+            let part = (level * count - f64::from(i)).clamp(0., 1.);
+            self.c.fill(
+                [x + f64::from(i) * step, middle - high / 2., step - 2., high],
+                [1.5; 4],
+                style::mix(style::alpha(settings.role("outline"), 0.55), color, part),
+            );
+        }
+        if value.is_none() {
+            return;
+        }
+        let knob = [(x + w * level - 2.5).clamp(x, x + w - 5.), middle - high / 2. - 4., 5., high + 8.];
+        self.c.fill(knob, [2.5; 4], settings.role("on_surface"));
+        self.c.border([knob[0] - 1.5, knob[1] - 1.5, 8., high + 11.], [4.; 4], 1.5, settings.role("surface"));
+        self.hits.push(bar::hit([x, middle - 16., w, 32.], action));
+    }
+
     /// An on/off switch ending at `right`. Returns its width.
     pub fn toggle(
         &mut self,

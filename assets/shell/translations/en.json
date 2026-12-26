@@ -1404,7 +1404,7 @@
         "built-in": "Colors for other apps",
         "calendar-accounts": "Accounts",
         "calendar-reminders": "Reminders",
-        "capsules": "Capsules",
+        "capsules": "Widget Style",
         "clipboard": "Clipboard",
         "presets": "Presets",
         "dead-zone": "Dead Zone",
@@ -2642,9 +2642,9 @@
           "description": "Save the bar as it is now, with its place, size and widgets, and switch between saved ones",
           "label": "Bar Presets"
         },
-        "widget-capsules": {
-          "description": "Wrap widgets in capsule backgrounds",
-          "label": "Widget Capsules"
+        "widget-style": {
+          "description": "How widgets look that have no style of their own",
+          "label": "Default Style"
         },
         "widget-color": {
           "description":
@@ -4792,7 +4792,14 @@
         "regular": "Regular",
         "replace": "Replace",
         "scroll-gesture": "Once per Gesture",
-        "style-box": "Box",
+        "style-box": "Outline",
+        "style-tint": "Tint",
+        "style-raised": "Raised",
+        "style-glass": "Glass",
+        "style-solid": "Solid",
+        "look-drawn": "Drawn",
+        "look-icon": "Plain Icon",
+        "ring": "Ring",
         "style-capsule": "Capsule",
         "style-inherit": "Bar default",
         "style-none": "None",
@@ -4835,6 +4842,10 @@
         "profile-tint": {
           "description": "Green for power saver, the accent for balanced, red for performance",
           "label": "Color by Profile"
+        },
+        "look": {
+          "description": "A small live picture, or only an icon",
+          "label": "Picture"
         },
         "mode-symbol": {
           "description": "The picture on the button",

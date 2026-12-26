@@ -7,7 +7,7 @@ use super::{
 };
 use std::sync::OnceLock;
 use style::{
-    FONT_BODY, FONT_CAPTION, FONT_HEADER, FONT_MINI, FONT_TITLE, SPACE_MD, SPACE_SM, SPACE_XS,
+    FONT_BODY, FONT_CAPTION, FONT_HEADER, FONT_MINI, FONT_TITLE, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
 };
 use ui::Action;
 use view::{Variant, View};
@@ -139,7 +139,7 @@ fn battery_glyph(percent: f64) -> &'static str {
 }
 
 /// A Bluetooth device's glyph from its icon name or its own name.
-fn kind(icon: &str, name: &str) -> &'static str {
+pub(super) fn kind(icon: &str, name: &str) -> &'static str {
     let (icon, name) = (icon.to_lowercase(), name.to_lowercase());
     let has = |words: &[&str]| words.iter().any(|w| icon.contains(w) || name.contains(w));
     match () {

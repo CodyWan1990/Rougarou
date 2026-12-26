@@ -1,5 +1,6 @@
 use super::*;
 use draw::{Font, Line, Rect};
+use generate::readable;
 use look::Edge;
 use motion::Motion;
 use popup::Tip;
@@ -214,75 +215,127 @@ fn options<'a>(settings: &'a Settings, id: &'a str) -> (Options<'a>, &'a str) {
     (o, if kind.is_empty() { id } else { kind })
 }
 
+/// The styles a widget can have.
+pub const STYLES: [&str; 8] = [
+    "none",
+    "capsule",
+    "tint",
+    "box",
+    "underline",
+    "raised",
+    "glass",
+    "solid",
+];
+
 #[derive(Default)]
 struct Capsule {
-    fill: u32,
+    /// Its colour at the top and at the bottom.
+    fill: [u32; 2],
     border: Option<(u32, f64)>,
     radius: Option<f64>,
     underline: Option<(u32, f64)>,
+    /// The edge it stands on.
+    lip: Option<u32>,
+    /// The colour of icons without one of their own.
+    icon: Option<u32>,
+    /// What is written on it has to stand out from this.
+    under: Option<u32>,
 }
 
 fn capsule(settings: &Settings, bar: &look::Bar, o: &Options, kind: &str) -> Option<Capsule> {
     let accent = settings
         .spec(o.str("color"))
         .unwrap_or(settings.role("primary"));
+    let explicit = o.get("capsule").and_then(toml::Value::as_bool);
     // Workspaces draw `style` per pill, so there it is not a whole-widget preset.
-    let preset = if kind == "workspaces" {
+    let own = if kind == "workspaces" {
         ""
     } else {
         o.str("style")
     };
-    let (enabled, fill, border, radius, underline) = match preset {
-        "none" => (Some(false), None, None, None, None),
-        "capsule" | "pill" => (Some(true), None, None, None, None),
-        "box" => (Some(true), Some(0), Some(accent), Some(4.), None),
-        "underline" => (Some(true), Some(0), None, None, Some(accent)),
-        _ => (None, None, settings.spec(&bar.capsule_border), None, None),
+    let style = match (own, bar.style()) {
+        ("pill", _) => "capsule",
+        // Pills are lost on the accent, and have a line of their own.
+        ("", "solid") if kind == "workspaces" => "tint",
+        ("", "underline") if kind == "workspaces" => "none",
+        ("", style) => style,
+        (style, _) => style,
     };
-    let underline = if o.get("underline").is_some() {
-        settings.spec(o.str("underline"))
-    } else {
-        underline
+    let style = match (style, explicit) {
+        ("none", Some(true)) => "capsule",
+        _ => style,
     };
-    let explicit = o.get("capsule").and_then(toml::Value::as_bool);
-    let enabled = explicit.or(enabled).unwrap_or(bar.capsule);
-    if !enabled && (underline.is_none() || explicit.is_some()) {
+    let line = match o.get("underline") {
+        Some(_) => settings.spec(o.str("underline")),
+        None => (style == "underline").then_some(accent),
+    };
+    let enabled = explicit.unwrap_or(style != "none");
+    if !enabled && (line.is_none() || explicit.is_some()) {
         return None;
     }
+    let base = settings
+        .spec(&bar.capsule_fill)
+        .unwrap_or(settings.role("surface_variant"));
+    let light = settings.role("on_surface");
+    let a = style::alpha;
+    // Colours from the top to the bottom, outline and corners if the bar has none set.
+    let (fill, border, radius) = match style {
+        "capsule" => (
+            [a(settings.spec(&bar.capsule_fill).unwrap_or(0), bar.capsule_opacity); 2],
+            settings.spec(&bar.capsule_border),
+            None,
+        ),
+        "tint" => ([a(accent, 0.2), a(accent, 0.12)], None, Some(8.)),
+        "box" => ([a(accent, 0.07); 2], Some(a(accent, 0.65)), Some(8.)),
+        "underline" => ([a(accent, 0.), a(accent, 0.2)], None, Some(5.)),
+        "raised" => (
+            [style::mix(base, light, 0.13), style::mix(base, light, 0.03)],
+            Some(a(light, 0.1)),
+            Some(7.),
+        ),
+        "glass" => (
+            [a(light, 0.2), a(light, 0.05)],
+            Some(a(light, 0.22)),
+            Some(9.),
+        ),
+        "solid" => ([accent, style::mix(accent, 0xff00_0000, 0.1)], None, Some(8.)),
+        _ => ([0; 2], None, None),
+    };
     let fill = settings
         .spec(o.str("capsule_fill"))
-        .or(fill)
-        .unwrap_or_else(|| {
-            if enabled {
-                settings.spec(&bar.capsule_fill).unwrap_or(0)
-            } else {
-                0
-            }
+        .map_or(fill, |own| {
+            // The opacity of the bar's own capsules is not lost with another colour.
+            let part = if style == "capsule" { bar.capsule_opacity } else { 1. };
+            [a(own, part); 2]
         });
-    let border = if o.get("capsule_border").is_some() {
-        settings.spec(o.str("capsule_border"))
-    } else {
-        border.filter(|_| enabled)
+    let fill = match o.num("capsule_opacity") {
+        Some(part) => fill.map(|color| match style {
+            "capsule" => a(color | 0xff00_0000, if color == 0 { 0. } else { part }),
+            _ => a(color, part),
+        }),
+        None => fill,
     };
+    let border = match o.get("capsule_border") {
+        Some(_) => settings.spec(o.str("capsule_border")),
+        None => border,
+    };
+    let solid = style == "solid" && o.str("capsule_fill").is_empty();
     Some(Capsule {
-        fill: style::alpha(
-            fill,
-            o.num("capsule_opacity").unwrap_or(bar.capsule_opacity),
-        ),
+        fill,
         border: border.map(|color| {
-            (
-                color,
-                o.num("capsule_border_width")
-                    .unwrap_or(bar.capsule_border_width),
-            )
+            let width = o.num("capsule_border_width");
+            (color, width.unwrap_or(bar.capsule_border_width))
         }),
         radius: o
             .num("capsule_radius")
-            .or(radius)
             .or(bar.capsule_radius)
+            .or(radius)
             .map(|r| r.clamp(0., 80.)),
-        underline: underline
+        underline: line
             .map(|color| (color, o.num("underline_width").unwrap_or(2.).clamp(0., 8.))),
+        lip: (style == "raised").then(|| style::mix(base, 0xff00_0000, 0.45)),
+        icon: matches!(style, "tint" | "box").then_some(accent),
+        under: solid.then_some(accent),
     })
 }
 
@@ -294,6 +347,9 @@ const STEP: f64 = 1. / 30.;
 const REST: f64 = 2.;
 /// Seconds album art takes to turn once.
 const TURN: f64 = 12.;
+
+/// Draws a picture of its own into the place it gets.
+type Sketch<'a> = Box<dyn Fn(&Canvas, Rect) + 'a>;
 
 enum Art<'a> {
     Glyph(char, u32),
@@ -323,6 +379,8 @@ enum Art<'a> {
         key: String,
     },
     Gauge(f64, u32),
+    /// A little picture of its own.
+    Own(Sketch<'a>),
     Tray(&'a str),
 }
 
@@ -400,6 +458,8 @@ pub struct Bar<'a> {
     pub status: &'a Status,
     pub tray: &'a super::tray::Tray,
     pub weather: Option<&'a super::feed::Weather>,
+    /// Small pictures of files, for the wallpaper.
+    pub pictures: Option<&'a super::pictures::Pictures>,
     pub pointer: Option<(f64, f64)>,
 }
 
@@ -543,6 +603,42 @@ fn speed(o: &Options, n: f64) -> String {
 }
 
 /// What a sysmon widget with the options `o` shows about a stat: glyph, text and how full its gauge is.
+/// What a stat has been lately, for those that are remembered.
+fn past(status: &Status, stat: &str) -> Vec<f64> {
+    const LONG: usize = 34;
+    let of = |f: &dyn Fn(&status::Sample) -> f64| -> Vec<f64> {
+        let skip = status.samples.len().saturating_sub(LONG);
+        status.samples.iter().skip(skip).map(f).collect()
+    };
+    let percent = |n: f64| (n / 100.).clamp(0., 1.);
+    let heat = |n: Option<f64>| ((n.unwrap_or(30.) - 30.) / 70.).clamp(0., 1.);
+    // Traffic has no most, so the busiest moment is the top.
+    let peak = |mut all: Vec<f64>| {
+        let top = all.iter().copied().fold(10000., f64::max);
+        all.iter_mut().for_each(|n| *n /= top);
+        all
+    };
+    match stat {
+        "cpu_usage" => of(&|s| percent(s.cpu)),
+        "cpu_temp" => of(&|s| heat(s.temp)),
+        "ram_used" | "ram_pct" => of(&|s| percent(s.memory)),
+        "gpu_usage" => of(&|s| percent(s.gpu.unwrap_or(0.))),
+        "gpu_temp" => of(&|s| heat(s.gpu_temp)),
+        "gpu_vram" | "gpu_vram_used" => of(&|s| percent(s.vram.unwrap_or(0.))),
+        "net_rx" => peak(of(&|s| s.down)),
+        "net_tx" => peak(of(&|s| s.up)),
+        _ => vec![],
+    }
+}
+
+/// Whether a format shows the time of day, not only the date.
+fn tells_time(format: &str) -> bool {
+    format.split('%').skip(1).any(|part| {
+        let rest = part.trim_start_matches(['-', '_', '0', 'E', 'O']);
+        rest.starts_with(['H', 'I', 'M', 'S', 'R', 'T', 'X', 'c', 'r', 'k', 'l'])
+    })
+}
+
 fn reading(status: &Status, stat: &str, o: &Options) -> (&'static str, String, f64) {
     let percent =
         |n: Option<u64>| n.map_or(("--".into(), 0.), |n| (format!("{n}%"), n as f64 / 100.));
@@ -669,12 +765,19 @@ impl<'a> Bar<'a> {
             })
             .or(shared)
             .or(settings.spec(&cfg.color));
-        let ink = foreground.unwrap_or(settings.role("on_surface"));
+        let under = capsule.as_ref().and_then(|s| s.under);
+        let clear = |color: u32| under.map_or(color, |under| readable(color, under, 4.5));
+        // On a filled one the widget's colour is what it is filled with.
+        let foreground = foreground.filter(|_| under.is_none());
+        let on = under.map_or("on_surface", |_| "on_primary");
+        let ink = clear(foreground.unwrap_or(settings.role(on)));
         let icon_ink = settings
             .spec(o.str("icon_color"))
             .or(shared.and(foreground))
             .or(settings.spec(&cfg.icon_color))
             .or(foreground)
+            .or(capsule.as_ref().and_then(|s| s.icon))
+            .or(under.map(|_| ink))
             .unwrap_or_else(|| {
                 settings.role(match kind {
                     "control-center" => "primary",
@@ -682,7 +785,11 @@ impl<'a> Bar<'a> {
                     _ => "on_surface",
                 })
             });
-        let muted = settings.role("on_surface_variant");
+        let icon_ink = clear(icon_ink);
+        let muted = match under {
+            Some(under) => style::mix(ink, under, 0.25),
+            None => settings.role("on_surface_variant"),
+        };
         let family = [o.str("font_family"), &cfg.font_family]
             .into_iter()
             .find(|s| !s.is_empty())
@@ -706,6 +813,15 @@ impl<'a> Bar<'a> {
                 action: None,
             }
         };
+        // Drawn for the widget, unless it should be a plain icon.
+        let drawn = o.str("look") != "icon";
+        let sketch = |w: f64, h: f64, draw: Sketch<'a>| Piece {
+            art: Art::Own(draw),
+            w: (w * scale).round(),
+            h: (h * scale).round(),
+            action: None,
+        };
+        let faint = style::alpha(ink, 0.35);
         let label = |text: &str, color: u32, max: Option<f64>| {
             let max = if vertical { Some(cfg.thickness) } else { max };
             let line = c.line(font(body), text, max);
@@ -753,14 +869,53 @@ impl<'a> Bar<'a> {
             }
             glyph(if own.is_empty() { fallback } else { own }, color)
         };
+        // Whether it is drawn and no other icon was chosen for it.
+        let own = |name: &str| {
+            drawn && ["", name].contains(&o.str("glyph")) && o.str("custom_image").is_empty()
+        };
         let button = |fallback: &str| icon(fallback, o.str("glyph"), icon_ink);
+
+        // A key of a keyboard with letters on it, lit or not.
+        let key = |text: &str, lit: bool| {
+            let size = FONT_MINI * text_scale;
+            let line = c.line(Font { family, size, weight: 700 }, text, None);
+            let (base, accent) = (settings.role("surface_variant"), settings.role("primary"));
+            let light = settings.role("on_surface");
+            let (top, side, letters) = if let Some(under) = under.filter(|_| lit) {
+                (ink, style::mix(ink, under, 0.5), readable(under, ink, 4.5))
+            } else if lit {
+                (accent, style::mix(accent, 0xff00_0000, 0.35), settings.role("on_primary"))
+            } else {
+                (style::mix(base, light, 0.1), style::mix(base, 0xff00_0000, 0.45), light)
+            };
+            let (w, h) = ((line.w + 9. * scale).max(17. * scale).round(), (18. * scale).round());
+            let edge = style::alpha(light, 0.14);
+            let letters = if lit { letters } else { style::alpha(letters, 0.75) };
+            Piece {
+                art: Art::Own(Box::new(move |c, rect| {
+                    let [x, y, w, h] = art::key(c, rect, top, side, edge);
+                    c.write(&line, x + (w - line.w) / 2., y + (h - line.h) / 2., letters);
+                })),
+                w,
+                h,
+                action: None,
+            }
+        };
 
         let monitor = self.monitors().find(|m| m["name"] == self.output);
         let windows = ui::windows(self.state);
         let app = |w: &Value| {
             App::for_window(self.apps, w["app_id"].as_str()?).and_then(|i| self.apps.get(i))
         };
-        let done = |pieces: Vec<Piece<'a>>, gap: f64, limits: (f64, f64), dot: bool| {
+        let done = |mut pieces: Vec<Piece<'a>>, gap: f64, limits: (f64, f64), dot: bool| {
+            for piece in &mut pieces {
+                match &mut piece.art {
+                    Art::Glyph(_, color) | Art::Text(_, color) | Art::Roll { color, .. } => {
+                        *color = clear(*color)
+                    }
+                    _ => (),
+                }
+            }
             if pieces.is_empty() && kind != "spacer" {
                 return None;
             }
@@ -857,8 +1012,12 @@ impl<'a> Bar<'a> {
                     };
                     let shown = o.on("show_labels", true)
                         && (busy || active || !o.on("labels_only_when_occupied", false));
+                    let mut font = font(if bare { FONT_BODY } else { FONT_MINI });
+                    if bare && active {
+                        font.weight = font.weight.max(800);
+                    }
                     let text = c.line(
-                        font(if bare { FONT_BODY } else { FONT_MINI }),
+                        font,
                         &if shown {
                             let number = (i + 1).to_string();
                             names
@@ -996,6 +1155,31 @@ impl<'a> Bar<'a> {
                     gap = 0.;
                     pieces.extend(text.lines().map(|line| label(line, ink, None)));
                 } else {
+                    if drawn {
+                        let now = |f: &str| {
+                            style::time_in(f, o.str("timezone")).parse::<f64>().unwrap_or(0.)
+                        };
+                        pieces.push(if tells_time(format) {
+                            let hour = now("{:%H}") + now("{:%M}") / 60.;
+                            let accent = clear(settings.role("primary"));
+                            sketch(17., 17., Box::new(move |c, [x, y, w, h]| {
+                                art::clock(c, x + w / 2., y + h / 2., w / 2., hour, icon_ink, accent)
+                            }))
+                        } else {
+                            let day = c.line(
+                                Font { family, size: 9.5 * scale, weight: 800 },
+                                &style::time_in("{:%-d}", o.str("timezone")),
+                                None,
+                            );
+                            let paper = settings.role("surface");
+                            let head = settings.role("primary");
+                            sketch(16., 17., Box::new(move |c, rect| {
+                                let (x, y) = art::leaf(c, rect, icon_ink, head, icon_ink);
+                                let ink = readable(paper, icon_ink, 4.5);
+                                c.write(&day, x - day.w / 2., y - day.h / 2., ink);
+                            }))
+                        });
+                    }
                     pieces.push(label(&text.replace('\n', " "), ink, None));
                 }
             }
@@ -1003,8 +1187,41 @@ impl<'a> Bar<'a> {
             "launcher" => pieces.push(button("search")),
             "session" => pieces.push(button("shutdown")),
             "settings" => pieces.push(button("settings")),
+            "themes" if own("palette") =>
+            {
+                let colors = ["tertiary", "secondary", "primary"].map(|r| settings.role(r));
+                let edge = under.map_or(settings.role("surface"), |_| ink);
+                pieces.push(sketch(24., 14., Box::new(move |c, [x, y, w, h]| {
+                    let r = h / 2.;
+                    for (i, color) in colors.into_iter().enumerate() {
+                        let x = x + w - r - (w - h) / 2. * i as f64;
+                        art::disc(c, x, y + r, r, edge);
+                        art::disc(c, x, y + r, r - 1.2, color);
+                    }
+                })));
+            }
             "themes" => pieces.push(button("palette")),
+            "wallpaper" if own("wallpaper-selector") => {
+                let path = super::wallpapers::on_screen(settings, Some(&self.output.to_owned()));
+                let (pictures, edge) = (self.pictures, style::alpha(icon_ink, 0.7));
+                pieces.push(sketch(26., 17., Box::new(move |c, rect| {
+                    let round = settings.radius(4.);
+                    let there = pictures.and_then(|p| p.draw(c, &path, rect, [round; 4]));
+                    if there != Some(true) {
+                        art::hills(c, rect, round);
+                    }
+                    c.border(rect, [round; 4], 1.2, edge);
+                })));
+            }
             "wallpaper" => pieces.push(button("wallpaper-selector")),
+            "clipboard" if own("clipboard") => {
+                let (count, color) = status.clips;
+                let paper = under.unwrap_or(settings.role("surface"));
+                let clip = clear(settings.role("primary"));
+                pieces.push(sketch(18., 19., Box::new(move |c, rect| {
+                    art::sheets(c, rect, count, color.unwrap_or(icon_ink), paper, clip)
+                })));
+            }
             "clipboard" => pieces.push(button("clipboard")),
             "screenshot" => pieces.push(button("screenshot")),
             "custom_button" => {
@@ -1013,18 +1230,25 @@ impl<'a> Bar<'a> {
                     pieces.push(label(o.str("label"), ink, None));
                 }
             }
-            "theme_mode" => pieces.push(glyph(
-                match (o.str("symbol"), settings.light) {
-                    ("sun_moon", true) => "sun",
-                    ("sun_moon", false) => "moon",
-                    _ => "theme-mode",
-                },
+            "theme_mode" if o.str("symbol") == "contrast" => pieces.push(glyph(
+                "theme-mode",
                 if settings.light {
                     settings.role("primary")
                 } else {
                     icon_ink
                 },
             )),
+            "theme_mode" => {
+                let back = under.unwrap_or(settings.role("surface"));
+                pieces.push(if settings.light {
+                    let warm = readable(0xffe8_9a1c, back, 2.);
+                    sketch(20., 20., Box::new(move |c, [x, y, w, h]| {
+                        art::sun(c, x + w / 2., y + h / 2., w / 2., 1., warm)
+                    }))
+                } else {
+                    glyph("moon-stars", readable(0xffc6_cdf7, back, 2.))
+                });
+            }
             "nightlight" | "caffeine" => {
                 let (name, on) = match (kind, settings.night, status.caffeine) {
                     ("caffeine", _, true) => ("caffeine-on", true),
@@ -1036,7 +1260,11 @@ impl<'a> Bar<'a> {
                 if o.on("hide_when_off", false) && !on {
                     return None;
                 }
-                let shine = settings.spec(o.str("active_color")).filter(|_| on);
+                // Coffee and lamplight are warm.
+                let warm = drawn.then_some(0xfff0_b060);
+                let back = settings.role("surface");
+                let warm = warm.map(|color| readable(color, back, 2.));
+                let shine = settings.spec(o.str("active_color")).or(warm).filter(|_| on);
                 pieces.push(glyph(name, shine.unwrap_or(icon_ink)));
             }
             "privacy" => {
@@ -1057,7 +1285,15 @@ impl<'a> Bar<'a> {
                     }
                 }
                 for (users, (_, name, _)) in status.privacy.iter().zip(super::privacy::SENSES) {
-                    if !users.is_empty() || !o.on("hide_inactive", false) {
+                    if !users.is_empty() && drawn {
+                        let (glyph, active) = (style::glyph(name), clear(active));
+                        let size = GLYPH * scale * 0.82;
+                        pieces.push(sketch(22., 22., Box::new(move |c, [x, y, w, h]| {
+                            let (x, y) = (x + w / 2., y + h / 2.);
+                            art::disc(c, x, y, w / 2., style::alpha(active, 0.22));
+                            c.glyph(glyph, size, x, y, active);
+                        })));
+                    } else if !users.is_empty() || !o.on("hide_inactive", false) {
                         pieces.push(glyph(name, if users.is_empty() { idle } else { active }));
                     }
                 }
@@ -1066,7 +1302,20 @@ impl<'a> Bar<'a> {
                 if status.drives.is_empty() {
                     return None;
                 }
-                pieces.push(button("device-usb"));
+                if own("device-usb") {
+                    // One for each, as full as it is.
+                    for drive in status.drives.iter().take(3) {
+                        let space = drive.mount.as_ref().and_then(|m| status.disks.get(m));
+                        let full = space.map(|(all, free)| (all - free) / all);
+                        let tight = full.is_some_and(|n| n > 0.9);
+                        let fill = clear(settings.role(if tight { "error" } else { "primary" }));
+                        pieces.push(sketch(27., 13., Box::new(move |c, rect| {
+                            art::stick(c, rect, full, fill, icon_ink)
+                        })));
+                    }
+                } else {
+                    pieces.push(button("device-usb"));
+                }
                 if o.on("show_count", false) {
                     pieces.push(label(&status.drives.len().to_string(), ink, None));
                 }
@@ -1079,7 +1328,23 @@ impl<'a> Bar<'a> {
                         _ => ("balanced", "Balanced", "primary"),
                     };
                 let tint = o.on("tint", false).then(|| settings.role(role));
-                pieces.push(glyph(name, tint.unwrap_or(icon_ink)));
+                if drawn {
+                    let part = match name {
+                        "performance" => 0.88,
+                        "powersaver" => 0.12,
+                        _ => 0.5,
+                    };
+                    let color = clear(settings.role(role));
+                    let zones = [0, 1, 2].map(|i| {
+                        let here = (part * 3.) as usize == i;
+                        if here { color } else { faint }
+                    });
+                    pieces.push(sketch(24., 13., Box::new(move |c, [x, y, w, h]| {
+                        art::dial(c, x + w / 2., y + h, w / 2., part, &zones, icon_ink)
+                    })));
+                } else {
+                    pieces.push(glyph(name, tint.unwrap_or(icon_ink)));
+                }
                 if o.on("show_label", false) && !vertical {
                     pieces.push(label(title, tint.unwrap_or(ink), None));
                 }
@@ -1099,7 +1364,16 @@ impl<'a> Bar<'a> {
                         Some(false) => "wifi-off",
                         _ => "wifi",
                     };
-                    pieces.push(glyph(art, icon_ink));
+                    let near = net.and_then(|n| n.aps.iter().find(|a| a.active));
+                    pieces.push(match near.filter(|_| drawn && art == "wifi") {
+                        Some(ap) => {
+                            let level = (ap.signal as f64 / 75.).clamp(0.2, 1.);
+                            sketch(18., 16., Box::new(move |c, rect| {
+                                art::signal(c, rect, level, icon_ink)
+                            }))
+                        }
+                        None => glyph(art, icon_ink),
+                    });
                     pieces.extend(net.filter(|_| named).map(|n| name(n.label())));
                 }
                 if let Some((title, ..)) = vpn {
@@ -1127,7 +1401,28 @@ impl<'a> Bar<'a> {
                 if off && o.on("hide_when_adapter_off", false) || alone && device.is_none() {
                     return None;
                 }
-                if pictured || text.is_none() {
+                let own = device.filter(|_| drawn && !off);
+                if let Some(d) = own.filter(|_| pictured || text.is_none()) {
+                    // The device itself, in a ring as full as its battery.
+                    let glyph = style::glyph(super::pages::kind(&d.icon, &d.name));
+                    let (level, size) = (d.battery, GLYPH * scale);
+                    let accent = clear(settings.role(match level {
+                        Some(0..=20) => "error",
+                        _ => "primary",
+                    }));
+                    let wide = if level.is_some() { 18. } else { GLYPH };
+                    pieces.push(sketch(wide, wide, Box::new(move |c, [x, y, w, h]| {
+                        let (x, y) = (x + w / 2., y + h / 2.);
+                        let Some(level) = level else {
+                            c.glyph(glyph, size, x, y, icon_ink);
+                            return;
+                        };
+                        let thick = (w * 0.09).max(1.5);
+                        c.ring(x, y, w / 2., thick, 1., faint);
+                        c.ring(x, y, w / 2., thick, level as f64 / 100., accent);
+                        c.glyph(glyph, size * 0.6, x, y, icon_ink);
+                    })));
+                } else if pictured || text.is_none() {
                     pieces.push(glyph(
                         match device {
                             _ if off => "bluetooth-off",
@@ -1143,18 +1438,41 @@ impl<'a> Bar<'a> {
                 if status.unread == 0 && o.on("hide_when_no_unread", false) {
                     return None;
                 }
-                pieces.push(glyph(
-                    if status.dnd { "bell-off" } else { "bell" },
-                    icon_ink,
-                ));
                 let waiting = status.unread > 0 && !status.dnd;
-                match o.str("badge") {
+                let badge = o.str("badge");
+                let text = match status.unread {
+                    n if n > 99 => "99+".into(),
+                    n => n.to_string(),
+                };
+                let name = match () {
+                    _ if status.dnd => "bell-off",
+                    _ if waiting && drawn && badge != "none" => "bell-ringing",
+                    _ => "bell",
+                };
+                if drawn && waiting && !matches!(badge, "none" | "dot") {
+                    // The number hangs on the bell.
+                    let size = 9.5 * scale;
+                    let line = c.line(Font { family, size, weight: 800 }, &text, None);
+                    let (fill, on) = match under {
+                        Some(under) => (ink, readable(under, ink, 4.5)),
+                        None => (settings.role("error"), settings.role("on_error")),
+                    };
+                    let (bell, big) = (style::glyph(name), GLYPH * scale);
+                    let high = 13. * scale;
+                    let long = (line.w + 6. * scale).max(high);
+                    let mut piece = sketch(0., 21., Box::new(move |c, [x, y, w, h]| {
+                        c.glyph(bell, big, x + big / 2., y + h - big / 2., icon_ink);
+                        c.fill([x + w - long, y, long, high], [high / 2.; 4], fill);
+                        c.write(&line, x + w - (long + line.w) / 2., y + (high - line.h) / 2., on);
+                    }));
+                    piece.w = (big * 0.55 + long).round();
+                    pieces.push(piece);
+                    return done(pieces, gap, limits, false);
+                }
+                pieces.push(glyph(name, icon_ink));
+                match badge {
                     "none" => (),
-                    "count" if waiting => {
-                        let text = match status.unread {
-                            n if n > 99 => "99+".into(),
-                            n => n.to_string(),
-                        };
+                    "" | "count" if waiting => {
                         pieces.push(label(&text, settings.role("primary"), None));
                     }
                     _ => dot = waiting,
@@ -1163,7 +1481,11 @@ impl<'a> Bar<'a> {
             "rougarou_layout" => {
                 let name = monitor.and_then(|m| m["layout"].as_str())?;
                 let text = o.on("show_label", true) && !vertical;
-                if o.on("show_glyph", true) || !text {
+                if drawn && (o.on("show_glyph", true) || !text) {
+                    pieces.push(sketch(22., 14., Box::new(move |c, rect| {
+                        art::tiles(c, rect, name, icon_ink, faint)
+                    })));
+                } else if o.on("show_glyph", true) || !text {
                     pieces.push(glyph(
                         match name {
                             "scrolling" => "layout-columns",
@@ -1207,6 +1529,13 @@ impl<'a> Bar<'a> {
                         warning.unwrap_or(icon_ink),
                     ));
                 }
+                if drawn && !vertical {
+                    let part = if shown.muted { 0. } else { f64::from(shown.percent) / 100. };
+                    let color = clear(warning.unwrap_or(settings.role("primary")));
+                    pieces.push(sketch(14., 11., Box::new(move |c, rect| {
+                        art::bars(c, rect, 4, part, color)
+                    })));
+                }
                 if o.on("show_label", true) {
                     pieces.push(label(
                         &format!("{}%", shown.percent),
@@ -1221,7 +1550,15 @@ impl<'a> Bar<'a> {
                     return None;
                 }
                 if o.on("show_glyph", true) {
-                    pieces.push(glyph("brightness-high", icon_ink));
+                    pieces.push(match level.filter(|_| drawn) {
+                        Some(level) => {
+                            let part = f64::from(level.percent) / 100.;
+                            sketch(20., 20., Box::new(move |c, [x, y, w, h]| {
+                                art::sun(c, x + w / 2., y + h / 2., w / 2., part, icon_ink)
+                            }))
+                        }
+                        None => glyph("brightness-high", icon_ink),
+                    });
                 }
                 if o.on("show_label", true) {
                     let text = level.map_or("--".into(), |l| format!("{}%", l.percent));
@@ -1252,7 +1589,20 @@ impl<'a> Bar<'a> {
                     },
                     warning.unwrap_or(icon_ink),
                 );
-                if o.str("display_mode") != "none" {
+                if o.str("display_mode") != "none" && drawn {
+                    let part = f64::from(n as u32) / 100.;
+                    let good = settings.role(if plugged { "tertiary" } else { "primary" });
+                    let (fill, edge) = (clear(warning.unwrap_or(good)), warning.unwrap_or(icon_ink));
+                    let bolt = plugged.then(|| style::glyph("bolt"));
+                    pieces.push(sketch(25., 13., Box::new(move |c, rect| {
+                        let edge = style::alpha(edge, 0.8);
+                        art::battery(c, rect, part, fill, edge, 0);
+                        if let Some(bolt) = bolt {
+                            let [x, y, w, h] = rect;
+                            c.glyph(bolt, h * 0.9, x + w * 0.45, y + h / 2., icon_ink);
+                        }
+                    })));
+                } else if o.str("display_mode") != "none" {
                     pieces.push(icon);
                 }
                 if o.on("show_label", true) {
@@ -1288,7 +1638,9 @@ impl<'a> Bar<'a> {
                 if !o.on("hide_album_art", false) || vertical {
                     pieces.push(match art {
                         Some(path) => {
-                            let size = o.num("art_size").unwrap_or(16.) * scale;
+                            // A record is a little larger than the cover in its middle.
+                            let size =
+                                o.num("art_size").unwrap_or(16.) * scale * if drawn { 1.25 } else { 1. };
                             Piece {
                                 art: Art::Picture(path.into(), None),
                                 w: size,
@@ -1341,8 +1693,29 @@ impl<'a> Bar<'a> {
                 if !o.str("custom_label").is_empty() && !vertical {
                     head.push(label(o.str("custom_label"), ink, None));
                 }
-                // shortcut: `graph` draws the gauge, add sample history with the System tab
-                if o.str("visualization") != "none" && !vertical {
+                let seen = if o.str("visualization") == "graph" && !vertical {
+                    past(status, stat)
+                } else {
+                    vec![]
+                };
+                if seen.len() > 1 {
+                    pieces.push(sketch(34., 15., Box::new(move |c, [x, y, w, h]| {
+                        let step = w / (seen.len() - 1) as f64;
+                        let points: Vec<_> = seen
+                            .iter()
+                            .enumerate()
+                            .map(|(i, n)| (x + step * i as f64, y + (h - 2.) * (1. - n) + 1.))
+                            .collect();
+                        c.fill([x, y + h - 1., w, 1.], [0.; 4], faint);
+                        c.plot(&points, y + h, 1.5, ink);
+                    })));
+                } else if o.str("visualization") == "ring" && !vertical {
+                    pieces.push(sketch(16., 16., Box::new(move |c, [x, y, w, h]| {
+                        let (x, y) = (x + w / 2., y + h / 2.);
+                        c.ring(x, y, w / 2., w * 0.2, 1., style::alpha(ink, 0.25));
+                        c.ring(x, y, w / 2., w * 0.2, level, ink);
+                    })));
+                } else if o.str("visualization") != "none" && !vertical {
                     let base = FONT_BODY * scale;
                     let stem = (base * if head.is_empty() { 1.2 } else { 0.85 }).round();
                     pieces.push(Piece {
@@ -1379,9 +1752,16 @@ impl<'a> Bar<'a> {
                         w.doc["current"]["weather_code"].as_i64().unwrap_or(-1),
                     )
                 });
+                let day = self.weather.is_none_or(|w| w.doc["current"]["is_day"] != 0);
+                let sky = now.as_ref().filter(|n| drawn && n.1 >= 0);
+                let sky = sky.map(|n| {
+                    // As pale as it may be on a light bar.
+                    let back = under.unwrap_or(settings.role("surface"));
+                    readable(art::weather(n.1, day), back, 2.)
+                });
                 pieces.push(glyph(
                     now.as_ref().map_or("weather-cloud", |n| n.0.0),
-                    icon_ink,
+                    sky.unwrap_or(icon_ink),
                 ));
                 let (warm, sky) = (
                     o.on("show_temperature", true),
@@ -1415,25 +1795,36 @@ impl<'a> Bar<'a> {
                     return None;
                 }
                 let name = keyboard["layout"].as_str()?;
-                if o.on("show_glyph", true) {
+                let short = o.str("display") == "short";
+                let plain = matches!(o.str("glyph"), "" | "keyboard") && o.str("custom_image").is_empty();
+                let cap = drawn && plain && o.on("show_glyph", true);
+                if cap {
+                    pieces.push(key(&brief(name), false));
+                } else if o.on("show_glyph", true) {
                     pieces.push(button("keyboard"));
                 }
-                if o.on("show_label", true) {
-                    let short = o.str("display") == "short";
+                // A key already has the short name on it.
+                if o.on("show_label", true) && !(cap && short) {
                     pieces.push(label(&if short { brief(name) } else { name.into() }, ink, None));
                 }
             }
             "lock_keys" => {
-                pieces.push(glyph("lock", icon_ink));
+                if !drawn {
+                    pieces.push(glyph("lock", icon_ink));
+                }
                 let full = o.str("display") == "full" && !vertical;
                 let hide = o.on("hide_when_off", false);
-                for (key, short, long, default) in [
+                for (name, short, long, default) in [
                     ("caps_lock", "C", "Caps", true),
                     ("num_lock", "N", "Num", true),
                     ("scroll_lock", "S", "Scroll", false),
                 ] {
-                    let on = self.state["keyboard"][key] == true;
-                    if o.on(&format!("show_{key}"), default) && (on || !hide) {
+                    let on = self.state["keyboard"][name] == true;
+                    if o.on(&format!("show_{name}"), default) && (on || !hide) {
+                        if drawn {
+                            pieces.push(key(if full { long } else { short }, on));
+                            continue;
+                        }
                         pieces.push(label(
                             if full { long } else { short },
                             if on {
@@ -1445,7 +1836,7 @@ impl<'a> Bar<'a> {
                         ));
                     }
                 }
-                if hide && pieces.len() == 1 {
+                if hide && pieces.len() == usize::from(!drawn) {
                     return None;
                 }
             }
@@ -1467,6 +1858,26 @@ impl<'a> Bar<'a> {
                         action: Some(Action::Tray(item.id.clone())),
                     },
                 ));
+            }
+            "audio_visualizer" => {
+                if status.sound.is_none() && !o.on("show_when_idle", false) {
+                    return None;
+                }
+                let levels = status.sound.unwrap_or_default();
+                let flags = [("mirrored", true), ("reversed", false), ("centered", true)]
+                    .map(|(name, default)| o.on(name, default));
+                let bands = o.num("bands").unwrap_or(16.) as usize;
+                let color = |name: &str| {
+                    let role = under.map_or(settings.role("primary"), |_| ink);
+                    let own = settings.spec(o.str(name)).filter(|_| under.is_none());
+                    clear(own.unwrap_or(role))
+                };
+                let colors = (color("color_1"), color("color_2"));
+                let long = o.num("width").unwrap_or(56.).clamp(8., 2048.);
+                let (w, h) = if vertical { (20., long) } else { (long, 20.) };
+                pieces.push(sketch(w, h, Box::new(move |c, rect| {
+                    art::wave(c, rect, &levels, bands, flags, colors, vertical)
+                })));
             }
             "text" => pieces.push(label(
                 o.get("text")
@@ -1755,18 +2166,28 @@ impl<'a> Bar<'a> {
         let inside = |r: Rect| within(r, self.pointer);
 
         if let Some(style) = &w.capsule {
-            c.fill(shell, [radius(shell); 4], style.fill);
+            let round = [radius(shell); 4];
+            if let Some(lip) = style.lip {
+                let deep = (2. * w.scale).round();
+                c.fill([shell[0], shell[1] + deep, shell[2], shell[3]], round, lip);
+            }
+            match style.fill {
+                [top, bottom] if top == bottom => c.fill(shell, round, top),
+                [top, bottom] => c.gradient(shell, round, true, &[(0., top), (1., bottom)]),
+            }
             if let Some((color, width)) = style.border {
-                c.border(shell, [radius(shell); 4], width * w.scale, color);
+                c.border(shell, round, width * w.scale, color);
             }
             if let Some((color, width)) = style.underline {
                 let t = (width * w.scale).min(depth);
                 let [x, y, sw, sh] = shell;
+                // As short as the straight part between the corners.
+                let r = radius(shell);
                 c.fill(
                     match cfg.position {
-                        Edge::Left => [x + sw - t, y, t, sh],
-                        Edge::Right => [x, y, t, sh],
-                        _ => [x, y + sh - t, sw, t],
+                        Edge::Left => [x + sw - t, y + r, t, sh - 2. * r],
+                        Edge::Right => [x, y + r, t, sh - 2. * r],
+                        _ => [x + r, y + sh - t, sw - 2. * r, t],
                     },
                     [t / 2.; 4],
                     color,
@@ -1846,11 +2267,21 @@ impl<'a> Bar<'a> {
                     }
                 }
                 Art::Picture(path, tint) => {
-                    let round = if w.kind == "media" { r[2] / 2. } else { 0. };
+                    let record = w.kind == "media";
+                    let round = if record { r[2] / 2. } else { 0. };
+                    let plain = options(settings, w.id).0.str("look") == "icon";
                     let (part, turning) = w.spin.unwrap_or_default();
                     let turning = turning && motion.pace > 0.;
                     let angle = part * std::f64::consts::TAU;
                     draw::with_image(path, |icon| {
+                        if record && !plain {
+                            let (x, y) = (r[0] + r[2] / 2., r[1] + r[3] / 2.);
+                            let label = round * 0.72;
+                            art::vinyl(c, x, y, round, label, angle, |[x, y, size, _]| {
+                                c.picture(icon, x, y, size, 1.)
+                            });
+                            return;
+                        }
                         c.clip(r, [round; 4], || match tint {
                             Some(color) => c.tinted(icon, r[0], r[1], r[2], *color),
                             None => c.turned(r[0] + r[2] / 2., r[1] + r[3] / 2., angle, || {
@@ -1881,16 +2312,17 @@ impl<'a> Bar<'a> {
                         }
                     }
                     if let Some(color) = dot {
-                        let size = 4. * w.scale;
+                        let (long, size) = (r[2] * 0.55, 3. * w.scale);
                         let at = (r[1] + r[3] + 1.).min(body[1] + body[3] - size);
                         c.fill(
-                            [r[0] + (r[2] - size) / 2., at, size, size],
+                            [r[0] + (r[2] - long) / 2., at, long, size],
                             [size / 2.; 4],
                             *color,
                         );
                     }
                 }
                 Art::Tray(id) => self.tray.draw(c, settings, id, r, w.ink),
+                Art::Own(draw) => draw(c, r),
                 Art::Gauge(level, color) => {
                     c.fill(r, [r[2] / 2.; 4], style::alpha(*color, 0.25));
                     let filled = r[3] * level;
@@ -1922,7 +2354,10 @@ impl<'a> Bar<'a> {
                     let strip = if vertical {
                         [r[0] + r[2] - line, r[1], *line, r[3]]
                     } else {
-                        [r[0], r[1] + r[3] - line, r[2], *line]
+                        // Right below the number, and hardly wider.
+                        let long = (text.w + 6. * w.scale).min(r[2]);
+                        let foot = r[1] + (r[3] + text.h) / 2. - line - w.scale;
+                        [r[0] + (r[2] - long) / 2., foot, long, *line]
                     };
                     c.fill(strip, [line / 2.; 4], *accent);
                     c.write(
@@ -1957,7 +2392,10 @@ impl<'a> Bar<'a> {
             c.fill(
                 [x + sw - size, y, size, size],
                 [size / 2.; 4],
-                settings.role("primary"),
+                match w.capsule.as_ref().and_then(|s| s.under) {
+                    Some(_) => w.ink,
+                    None => settings.role("primary"),
+                },
             );
         }
         hits.push(hit(zone, Action::Widget(w.id.into())));
@@ -2025,6 +2463,8 @@ pub fn gesture(settings: &Settings, output: &str, id: &str, gesture: &str) -> Op
             ("keyboard_layout", "left") => "keyboard-layout-cycle",
             ("rougarou_layout", "left" | "scroll_down") => "rougarou-layout next",
             ("rougarou_layout", "right" | "scroll_up") => "rougarou-layout prev",
+            ("audio_visualizer", "left") => "panel-toggle control-center media",
+            ("audio_visualizer", "right") => "media toggle",
             ("media", "left") => "panel-toggle control-center media",
             ("media", "right") => "media toggle",
             ("media", "back" | "scroll_down") => "media previous",
@@ -2184,7 +2624,7 @@ pub fn tooltip(
                 .iter()
                 .find(|w| w["focused"] == true)?,
         )),
-        "media" => Tip::Text(status.media.as_ref()?.label(false, false)),
+        "media" | "audio_visualizer" => Tip::Text(status.media.as_ref()?.label(false, false)),
         "rougarou_layout" => Tip::Text(
             state["outputs"]
                 .as_array()?
@@ -2278,6 +2718,7 @@ fn paint_at(
             status,
             tray: &super::tray::Tray::idle(),
             weather: None,
+            pictures: None,
             pointer,
         }
         .draw(c, &place, motion, &mut hits);
@@ -2750,4 +3191,34 @@ fn outer_lanes_stop_at_the_centre_and_the_end_lane_goes_first() {
     assert!(from <= 400 - (to - 420).abs() - 20 && to == 420, "{from} {to}");
     let split = clip("'c'");
     assert!(edges(&split, "a").1 <= edges(&split, "c").0 + 8);
+}
+
+#[test]
+fn live_widgets_show_what_goes_on() {
+    let toml = "[bar.main]\nstart=['a']\ncenter=[]\nend=[]\n[widget.a]\ntype='KIND'\nMORE";
+    let show = |kind: &str, more: &str, status: &Status| {
+        let toml = toml.replace("KIND", kind).replace("MORE", more);
+        let (hits, data) = paint(&toml, &json!({}), status, 300);
+        (hits.iter().any(|h| matches!(&h.action, Action::Widget(id) if id == "a")), data)
+    };
+    let quiet = Status::default();
+    let mut busy = Status::default();
+    busy.sound = Some(std::array::from_fn(|i| 1. - i as f64 / 32.));
+    assert!(!show("audio_visualizer", "", &quiet).0 && show("audio_visualizer", "", &busy).0);
+    assert!(show("audio_visualizer", "show_when_idle=true", &quiet).0);
+    let turned = show("audio_visualizer", "mirrored=false\nreversed=true", &busy);
+    assert_ne!(turned.1, show("audio_visualizer", "mirrored=false", &busy).1);
+
+    let mut stick = super::drives::Drive::default();
+    stick.mount = Some("/stick".into());
+    busy.drives = vec![stick];
+    let unknown = show("drives", "", &busy);
+    busy.disks = [("/stick".into(), (100., 5.))].into();
+    assert!(unknown.0 && unknown.1 != show("drives", "", &busy).1);
+    busy.clips = (3, None);
+    busy.unread = 120;
+    for kind in ["clipboard", "notifications"] {
+        assert_ne!(show(kind, "", &quiet).1, show(kind, "", &busy).1, "{kind}");
+        assert_ne!(show(kind, "look='icon'", &busy).1, show(kind, "", &busy).1, "{kind}");
+    }
 }

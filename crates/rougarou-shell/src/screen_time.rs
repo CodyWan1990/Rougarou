@@ -152,6 +152,24 @@ impl ScreenTime {
     }
 
     /// One day by the hour, or the last `range` days.
+    /// A day at work, for pictures of the page.
+    #[cfg(test)]
+    pub fn sample(&mut self) {
+        let day = self.days.entry(key(0)).or_default();
+        for (n, app) in ["firefox", "kitty", "code", "steam", "mpv", "gimp"].into_iter().enumerate() {
+            let hours: Hours = std::array::from_fn(|h| {
+                let on = (8 + n..20 - n).contains(&h) && (h + n) % 3 > 0;
+                if on { 1500 - 240 * n as i64 } else { 0 }
+            });
+            day.apps.insert(app.into(), hours.iter().sum());
+            for (sum, n) in day.hourly.iter_mut().zip(hours) {
+                *sum += n;
+            }
+            day.app_hourly.insert(app.into(), hours);
+        }
+        self.loaded = true;
+    }
+
     pub fn summary(&self, range: i32, day: Option<&str>) -> Summary {
         let mut out = Summary::default();
         let mut apps: BTreeMap<String, (i64, Vec<i64>)> = BTreeMap::new();

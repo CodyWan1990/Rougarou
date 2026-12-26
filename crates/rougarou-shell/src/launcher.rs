@@ -959,6 +959,14 @@ pub fn distro() -> &'static str {
     })
 }
 
+/// The picture an entry would hang on the wall.
+fn wallpaper(action: &Action) -> Option<&str> {
+    match action {
+        Action::Run(command) => command.strip_prefix("wallpaper-set "),
+        _ => None,
+    }
+}
+
 pub struct View<'a> {
     pub apps: &'a [App],
     pub state: &'a Value,
@@ -1083,14 +1091,43 @@ impl View<'_> {
         } else {
             chosen.map_or("All Apps", |i| tabs[i].1)
         };
-        v.text(
-            &format!("{heading}  ·  {}", list.len()),
-            (FONT_TITLE, 700),
-            x + SPACE_SM,
-            top + center::BUTTON / 2.,
-            w - 2. * center::BUTTON - 3. * SPACE_SM,
-            settings.role("on_surface"),
-        );
+        let title = format!("{heading}  ·  {}", list.len());
+        let room = w - 2. * center::BUTTON - 3. * SPACE_SM;
+        // What Enter opens stands on a stage, where there is room for one.
+        let star = list.get(self.selected).filter(|_| h >= 560.);
+        let stage = star.map_or(center::BUTTON, |_| 76.);
+        if let Some((label, action)) = star {
+            let (rect, round) = ([x, top, w, stage], [settings.radius(12.); 4]);
+            let accent = settings.role("primary");
+            v.card(rect, self.opacity);
+            let light = [(0., style::alpha(accent, 0.3)), (0.7, style::alpha(accent, 0.))];
+            v.c.gradient(rect, round, false, &light);
+            let (cx, cy) = (x + 44., top + stage / 2.);
+            v.c.clip(rect, round, || {
+                for r in [50., 36.] {
+                    art::disc(v.c, cx, cy, r, style::alpha(accent, 0.14));
+                }
+            });
+            let wide = self.icon(v, label, action, [cx - 24., cy - 24., 48.], (true, true));
+            let from = (cx + wide / 2.).max(cx + 36.) + SPACE_MD;
+            let (big, small) = (v.height(FONT_TITLE * 1.25), v.height(FONT_CAPTION));
+            let end = x + w - 2. * (center::BUTTON + SPACE_SM);
+            let first = cy - (big + small) / 2.;
+            let ink = settings.role("on_surface");
+            v.text(label, (FONT_TITLE * 1.25, 700), from, first + big / 2., end - from, ink);
+            let soft = settings.role("on_surface_variant");
+            let foot = first + big + small / 2.;
+            v.text(&title, (FONT_CAPTION, 400), from, foot, end - from, soft);
+            let side = style::mix(settings.role("surface"), accent, 0.45);
+            let key = [x + w - SPACE_SM - 30., top + stage - SPACE_SM - 24., 30., 24.];
+            let face = art::key(v.c, key, settings.role("surface"), side, settings.role("outline"));
+            let (kx, ky) = (face[0] + face[2] / 2., face[1] + face[3] / 2.);
+            v.c.glyph(style::glyph("corner-down-left"), 15., kx, ky, ink);
+        } else {
+            let ink = settings.role("on_surface");
+            let middle = top + center::BUTTON / 2.;
+            v.text(&title, (FONT_TITLE, 700), x + SPACE_SM, middle, room, ink);
+        }
         let mut right = x + w - center::BUTTON;
         v.tool(
             [right, top, center::BUTTON, center::BUTTON],
@@ -1119,7 +1156,7 @@ impl View<'_> {
                 Some(Action::LauncherToggle("shell.launcher.sort_by_usage")),
             );
         }
-        top += center::BUTTON + SPACE_SM;
+        top += stage + SPACE_SM;
         if view == "categories" {
             let chosen = browser
                 .category
@@ -1404,6 +1441,74 @@ impl View<'_> {
         });
     }
 
+    /// The application an entry is about.
+    fn app(&self, action: &Action) -> Option<&App> {
+        match action {
+            Action::Launch(i) | Action::AppAction(i, _) => self.apps.get(*i),
+            Action::Window(id) => ui::windows(self.state)
+                .iter()
+                .find(|w| w["id"].as_u64() == Some(*id))
+                .and_then(|w| App::for_window(self.apps, w["app_id"].as_str()?))
+                .and_then(|i| self.apps.get(i)),
+            _ => None,
+        }
+    }
+
+    /// Draws the picture of an entry into a square. Returns how wide it is.
+    fn icon(
+        &self,
+        v: &view::View,
+        label: &str,
+        action: &Action,
+        at @ [_, _, size]: [f64; 3],
+        (chosen, tile): (bool, bool),
+    ) -> f64 {
+        let (c, browser) = (v.c, &self.status.launcher);
+        let (ink, accent) = (v.settings.role("on_surface"), v.settings.role("primary"));
+        let app = self.app(action);
+        let mut wide = size;
+        let glyph = match action {
+            Action::PickProvider(id) => PROVIDERS
+                .iter()
+                .find(|p| p.id == *id)
+                .map_or("app-window", |p| p.glyph),
+            Action::Session(i) => browser.session.get(*i).map_or("power", |e| e.glyph()),
+            Action::Open(id) => browser
+                .panels
+                .iter()
+                .find(|p| p.2 == *id)
+                .map_or("settings", |p| p.1),
+            Action::Run(..) => "wallpaper-selector",
+            Action::Copy(_) => "calculator",
+            _ => "app-window",
+        };
+        let picture = wallpaper(action).is_some_and(|path| {
+            self.pictures.draw(
+                c,
+                std::path::Path::new(path),
+                [at[0], at[1], size, size],
+                [0.; 4],
+            ) != Some(false)
+        });
+        if let Action::Copy(emoji) = action
+            && !label.starts_with("= ")
+        {
+            let line = c.line(v.font(size, 400), emoji, None);
+            wide = line.w.max(size);
+            c.write(
+                &line,
+                at[0] + if tile { (size - line.w) / 2. } else { 0. },
+                at[1] + (size - line.h) / 2.,
+                ink,
+            );
+        } else if let Some(icon) = app.and_then(App::icon) {
+            c.picture(icon, at[0], at[1], size, 1.);
+        } else if !picture {
+            v.badge([at[0], at[1], size], glyph, accent, chosen);
+        }
+        wide
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn item(
         &self,
@@ -1430,25 +1535,8 @@ impl View<'_> {
         } else {
             v.pick(rect, chosen, hot);
         }
-        let (ink, soft, accent) = (
-            settings.role("on_surface"),
-            settings.role("on_surface_variant"),
-            settings.role("primary"),
-        );
-        let app = match action {
-            Action::Launch(i) | Action::AppAction(i, _) => self.apps.get(*i),
-            Action::Window(id) => ui::windows(self.state)
-                .iter()
-                .find(|w| w["id"].as_u64() == Some(*id))
-                .and_then(|w| App::for_window(self.apps, w["app_id"].as_str()?))
-                .and_then(|i| self.apps.get(i)),
-            _ => None,
-        };
-        let wallpaper = if let Action::Run(command) = action {
-            command.strip_prefix("wallpaper-set ")
-        } else {
-            None
-        };
+        let (ink, soft) = (settings.role("on_surface"), settings.role("on_surface_variant"));
+        let (app, wallpaper) = (self.app(action), wallpaper(action));
         let mut lead = x + SPACE_SM;
         if let Some(size) = icon {
             let at = if tile {
@@ -1456,46 +1544,7 @@ impl View<'_> {
             } else {
                 [lead, y + (h - size) / 2.]
             };
-            let mut wide = size;
-            let glyph = match action {
-                Action::PickProvider(id) => PROVIDERS
-                    .iter()
-                    .find(|p| p.id == *id)
-                    .map_or("app-window", |p| p.glyph),
-                Action::Session(i) => browser.session.get(*i).map_or("power", |e| e.glyph()),
-                Action::Open(id) => browser
-                    .panels
-                    .iter()
-                    .find(|p| p.2 == *id)
-                    .map_or("settings", |p| p.1),
-                Action::Run(..) => "wallpaper-selector",
-                Action::Copy(_) => "calculator",
-                _ => "app-window",
-            };
-            let picture = wallpaper.is_some_and(|path| {
-                self.pictures.draw(
-                    c,
-                    std::path::Path::new(path),
-                    [at[0], at[1], size, size],
-                    [0.; 4],
-                ) != Some(false)
-            });
-            if let Action::Copy(emoji) = action
-                && !label.starts_with("= ")
-            {
-                let line = c.line(v.font(size, 400), emoji, None);
-                wide = line.w.max(size);
-                c.write(
-                    &line,
-                    at[0] + if tile { (size - line.w) / 2. } else { 0. },
-                    at[1] + (size - line.h) / 2.,
-                    ink,
-                );
-            } else if let Some(icon) = app.and_then(App::icon) {
-                c.picture(icon, at[0], at[1], size, 1.);
-            } else if !picture {
-                v.badge([at[0], at[1], size], glyph, accent, chosen);
-            }
+            let wide = self.icon(v, label, action, [at[0], at[1], size], (chosen, tile));
             lead += wide
                 + if settings.launcher.compact {
                     SPACE_SM

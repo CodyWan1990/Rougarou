@@ -122,6 +122,7 @@ impl Shell {
             self.picker.repaint();
             self.panel_dirty();
             self.desk_dirty();
+            self.bar_status_dirty |= bar::shows(&self.settings, &["wallpaper"]);
         }
     }
 }

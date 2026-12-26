@@ -1201,7 +1201,7 @@ impl Page<'_> {
         );
         let wide = time.w.max(day.w) + 2. * SPACE_LG;
         let (clock, person) = ([x + w - wide, y, wide, banner], [x, y, w - wide, banner]);
-        let top = y + (banner - time.h - day.h) / 2.;
+        let top = y + (banner - time.h - day.h) / 2. - 3.;
         let hot = v.over(clock);
         shade(
             v,
@@ -1250,7 +1250,7 @@ impl Page<'_> {
                 Some(person[0] + person[2] - text),
             ),
         ];
-        let mut at = y + (banner - lines.iter().map(|l| l.h + 2.).sum::<f64>()) / 2.;
+        let mut at = y + (banner - lines.iter().map(|l| l.h + 2.).sum::<f64>()) / 2. - 3.;
         for (i, line) in lines.iter().enumerate() {
             shade(
                 v,
@@ -1265,6 +1265,27 @@ impl Page<'_> {
             );
             at += line.h + 2.;
         }
+        // The day from midnight to midnight along the foot, with the sun or the moon where it is now.
+        let strip = [x, y + banner - 5., w, 5.];
+        v.c.clip(card, round, || {
+            let day = [
+                (0., 0xff1a_1f4a),
+                (0.22, 0xff2f_3a78),
+                (0.29, 0xffe8_9a6c),
+                (0.4, 0xff7f_bde8),
+                (0.68, 0xff7f_bde8),
+                (0.79, 0xffe8_7a5c),
+                (0.88, 0xff2f_3a78),
+                (1., 0xff1a_1f4a),
+            ];
+            v.c.gradient(strip, [0.; 4], false, &day);
+        });
+        let now = style::local(style::now());
+        let hour = f64::from(now.tm_hour) + f64::from(now.tm_min) / 60.;
+        let sun = if (6.5..19.5).contains(&hour) { 0xffff_d14a } else { 0xffe9_ecf7 };
+        let at = x + (w * hour / 24.).clamp(14., w - 14.);
+        art::disc(v.c, at, strip[1] + 1., 8., role("surface"));
+        art::disc(v.c, at, strip[1] + 1., 5.5, sun);
         hover(v, card);
         v.hits.push(bar::hit(person, Action::Open("wallpapers")));
         v.hits.push(bar::hit(clock, Action::Tab("calendar")));
@@ -1396,6 +1417,18 @@ impl Page<'_> {
         }
         let art = (media - 2. * SPACE_MD).clamp(53.7, if track.is_some() { 114.4 } else { 64. });
         let (ax, middle) = (x + SPACE_MD, y + media / 2.);
+        // The record looks out of its sleeve, further while it plays.
+        let out = match track.filter(|_| cover.is_some()) {
+            Some(t) if t.playing => art * 0.5,
+            Some(_) => art * 0.3,
+            None => 0.,
+        };
+        if let Some(path) = cover {
+            let r = art / 2. - 2.;
+            art::vinyl(v.c, ax + art - r + out, middle, r, r * 0.4, 0., |rect| {
+                self.cover(v.c, path, rect, 0.);
+            });
+        }
         if !cover.is_some_and(|p| {
             self.cover(
                 v.c,
@@ -1448,9 +1481,9 @@ impl Page<'_> {
             v.text(
                 line,
                 (sizes[i], if i == 0 { 700 } else { 400 }),
-                ax + art + SPACE_MD,
+                ax + art + out + SPACE_MD,
                 at + heights[i] / 2.,
-                left - 3. * SPACE_MD - art - play,
+                left - 3. * SPACE_MD - art - out - play,
                 role(ink),
             );
             at += heights[i] + 2.;
@@ -1497,36 +1530,47 @@ impl Page<'_> {
         };
         if sky {
             let card = [x, top, each, low];
-            v.card(card, self.card());
-            hover(v, card);
             let (glyph, words) = self.forecast();
+            let now = self.state.feed.weather.as_ref().map(|w| &w.doc["current"]);
+            let now = now.filter(|_| feed::located(settings));
+            let code = now.and_then(|n| n["weather_code"].as_i64());
+            match code {
+                Some(code) => {
+                    let day = now.is_none_or(|n| n["is_day"] != 0);
+                    art::sky(v.c, card, settings.radius(12.), code, day)
+                }
+                None => v.card(card, self.card()),
+            }
+            hover(v, card);
             let side = 36_f64.min(low - 2. * SPACE_SM);
-            v.badge(
-                [x + SPACE_MD, top + (low - side) / 2., side],
-                glyph,
-                role(if self.state.feed.weather.is_some() {
-                    "primary"
-                } else {
-                    "on_surface_variant"
-                }),
-                false,
-            );
+            if code.is_none() {
+                let at = [x + SPACE_MD, top + (low - side) / 2., side];
+                v.badge(at, glyph, role("on_surface_variant"), false);
+            }
             let (first, rest) = words
                 .split_once(" · ")
                 .map_or(("", words.as_str()), |(a, b)| (a, b));
-            let (from, room) = (
-                x + SPACE_MD + side + SPACE_SM,
-                each - 2. * SPACE_MD - side - SPACE_SM,
-            );
+            // Beside the sun and the clouds of the picture.
+            let lead = if code.is_some() {
+                each * 0.2 + low * 0.55 + SPACE_SM
+            } else {
+                SPACE_MD + side + SPACE_SM
+            };
+            let (from, room) = (x + lead, each - lead - SPACE_MD);
+            let inks = if code.is_some() {
+                [0xffff_ffff, 0xe6ff_ffff]
+            } else {
+                [role("on_surface"), role("on_surface_variant")]
+            };
             let block = v.c.block(v.font(FONT_CAPTION, 400), rest, room, 2);
             let big = (!first.is_empty())
                 .then(|| v.c.line(v.font(FONT_TITLE * 1.25, 700), first, Some(room)));
             let mut at = top + (low - block.h - big.as_ref().map_or(0., |b| b.h)) / 2.;
             if let Some(big) = &big {
-                v.c.write(big, from, at, role("on_surface"));
+                v.c.write(big, from, at, inks[0]);
                 at += big.h;
             }
-            v.c.write(&block, from, at, role("on_surface_variant"));
+            v.c.write(&block, from, at, inks[1]);
             v.hits.push(bar::hit(
                 card,
                 Action::Tab(if visible("weather", settings) {
@@ -1579,25 +1623,26 @@ impl Page<'_> {
                 from + each - SPACE_MD - text.w - SPACE_XS - start,
                 role("on_surface"),
             );
-            // The thumb is 18 px high, and what can be clicked reaches 7 px further on both sides.
-            v.slider(
+            v.meter(
                 [
                     from + SPACE_MD,
                     middle + side / 2. + 16. + 1.,
                     each - 2. * SPACE_MD,
                 ],
-                (8., 18.),
+                14.,
+                most / 100.,
                 value,
                 slide,
             );
         } else {
-            v.slider(
+            v.meter(
                 [
                     start,
                     middle,
                     from + each - SPACE_MD - text.w - SPACE_SM - start,
                 ],
-                (8., 18.),
+                14.,
+                most / 100.,
                 value,
                 slide,
             );
@@ -1691,9 +1736,6 @@ impl Shell {
             self.request_device(devices::Panel::Power, "", None);
             self.center.feed.request(Source::Network);
         }
-        if panel == "media" {
-            self.center.spectrum = spectrum::Spectrum::start();
-        }
         self.probe_center(panel);
         if let Some(device) = devices::Panel::for_panel(panel) {
             self.request_device(device, "", None);
@@ -1765,6 +1807,30 @@ impl Shell {
             .collect()
     }
 
+    /// Listens to the speakers while something shows them. Returns whether what is heard changed.
+    // shortcut: the bar listens while a player says it plays, so games and calls are not heard; ask PipeWire if someone misses them
+    fn listen(&mut self) -> bool {
+        let playing = self.status.media.as_ref().is_some_and(|t| t.playing);
+        let bar = playing
+            && self.settings.bar
+            && self.lock.is_none()
+            && bar::shows(&self.settings, &["audio_visualizer"]);
+        if !bar && self.panel.as_deref() != Some("media") {
+            self.center.spectrum = None;
+        } else if self.center.spectrum.is_none() {
+            self.center.spectrum = spectrum::Spectrum::start();
+        }
+        let heard = self.center.spectrum.as_mut().is_some_and(spectrum::Spectrum::update);
+        let sound = self.center.spectrum.as_ref().filter(|_| bar).map(|s| s.levels);
+        if heard && bar || sound.is_some() != self.status.sound.is_some() {
+            for s in self.surfaces.iter_mut().filter(|s| s.kind == Kind::Bar) {
+                s.dirty = true;
+            }
+        }
+        self.status.sound = sound;
+        heard
+    }
+
     /// Takes in new data and keeps moving parts moving.
     pub fn poll_center(&mut self) {
         self.center.feed.update_weather(&self.settings);
@@ -1787,9 +1853,7 @@ impl Shell {
         {
             self.center.drag = None;
         }
-        if self.panel.as_deref() != Some("media") {
-            self.center.spectrum = None;
-        }
+        let heard = self.listen();
         let Some(panel) = self.panel.clone().filter(|p| tab(p).is_some()) else {
             return;
         };
@@ -1810,9 +1874,7 @@ impl Shell {
             let (key, value) = (d.key, d.value);
             self.slide(key, value);
         }
-        if let Some(spectrum) = &mut self.center.spectrum {
-            dirty |= spectrum.update();
-        }
+        dirty |= heard;
         let scanning = self.center.feed.busy > 0
             || self
                 .center

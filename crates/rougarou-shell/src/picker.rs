@@ -626,6 +626,7 @@ fn saved_bars_and_looks_are_offered_as_they_would_be() {
         status: &status,
         tray: &tray,
         weather: None,
+        pictures: None,
         pointer: None,
     };
     let (mut data, mut hits) = (vec![0; 800 * 600 * 4], vec![]);

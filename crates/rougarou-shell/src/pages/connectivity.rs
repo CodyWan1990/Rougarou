@@ -12,9 +12,10 @@ impl Page<'_> {
         let (fg, soft) = (self.role("on_surface"), self.role("on_surface_variant"));
 
         const SIDE: f64 = 48.;
-        let (card, small) = (SIDE + 2. * SPACE_MD, height(v, FONT_CAPTION));
+        const ROUTE: f64 = 74.;
+        let (card, small) = (ROUTE + SIDE + SPACE_SM + SPACE_MD, height(v, FONT_CAPTION));
         v.slab([x, y, w, card], net.active.is_some(), false);
-        let middle = y + card / 2.;
+        let middle = y + ROUTE + SPACE_SM + SIDE / 2.;
         let (name, detail) = if net.ok {
             (net.title.as_str(), net.detail.as_str())
         } else {
@@ -25,22 +26,37 @@ impl Page<'_> {
         };
         let wifi = net.aps.iter().any(|a| a.active);
         let on = net.active.is_some();
-        v.badge(
-            [left, middle - SIDE / 2., SIDE],
-            if wifi {
-                "wifi"
-            } else if on {
-                "network"
-            } else {
-                "plug-off"
-            },
-            self.role(if on { "primary" } else { "on_surface_variant" }),
-            on,
-        );
-        let (from, room) = (
-            left + SIDE + SPACE_MD,
-            inner - SIDE - BUTTON - 2. * SPACE_MD,
-        );
+        // The way from this computer to the internet, through a tunnel if there is one.
+        const NODE: f64 = 23.;
+        let (cy, ends) = (y + SPACE_MD + NODE + 2., [left + NODE + SPACE_SM, right - NODE - SPACE_SM]);
+        let half = x + w / 2.;
+        let vpn = on && net.vpns.iter().any(|n| n.2);
+        let (accent, quiet) = (self.role("primary"), self.role("outline"));
+        let way = if on { accent } else { quiet };
+        art::dashes(v.c, ends[0] + NODE + 6., half - NODE - 6., cy, if on { way } else { style::alpha(way, 0.6) });
+        if on {
+            art::dashes(v.c, half + NODE + 6., ends[1] - NODE - 6., cy, way);
+        }
+        if vpn {
+            let color = self.role("tertiary");
+            let tunnel = [half + NODE - 4., cy - 13., ends[1] - half - 2. * NODE + 8., 26.];
+            v.c.fill(tunnel, [13.; 4], style::alpha(color, 0.3));
+            v.c.border(tunnel, [13.; 4], 1.5, color);
+            let at = tunnel[0] + tunnel[2] / 2.;
+            art::disc(v.c, at, cy, 12., color);
+            v.c.glyph(style::glyph("shield-check"), 15., at, cy, self.role("on_tertiary"));
+        }
+        let hub = match () {
+            _ if wifi => "wifi",
+            _ if on => "network",
+            _ => "plug-off",
+        };
+        let back = self.role("surface");
+        art::node(v.c, (ends[0], cy), NODE, "device-laptop", back, accent, accent);
+        let (fill, ink) = if on { (accent, self.role("on_primary")) } else { (back, soft) };
+        art::node(v.c, (half, cy), NODE, hub, fill, ink, way);
+        art::node(v.c, (ends[1], cy), NODE, "world", back, if on { accent } else { soft }, way);
+        let (from, room) = (left, inner - BUTTON - SPACE_MD);
         self.heading(v, name, from, middle - small / 2. - 1., room);
         v.text(
             &if on {
@@ -365,8 +381,41 @@ impl Page<'_> {
         let (left, right, inner) = (x + SPACE_MD, x + w - SPACE_MD, w - 2. * SPACE_MD);
         let (fg, soft) = (self.role("on_surface"), self.role("on_surface_variant"));
         let body = height(v, FONT_BODY);
-        let card = 2. * BUTTON + SPACE_SM + 2. * SPACE_MD;
+        // Everything around, the connected ones closest.
+        const RADAR: f64 = 148.;
+        let card = RADAR + 2. * BUTTON + SPACE_SM + 2. * SPACE_MD;
         v.card([x, y, w, card], self.card());
+        let round = self.settings.radius(10.);
+        let field = [left, y + SPACE_MD + BUTTON + SPACE_SM, inner, RADAR - SPACE_SM];
+        let (cx, cy) = (x + w / 2., field[1] + field[3] / 2.);
+        let (accent, back) = (self.role("primary"), self.role("surface"));
+        v.c.fill(field, [round; 4], back);
+        let ink = if b.powered { accent } else { self.role("outline") };
+        art::radar(v.c, field, round, (cx, cy), 46., self.role("surface_variant"), ink);
+        let near = |d: &&feed::Device| d.connected;
+        let far = |d: &&feed::Device| !d.connected;
+        let spots = [(-0.19, -0.16), (0.2, 0.12), (0.17, -0.27), (-0.2, 0.27)];
+        let edge = [(-0.36, 0.2), (0.38, -0.12), (-0.42, -0.2), (0.33, 0.3), (0.45, 0.2), (-0.3, -0.31)];
+        let around = b.devices.iter().filter(near).zip(spots);
+        let around = around.chain(b.devices.iter().filter(far).zip(edge));
+        for (d, (across, down)) in around.filter(|_| b.powered) {
+            let (px, py) = (cx + inner * across, cy + field[3] * down);
+            let r = if d.connected { 19. } else { 14. };
+            if d.connected {
+                art::line(v.c, style::alpha(accent, 0.8), &[(cx, cy), (px, py)]);
+            }
+            let color = if d.connected { accent } else { self.role("outline") };
+            let ink = if d.connected { fg } else { soft };
+            art::node(v.c, (px, py), r, kind(&d.icon, &d.name), back, ink, style::alpha(color, 0.45));
+            // The ring says how full its battery is.
+            let part = d.battery.map_or(1., |n| n as f64 / 100.);
+            if d.connected {
+                v.c.ring(px, py, r + 1., 3.5, part, accent);
+            }
+        }
+        let ink = if b.powered { self.role("on_primary") } else { soft };
+        let fill = if b.powered { accent } else { self.role("surface_variant") };
+        art::node(v.c, (cx, cy), 22., if b.powered { "bluetooth" } else { "bluetooth-off" }, fill, ink, fill);
         let middle = y + SPACE_MD + BUTTON / 2.;
         self.titled(
             v,
@@ -402,11 +451,11 @@ impl Page<'_> {
         if b.scanning {
             self.spinner(v, edge - TOOL - SPACE_SM - 8., middle);
         }
-        let middle = middle + BUTTON + SPACE_SM;
+        let middle = middle + RADAR + BUTTON + SPACE_SM;
         v.text(
             "Visible to nearby devices",
             (FONT_CAPTION, 400),
-            left + 18. + SPACE_SM,
+            left,
             middle,
             inner,
             soft,

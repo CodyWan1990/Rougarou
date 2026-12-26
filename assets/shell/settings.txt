@@ -466,14 +466,14 @@ notification.filter | notifications.filters | filters |  |  | filter blacklist s
 ~.hover_highlight | bar.hover-highlight | toggle | adv |  | hover highlight mouse pointer
 ~.show_tooltip | bar.show-tooltip | toggle | adv |  | tooltip hover
 # bar capsules
-~.capsule | bar.widget-capsules | toggle |  |  | pill
+~.widget_style | bar.widget-style | styles |  |  | capsule pill box outline underline tint solid glass raised default look widgets
 ~.capsule_thickness | bar.capsule-thickness | slider 0.1 1.0 0.01 | adv |  | pill thickness size
 ~.capsule_radius | bar.capsule-radius | maybe 0 80 ~.radius auto | adv |  | pill rounded radius
 ~.capsule_fill | bar.capsule-fill | color | adv | ~.capsule | color pill
 ~.capsule_foreground | bar.capsule-foreground | color none | adv | ~.capsule | color foreground pill
 ~.capsule_border | bar.capsule-border | color none | adv | ~.capsule | color pill outline
-~.capsule_border_width | bar.capsule-border-width | slider 0.0 8.0 0.5 | adv | ~.capsule | pill outline width
-~.capsule_padding | bar.capsule-padding | slider 0.0 48.0 1.0 | adv | ~.capsule | pill inset
+~.capsule_border_width | bar.capsule-border-width | slider 0.0 8.0 0.5 | adv |  | pill outline width
+~.capsule_padding | bar.capsule-padding | slider 0.0 48.0 1.0 | adv |  | pill inset
 ~.capsule_opacity | bar.capsule-opacity | slider 0.0 1.0 0.01 | adv | ~.capsule | pill alpha
 # bar widget-list
 ~.start | =settings.entities.widget.editor.title+=settings.entities.widget.editor.description | lanes |  |  | left

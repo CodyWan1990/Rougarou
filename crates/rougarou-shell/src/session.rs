@@ -151,7 +151,7 @@ pub struct Panel {
 }
 
 impl Panel {
-    pub fn draw(&self, v: &mut View, [x, y, w, h]: Rect, opacity: f64) {
+    pub fn draw(&self, v: &mut View, [x, y, w, h]: Rect) {
         let settings = v.settings;
         let list = entries(settings);
         let across = columns(settings, list.len());
@@ -172,10 +172,16 @@ impl Panel {
                 Variant::Secondary => "secondary",
                 _ => "primary",
             });
-            let ink = settings.role("on_surface");
-            v.card(rect, opacity);
-            v.lit(rect, color, chosen || armed.is_some(), hot);
             const SIDE: f64 = 48.;
+            let round = settings.radius(12.);
+            // A sign of its own takes the place of the picture's.
+            let own = !entry.glyph.is_empty();
+            art::ending(v.c, rect, round, if own { "" } else { &entry.action });
+            let lit = chosen || armed.is_some();
+            if lit || hot {
+                v.c.border(rect, [round; 4], if lit { 3. } else { 2. }, color);
+            }
+            let ink = 0xffff_ffff;
             let (cx, label) = (
                 rect[0] + cw / 2.,
                 v.c.line(
@@ -184,19 +190,15 @@ impl Panel {
                     Some(cw - 2. * SPACE_SM),
                 ),
             );
-            let top = rect[1] + (ch - SIDE - SPACE_SM - label.h) / 2.;
-            if armed.is_none() {
-                v.badge(
-                    [cx - SIDE / 2., top, SIDE],
-                    entry.glyph(),
-                    color,
-                    hot || chosen,
-                );
+            let top = rect[1] + ch * 0.375 - SIDE / 2.;
+            if armed.is_none() && own {
+                v.badge([cx - SIDE / 2., top, SIDE], entry.glyph(), color, hot || chosen);
             }
-            v.c.write(&label, cx - label.w / 2., top + SIDE + SPACE_SM, ink);
+            v.c.write(&label, cx - label.w / 2., rect[1] + ch - SPACE_SM - label.h, ink);
             if let Some(since) = armed {
                 let left = (entry.countdown_seconds - since.elapsed().as_secs_f64()).max(0.);
                 let middle = top + SIDE / 2.;
+                art::disc(v.c, cx, middle, SIDE / 2. + 5., 0xc008_0a10);
                 v.c.ring(
                     cx,
                     middle,
@@ -464,7 +466,6 @@ fn entries_columns_and_shortcuts_match_the_original() {
                     hits: &mut hits,
                 },
                 [0., 0., w, h],
-                1.,
             )
         });
         assert_eq!(hits.len(), entries(settings).len());

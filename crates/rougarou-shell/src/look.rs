@@ -133,6 +133,10 @@ pub struct Bar {
     #[serde(skip)]
     grouped: [Vec<Option<usize>>; 3],
     pub capsule: bool,
+    /// The style of the widgets without one of their own. Bars from before there was a choice
+    /// only say whether there are capsules.
+    #[serde(default)]
+    pub widget_style: String,
     pub capsule_fill: String,
     #[serde(default)]
     pub capsule_foreground: String,
@@ -192,6 +196,14 @@ fn finite_clamp(value: f64, min: f64, max: f64, fallback: f64) -> f64 {
 }
 
 impl Bar {
+    /// How widgets look that have no style of their own.
+    pub fn style(&self) -> &str {
+        match self.widget_style.as_str() {
+            "" if self.capsule => "capsule",
+            "" => "none",
+            style => style,
+        }
+    }
     pub fn lanes(&self) -> [&Vec<String>; 3] {
         [&self.start, &self.center, &self.end]
     }
