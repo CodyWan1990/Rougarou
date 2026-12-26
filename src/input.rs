@@ -614,7 +614,7 @@ impl Rougarou {
                 let serial = SERIAL_COUNTER.next_serial();
                 let time = event.time();
                 let key_state = event.state();
-                // While locked only `quit` runs, as under a shortcuts inhibitor.
+                // While locked only `quit` runs, as under a shortcuts inhibitor, and only if it ends at a login screen.
                 let inhibited = self.keyboard_inhibited() || self.session_locked();
                 let keycode = event.key_code();
                 let action = self.keyboard().input::<Option<_>, _>(
@@ -655,6 +655,8 @@ impl Rougarou {
                                     .config
                                     .action(&config_modifiers(modifiers), keysym)
                                     .filter(|action| binding_allowed(inhibited, *action))
+                                    // From a console it would skip the password.
+                                    .filter(|_| !locked || crate::shell::lock::ends_at_login())
                                     .map(KeyAction::Compositor)
                             });
                             let shelf = overview

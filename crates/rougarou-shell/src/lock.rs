@@ -668,18 +668,11 @@ fn delay_sleep(bus: &Bus) -> Option<OwnedFd> {
     }
 }
 
-fn watch(bus: &Bus, delay: &Mutex<Option<OwnedFd>>, tx: &mpsc::Sender<Event>) -> Option<()> {
-    let hold = || {
-        let next = delay_sleep(bus);
-        if next.is_none() {
-            tracing::warn!("cannot delay sleep; the screen may lock late");
-        }
-        *delay.lock().unwrap_or_else(|e| e.into_inner()) = next;
-    };
-    let mut session = String::new();
-    // SAFETY: the arguments match their type codes and outlive the calls.
+/// The session this process is in, as logind calls it.
+fn own_session(bus: &Bus) -> Option<String> {
+    let mut reply = ptr::null_mut();
+    // SAFETY: the arguments match their type codes and outlive the call.
     unsafe {
-        let mut reply = ptr::null_mut();
         if sd_bus_call_method(
             bus.0,
             LOGIND.as_ptr(),
@@ -690,13 +683,64 @@ fn watch(bus: &Bus, delay: &Mutex<Option<OwnedFd>>, tx: &mpsc::Sender<Event>) ->
             &mut reply,
             c"u".as_ptr(),
             0u32,
-        ) >= 0
+        ) < 0
         {
-            let reply = Message(reply);
-            session = bus::Value::read(&reply)
-                .map(|v| v.text().to_owned())
-                .unwrap_or_default();
+            return None;
         }
+    }
+    Some(bus::Value::read(&Message(reply))?.text().to_owned())
+}
+
+/// Whether the end of the session leads to a login screen. One that was started from a console
+/// leads back to that console, where the user is still logged in.
+pub fn ends_at_login() -> bool {
+    static ANSWER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ANSWER.get_or_init(|| {
+        let read = || {
+            let bus = Bus::system()?;
+            // SAFETY: the arguments match their type codes and outlive the calls.
+            unsafe {
+                bus::sd_bus_set_method_call_timeout(bus.0, 500_000);
+                let path = CString::new(own_session(&bus)?).ok()?;
+                let mut reply = ptr::null_mut();
+                if sd_bus_call_method(
+                    bus.0,
+                    LOGIND.as_ptr(),
+                    path.as_ptr(),
+                    c"org.freedesktop.DBus.Properties".as_ptr(),
+                    c"Get".as_ptr(),
+                    ptr::null_mut(),
+                    &mut reply,
+                    c"ss".as_ptr(),
+                    c"org.freedesktop.login1.Session".as_ptr(),
+                    c"Service".as_ptr(),
+                ) < 0
+                {
+                    return None;
+                }
+                Some(bus::Value::read(&Message(reply))?.text().to_owned())
+            }
+        };
+        login_screen(&read().unwrap_or_default())
+    })
+}
+
+/// Whether the PAM service that opened a session is that of a login screen.
+fn login_screen(service: &str) -> bool {
+    !matches!(service, "" | "login" | "remote" | "sshd" | "su" | "su-l")
+}
+
+fn watch(bus: &Bus, delay: &Mutex<Option<OwnedFd>>, tx: &mpsc::Sender<Event>) -> Option<()> {
+    let hold = || {
+        let next = delay_sleep(bus);
+        if next.is_none() {
+            tracing::warn!("cannot delay sleep; the screen may lock late");
+        }
+        *delay.lock().unwrap_or_else(|e| e.into_inner()) = next;
+    };
+    let session = own_session(bus).unwrap_or_default();
+    // SAFETY: the arguments match their type codes and outlive the calls.
+    unsafe {
         for rule in [c"type='signal',sender='org.freedesktop.login1',member='PrepareForSleep'", c"type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Session'"] {
             if sd_bus_call_method(bus.0, c"org.freedesktop.DBus".as_ptr(), c"/org/freedesktop/DBus".as_ptr(), c"org.freedesktop.DBus".as_ptr(), c"AddMatch".as_ptr(),
                 ptr::null_mut(), ptr::null_mut(), c"s".as_ptr(), rule.as_ptr()) < 0 { return None; }
@@ -718,6 +762,9 @@ fn watch(bus: &Bus, delay: &Mutex<Option<OwnedFd>>, tx: &mpsc::Sender<Event>) ->
                     text(sd_bus_message_get_path(raw)),
                 )
             };
+            if !matches!(member.as_str(), "PrepareForSleep" | "Lock" | "Unlock") || !bus.sent_by(&msg, LOGIND) {
+                continue;
+            }
             let event = match (interface.as_str(), member.as_str()) {
                 ("org.freedesktop.login1.Manager", "PrepareForSleep") => {
                     let start = bus::Value::read(&msg)?.number() == Some(1);
@@ -769,13 +816,19 @@ impl Guard {
 
 // ---- The shell's side. ----
 
-/// The session actions offered while locked. Custom commands need an unlocked session.
+/// The session actions offered while locked. Custom commands need an unlocked session, and logging out
+/// needs a login screen to end at.
 fn actions(settings: &Settings) -> Vec<session::Entry> {
+    allowed(settings, ends_at_login())
+}
+
+fn allowed(settings: &Settings, logout: bool) -> Vec<session::Entry> {
     let list = session::entries(settings);
     let suspends = list.iter().any(|e| e.action == "suspend");
     list.into_iter()
         .filter(|e| {
             !matches!(e.action.as_str(), "lock" | "command")
+                && (logout || e.action != "logout")
                 && !(e.action == "lock_and_suspend" && (suspends || !e.command.trim().is_empty()))
         })
         .map(|e| {
@@ -1387,7 +1440,7 @@ impl Shell {
                     }
                 }
                 Event::Lock => self.lock_session(false),
-                // Only root and this user may send it, for instance from another console.
+                // logind sends it for root and this user only, for instance from another console.
                 Event::Unlock => {
                     self.locking = None;
                     self.capture.skip_lock();
@@ -1638,6 +1691,44 @@ mod tests {
         assert!(ask("auth required pam_missing_module.so\n", "pässword 1").is_err());
     }
 
+    /// Needs the system bus, which a build machine may not have.
+    #[test]
+    fn a_forged_unlock_is_told_from_one_of_logind() {
+        let Some(bus) = Bus::system() else { return };
+        let mut name = ptr::null();
+        // SAFETY: storage for one string the bus keeps.
+        if unsafe { bus::sd_bus_get_unique_name(bus.0, &mut name) } < 0 {
+            return;
+        }
+        let name = text(name);
+        let sent = Command::new("busctl")
+            .args(["--system", "emit", &format!("--destination={name}")])
+            .args(["/org/freedesktop/login1/session/_test", "org.freedesktop.login1.Session", "Unlock"])
+            .stderr(Stdio::null())
+            .status();
+        if !sent.is_ok_and(|s| s.success()) {
+            return;
+        }
+        for _ in 0..50 {
+            let mut raw = ptr::null_mut();
+            // SAFETY: a message that comes back is ours to release.
+            let progress = unsafe { sd_bus_process(bus.0, &mut raw) };
+            assert!(progress >= 0);
+            if raw.is_null() {
+                unsafe { sd_bus_wait(bus.0, 100_000) };
+                continue;
+            }
+            let msg = Message(raw);
+            if unsafe { text(sd_bus_message_get_member(raw)) } == "Unlock" {
+                assert!(!bus.sent_by(&msg, LOGIND));
+                return;
+            }
+            // The greeting of the bus itself.
+            assert!(bus.sent_by(&msg, c"org.freedesktop.DBus"));
+        }
+        panic!("the signal did not arrive");
+    }
+
     #[test]
     fn grace_ends_and_needs_more_than_a_nudge() {
         for none in [0., -5., f64::NAN] {
@@ -1693,13 +1784,17 @@ mod tests {
         let settings = read(
             "[shell.session]\nactions=[{action='lock'},{action='logout'},{action='lock_and_suspend'},{action='command',command='kitty'},{action='shutdown'}]",
         );
-        assert_eq!(
-            actions(&settings)
-                .iter()
-                .map(|e| e.action.clone())
-                .collect::<Vec<_>>(),
-            ["logout", "suspend", "shutdown"]
-        );
+        let names = |logout| {
+            allowed(&settings, logout)
+                .into_iter()
+                .map(|e| e.action)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(true), ["logout", "suspend", "shutdown"]);
+        // It would end at a console where the user is still logged in.
+        assert_eq!(names(false), ["suspend", "shutdown"]);
+        assert!(login_screen("lightdm") && login_screen("greetd"));
+        assert!(!login_screen("login") && !login_screen(""));
         assert!(
             settings.lockscreen.enabled
                 && settings.lockscreen.lock_before_suspend
@@ -1710,7 +1805,7 @@ mod tests {
         );
         assert_eq!(placed.login_boxes.len(), 1);
         for (settings, busy, count) in [
-            (&settings, false, 5),
+            (&settings, false, 4 + usize::from(ends_at_login())),
             (&settings, true, 0),
             (&placed, false, 1),
         ] {

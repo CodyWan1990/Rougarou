@@ -1676,11 +1676,13 @@ impl Page {
                     }
                     let state = &self.looks;
                     let told = state.told.get(id).filter(|_| checked);
+                    let sure = format!("linked-{id}");
                     let (line, more) = match told {
                         _ if checked && (told.is_none() || state.working) => ("Updating…", ""),
                         Some(Err(error)) => ("Didn't work", error.as_str()),
                         Some(Ok(note)) if !note.is_empty() => ("One step left", note.as_str()),
                         Some(_) => ("Has the colors", ""),
+                        None if self.confirm.as_ref() == Some(&sure) => ("Click again to change", "Click again to go ahead."),
                         None => (category.as_str(), "Click to give it Rougarou's colors."),
                     };
                     let link = state.links.get(id).map(|to| {
@@ -1749,8 +1751,12 @@ impl Page {
                     } else {
                         on.iter().chain([id]).cloned().collect()
                     };
-                    v.hits
-                        .push(super::super::bar::hit(rect, act(set(path, next))));
+                    let mut next = set(path, next);
+                    // It may be a file of their dotfiles, which goes on to other computers.
+                    if link.is_some() && !checked {
+                        next = Act::Confirm(sure, Rc::new(next));
+                    }
+                    v.hits.push(super::super::bar::hit(rect, act(next)));
                 }
                 y + SPACE_SM
                     + catalog::templates().len().div_ceil(across) as f64 * (tall + SPACE_SM)

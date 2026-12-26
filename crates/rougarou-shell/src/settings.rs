@@ -376,6 +376,11 @@ pub fn export(full: bool) -> super::Result<String> {
 pub const DEFAULT_PALETTE: &str = "Tokyo-Night";
 
 impl Settings {
+    /// The darkest a screen may get, in percent.
+    pub fn least_brightness(&self) -> i32 {
+        (self.minimum_brightness * 100.).round() as i32
+    }
+
     pub fn load(path: Option<&Path>) -> io::Result<Self> {
         let mut values = read_values(path)?;
         if crate::config::editor::get(&values, "theme.builtin").is_none() {
@@ -528,7 +533,7 @@ impl Settings {
             minimum_brightness: get("brightness.minimum_brightness")
                 .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)))
                 .filter(|f| f.is_finite())
-                .unwrap_or(0.)
+                .unwrap_or(0.05)
                 .clamp(0., 1.),
             ddcutil: flag("brightness.enable_ddcutil", false)?,
             sync_monitors: flag("brightness.sync_all_monitors", false)?,

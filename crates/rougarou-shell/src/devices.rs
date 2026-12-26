@@ -117,8 +117,6 @@ fn fetch_art(url: &str) -> Option<std::path::PathBuf> {
         let part = dir.join(format!("{:016x}.part", hash.finish()));
         super::feed::download(
             &[
-                "--proto",
-                "=http,https",
                 "--max-filesize",
                 "10000000",
                 "-o",

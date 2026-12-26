@@ -318,7 +318,7 @@ fn serve(rx: &Inbox<(String, bool)>, tx: &work::Sender, direct: bool) -> Option<
             let args: Vec<_> = std::iter::from_fn(|| bus::Value::read(&msg)).collect();
             match (ours, member.as_str()) {
                 // polkit restarted and knows nobody.
-                (false, "NameOwnerChanged") => {
+                (false, "NameOwnerChanged") if bus.sent_by(&msg, c"org.freedesktop.DBus") => {
                     registered = false;
                     tried = args.get(2).is_none_or(|n| n.text().is_empty()).then(Instant::now);
                 }

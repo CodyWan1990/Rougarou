@@ -105,6 +105,8 @@ Hooks (Settings › Monitoring & Hooks) run your commands when something happens
 
 Clipboard history works without setup: the compositor gives the shell process it starts access to the clipboard. Other programs still need a root-installed build and an entry under `[security] clipboard_clients`; keep that list as short as it is. History stays in memory, ends with the shell, and skips entries marked by password managers.
 
+`rougarou msg clipboard-text` prints the text that was copied last. It is off, because any program you run could use it. Turn it on with `[shell] clipboard_read_command = true` if a script of yours needs it.
+
 ## Checking your configuration
 
 Use `rougarou config validate [PATH]` for TOML syntax and the supported subset of settings. Unknown legacy keys remain untouched. Use `rougarou config export merged` for combined values or `full` to include supported defaults. Generate completions with `rougarou completions bash`, `fish` or `zsh`.

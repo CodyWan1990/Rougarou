@@ -95,11 +95,73 @@ impl Family {
         }
     }
 
+    /// Works out everything an update would change, and changes nothing. Empty where no tool tells that to a user.
+    fn preview(self) -> &'static str {
+        match self {
+            Self::Fedora => "dnf upgrade --assumeno",
+            Self::Debian => "apt-get -s --with-new-pkgs upgrade",
+            _ => "",
+        }
+    }
+
+    /// What `preview` said, with what is removed first. `None` if it did not get that far.
+    fn plan(self, text: &str) -> Option<Vec<Step>> {
+        let mut steps = vec![];
+        let mut done = false;
+        let mut part = String::new();
+        for line in text.lines() {
+            let words: Vec<_> = line.split_whitespace().collect();
+            if self == Self::Debian {
+                done |= line.contains(" newly installed");
+                match words[..] {
+                    ["Remv", name, ..] => steps.push(Step::new(name, Kind::Removed, "")),
+                    ["Inst", name, old, new, ..] if old.starts_with('[') => {
+                        steps.push(Step::new(name, Kind::Updated, new))
+                    }
+                    ["Inst", name, new, ..] => steps.push(Step::new(name, Kind::Added, new)),
+                    _ => (),
+                }
+                continue;
+            }
+            done |= line == "Transaction Summary:" || line == "Nothing to do.";
+            if !line.starts_with(' ') {
+                part = line.to_lowercase();
+                continue;
+            }
+            // The table ends where the summary starts.
+            if done {
+                continue;
+            }
+            match words[..] {
+                // The old version of the line above, or another package that it takes the place of.
+                ["replacing", name, ..] => {
+                    if steps.last().is_some_and(|s: &Step| s.name != name) {
+                        steps.push(Step::new(name, Kind::Removed, ""));
+                    }
+                }
+                [name, _, version, ..] => {
+                    let kind = match part.as_str() {
+                        p if p.starts_with("removing") => Kind::Removed,
+                        p if p.starts_with("installing") => Kind::Added,
+                        p if p.starts_with("downgrading") => Kind::Older,
+                        p if p.starts_with("upgrading") => Kind::Updated,
+                        _ => continue,
+                    };
+                    steps.push(Step::new(name, kind, version));
+                }
+                _ => (),
+            }
+        }
+        steps.sort_by_key(|s| s.kind);
+        done.then_some(steps)
+    }
+
     /// Installs them all without asking again.
     fn update(self) -> &'static str {
         match self {
             Self::Image => "rpm-ostree upgrade",
-            Self::Fedora => "pkexec dnf upgrade --refresh -y",
+            // One yes, to the packages. The key of a package source gets none, so a new one stops it.
+            Self::Fedora => "echo y | pkexec dnf upgrade --refresh",
             Self::Arch => "pkexec pacman -Syu --noconfirm",
             // Changed configuration files stay as they are.
             Self::Debian => {
@@ -109,6 +171,42 @@ impl Family {
             Self::Tumbleweed => "pkexec zypper --non-interactive dist-upgrade",
             Self::Other => "true",
         }
+    }
+}
+
+/// What happens to a package, in the order it is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    Removed,
+    Older,
+    Added,
+    Updated,
+}
+
+#[derive(Debug, PartialEq)]
+struct Step {
+    name: String,
+    kind: Kind,
+    version: String,
+}
+
+impl Step {
+    fn new(name: &str, kind: Kind, version: &str) -> Self {
+        Self {
+            name: name.into(),
+            kind,
+            version: version.trim_matches(['(', ')', '[', ']']).trim_start_matches("0:").into(),
+        }
+    }
+
+    fn item(&self) -> Item {
+        let (glyph, what) = match self.kind {
+            Kind::Removed => ("trash", "Is removed"),
+            Kind::Older => ("package", "Goes back to"),
+            Kind::Added => ("package", "New:"),
+            Kind::Updated => ("package", "Updated to"),
+        };
+        item("", &self.name, glyph, &if self.kind == Kind::Removed { what.into() } else { format!("{what} {}", self.version) })
     }
 }
 
@@ -857,8 +955,12 @@ impl Shell {
                 let listed: Vec<_> = now.updates.iter().flatten().flatten().collect();
                 let unknown = now.updates[0].is_none();
                 if !listed.is_empty() || unknown {
-                    let label = if unknown { "Find and install all updates" } else { "Install all of them" };
-                    items.push(item("install", label, "download", "This can take a while. You can keep working."));
+                    if Family::here().preview().is_empty() || now.updates[0].as_ref().is_some_and(Vec::is_empty) {
+                        let label = if unknown { "Find and install all updates" } else { "Install all of them" };
+                        items.push(item("install", label, "download", "This can take a while. You can keep working."));
+                    } else {
+                        items.push(item("preview", "See what changes, then install", "download", "Nothing is installed yet."));
+                    }
                 }
                 items.push(item("check", "Look again", "refresh", ""));
                 items.extend(listed.iter().map(|line| {
@@ -872,7 +974,19 @@ impl Shell {
                 (self.machine_now.counted, self.machine_now.at) = (None, None);
                 self.machine_say("Looking for updates…");
             }
-            ("update", _) => self.install_updates(),
+            ("update", "preview") => {
+                self.machine_say("Working out what changes…");
+                self.work(
+                    || {
+                        let family = Family::here();
+                        // It ends as if it failed, as nobody said yes.
+                        let script = format!("{} 2>/dev/null; true", family.preview());
+                        family.plan(&exec(&args(&["sh", "-c", &script]), None, 90).unwrap_or_default())
+                    },
+                    Self::offer_updates,
+                );
+            }
+            ("update", "install") => self.install_updates(),
             _ => (),
         }
     }
@@ -1007,6 +1121,26 @@ impl Shell {
     }
 
     /// Installs every update beside the shell. It goes on when the shell ends, as nothing is worse than half of one.
+    /// Shows everything that would change, with the button that does it.
+    fn offer_updates(&mut self, plan: Option<Vec<Step>>) {
+        self.machine_say("");
+        let updates = &self.machine_now.now.updates;
+        let gone = plan.iter().flatten().filter(|s| s.kind == Kind::Removed).count();
+        let note = match (&plan, gone) {
+            (None, _) => "What is removed could not be worked out, so this is only the list of updates.".into(),
+            (_, 0) => "Nothing is removed. This can take a while, and you can keep working.".into(),
+            (_, 1) => "1 package is removed. It is at the top of the list.".into(),
+            (_, n) => format!("{n} packages are removed. They are at the top of the list."),
+        };
+        let mut items = vec![item("install", "Install all of this", "download", &note)];
+        match &plan {
+            Some(steps) => items.extend(steps.iter().map(Step::item)),
+            None => items.extend(updates[0].iter().flatten().map(|l| item("", l, "package", ""))),
+        }
+        items.extend(updates[1].iter().flatten().map(|l| item("", l, "package", "Flatpak app")));
+        self.machine_pick("update", "This will change", items, "install");
+    }
+
     fn install_updates(&mut self) {
         let script = format!(
             "{} && if command -v flatpak >/dev/null; then flatpak update -y --noninteractive; fi",
@@ -1064,6 +1198,12 @@ impl Shell {
             );
         } else if !self.auth.refused() {
             let file = log_file().unwrap_or_default();
+            if last.iter().any(|l| l.contains("Importing OpenPGP key")) {
+                return self.notify(
+                    "The updates were not installed".into(),
+                    "A package source has a new signing key. Run \"sudo dnf upgrade\" in a terminal to see it and decide whether to trust it.".into(),
+                );
+            }
             self.notify(
                 "The updates were not installed".into(),
                 format!("{} All of it is in {}.", last.first().map_or("", |l| l), file.display()),
@@ -1096,6 +1236,39 @@ mod tests {
             assert_eq!(Family::parse(release, false), family, "{release}");
         }
         assert_eq!(Family::parse("ID=fedora", true), Family::Image);
+    }
+
+    #[test]
+    fn removals_come_first_in_what_an_update_changes() {
+        let dnf = "Updating and loading repositories:\nRepositories loaded.\nPackage     Arch   Version         Repository      Size\nUpgrading:\n mesa       x86_64 0:26.1-1.fc45   updates       1.7 MiB\n   replacing mesa x86_64 0:26.0-1.fc45 updates 1.7 MiB\n   replacing mesa-old x86_64 0:25.0-1.fc45 updates 1.7 MiB\nRemoving unused dependencies:\n rocm-smi   x86_64 0:7.2.1-4.fc45  fedora       2.7 MiB\nInstalling dependencies:\n hwloc-libs x86_64 0:2.16.0-1.fc45 updates      2.9 MiB\n\nTransaction Summary:\n Installing:         2 packages\n";
+        let told = |family: Family, text: &str| {
+            family.plan(text).map(|steps| {
+                steps.into_iter().map(|s| (s.kind, s.name, s.version)).collect::<Vec<_>>()
+            })
+        };
+        let step = |kind, name: &str, version: &str| (kind, name.to_owned(), version.to_owned());
+        assert_eq!(
+            told(Family::Fedora, dnf).unwrap(),
+            [
+                step(Kind::Removed, "mesa-old", ""),
+                step(Kind::Removed, "rocm-smi", "7.2.1-4.fc45"),
+                step(Kind::Added, "hwloc-libs", "2.16.0-1.fc45"),
+                step(Kind::Updated, "mesa", "26.1-1.fc45"),
+            ]
+        );
+        let apt = "Remv old [1.0]\nInst vim [2:9.0] (2:9.1 Debian:12 [amd64])\nInst new (1.2 Debian:12 [amd64])\n1 upgraded, 1 newly installed, 1 to remove and 0 not upgraded.\n";
+        assert_eq!(
+            told(Family::Debian, apt).unwrap(),
+            [
+                step(Kind::Removed, "old", ""),
+                step(Kind::Added, "new", "1.2"),
+                step(Kind::Updated, "vim", "2:9.1"),
+            ]
+        );
+        assert_eq!(told(Family::Fedora, "Nothing to do."), Some(vec![]));
+        // A tool that failed is not one that changes nothing.
+        assert_eq!(told(Family::Fedora, ""), None);
+        assert_eq!(told(Family::Debian, ""), None);
     }
 
     #[test]

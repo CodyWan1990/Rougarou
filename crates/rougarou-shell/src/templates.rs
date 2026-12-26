@@ -1299,6 +1299,12 @@ mod tests {
                                 .collect::<BTreeMap<_, (String, Option<PathBuf>)>>()
                         };
                         assert_eq!(theirs(&on) == before, !shared(id), "{what}");
+                        if id == "foot" {
+                            // Later colors win.
+                            let text = &on[&config.join(files[0].0)].0;
+                            let at = |line: &str| text.find(line).unwrap_or_else(|| panic!("{what}: {text}"));
+                            assert!(at("themes/nord") < at("themes/rougarou"), "{text}");
+                        }
                         if id == "alacritty" {
                             let text = &on[&config.join(files[0].0)].0;
                             let doc: toml::Value = text

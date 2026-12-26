@@ -532,6 +532,8 @@ pub struct Shell {
     pub clipboard_auto_paste: String,
     pub clipboard_enabled: bool,
     pub clipboard_keep_from_closed_apps: bool,
+    /// Lets `rougarou msg clipboard-text` print what was copied last.
+    pub clipboard_read_command: bool,
     pub clipboard_history_max_entries: usize,
     pub clipboard_confirm_clear_history: bool,
     pub clipboard_image_action_command: String,

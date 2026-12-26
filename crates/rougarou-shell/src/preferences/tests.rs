@@ -1246,3 +1246,26 @@ fn widget_in_reach(kind: &str) {
         }
     }
 }
+
+#[test]
+fn a_new_display_mode_can_be_taken_back() {
+    let (page, _) = page();
+    let mode = |value: &str| {
+        page.modes(&[
+            (
+                store::path("rougarou.monitors.DP-1.mode"),
+                Some(value.into()),
+            ),
+            (store::path("rougarou.monitors.DP-1.scale"), Some(2.into())),
+        ])
+    };
+    assert_eq!(
+        mode("1920x1080@60"),
+        [(
+            store::path("rougarou.monitors.DP-1.mode"),
+            Some("auto".into())
+        )]
+    );
+    // Nothing changes, so there is nothing to ask.
+    assert_eq!(mode("auto"), []);
+}

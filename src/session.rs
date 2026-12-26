@@ -8,7 +8,8 @@
 //! screen are its lock surfaces over black, and the only client that gets
 //! input is the lock surface on the focused output. Nothing else is drawn - not
 //! windows, not layer surfaces, not the overview - and no keybinding runs
-//! except `quit`, the same escape hatch keyboard-shortcut inhibitors leave.
+//! except `quit`, the same escape hatch keyboard-shortcut inhibitors leave, and
+//! that only when the session was started by a login screen.
 //! Per-window capture is refused; output capture sees the lock screen.
 //!
 //! The protocol only lets a locker believe the screen is locked once it truly

@@ -148,6 +148,7 @@ shell.panel.floating_offset | panels.floating-offset | step 0 100 1 px |  |  | f
 shell.clipboard_enabled | shell.clipboard-enabled | toggle |  |  | clipboard history paste copy
 shell.clipboard_keep_from_closed_apps | shell.clipboard-keep-from-closed-apps | toggle |  |  | clipboard paste close quit exit persist
 shell.clipboard_history_max_entries | shell.clipboard-history-max-entries | step 10 10000 10 |  | shell.clipboard_enabled | clipboard history limit entries
+shell.clipboard_read_command | shell.clipboard-read-command | toggle | adv | shell.clipboard_enabled | clipboard command script terminal read security
 shell.clipboard_confirm_clear_history | shell.clipboard-confirm-clear-history | toggle |  | shell.clipboard_enabled | clipboard history clear confirm pinned
 shell.clipboard_auto_paste | shell.clipboard-auto-paste | select settings.options.clipboard.auto-paste off=common.states.off auto=common.states.auto ctrl_v ctrl_shift_v shift_insert |  | shell.clipboard_enabled | clipboard paste
 shell.clipboard_image_action_command | shell.clipboard-image-action | command @settings.schema.shell.clipboard-image-action.placeholder |  | shell.clipboard_enabled | clipboard image action annotation editor external gimp satty gradia

@@ -93,8 +93,7 @@ impl Shell {
 
     /// Sets one of them, or the one that shows it already if it is still busy with the last value.
     pub fn set_external(&mut self, bus: u8, percent: i32) {
-        let least = (self.settings.minimum_brightness * 100.).round() as i32;
-        let percent = percent.clamp(least.min(100), 100);
+        let percent = percent.clamp(self.settings.least_brightness(), 100);
         let Some(m) = self.status.external.iter_mut().find(|m| m.bus == bus) else {
             return;
         };
@@ -148,7 +147,7 @@ impl Shell {
                 "brightness-down" => now - percent,
                 _ => percent,
             }
-            .clamp(0, 100);
+            .clamp(self.settings.least_brightness(), 100);
             self.set_external(*bus, to);
             shown = Some(to);
         }

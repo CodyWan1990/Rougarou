@@ -320,6 +320,10 @@ pub enum Act {
     Place(Option<()>),
 }
 
+/// The question about a new display mode, and how long it waits for an answer.
+const MODES: &str = "display-modes";
+const TRIAL: Duration = Duration::from_secs(15);
+
 /// What the shell must do for the window.
 enum Effect {
     Look(looks::Act),
@@ -339,6 +343,8 @@ enum Effect {
 #[derive(Default)]
 pub struct Page {
     store: Store,
+    /// The display modes from before a change that nobody has said yes to, for the shell to pick up.
+    modes: Vec<Change>,
     keys: Option<crate::config::shortcuts::Editor>,
     rows: Vec<Row>,
     nav: Vec<catalog::Nav>,
@@ -501,14 +507,32 @@ impl Page {
         self.fill(0);
     }
 
+    /// What takes back the display modes among `changes`.
+    fn modes(&self, changes: &[Change]) -> Vec<Change> {
+        changes
+            .iter()
+            .filter(|(path, _)| {
+                matches!(path.iter().map(String::as_str).collect::<Vec<_>>()[..], ["rougarou", "monitors", _, "mode"])
+            })
+            .map(|(path, _)| (path.clone(), self.store.get(path)))
+            .filter(|(path, old)| changes.iter().any(|(p, new)| {
+                // Nothing written is the same as automatic.
+                let plain = |v: &Option<Toml>| v.as_ref().map_or("auto".into(), store::text);
+                p == path && plain(new) != plain(old)
+            }))
+            .collect()
+    }
+
     /// Saves changes, if they are any, and tells the shell when its own settings are among them.
     fn save(&mut self, changes: Vec<Change>) -> Option<Effect> {
         let changes = self.store.settle(changes);
         if changes.is_empty() {
             return None;
         }
+        let modes = self.modes(&changes);
         match self.store.apply(changes) {
             Ok(shell) => {
+                self.modes.extend(modes);
                 self.notice = None;
                 if shell {
                     return Some(Effect::Reload);
@@ -1666,6 +1690,53 @@ impl Shell {
             }
         } else if let Some(group) = own.or(group.map(String::from)) {
             w.page.reveal(group, None);
+        }
+    }
+
+    /// Takes a new display mode back unless somebody could see the question about it.
+    pub(super) fn poll_modes(&mut self) {
+        let new = self
+            .preferences
+            .as_mut()
+            .map(|w| std::mem::take(&mut w.page.modes))
+            .unwrap_or_default();
+        if !new.is_empty() {
+            let (at, old) = self.modes.get_or_insert_with(|| (Instant::now(), vec![]));
+            *at = Instant::now();
+            for change in new {
+                // The first one is what worked.
+                if old.iter().all(|(path, _)| *path != change.0) {
+                    old.push(change);
+                }
+            }
+            self.ask(super::popups::Toast {
+                tag: MODES.into(),
+                icon: "video-display".into(),
+                title: "Keep this resolution?".into(),
+                body: format!("It goes back by itself in {} seconds.", TRIAL.as_secs()),
+                buttons: super::popups::choices(&[("display-keep", "Keep"), ("display-revert", "Go back")]),
+                timeout: Some(TRIAL),
+                ..Default::default()
+            });
+        }
+        if self.modes.as_ref().is_some_and(|(at, _)| at.elapsed() >= TRIAL) {
+            self.settle_modes(false);
+        }
+    }
+
+    pub(super) fn settle_modes(&mut self, keep: bool) {
+        let Some((_, old)) = self.modes.take() else {
+            return;
+        };
+        self.unask(MODES);
+        if keep {
+            return;
+        }
+        if let Err(error) = Store::load().apply(old) {
+            self.notify("The resolution could not be put back".into(), error.to_string());
+        }
+        if let Some(w) = &mut self.preferences {
+            w.changed("config-reload");
         }
     }
 

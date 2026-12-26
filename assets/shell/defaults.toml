@@ -68,7 +68,7 @@ warning_threshold = 10
 [brightness]
 enable_ddcutil = false
 ignore_mmids = []
-minimum_brightness = 0.0
+minimum_brightness = 0.05
 sync_all_monitors = false
 
 [calendar]
@@ -353,6 +353,7 @@ clipboard_enabled = true
 clipboard_history_max_entries = 100
 clipboard_image_action_command = ""
 clipboard_keep_from_closed_apps = true
+clipboard_read_command = false
 corner_radius_scale = 1.0
 date_format = "%A, %x"
 disable_mipmaps = false

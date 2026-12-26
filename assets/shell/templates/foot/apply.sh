@@ -52,13 +52,21 @@ elif ! grep -q 'include.*rougarou' "$config_file"; then
     tmp_file="$(mktemp "${config_file}.tmp.XXXXXX")"
     trap 'rm -f "$tmp_file"' EXIT
 
-    # Drop other theme includes, then ensure the rougarou include is present.
-    sed '/include=.*themes/d' "$config_file" >"$tmp_file"
-    if grep -q '^\[main\]' "$tmp_file"; then
-        sed -i '/^\[main\]/a '"$include_line" "$tmp_file"
-    else
-        sed -i '1i [main]\n'"$include_line"'\n' "$tmp_file"
-    fi
+    # After the user's own includes, so that these colors win and theirs stay for when it is turned off.
+    # Lines above the first section belong to [main].
+    awk -v line="$include_line" '
+        NR == FNR {
+            if (/^[[:space:]]*\[/) { main = /^[[:space:]]*\[main\]/; if (main && !at) at = FNR }
+            else if ((main || !seen) && /^[[:space:]]*include[[:space:]]*=/) at = FNR
+            if (/^[[:space:]]*\[/) seen = 1
+            next
+        }
+        FNR == 1 && !at { print "[main]\n" line "\n" }
+        { print }
+        FNR == at { print line }
+    ' "$config_file" "$config_file" >"$tmp_file"
+    # An empty file has no line to go by.
+    [ -s "$tmp_file" ] || printf '[main]\n%s\n' "$include_line" >"$tmp_file"
 
     trap - EXIT
     write_if_changed "$config_file" "$tmp_file"

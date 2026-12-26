@@ -45,6 +45,8 @@ unsafe extern "C" {
     pub fn sd_bus_set_method_call_timeout(bus: Ptr, usec: u64) -> c_int;
     pub fn sd_bus_message_get_path(msg: Ptr) -> Str;
     pub fn sd_bus_message_get_sender(msg: Ptr) -> Str;
+    #[cfg(test)]
+    pub fn sd_bus_get_unique_name(bus: Ptr, name: *mut Str) -> c_int;
     pub fn sd_bus_message_get_member(msg: Ptr) -> Str;
     pub fn sd_bus_message_get_interface(msg: Ptr) -> Str;
     pub fn sd_bus_message_is_method_call(msg: Ptr, interface: Str, member: Str) -> c_int;
@@ -107,6 +109,34 @@ impl Drop for Bus {
     fn drop(&mut self) {
         unsafe {
             sd_bus_flush_close_unref(self.0);
+        }
+    }
+}
+
+impl Bus {
+    /// Whether a message comes from the program that owns `name`. A match rule does not tell: anybody
+    /// may send a signal straight to a connection, whatever it listens for.
+    pub fn sent_by(&self, msg: &Message, name: &CStr) -> bool {
+        // SAFETY: the message is valid, and the arguments match their type codes.
+        unsafe {
+            let sender = text(sd_bus_message_get_sender(msg.0));
+            let mut reply = ptr::null_mut();
+            let code = sd_bus_call_method(
+                self.0,
+                c"org.freedesktop.DBus".as_ptr(),
+                c"/org/freedesktop/DBus".as_ptr(),
+                c"org.freedesktop.DBus".as_ptr(),
+                c"GetNameOwner".as_ptr(),
+                ptr::null_mut(),
+                &mut reply,
+                c"s".as_ptr(),
+                name.as_ptr(),
+            );
+            if code < 0 || reply.is_null() {
+                return false;
+            }
+            let reply = Message(reply);
+            !sender.is_empty() && Value::read(&reply).is_some_and(|owner| owner.text() == sender)
         }
     }
 }

@@ -22,7 +22,18 @@ pub fn percent(input: &str) -> Option<i32> {
     Some(value.round().min(100.0) as i32)
 }
 
-fn command(words: &[&str]) -> Option<Command> {
+/// What `brightnessctl` is told, so that the screen never gets darker than `least`.
+fn brightness(name: &str, step: i32, now: Option<i32>, least: i32) -> String {
+    match (name, now) {
+        ("brightness-up", _) => format!("+{step}%"),
+        // Somewhere below already: it stays there.
+        ("brightness-down", Some(now)) if now - step < least => format!("{}%", least.min(now)),
+        ("brightness-down", _) => format!("{step}%-"),
+        _ => format!("{}%", step.max(least)),
+    }
+}
+
+fn command(words: &[&str], least: i32) -> Option<Command> {
     let name = *words.first()?;
     let device = if name.starts_with("mic-") {
         "@DEFAULT_AUDIO_SOURCE@"
@@ -63,12 +74,8 @@ fn command(words: &[&str]) -> Option<Command> {
             };
             if name.starts_with("brightness") {
                 let mut cmd = Command::new("brightnessctl");
-                let value = if sign == "+" {
-                    format!("+{step}%")
-                } else {
-                    format!("{step}%{sign}")
-                };
-                cmd.args(["set", &value]);
+                let now = backlight().map(|l| l.percent);
+                cmd.args(["set", &brightness(name, step, now, least)]);
                 cmd
             } else {
                 let mut cmd = Command::new("wpctl");
@@ -223,7 +230,7 @@ impl Job {
     }
 }
 
-pub fn start(words: &[&str], jobs: &mut Vec<Job>) -> String {
+pub fn start(words: &[&str], jobs: &mut Vec<Job>, least: i32) -> String {
     if jobs.len() >= 32 {
         return "error: too many pending controls".into();
     }
@@ -241,7 +248,7 @@ pub fn start(words: &[&str], jobs: &mut Vec<Job>) -> String {
             Err(e) => format!("error: wpctl: {e}"),
         };
     }
-    let Some(mut cmd) = command(words) else {
+    let Some(mut cmd) = command(words, least) else {
         return "error: unsupported shell command or invalid arguments".into();
     };
     match cmd.stdout(Stdio::null()).spawn() {
@@ -291,7 +298,7 @@ fn parses_readings_and_display_only_values() {
         display_level("mic-volume-osd", "0.62").unwrap().1.percent,
         62
     );
-    assert!(command(&["volume-osd", "35"]).is_none());
+    assert!(command(&["volume-osd", "35"], 5).is_none());
     assert!(display_level("brightness-osd", "bad").is_none());
     assert_eq!(
         display_level("keyboard-backlight-osd", "0.5")
@@ -307,9 +314,19 @@ fn service_arguments_are_bounded() {
     assert_eq!(percent("0.65"), Some(65));
     assert_eq!(percent("1%"), Some(1));
     assert_eq!(percent("150"), Some(100));
-    assert!(command(&["brightness-set", "NaN"]).is_none());
-    assert!(command(&["volume-up", "--help"]).is_none());
-    assert!(command(&["media", "arbitrary"]).is_none());
-    let cmd = command(&["mic-volume-down", "10"]).unwrap();
+    assert!(command(&["brightness-set", "NaN"], 5).is_none());
+    assert!(command(&["volume-up", "--help"], 5).is_none());
+    assert!(command(&["media", "arbitrary"], 5).is_none());
+    let cmd = command(&["mic-volume-down", "10"], 5).unwrap();
     assert_eq!(cmd.get_args().last().unwrap(), "10%-");
+}
+
+#[test]
+fn the_screen_never_goes_dark() {
+    assert_eq!(brightness("brightness-set", 0, Some(50), 5), "5%");
+    assert_eq!(brightness("brightness-set", 40, None, 5), "40%");
+    assert_eq!(brightness("brightness-down", 5, Some(50), 5), "5%-");
+    assert_eq!(brightness("brightness-down", 5, Some(8), 5), "5%");
+    assert_eq!(brightness("brightness-down", 5, Some(2), 5), "2%");
+    assert_eq!(brightness("brightness-up", 5, Some(2), 5), "+5%");
 }

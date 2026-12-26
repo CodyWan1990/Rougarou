@@ -240,7 +240,7 @@ The **Text editor** picker also finds Vim, Vi, Neovim, Nano, Helix and Micro on 
 Settings › System has the clock, printers, users and updates, all in the window itself. Whatever needs an administrator asks for the password in a window of Rougarou's own. Other programs that use polkit get the same window. Turn it off with `[shell] polkit_agent = false` if you run another agent.
 
 - **Printers** are found on the network and by USB, or added by address. Those that need a driver let you choose one. Paper, color and quality are under **Manage**.
-- **Updates** cover packages and Flatpak apps. They go on in the background, and shutting down from Rougarou waits until they are done. What they said is in `~/.local/state/rougarou/update.log`.
+- **Updates** cover packages and Flatpak apps. On Fedora, Debian and Ubuntu you see everything that would be updated, added or removed before you say yes. On Fedora, a package source with a new signing key stops the update, so that you can look at the key in a terminal. They go on in the background, and shutting down from Rougarou waits until they are done. What they said is in `~/.local/state/rougarou/update.log`.
 
 ## Notifications
 
@@ -249,6 +249,8 @@ Settings › System has the clock, printers, users and updates, all in the windo
 On a laptop, a warning appears when the battery drops to the **Battery Warning Threshold** in **Settings › Power & Session** (10% by default, 0 turns it off). It shows even with Do Not Disturb on, and goes away when you plug in the charger.
 
 ## Locking and being away
+
+Logging out from the lock screen, with its button or the `quit` key, only works when a login screen started the session. A session started from a console would end at that console, where you are still logged in.
 
 **When you're away** (Settings › Power & Session): lock, switch the screens off, sleep or run a command. Locking after 10 minutes is on from the start.
 

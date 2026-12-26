@@ -3818,6 +3818,10 @@
           "description": "Keep the last copied item available to paste after the application you copied it from closes",
           "label": "Keep Clipboard from Closed Apps"
         },
+        "clipboard-read-command": {
+          "description": "Let any program you run read the last copied text with rougarou msg clipboard-text",
+          "label": "Read Clipboard from Commands"
+        },
         "clipboard-storage": {
           "button": "Retry",
           "description-cancelled":

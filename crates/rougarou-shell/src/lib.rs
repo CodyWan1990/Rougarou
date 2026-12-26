@@ -25,7 +25,7 @@ mod launcher;
 mod layouts;
 mod light;
 mod listen;
-mod lock;
+pub mod lock;
 mod look;
 mod machine;
 mod menu;
@@ -265,6 +265,8 @@ struct Shell {
     external_busy: std::collections::HashSet<u8>,
     work: work::Work,
     machine_now: machine::Reading,
+    /// Display modes on trial: since when, and what takes them back.
+    modes: Option<(Instant, Vec<preferences::Change>)>,
     desk: desk::Desk,
     pairing: Option<pairing::Agent>,
     notifications: Option<notifications::Service>,
@@ -404,6 +406,7 @@ fn run() -> Result<()> {
         pairing: pairing::Agent::start(status.direct, work.tx.clone()),
         work,
         machine_now: Default::default(),
+        modes: None,
         desk: Default::default(),
         notifications: notifications::Service::start(settings.daemon),
         serial: None,
@@ -603,6 +606,7 @@ fn run() -> Result<()> {
         state.poll_corner();
         state.poll_bars();
         state.poll_preferences();
+        state.poll_modes();
         state.poll_center();
         state.poll_session();
         state.poll_lock();
@@ -2065,6 +2069,8 @@ impl Shell {
         }
         match words {
             ["pairing-accept"] => self.pairing(Some(String::new())),
+            ["display-keep"] => self.settle_modes(true),
+            ["display-revert"] => self.settle_modes(false),
             ["pairing-reject"] => self.pairing(None),
             [name @ ("brightness-up" | "brightness-down" | "brightness-set"), rest @ ..]
                 if rest.len() <= 1 && !self.status.external.is_empty() =>
@@ -2149,6 +2155,7 @@ impl Shell {
                 let text = line.trim_start().strip_prefix("clipboard-copy").unwrap_or_default().trim_start();
                 if !clipboard::text(self,text) { return "error: clipboard access is not available".into(); }
             }
+            ["clipboard-text"] if !self.settings.shell.clipboard_read_command => return "error: reading the clipboard from commands is off (Settings, Panels)".into(),
             ["clipboard-text"] => return self.history.text().unwrap_or_default(),
             ["panel-open"|"panel-toggle",p @ ("launcher"|"clipboard"|"control-center"|"sound"|"calendar"|"notifications"|"bar"|"media"|"power"|"keyboard"|"windows"|"settings"|"session"),rest @ ..]=>{
                 let target = match (*p, rest) {
@@ -2305,7 +2312,7 @@ impl Shell {
             }
             ["rougarou-overview"|"overview-toggle"]=>self.control.action(json!({"cmd":"toggle-overview"})),
             ["rougarou-layout",what]=>return self.layout_command(what),
-            _ => match self.desk_command(&words, line) { Some(reply) => return reply, None => return services::start(&words, &mut self.jobs) },
+            _ => match self.desk_command(&words, line) { Some(reply) => return reply, None => return services::start(&words, &mut self.jobs, self.settings.least_brightness()) },
         }
         if let Some(w) = &mut self.preferences {
             w.changed(words.first().copied().unwrap_or(""));

@@ -60,7 +60,7 @@ pub fn exec(args: &[String], input: Option<&str>, seconds: u64) -> Result<String
 /// Set by the Offline Mode setting. Nothing here goes online while it is.
 pub static OFFLINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Runs curl, over HTTPS unless the words say otherwise.
+/// Runs curl, over HTTPS only.
 pub fn download(words: &[&str], seconds: u64) -> Result<String> {
     if OFFLINE.load(std::sync::atomic::Ordering::Relaxed) {
         return Err("Offline Mode is on".into());
