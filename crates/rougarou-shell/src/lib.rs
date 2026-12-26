@@ -22,6 +22,7 @@ mod history;
 mod icons;
 mod idle;
 mod launcher;
+mod layouts;
 mod light;
 mod listen;
 mod lock;
@@ -2268,17 +2269,12 @@ impl Shell {
                 self.settings.auto_mode = *mode == "auto";
                 self.settings.light = *mode == "light" || self.settings.auto_mode && light::daylight(&self.settings);
             }
-            ["workspace-switch",dir @ ("prev"|"next")] | ["rougarou-layout",dir @ "prev"]=>{
+            ["workspace-switch",dir @ ("prev"|"next")]=>{
                 let Some(out)=self.snapshot["outputs"].as_array().and_then(|a|a.iter().find(|o|o["focused"]==true)) else{return "error: no focused monitor".into()};
-                if words[0]=="workspace-switch"{
-                    let active=out["active"].as_u64().unwrap_or(0);
-                    let last=out["occupied"].as_array().map_or(0,|a|a.len().saturating_sub(1) as u64);
-                    let index=if *dir=="next"{(active+1).min(last)}else{active.saturating_sub(1)};
-                    self.control.action(json!({"cmd":"focus-workspace","index":index}));
-                }else if let Some(layouts)=self.snapshot["layouts"].as_array()
-                    && let Some(i)=layouts.iter().position(|l|l==&out["layout"]){
-                    self.control.action(json!({"cmd":"set-layout","layout":layouts[(i+layouts.len()-1)%layouts.len()]}));
-                }
+                let active=out["active"].as_u64().unwrap_or(0);
+                let last=out["occupied"].as_array().map_or(0,|a|a.len().saturating_sub(1) as u64);
+                let index=if *dir=="next"{(active+1).min(last)}else{active.saturating_sub(1)};
+                self.control.action(json!({"cmd":"focus-workspace","index":index}));
             }
             ["keyboard-layout-cycle"] => self.control.action(json!({"cmd":"cycle-keyboard-layout"})),
             ["taskbar-cycle", direction @ ("next"|"prev")] => {
@@ -2308,8 +2304,7 @@ impl Shell {
                 return reply;
             }
             ["rougarou-overview"|"overview-toggle"]=>self.control.action(json!({"cmd":"toggle-overview"})),
-            ["rougarou-layout","next"]=>self.control.action(json!({"cmd":"set-layout"})),
-            ["rougarou-layout",layout] if self.snapshot["layouts"].as_array().is_some_and(|l|l.iter().any(|v|v==*layout))=>self.control.action(json!({"cmd":"set-layout","layout":layout})),
+            ["rougarou-layout",what]=>return self.layout_command(what),
             _ => match self.desk_command(&words, line) { Some(reply) => return reply, None => return services::start(&words, &mut self.jobs) },
         }
         if let Some(w) = &mut self.preferences {

@@ -227,6 +227,8 @@ Older configs keep their keys, so there you set one yourself.
 
 Drag a window to a side, a corner or the top of the screen to snap it, or use the `swap_*` bindings. `rougarou msg rougarou-layout floating` switches to it.
 
+The **Rougarou Layout** button on the bar shows all layouts to pick from. Scroll on it to step through them, or right-click for the one before. It changes the monitor its bar is on.
+
 ### Default apps
 
 The choices in Settings › Default Apps are kept in `mimeapps.list` and `xdg-terminals.list`, which other programs read too. `rougarou msg launch-default terminal` starts one, for a shortcut; `browser`, `files`, `mail` and the others work the same way.

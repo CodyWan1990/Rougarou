@@ -215,6 +215,11 @@ fn options<'a>(settings: &'a Settings, id: &'a str) -> (Options<'a>, &'a str) {
     (o, if kind.is_empty() { id } else { kind })
 }
 
+/// What a widget is: its `type`, or its own name.
+pub fn kind<'a>(settings: &'a Settings, id: &'a str) -> &'a str {
+    options(settings, id).1
+}
+
 /// The styles a widget can have.
 pub const STYLES: [&str; 8] = [
     "none",
@@ -2461,7 +2466,8 @@ pub fn gesture(settings: &Settings, output: &str, id: &str, gesture: &str) -> Op
             ("privacy", "left") => "panel-toggle control-center audio",
             ("caffeine", "left") => "caffeine-toggle",
             ("keyboard_layout", "left") => "keyboard-layout-cycle",
-            ("rougarou_layout", "left" | "scroll_down") => "rougarou-layout next",
+            ("rougarou_layout", "left") => "rougarou-layout select",
+            ("rougarou_layout", "scroll_down") => "rougarou-layout next",
             ("rougarou_layout", "right" | "scroll_up") => "rougarou-layout prev",
             ("audio_visualizer", "left") => "panel-toggle control-center media",
             ("audio_visualizer", "right") => "media toggle",
@@ -2940,6 +2946,10 @@ fn gestures_prefer_the_users_bindings() {
         Some("mic-volume-up")
     );
     assert_eq!(run("spacer", "middle"), None);
+    assert_eq!(
+        ["left", "scroll_down", "scroll_up"].map(|g| run("rougarou_layout", g).unwrap()),
+        ["select", "next", "prev"].map(|to| format!("rougarou-layout {to}"))
+    );
     assert_eq!(
         dead_zone(&settings, "DP-1", "right").as_deref(),
         Some("panel-toggle control-center home")

@@ -1,6 +1,7 @@
 //! Context menus and tooltips, as popups anchored to a bar or dock.
 use super::*;
 use draw::{Font, Line, Rect};
+use layouts::Layouts;
 use look::Edge;
 use smithay_client_toolkit::{
     reexports::protocols::xdg::shell::client::xdg_positioner::{
@@ -64,6 +65,7 @@ pub enum Content {
     Tip(Tip),
     /// Rows, the highlighted one, and the tray item and parent entry they came from.
     Menu(Vec<Row>, Option<usize>, Option<(String, i32)>),
+    Layouts(Layouts),
 }
 
 /// The hit the pointer rests on, until its tooltip shows.
@@ -160,6 +162,7 @@ impl Content {
                 let (lines, k, v) = table(c, settings, rows);
                 pad(k + SPACE_MD + v, lines.iter().map(|l| l.2).sum())
             }
+            Self::Layouts(cards) => cards.size(),
             Self::Menu(rows, ..) => {
                 let marks = rows.iter().any(|r| !r.glyph.is_empty());
                 let width = rows
@@ -185,8 +188,32 @@ impl Content {
         })
     }
 
-    fn draw(&self, c: &Canvas, settings: &Settings, body: Rect) {
+    /// What menus are drawn on.
+    fn sheet(c: &Canvas, settings: &Settings, body: Rect) {
         let radius = settings.radius(12.);
+        if settings.shell.popup_shadows {
+            let shadow = &settings.shadow;
+            c.shadow(
+                body,
+                [radius; 4],
+                shadow.size,
+                shadow.offset(),
+                style::alpha(0xff000000, shadow.alpha.clamp(0., 1.)),
+            );
+        }
+        c.fill(body, [radius; 4], settings.role("surface"));
+        c.fill(
+            body,
+            [radius; 4],
+            style::alpha(settings.role("surface_variant"), 0.28),
+        );
+        super::frame::glow(c, settings, body, [radius; 4]);
+        if settings.shell.popup_borders {
+            c.border(body, [radius; 4], 1., settings.role("outline"));
+        }
+    }
+
+    pub fn draw(&self, c: &Canvas, settings: &Settings, body: Rect) {
         let [x, y, w, h] = body;
         match self {
             Self::Tip(tip) => {
@@ -225,27 +252,12 @@ impl Content {
                     }
                 }
             }
+            Self::Layouts(cards) => {
+                Self::sheet(c, settings, body);
+                cards.draw(c, settings, body);
+            }
             Self::Menu(rows, over, _) => {
-                if settings.shell.popup_shadows {
-                    let shadow = &settings.shadow;
-                    c.shadow(
-                        body,
-                        [radius; 4],
-                        shadow.size,
-                        shadow.offset(),
-                        style::alpha(0xff000000, shadow.alpha.clamp(0., 1.)),
-                    );
-                }
-                c.fill(body, [radius; 4], settings.role("surface"));
-                c.fill(
-                    body,
-                    [radius; 4],
-                    style::alpha(settings.role("surface_variant"), 0.28),
-                );
-                super::frame::glow(c, settings, body, [radius; 4]);
-                if settings.shell.popup_borders {
-                    c.border(body, [radius; 4], 1., settings.role("outline"));
-                }
+                Self::sheet(c, settings, body);
                 let marks = rows.iter().any(|r| !r.glyph.is_empty());
                 if marks {
                     c.fill(
@@ -384,7 +396,7 @@ impl Shell {
             .find(|p| p.is(parent))
             .map(|p| p.popup.clone());
         let (w, h) = content.size(&self.settings, least);
-        let menu = matches!(content, Content::Menu(..));
+        let menu = !matches!(content, Content::Tip(_));
         let bleed = if menu && self.settings.shell.popup_shadows {
             self.settings.shadow.bleed().map(|n| n + 2.)
         } else {
@@ -500,11 +512,11 @@ impl Shell {
     pub fn menu_open(&self) -> bool {
         self.popups
             .iter()
-            .any(|p| matches!(p.content, Content::Menu(..)))
+            .any(|p| !matches!(p.content, Content::Tip(_)))
     }
 
     /// Where popups of a bar or dock go: away from the screen edge.
-    fn inward(&self, surface: &WlSurface) -> Edge {
+    pub fn inward(&self, surface: &WlSurface) -> Edge {
         let Some(s) = self
             .surfaces
             .iter()
@@ -643,10 +655,29 @@ impl Shell {
             return away;
         };
         let p = &mut self.popups[i];
+        let (x, y) = (event.position.0 - p.body[0], event.position.1 - p.body[1]);
+        if let Content::Layouts(cards) = &mut p.content {
+            match event.kind {
+                PointerEventKind::Axis { vertical, .. } => {
+                    let steps = wayland::scroll_steps(&mut cards.scroll, vertical);
+                    if steps != 0 {
+                        let output = cards.output().to_owned();
+                        self.cycle_layout(&output, steps);
+                    }
+                    return true;
+                }
+                PointerEventKind::Leave { .. } => cards.over = None,
+                _ => cards.over = cards.at(x, y),
+            }
+            p.dirty = true;
+            if matches!(event.kind, PointerEventKind::Press { button: 0x110, .. }) {
+                self.choose_layout();
+            }
+            return true;
+        }
         let Content::Menu(rows, over, _) = &mut p.content else {
             return true;
         };
-        let (x, y) = (event.position.0 - p.body[0], event.position.1 - p.body[1]);
         let now = if matches!(event.kind, PointerEventKind::Leave { .. })
             || x < PAD
             || x >= p.body[2] - PAD
@@ -674,11 +705,32 @@ impl Shell {
         true
     }
 
+    /// Uses the highlighted card of the layout popup.
+    fn choose_layout(&mut self) {
+        if let Some(Content::Layouts(cards)) = self.popups.last().map(|p| &p.content)
+            && let Some(command) = cards.choice()
+        {
+            self.close_popups(0);
+            self.control.action(command);
+        }
+    }
+
     /// Arrow keys, Enter and Escape in the innermost menu.
     pub fn popup_key(&mut self, key: xkb::Keysym) {
         let Some(last) = self.popups.len().checked_sub(1) else {
             return;
         };
+        if let Content::Layouts(cards) = &mut self.popups[last].content {
+            match key {
+                xkb::Keysym::Left | xkb::Keysym::Up | xkb::Keysym::ISO_Left_Tab => cards.step(-1),
+                xkb::Keysym::Right | xkb::Keysym::Down | xkb::Keysym::Tab => cards.step(1),
+                xkb::Keysym::Return | xkb::Keysym::KP_Enter => return self.choose_layout(),
+                xkb::Keysym::Escape => return self.close_popups(last),
+                _ => return,
+            }
+            self.popups[last].dirty = true;
+            return;
+        }
         let Content::Menu(rows, over, _) = &mut self.popups[last].content else {
             return;
         };
@@ -785,6 +837,11 @@ impl Shell {
     }
 
     pub fn paint_popups(&mut self) -> Result<()> {
+        for p in &mut self.popups {
+            if let Content::Layouts(cards) = &mut p.content {
+                p.dirty |= cards.follow(&self.snapshot);
+            }
+        }
         for p in self.popups.iter_mut().filter(|p| p.dirty && p.ready) {
             let device = |n: u32| (f64::from(n) * p.scale).round().max(1.) as i32;
             let (w, h) = (device(p.size.0), device(p.size.1));
