@@ -1301,10 +1301,22 @@ impl Page {
                         && !(widget && self.changed_only && !self.changed(r))
                 })
                 .collect();
+            let mut visible = visible;
+            if let Sheet::Widget(id) = sheet
+                && !self.changed_only
+            {
+                // Every kind has a place of its own to set it up in, and what that leaves out follows as rows.
+                y = self.bench(v, id, &rows, &mut visible, [x, y, w]) + SPACE_MD;
+            }
             for group in visible.chunk_by(|a, b| a.group == b.group) {
                 let name = &group[0].group;
-                let open =
-                    name != "actions" || self.flipped.contains(&format!("{}|actions", self.page));
+                // What all widgets have in common waits below what is the widget's own.
+                let folds = name == "actions"
+                    || widget
+                        && !self.changed_only
+                        && ["presentation", "behavior"].contains(&name.as_str());
+                let id = format!("widget-{name}");
+                let open = !folds || self.flipped.contains(&format!("{}|{id}", self.page));
                 if !name.is_empty() {
                     let middle = y + SMALL / 2.;
                     v.text(
@@ -1315,7 +1327,7 @@ impl Page {
                         w - SMALL,
                         v.settings.role("primary"),
                     );
-                    if name == "actions" {
+                    if folds {
                         v.c.glyph(
                             style::glyph(if open { "chevron-up" } else { "chevron-down" }),
                             FONT_BODY,
@@ -1325,13 +1337,17 @@ impl Page {
                         );
                         v.hits.push(super::super::bar::hit(
                             [x, y, w, SMALL],
-                            act(Act::Group("actions".into())),
+                            act(Act::Group(id)),
                         ));
                     }
                     y += SMALL + SPACE_XS;
                 }
                 if open {
-                    y = self.board(v, group, [x, y, w]) + SPACE_SM;
+                    y = if widget && name == "actions" && w >= 640. {
+                        self.mouse(v, group, [x, y, w])
+                    } else {
+                        self.board(v, group, [x, y, w])
+                    } + SPACE_SM;
                 }
             }
             if let Sheet::Widget(id) = sheet {

@@ -198,6 +198,8 @@ type Speeds = std::collections::BTreeMap<String, (f64, f64)>;
 pub struct Wanted {
     pub gpu: bool,
     pub clock: bool,
+    /// How fast the battery fills or empties.
+    pub flow: bool,
     /// A path on each disk.
     pub disks: std::collections::BTreeSet<String>,
 }
@@ -246,6 +248,7 @@ pub struct Status {
     pub profile: Option<String>,
     /// What the kernel says the battery does.
     pub charge: String,
+    pub flow: Option<Flow>,
     pub caffeine: bool,
     pub dnd: bool,
     pub radios: [Option<bool>; 2],
@@ -392,8 +395,8 @@ fn traffic(text: &str) -> Counts {
         .collect()
 }
 
-/// Percent, and what it is doing.
-pub fn battery() -> Option<(u64, String)> {
+/// Percent, what it is doing and, if that is `wanted`, how fast.
+pub fn battery(wanted: bool) -> Option<(u64, String, Option<Flow>)> {
     fs::read_dir("/sys/class/power_supply")
         .ok()?
         .flatten()
@@ -410,8 +413,69 @@ pub fn battery() -> Option<(u64, String)> {
                 .parse()
                 .ok()
                 .filter(|n| *n <= 100)?;
-            Some((percent, read("status").unwrap_or_default().trim().into()))
+            let charge = read("status").unwrap_or_default().trim().to_string();
+            let flow = wanted
+                .then(|| Flow::read(charge == "Charging", |name| read(name)?.trim().parse().ok()))
+                .flatten();
+            Some((percent, charge, flow))
         })
+}
+
+/// How fast the battery fills or empties, and the minutes until it is done.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Flow {
+    pub watts: f64,
+    pub minutes: Option<u64>,
+}
+
+impl Flow {
+    /// From what the kernel has in the battery's folder, in millionths.
+    fn read(charging: bool, read: impl Fn(&str) -> Option<f64>) -> Option<Self> {
+        // Some batteries count amperes, others watts.
+        let volts = || read("voltage_now").map(|v| v / 1e6);
+        let (rate, now, full, watts) = match read("power_now") {
+            Some(rate) => (rate, read("energy_now"), read("energy_full"), rate / 1e6),
+            None => {
+                let rate = read("current_now")?;
+                (rate, read("charge_now"), read("charge_full"), rate / 1e6 * volts()?)
+            }
+        };
+        let (rate, watts) = (rate.abs(), watts.abs());
+        let left = now.zip(full).map(|(now, full)| if charging { full - now } else { now });
+        let minutes = left
+            .filter(|left| rate > 0. && *left > 0.)
+            .map(|left| (left / rate * 60.).round() as u64)
+            .filter(|m| *m < 100 * 60);
+        (rate > 0.).then_some(Self {
+            watts: (watts * 10.).round() / 10.,
+            minutes,
+        })
+    }
+}
+
+#[test]
+fn a_battery_says_how_long_it_lasts() {
+    let of = |all: &'static [(&str, f64)]| {
+        move |name: &str| all.iter().find(|a| a.0 == name).map(|a| a.1)
+    };
+    let watts = of(&[("power_now", 1e7), ("energy_now", 2.5e7), ("energy_full", 5.5e7)]);
+    let flow = |minutes| {
+        Some(Flow {
+            watts: 10.,
+            minutes: Some(minutes),
+        })
+    };
+    assert_eq!(Flow::read(false, watts), flow(150));
+    assert_eq!(Flow::read(true, watts), flow(180));
+    // Some drivers count down with a sign.
+    let amperes = of(&[
+        ("current_now", -1e6),
+        ("voltage_now", 1e7),
+        ("charge_now", 3e6),
+        ("charge_full", 4e6),
+    ]);
+    assert_eq!(Flow::read(false, amperes), flow(180));
+    assert_eq!(Flow::read(false, of(&[("power_now", 0.), ("energy_now", 1e6)])), None);
 }
 
 fn notes_file() -> std::io::Result<std::path::PathBuf> {
@@ -639,9 +703,9 @@ impl Status {
             self.disks.clear();
             self.samples.clear();
         }
-        let battery = battery();
-        self.battery = battery.as_ref().map(|b| b.0);
-        self.charge = battery.map(|b| b.1).unwrap_or_default();
+        let (percent, charge, flow) = battery(wanted.flow)
+            .map_or_else(Default::default, |(n, charge, flow)| (Some(n), charge, flow));
+        (self.battery, self.charge, self.flow) = (percent, charge, flow);
     }
 }
 

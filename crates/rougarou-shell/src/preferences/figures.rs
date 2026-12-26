@@ -18,7 +18,7 @@ const GAP: f64 = 8.;
 const PAD: f64 = 12.;
 
 /// The last part of a row's setting.
-fn name(row: &Row) -> &str {
+pub fn name(row: &Row) -> &str {
     row.path.last().map_or("", String::as_str)
 }
 
@@ -331,7 +331,7 @@ impl Page {
     }
 
     /// A mouse, with what each of its parts does on both sides.
-    fn mouse(&self, v: &mut View, rows: &[&Row], [x, y, w]: [f64; 3]) -> f64 {
+    pub fn mouse(&self, v: &mut View, rows: &[&Row], [x, y, w]: [f64; 3]) -> f64 {
         const SIDES: [&[&str]; 2] = [
             &["left", "scroll_left", "back", "forward"],
             &[

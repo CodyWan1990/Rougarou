@@ -423,6 +423,50 @@ pub fn rate(n: f64) -> String {
     }
 }
 
+/// The name of a keyboard layout in a few letters: "English (US)" is "US".
+fn brief(name: &str) -> String {
+    const COUNTRIES: [(&str, &str); 24] = [
+        ("Croatian", "HR"),
+        ("Czech", "CZ"),
+        ("Danish", "DK"),
+        ("Dutch", "NL"),
+        ("Estonian", "EE"),
+        ("German", "DE"),
+        ("Greek", "GR"),
+        ("Irish", "IE"),
+        ("Japanese", "JP"),
+        ("Korean", "KR"),
+        ("Latvian", "LV"),
+        ("Lithuanian", "LT"),
+        ("Persian", "IR"),
+        ("Polish", "PL"),
+        ("Portuguese", "PT"),
+        ("Serbian", "RS"),
+        ("Slovak", "SK"),
+        ("Slovenian", "SI"),
+        ("Spanish", "ES"),
+        ("Swedish", "SE"),
+        ("Swiss", "CH"),
+        ("Turkish", "TR"),
+        ("Ukrainian", "UA"),
+        ("Vietnamese", "VN"),
+    ];
+    let country = name
+        .split_once('(')
+        .map(|(_, rest)| rest.split([')', ',']).next().unwrap_or_default().trim());
+    if let Some(code) = country.filter(|c| (1..=3).contains(&c.chars().count())) {
+        return code.to_uppercase();
+    }
+    let word = name.split([' ', '(']).next().unwrap_or_default();
+    COUNTRIES
+        .iter()
+        .find(|(long, _)| *long == word)
+        .map_or_else(
+            || word.chars().take(2).collect::<String>().to_uppercase(),
+            |(_, code)| (*code).into(),
+        )
+}
+
 /// The disk a sysmon widget watches.
 fn disk<'a>(o: &Options<'a>) -> &'a str {
     Some(o.str("path")).filter(|p| !p.is_empty()).unwrap_or("/")
@@ -433,7 +477,11 @@ pub fn wanted(settings: &Settings) -> status::Wanted {
     let mut out = status::Wanted::default();
     for id in settings.bars.all().flat_map(look::Bar::lanes).flatten() {
         let (o, kind) = options(settings, id);
-        if kind != "sysmon" || !settings.bar {
+        if !settings.bar {
+            continue;
+        }
+        out.flow |= kind == "battery" && matches!(o.str("label_content"), "time" | "rate");
+        if kind != "sysmon" {
             continue;
         }
         match o.str("stat") {
@@ -578,6 +626,11 @@ fn reading(status: &Status, stat: &str, o: &Options) -> (&'static str, String, f
         _ => (("--".into(), 0.), "cpu-usage"),
     };
     (glyph, text, level.clamp(0., 1.))
+}
+
+/// What a stat's gauge shows: its glyph, the text and how full it is.
+pub fn gauge(status: &Status, stat: &str) -> (&'static str, String, f64) {
+    reading(status, stat, &Options(None))
 }
 
 impl<'a> Bar<'a> {
@@ -961,29 +1014,31 @@ impl<'a> Bar<'a> {
                 }
             }
             "theme_mode" => pieces.push(glyph(
-                "theme-mode",
+                match (o.str("symbol"), settings.light) {
+                    ("sun_moon", true) => "sun",
+                    ("sun_moon", false) => "moon",
+                    _ => "theme-mode",
+                },
                 if settings.light {
                     settings.role("primary")
                 } else {
                     icon_ink
                 },
             )),
-            "nightlight" => pieces.push(glyph(
-                match settings.night {
-                    [_, true] => "nightlight-forced",
-                    [true, _] => "nightlight-on",
-                    _ => "nightlight-off",
-                },
-                icon_ink,
-            )),
-            "caffeine" => pieces.push(glyph(
-                if status.caffeine {
-                    "caffeine-on"
-                } else {
-                    "caffeine-off"
-                },
-                icon_ink,
-            )),
+            "nightlight" | "caffeine" => {
+                let (name, on) = match (kind, settings.night, status.caffeine) {
+                    ("caffeine", _, true) => ("caffeine-on", true),
+                    ("caffeine", ..) => ("caffeine-off", false),
+                    (_, [_, true], _) => ("nightlight-forced", true),
+                    (_, [true, _], _) => ("nightlight-on", true),
+                    _ => ("nightlight-off", false),
+                };
+                if o.on("hide_when_off", false) && !on {
+                    return None;
+                }
+                let shine = settings.spec(o.str("active_color")).filter(|_| on);
+                pieces.push(glyph(name, shine.unwrap_or(icon_ink)));
+            }
             "privacy" => {
                 gap = o.num("icon_spacing").unwrap_or(SPACE_XS) * scale;
                 let active = settings
@@ -1012,15 +1067,23 @@ impl<'a> Bar<'a> {
                     return None;
                 }
                 pieces.push(button("device-usb"));
+                if o.on("show_count", false) {
+                    pieces.push(label(&status.drives.len().to_string(), ink, None));
+                }
             }
-            "power_profile" => pieces.push(glyph(
-                match status.devices[devices::Panel::Power as usize].as_str() {
-                    "performance" => "performance",
-                    "power-saver" => "powersaver",
-                    _ => "balanced",
-                },
-                icon_ink,
-            )),
+            "power_profile" => {
+                let (name, title, role) =
+                    match status.devices[devices::Panel::Power as usize].as_str() {
+                        "performance" => ("performance", "Performance", "error"),
+                        "power-saver" => ("powersaver", "Power Saver", "tertiary"),
+                        _ => ("balanced", "Balanced", "primary"),
+                    };
+                let tint = o.on("tint", false).then(|| settings.role(role));
+                pieces.push(glyph(name, tint.unwrap_or(icon_ink)));
+                if o.on("show_label", false) && !vertical {
+                    pieces.push(label(title, tint.unwrap_or(ink), None));
+                }
+            }
             "network" => {
                 let mode = o.str("vpn_status");
                 let named = o.on("show_label", true) && !vertical;
@@ -1084,7 +1147,18 @@ impl<'a> Bar<'a> {
                     if status.dnd { "bell-off" } else { "bell" },
                     icon_ink,
                 ));
-                dot = status.unread > 0 && !status.dnd;
+                let waiting = status.unread > 0 && !status.dnd;
+                match o.str("badge") {
+                    "none" => (),
+                    "count" if waiting => {
+                        let text = match status.unread {
+                            n if n > 99 => "99+".into(),
+                            n => n.to_string(),
+                        };
+                        pieces.push(label(&text, settings.role("primary"), None));
+                    }
+                    _ => dot = waiting,
+                }
             }
             "rougarou_layout" => {
                 let name = monitor.and_then(|m| m["layout"].as_str())?;
@@ -1182,7 +1256,17 @@ impl<'a> Bar<'a> {
                     pieces.push(icon);
                 }
                 if o.on("show_label", true) {
-                    pieces.push(label(&format!("{n}%"), warning.unwrap_or(ink), None));
+                    let flow = status.flow.as_ref();
+                    let text = match o.str("label_content") {
+                        "time" => flow.and_then(|f| f.minutes).map(|m| {
+                            format!("{}:{:02}", m / 60, m % 60)
+                        }),
+                        "rate" => flow.map(|f| format!("{:.1} W", f.watts)),
+                        _ => None,
+                    };
+                    // Until it is known, and while the battery rests, there is always the charge.
+                    let text = text.unwrap_or_else(|| format!("{n}%"));
+                    pieces.push(label(&text, warning.unwrap_or(ink), None));
                 }
             }
             "media" => {
@@ -1335,7 +1419,8 @@ impl<'a> Bar<'a> {
                     pieces.push(button("keyboard"));
                 }
                 if o.on("show_label", true) {
-                    pieces.push(label(name, ink, None));
+                    let short = o.str("display") == "short";
+                    pieces.push(label(&if short { brief(name) } else { name.into() }, ink, None));
                 }
             }
             "lock_keys" => {
@@ -1563,6 +1648,29 @@ impl<'a> Bar<'a> {
         }
     }
 
+    /// How long a widget is along the bar, if it shows at all.
+    pub fn length(&self, c: &Canvas, id: &'a str) -> Option<f64> {
+        self.widget(c, id, None).as_ref().map(extent)
+    }
+
+    /// Draws one widget in the middle of a place, for the settings.
+    pub fn sample(&self, c: &Canvas, id: &'a str, [x, y, w, h]: Rect) {
+        let Some(widget) = self.widget(c, id, None) else {
+            return;
+        };
+        let (thick, long) = (self.cfg().thickness, extent(&widget));
+        let vertical = self.cfg().position.vertical();
+        let (body, at) = if vertical {
+            ([x + (w - thick) / 2., y, thick, h], y + (h - long) / 2.)
+        } else {
+            ([x, y + (h - thick) / 2., w, thick], x + ((w - long) / 2.).max(0.))
+        };
+        c.clip([x, y, w, h], [0.; 4], || {
+            let (mut motion, mut hits) = (Motion::default(), vec![]);
+            self.item(c, &widget, at, body, &mut motion, &mut hits, (false, false));
+        });
+    }
+
     /// Draws the capsule some widgets share.
     fn shell(&self, c: &Canvas, group: &look::Group, at: f64, length: f64, body: Rect) {
         let (settings, cfg) = (self.settings, self.cfg());
@@ -1596,7 +1704,22 @@ impl<'a> Bar<'a> {
         let vertical = cfg.position.vertical();
         let rect = |main, cross, length, depth| turn(vertical, body, main, cross, length, depth);
         if w.kind == "spacer" {
-            if options(settings, w.id).0.on("interactive", false) {
+            let o = options(settings, w.id).0;
+            let size = match o.str("mark") {
+                "line" => Some([1.5, cfg.thickness * 0.4]),
+                "dot" => Some([4. * w.scale; 2]),
+                _ => None,
+            };
+            if let Some([length, depth]) = size {
+                let mark = rect(
+                    at + (w.main - length) / 2.,
+                    (cfg.thickness - depth) / 2.,
+                    length,
+                    depth,
+                );
+                c.fill(mark, [length / 2.; 4], style::alpha(w.ink, 0.45));
+            }
+            if o.on("interactive", false) {
                 hits.push(hit(rect(at, 0., w.main, cfg.thickness), Action::Widget(w.id.into())));
             }
             return;

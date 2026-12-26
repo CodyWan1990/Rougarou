@@ -4806,9 +4806,48 @@
         "time": "Time",
         "workspace-label-centered": "Centered",
         "workspace-label-corner": "Corner",
-        "workspace-label-inside": "Inside Pill"
+        "workspace-label-inside": "Inside Pill",
+        "badge-dot": "Dot",
+        "badge-count": "Number",
+        "badge-none": "Nothing",
+        "symbol-contrast": "Half Circle",
+        "symbol-sun-moon": "Sun and Moon",
+        "mark-line": "Line",
+        "mark-dot": "Dot"
       },
       "settings": {
+        "notification-badge": {
+          "description": "How the bell says that something is waiting",
+          "label": "Unread Badge"
+        },
+        "shine-color": {
+          "description": "The icon takes this color while it is on",
+          "label": "Color While On"
+        },
+        "hide-while-off": {
+          "description": "Only show the widget while it is on",
+          "label": "Hide While Off"
+        },
+        "profile-label": {
+          "description": "Write the name of the active profile beside its icon",
+          "label": "Show Profile Name"
+        },
+        "profile-tint": {
+          "description": "Green for power saver, the accent for balanced, red for performance",
+          "label": "Color by Profile"
+        },
+        "mode-symbol": {
+          "description": "The picture on the button",
+          "label": "Symbol"
+        },
+        "drive-count": {
+          "description": "Write the number of connected drives beside the icon",
+          "label": "Show How Many"
+        },
+        "spacer-mark": {
+          "description": "What is drawn in the middle of the gap",
+          "label": "Divider"
+        },
         "label-overrides": {
           "label": "Workspace Names",
           "workspaces-description":

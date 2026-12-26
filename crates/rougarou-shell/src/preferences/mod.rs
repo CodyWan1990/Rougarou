@@ -1,5 +1,6 @@
 //! The settings window.
 pub mod bars;
+mod benches;
 mod cards;
 pub(super) mod catalog;
 mod controls;

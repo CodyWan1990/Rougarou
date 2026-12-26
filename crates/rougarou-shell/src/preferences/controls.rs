@@ -334,7 +334,7 @@ impl Page {
     }
 
     /// The format in use, if it is one of the usual ones.
-    fn preset(&self, row: &Row, time: Time) -> Option<usize> {
+    pub fn preset(&self, row: &Row, time: Time) -> Option<usize> {
         let now = self
             .store
             .get(&row.path)
@@ -933,7 +933,8 @@ impl Page {
     }
 
     /// A colour: a role of the palette, one of its own, or none.
-    pub fn color(&self, v: &mut View, rect @ [x, y, w, h]: Rect, path: &Path, none: Option<&str>) {
+    /// The colours to choose from for a setting, in a menu at `rect`.
+    pub fn colors(&self, v: &View, rect: Rect, path: &Path, none: Option<&str>) -> popups::Ask {
         let now = self.store.get(path).map(|c| text(&c)).unwrap_or_default();
         let custom = tr("settings.options.theme-role.custom");
         let mut items: Vec<_> = none
@@ -946,13 +947,6 @@ impl Page {
         }));
         items.push(popups::Item::new("custom", custom));
         let hex = now.starts_with('#');
-        let label = if hex {
-            &now
-        } else if now.is_empty() {
-            none.unwrap_or("primary")
-        } else {
-            &now
-        };
         let start = v.settings.spec(&now).unwrap_or(v.settings.role("primary"));
         let target = path.clone();
         let commit: popups::Pick = Rc::new(move |c| {
@@ -972,7 +966,17 @@ impl Page {
                 }
             })
         };
-        let ask = popups::Ask::menu(rect, items, if hex { "custom" } else { &now }, pick);
+        popups::Ask::menu(rect, items, if hex { "custom" } else { &now }, pick)
+    }
+
+    pub fn color(&self, v: &mut View, rect @ [x, y, w, h]: Rect, path: &Path, none: Option<&str>) {
+        let now = self.store.get(path).map(|c| text(&c)).unwrap_or_default();
+        let label = if now.is_empty() {
+            none.unwrap_or("primary")
+        } else {
+            &now
+        };
+        let ask = self.colors(v, rect, path, none);
         let swatch = v.settings.spec(if now.is_empty() && none.is_none() {
             "primary"
         } else {

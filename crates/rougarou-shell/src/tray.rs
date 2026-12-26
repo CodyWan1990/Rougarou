@@ -734,7 +734,7 @@ fn icon(item: &Item, which: usize) -> Option<Icon> {
 }
 
 impl Tray {
-    #[cfg(test)]
+    /// One with nothing in it, that nothing arrives in.
     pub fn idle() -> Self {
         Self {
             rx: mpsc::channel().1,

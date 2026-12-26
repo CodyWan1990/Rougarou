@@ -1831,7 +1831,7 @@ impl Shell {
         wanted.gpu |= self.panel.as_deref() == Some("system");
         let show_sysmon = bar::shows(&self.settings, &["sysmon"]);
         let show_battery = bar::shows(&self.settings, &["battery"]);
-        let before_battery = show_battery.then(|| (self.status.battery, self.status.charge.clone()));
+        let before_battery = show_battery.then(|| (self.status.battery, self.status.charge.clone(), self.status.flow.clone()));
         let before_sysmon = show_sysmon.then(|| {
             (
                 self.status.cpu,
@@ -1845,8 +1845,8 @@ impl Shell {
             )
         });
         self.status.sample(self.settings.monitor, &wanted);
-        if let Some((bat, charge)) = before_battery
-            && (self.status.battery != bat || self.status.charge != charge)
+        if let Some((bat, charge, flow)) = before_battery
+            && (self.status.battery != bat || self.status.charge != charge || self.status.flow != flow)
         {
             self.bar_status_dirty = true;
         }

@@ -60,6 +60,9 @@
 ~.label | =settings.widgets.settings.label.label+=settings.widgets.settings.label.description | text |  |  | ""
 ~.tooltip | =settings.widgets.settings.tooltip.label+=settings.widgets.settings.tooltip.description | text |  |  | ""
 @ caffeine caffeine-off
+# widget widget
+~.hide_when_off | =settings.widgets.settings.hide-while-off.label+=settings.widgets.settings.hide-while-off.description | toggle |  |  | false
+~.active_color | =settings.widgets.settings.shine-color.label+=settings.widgets.settings.shine-color.description | color none |  |  | ""
 @ keyboard_layout keyboard
 # widget widget
 ~.hide_when_single_layout | =settings.widgets.settings.hide-when-single-layout.label+=settings.widgets.settings.hide-when-single-layout.description | toggle |  |  | false
@@ -68,7 +71,7 @@
 ~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  | ~.show_glyph | ""
 ~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  | ~.show_glyph | false
 ~.show_label | =settings.widgets.settings.show-label.label+=settings.widgets.settings.show-label.description | toggle |  |  | true
-~.display | =settings.widgets.settings.display.label+=settings.widgets.settings.display.description | seg settings.widgets.options short=settings.widgets.options.short full=settings.widgets.options.full |  | ~.show_label | "short"
+~.display | =settings.widgets.settings.display.label+=settings.widgets.settings.display.description | seg settings.widgets.options short=settings.widgets.options.short full=settings.widgets.options.full |  | ~.show_label | "full"
 @ rougarou_layout layout-columns
 # widget widget
 ~.show_glyph | =settings.widgets.settings.show-glyph.label+=settings.widgets.settings.show-glyph.description | toggle |  |  | true
@@ -105,13 +108,21 @@
 ~.show_label | =settings.widgets.settings.show-label.label+=settings.widgets.settings.show-label.description | toggle |  |  | true
 ~.show_vpn_label | =settings.widgets.settings.show-vpn-label.label+=settings.widgets.settings.show-vpn-label.description | toggle |  | ~.show_label&!~.vpn_status=hidden | false
 @ nightlight nightlight-off
+# widget widget
+~.hide_when_off | =settings.widgets.settings.hide-while-off.label+=settings.widgets.settings.hide-while-off.description | toggle |  |  | false
+~.active_color | =settings.widgets.settings.shine-color.label+=settings.widgets.settings.shine-color.description | color none |  |  | ""
 @ notifications bell
 # widget widget
 ~.hide_when_no_unread | =settings.widgets.settings.hide-when-no-unread.label+=settings.widgets.settings.hide-when-no-unread.description | toggle |  |  | false
+~.badge | =settings.widgets.settings.notification-badge.label+=settings.widgets.settings.notification-badge.description | select settings.widgets.options dot=settings.widgets.options.badge-dot count=settings.widgets.options.badge-count none=settings.widgets.options.badge-none |  |  | "dot"
 @ power_profile balanced
+# widget widget
+~.show_label | =settings.widgets.settings.profile-label.label+=settings.widgets.settings.profile-label.description | toggle |  |  | false
+~.tint | =settings.widgets.settings.profile-tint.label+=settings.widgets.settings.profile-tint.description | toggle |  |  | false
 @ drives device-usb
 # widget widget
 ~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "device-usb"
+~.show_count | =settings.widgets.settings.drive-count.label+=settings.widgets.settings.drive-count.description | toggle |  |  | false
 @ privacy shield-lock
 # widget widget
 ~.hide_inactive | =settings.widgets.settings.hide-inactive.label+=settings.widgets.settings.hide-inactive.description | toggle |  |  | false
@@ -136,6 +147,7 @@
 @ spacer arrows-horizontal
 # widget widget
 ~.length | =settings.widgets.settings.length.label+=settings.widgets.settings.length.description | slider 0 400 1 int |  |  | 20
+~.mark | =settings.widgets.settings.spacer-mark.label+=settings.widgets.settings.spacer-mark.description | select settings.widgets.options none=settings.widgets.options.none line=settings.widgets.options.mark-line dot=settings.widgets.options.mark-dot |  |  | "none"
 @ sysmon cpu-usage
 # widget widget
 ~.stat | =settings.widgets.settings.stat.label+=settings.widgets.settings.stat.description | select settings.widgets.options cpu_usage=settings.widgets.options.cpu-usage cpu_temp=settings.widgets.options.cpu-temp cpu_freq=settings.widgets.options.cpu-freq gpu_temp=settings.widgets.options.gpu-temp gpu_usage=settings.widgets.options.gpu-usage gpu_vram=settings.widgets.options.gpu-vram gpu_vram_used=settings.widgets.options.gpu-vram-used ram_used=settings.widgets.options.ram-used ram_pct=settings.widgets.options.ram-percent swap_pct=settings.widgets.options.swap-percent disk_used_pct=settings.widgets.options.disk-used-percent disk_used=settings.widgets.options.disk-used disk_free_pct=settings.widgets.options.disk-free-percent disk_free=settings.widgets.options.disk-free net_rx=settings.widgets.options.net-rx net_tx=settings.widgets.options.net-tx |  |  | "cpu_usage"
@@ -191,6 +203,8 @@
 # widget widget
 ~.text | =settings.widgets.settings.text.label+=settings.widgets.settings.text.description | text |  |  | ""
 @ theme_mode theme-mode
+# widget widget
+~.symbol | =settings.widgets.settings.mode-symbol.label+=settings.widgets.settings.mode-symbol.description | select settings.widgets.options contrast=settings.widgets.options.symbol-contrast sun_moon=settings.widgets.options.symbol-sun-moon |  |  | "contrast"
 @ themes palette
 # widget widget
 ~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "palette"
