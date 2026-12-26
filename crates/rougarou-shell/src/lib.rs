@@ -312,6 +312,7 @@ struct Shell {
     qh: QueueHandle<Self>,
     control: Control,
     snapshot: Value,
+    topo_rev: u64,
     settings: Settings,
     apps: Vec<App>,
     panel: Option<String>,
@@ -442,6 +443,7 @@ fn run() -> Result<()> {
         qh,
         control,
         snapshot: Value::Null,
+        topo_rev: 1,
         settings,
         apps: App::all(),
         panel: None,
@@ -477,6 +479,29 @@ fn run() -> Result<()> {
             })
             .map_err(|e| e.error)?;
     }
+    let mut config_watcher = settings::Watcher::new();
+    let config_fired = std::rc::Rc::new(std::cell::Cell::new(false));
+    let mut config_covered = config_watcher.as_ref().is_some_and(settings::Watcher::covered);
+    if let Some(watcher) = &config_watcher {
+        use std::os::fd::BorrowedFd;
+        let fired = config_fired.clone();
+        // SAFETY: `watcher` lives for the entire duration of `run()`, outliving `event_loop`.
+        let fd = unsafe { BorrowedFd::borrow_raw(watcher.raw_fd()) };
+        if event_loop
+            .handle()
+            .insert_source(
+                Generic::new(fd, Interest::READ, Mode::Level),
+                move |_, _, _| {
+                    fired.set(true);
+                    Ok(PostAction::Continue)
+                },
+            )
+            .is_err()
+        {
+            config_covered = false;
+            config_watcher = None;
+        }
+    }
     // The last shell died while the session was locked.
     if std::env::var_os(crate::LOCKED).is_some() {
         state.begin_lock(vec![])?;
@@ -498,6 +523,7 @@ fn run() -> Result<()> {
                 state.peeks.push((name, Instant::now()));
             }
             state.snapshot = snapshot;
+            state.topo_rev = state.topo_rev.wrapping_add(1);
             state.update_bars();
             state.switcher_update();
             state.shelf_update();
@@ -627,6 +653,10 @@ fn run() -> Result<()> {
         state.update_devices();
         state.update_levels();
         let check_tick = last_check.elapsed() >= Duration::from_millis(900);
+        let config_event = config_fired.replace(false);
+        if config_event && let Some(watcher) = &mut config_watcher {
+            config_covered = watcher.drain_and_arm();
+        }
         if check_tick {
             last_check = Instant::now();
             state.poll_calendar();
@@ -635,13 +665,20 @@ fn run() -> Result<()> {
             state
                 .status
                 .save_notes(state.settings.notification.save_history);
-            if let Ok(next) = settings::revision()
-                && state.revision.as_ref() != Some(&next)
-            {
-                let result = state.message("config-reload");
-                if result.starts_with("error:") {
-                    state.notify("Settings unchanged".into(), result);
-                }
+            if !config_covered && let Some(watcher) = &mut config_watcher {
+                config_covered = watcher.arm();
+            }
+        }
+        if (config_event || (check_tick && !config_covered))
+            && let Ok(next) = settings::revision()
+            && state.revision.as_ref() != Some(&next)
+        {
+            let result = state.message("config-reload");
+            if result.starts_with("error:") {
+                state.notify("Settings unchanged".into(), result);
+            }
+            if let Some(watcher) = &mut config_watcher {
+                config_covered = watcher.arm();
             }
         }
         crate::reap_children();
@@ -1372,6 +1409,10 @@ impl Shell {
             } else {
                 0.
             });
+            let name = output_name(&self.outputs, &self.surfaces[i].output);
+            if self.surfaces[i].kind == Kind::Background && self.settings.wall.on(&name) {
+                self.ensure_wall_loaded(&name);
+            }
             let s = &self.surfaces[i];
             let scale = s.scale;
             let device = |n: u32| (f64::from(n) * scale).round();
@@ -1392,7 +1433,6 @@ impl Shell {
                 &mut self.pool
             };
             let (buffer, data) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)?;
-            let name = output_name(&self.outputs, &s.output);
             let mut hits = vec![];
             let mut popup = None;
             Canvas::paint(data, w, h, scale, |c| {
@@ -1692,15 +1732,30 @@ impl Shell {
         }
         if !fade {
             self.backdrop = None;
+            if !self
+                .surfaces
+                .iter()
+                .any(|s| s.kind == Kind::Background && s.dirty)
+            {
+                self.background.compact();
+                for wall in self.own_walls.values_mut() {
+                    wall.compact();
+                }
+            }
         }
         Ok(())
     }
     /// Gives back what large, short-lived surfaces needed. Buffers still on screen keep theirs.
     fn trim_pool(&mut self) {
-        if self.pool.len() > 32 << 20
+        if self.pool.len() > 8 << 20
             && let Ok(pool) = SlotPool::new(4096, &self.shm)
         {
             self.pool = pool;
+        }
+    }
+    fn close_preferences(&mut self) {
+        if self.preferences.take().is_some() {
+            self.trim_pool();
         }
     }
     fn close(&mut self) {
@@ -2057,13 +2112,13 @@ impl Shell {
                 self.open_preferences("bar");
                 if let Some(id) = rest.last() && let Some(w) = &mut self.preferences { w.widget(id); }
             }
-            ["settings-close"] | ["panel-close","settings"] => self.preferences = None,
+            ["settings-close"] | ["panel-close","settings"] => self.close_preferences(),
             ["panel-close",..]|["window-switcher","close"|"hide"]=>self.close(),
-            ["panel-toggle","settings",..] | ["settings-toggle",..] if self.preferences.is_some() => self.preferences = None,
+            ["panel-toggle","settings",..] | ["settings-toggle",..] if self.preferences.is_some() => self.close_preferences(),
             ["settings-open"|"settings-toggle",rest @ ..] => self.open_preferences(&rest.join(" ")),
             ["panel-open"|"panel-toggle",panel @ ("themes"|"wallpapers"|"wallpaper"),rest @ ..] => {
                 let tab = if *panel == "themes" && !matches!(rest, ["wallpapers" | "wallpaper", ..]) { "themes" } else { "wallpapers" };
-                if words[0] == "panel-toggle" && self.preferences.as_ref().is_some_and(|w| w.shows(tab)) { self.preferences = None; }
+                if words[0] == "panel-toggle" && self.preferences.as_ref().is_some_and(|w| w.shows(tab)) { self.close_preferences(); }
                 else { self.open_preferences(tab); }
             }
             ["panel-open"|"panel-toggle","clipboard",..] if !self.settings.shell.clipboard_enabled => return "error: clipboard history is off".into(),

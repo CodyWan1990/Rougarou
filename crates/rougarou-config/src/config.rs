@@ -1175,6 +1175,25 @@ impl ConfigWatcher {
         Ok(document)
     }
 
+    fn read_parsed(layers: &[PathBuf]) -> io::Result<Vec<toml::Value>> {
+        Self::read_sources(layers)?
+            .into_iter()
+            .zip(layers)
+            .map(|(source, layer)| {
+                toml::from_str(&source)
+                    .map_err(|error: toml::de::Error| invalid_data(layer, error.to_string()))
+            })
+            .collect()
+    }
+
+    fn merge_values(values: &[toml::Value]) -> toml::Value {
+        let mut document = fallback_document().clone();
+        for (index, overlay) in values.iter().enumerate() {
+            apply_layer(&mut document, index, overlay.clone());
+        }
+        document
+    }
+
     fn read(layers: &[PathBuf]) -> io::Result<(toml::Value, Vec<String>)> {
         let sources = Self::read_sources(layers)?;
         Ok((Self::merge_sources(layers, &sources)?, sources))

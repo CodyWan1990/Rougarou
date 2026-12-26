@@ -96,6 +96,7 @@ pub(super) fn compile_blur(renderer: &mut GlesRenderer) -> Option<BlurPrograms> 
     let uniforms = [
         UniformName::new("texel_size", UniformType::_2f),
         UniformName::new("offset", UniformType::_1f),
+        UniformName::new("uv_max", UniformType::_2f),
     ];
     let result = (|| {
         Ok(BlurPrograms {
@@ -298,6 +299,12 @@ impl RenderElement<GlesRenderer> for BlurElement {
     }
 }
 
+fn blur_bucket_size(size: Size<i32, Buffer>) -> Size<i32, Buffer> {
+    const BUCKET: i32 = 64;
+    let round = |n: i32| ((n.max(1) + BUCKET - 1) & !(BUCKET - 1)).max(BUCKET);
+    (round(size.w), round(size.h)).into()
+}
+
 impl BlurElement {
     fn capture_and_blur(
         &self,
@@ -307,18 +314,25 @@ impl BlurElement {
     ) -> Result<(), GlesError> {
         let (levels, offset) = blur_parameters(self.radius);
         let buffer_size: Size<i32, Buffer> = (dst.size.w, dst.size.h).into();
-        let sizes = pyramid_sizes(buffer_size, levels);
+        let active_sizes = pyramid_sizes(buffer_size, levels);
         let mut textures = cache.textures.borrow_mut();
 
-        if textures.len() != sizes.len()
+        // Allocate FBOs in 64px buckets and only shrink once oversized by >2x so
+        // interactive window resizes do not churn GPU textures every pixel.
+        let needs_realloc = textures.len() != active_sizes.len()
             || textures
                 .iter()
-                .zip(&sizes)
-                .any(|(texture, size)| texture.size() != *size)
-        {
+                .zip(&active_sizes)
+                .any(|(texture, need)| texture.size().w < need.w || texture.size().h < need.h)
+            || textures.first().is_some_and(|base| {
+                base.size().w > active_sizes[0].w.saturating_mul(2).max(128)
+                    || base.size().h > active_sizes[0].h.saturating_mul(2).max(128)
+            });
+        if needs_realloc {
+            let alloc_sizes = pyramid_sizes(blur_bucket_size(buffer_size), levels);
             let mut renderer = frame.renderer();
-            let mut replacements = Vec::with_capacity(sizes.len());
-            for size in &sizes {
+            let mut replacements = Vec::with_capacity(alloc_sizes.len());
+            for size in &alloc_sizes {
                 replacements.push(renderer.as_mut().create_buffer(Fourcc::Abgr8888, *size)?);
             }
             *textures = replacements;
@@ -343,7 +357,9 @@ impl BlurElement {
             render_blur_pass(
                 renderer,
                 &larger[level - 1],
+                active_sizes[level - 1],
                 &mut smaller[0],
+                active_sizes[level],
                 &self.programs.downsample,
                 offset,
             )?;
@@ -353,7 +369,9 @@ impl BlurElement {
             render_blur_pass(
                 renderer,
                 &smaller[0],
+                active_sizes[level],
                 &mut larger[level - 1],
+                active_sizes[level - 1],
                 &self.programs.upsample,
                 offset,
             )?;
@@ -365,19 +383,24 @@ impl BlurElement {
 fn render_blur_pass(
     renderer: &mut GlesRenderer,
     source: &GlesTexture,
+    active_source: Size<i32, Buffer>,
     destination: &mut GlesTexture,
+    active_destination: Size<i32, Buffer>,
     program: &GlesTexProgram,
     offset: f32,
 ) -> Result<(), GlesError> {
     let source_size = source.size();
-    let destination_size = destination.size();
-    let output_size: Size<i32, Physical> = (destination_size.w, destination_size.h).into();
+    let output_size: Size<i32, Physical> = (active_destination.w, active_destination.h).into();
     let area = Rectangle::from_size(output_size);
     let mut target = renderer.bind(destination)?;
     let mut frame = renderer.render(&mut target, output_size, Transform::Normal)?;
+    let uv_max = (
+        (active_source.w as f32 - 0.5).max(0.0) / source_size.w as f32,
+        (active_source.h as f32 - 0.5).max(0.0) / source_size.h as f32,
+    );
     frame.render_texture_from_to(
         source,
-        Rectangle::from_size(source_size.to_f64()),
+        Rectangle::from_size(active_source.to_f64()),
         area,
         &[area],
         &[],
@@ -390,8 +413,30 @@ fn render_blur_pass(
                 (1.0 / source_size.w as f32, 1.0 / source_size.h as f32),
             ),
             Uniform::new("offset", offset),
+            Uniform::new("uv_max", uv_max),
         ],
     )?;
     let _sync = frame.finish()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blur_buckets_round_up_to_64px_and_cover_pyramid() {
+        for (w, h) in [(1, 1), (64, 64), (65, 127), (1920, 1080), (3840, 2160)] {
+            let need: Size<i32, Buffer> = (w, h).into();
+            let bucket = blur_bucket_size(need);
+            assert_eq!(bucket.w % 64, 0);
+            assert_eq!(bucket.h % 64, 0);
+            assert!(bucket.w >= w && bucket.h >= h);
+            let active = pyramid_sizes(need, 4);
+            let alloc = pyramid_sizes(bucket, 4);
+            for (a, b) in active.iter().zip(&alloc) {
+                assert!(b.w >= a.w && b.h >= a.h, "{b:?} < {a:?}");
+            }
+        }
+    }
 }

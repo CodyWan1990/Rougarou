@@ -465,7 +465,11 @@ impl Rougarou {
                     changed |= self.drag_axis_resize(window, resize, location.y - start.y);
                 }
                 if changed {
-                    self.relayout_with_animation(false, false);
+                    if let Some(monitor_index) = self.scroller.monitor_index_holding(window) {
+                        self.relayout_monitor_with_animation(monitor_index, false, false);
+                    } else {
+                        self.relayout_with_animation(false, false);
+                    }
                 }
             }
         }

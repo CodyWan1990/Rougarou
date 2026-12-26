@@ -180,14 +180,17 @@ impl OutputHandler for Shell {
         &mut self.outputs
     }
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, o: WlOutput) {
+        self.topo_rev = self.topo_rev.wrapping_add(1);
         self.lock_output(o.clone());
         self.desktop(o);
         self.update_light()
     }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlOutput) {
+        self.topo_rev = self.topo_rev.wrapping_add(1);
         self.redraw()
     }
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, o: WlOutput) {
+        self.topo_rev = self.topo_rev.wrapping_add(1);
         self.unlock_output(&o);
         self.close_popups(0);
         self.capture_unplugged(&o);

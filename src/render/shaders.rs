@@ -67,14 +67,14 @@ void main() {{
 
 pub(super) fn downsample_shader() -> String {
     tex_shader(
-        "uniform vec2 texel_size;\nuniform float offset;",
+        "uniform vec2 texel_size;\nuniform float offset;\nuniform vec2 uv_max;",
         false,
         r#"    vec2 step = texel_size * offset;
-    vec4 color = texture2D(tex, v_coords) * 0.5;
-    color += texture2D(tex, v_coords + vec2(-step.x, -step.y)) * 0.125;
-    color += texture2D(tex, v_coords + vec2( step.x, -step.y)) * 0.125;
-    color += texture2D(tex, v_coords + vec2(-step.x,  step.y)) * 0.125;
-    color += texture2D(tex, v_coords + vec2( step.x,  step.y)) * 0.125;
+    vec4 color = texture2D(tex, clamp(v_coords, vec2(0.0), uv_max)) * 0.5;
+    color += texture2D(tex, clamp(v_coords + vec2(-step.x, -step.y), vec2(0.0), uv_max)) * 0.125;
+    color += texture2D(tex, clamp(v_coords + vec2( step.x, -step.y), vec2(0.0), uv_max)) * 0.125;
+    color += texture2D(tex, clamp(v_coords + vec2(-step.x,  step.y), vec2(0.0), uv_max)) * 0.125;
+    color += texture2D(tex, clamp(v_coords + vec2( step.x,  step.y), vec2(0.0), uv_max)) * 0.125;
 #if defined(NO_ALPHA)
     color.a = 1.0;
 #endif
@@ -84,17 +84,17 @@ pub(super) fn downsample_shader() -> String {
 
 pub(super) fn upsample_shader() -> String {
     tex_shader(
-        "uniform vec2 texel_size;\nuniform float offset;",
+        "uniform vec2 texel_size;\nuniform float offset;\nuniform vec2 uv_max;",
         false,
         r#"    vec2 step = texel_size * offset;
-    vec4 color = texture2D(tex, v_coords + vec2(-step.x, 0.0));
-    color += texture2D(tex, v_coords + vec2( step.x, 0.0));
-    color += texture2D(tex, v_coords + vec2(0.0, -step.y));
-    color += texture2D(tex, v_coords + vec2(0.0,  step.y));
-    color += texture2D(tex, v_coords + vec2(-step.x, -step.y)) * 2.0;
-    color += texture2D(tex, v_coords + vec2( step.x, -step.y)) * 2.0;
-    color += texture2D(tex, v_coords + vec2(-step.x,  step.y)) * 2.0;
-    color += texture2D(tex, v_coords + vec2( step.x,  step.y)) * 2.0;
+    vec4 color = texture2D(tex, clamp(v_coords + vec2(-step.x, 0.0), vec2(0.0), uv_max));
+    color += texture2D(tex, clamp(v_coords + vec2( step.x, 0.0), vec2(0.0), uv_max));
+    color += texture2D(tex, clamp(v_coords + vec2(0.0, -step.y), vec2(0.0), uv_max));
+    color += texture2D(tex, clamp(v_coords + vec2(0.0,  step.y), vec2(0.0), uv_max));
+    color += texture2D(tex, clamp(v_coords + vec2(-step.x, -step.y), vec2(0.0), uv_max)) * 2.0;
+    color += texture2D(tex, clamp(v_coords + vec2( step.x, -step.y), vec2(0.0), uv_max)) * 2.0;
+    color += texture2D(tex, clamp(v_coords + vec2(-step.x,  step.y), vec2(0.0), uv_max)) * 2.0;
+    color += texture2D(tex, clamp(v_coords + vec2( step.x,  step.y), vec2(0.0), uv_max)) * 2.0;
     color /= 12.0;
 #if defined(NO_ALPHA)
     color.a = 1.0;

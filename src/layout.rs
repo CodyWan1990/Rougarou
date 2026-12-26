@@ -2513,22 +2513,42 @@ impl Rougarou {
     }
 
     fn relayout_with_animation(&mut self, reveal_focus: bool, animate: bool) {
-        let enabled_layouts = &self.config.layout.enabled_layouts;
-        let default_layout = self.config.layout.default;
-        for workspace in self
-            .scroller
-            .monitors
-            .iter_mut()
-            .flat_map(|monitor| &mut monitor.workspaces)
-            .chain(&mut self.scroller.parked)
-        {
-            if !workspace.layout_chosen && workspace.layout != default_layout {
-                workspace.layout = default_layout;
-                workspace.offset = 0;
-            }
-            if !enabled_layouts.contains(&workspace.layout) {
-                workspace.layout = enabled_layouts[0];
-                workspace.offset = 0;
+        self.relayout_monitors(None, reveal_focus, animate);
+    }
+
+    fn relayout_monitor_with_animation(
+        &mut self,
+        monitor_index: usize,
+        reveal_focus: bool,
+        animate: bool,
+    ) {
+        self.relayout_monitors(Some(monitor_index), reveal_focus, animate);
+    }
+
+    fn relayout_monitors(
+        &mut self,
+        only_monitor: Option<usize>,
+        reveal_focus: bool,
+        animate: bool,
+    ) {
+        if only_monitor.is_none() {
+            let enabled_layouts = &self.config.layout.enabled_layouts;
+            let default_layout = self.config.layout.default;
+            for workspace in self
+                .scroller
+                .monitors
+                .iter_mut()
+                .flat_map(|monitor| &mut monitor.workspaces)
+                .chain(&mut self.scroller.parked)
+            {
+                if !workspace.layout_chosen && workspace.layout != default_layout {
+                    workspace.layout = default_layout;
+                    workspace.offset = 0;
+                }
+                if !enabled_layouts.contains(&workspace.layout) {
+                    workspace.layout = enabled_layouts[0];
+                    workspace.offset = 0;
+                }
             }
         }
         // Keyed by index rather than name: the geometry has to be collected up
@@ -2539,6 +2559,7 @@ impl Rougarou {
             .monitors
             .iter()
             .enumerate()
+            .filter(|(index, _)| only_monitor.is_none_or(|target| target == *index))
             .filter_map(|(index, monitor)| {
                 let output = monitor.space.output_geometry(&monitor.output)?;
                 let zone = layer_map_for_output(&monitor.output).non_exclusive_zone();
@@ -3094,6 +3115,9 @@ fn configure_window(window: &Window, rectangle: Rectangle<i32, Logical>, client_
             surface.send_pending_configure();
         }
     } else if let Some(surface) = window.x11_surface() {
+        if surface.geometry() == rectangle {
+            return;
+        }
         let result = if surface.sync_request_supported() {
             surface.configure_with_sync(rectangle, None)
         } else {

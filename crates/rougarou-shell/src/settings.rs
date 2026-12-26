@@ -186,6 +186,102 @@ pub fn revision() -> io::Result<Vec<(PathBuf, SystemTime)>> {
         .collect()
 }
 
+/// Watches the shell config and state override directories via Linux inotify so
+/// idle shells do not `read_dir`/`stat` on a timer while edits still reload at once.
+pub struct Watcher {
+    fd: std::os::fd::OwnedFd,
+    dirs: [Option<PathBuf>; 2],
+    watched: [bool; 2],
+}
+
+impl Watcher {
+    pub fn new() -> Option<Self> {
+        use std::os::fd::FromRawFd;
+        // SAFETY: inotify_init1 with valid flags returns a new fd or -1.
+        let raw = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+        if raw < 0 {
+            return None;
+        }
+        let dirs = [root("CONFIG", ".config").ok(), root("STATE", ".local/state").ok()];
+        let mut watcher = Self {
+            // SAFETY: `raw` is a fresh valid fd owned exclusively by `Self`.
+            fd: unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) },
+            dirs,
+            watched: [false; 2],
+        };
+        watcher.arm();
+        Some(watcher)
+    }
+
+    pub fn raw_fd(&self) -> std::os::fd::RawFd {
+        use std::os::fd::AsRawFd;
+        self.fd.as_raw_fd()
+    }
+
+    /// Tries to attach watches to both directories (idempotent for existing watches)
+    /// and returns `true` when inotify covers every shell config file without symlinks.
+    pub fn arm(&mut self) -> bool {
+        use std::{ffi::CString, os::fd::AsRawFd};
+        const MASK: u32 = libc::IN_CLOSE_WRITE
+            | libc::IN_MOVED_TO
+            | libc::IN_MOVED_FROM
+            | libc::IN_CREATE
+            | libc::IN_DELETE
+            | libc::IN_DELETE_SELF
+            | libc::IN_MOVE_SELF;
+        for (dir, watched) in self.dirs.iter().zip(&mut self.watched) {
+            let Some(path) = dir else {
+                *watched = false;
+                continue;
+            };
+            if let Ok(cpath) = CString::new(path.as_os_str().as_encoded_bytes()) {
+                // SAFETY: `self.fd` is a valid inotify fd and `cpath` is NUL-terminated.
+                *watched = unsafe { libc::inotify_add_watch(self.fd.as_raw_fd(), cpath.as_ptr(), MASK) } >= 0;
+            } else {
+                *watched = false;
+            }
+        }
+        self.covered()
+    }
+
+    /// Drains queued inotify events and re-arms watches (in case a directory was recreated).
+    pub fn drain_and_arm(&mut self) -> bool {
+        use std::os::fd::AsRawFd;
+        let mut buf = [0u8; 4096];
+        loop {
+            // SAFETY: non-blocking read into stack buffer from valid inotify fd.
+            let n = unsafe { libc::read(self.fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+        }
+        self.arm()
+    }
+
+    /// Whether both config directories are actively watched and no symlinks could
+    /// bypass directory-level inotify notifications.
+    pub fn covered(&self) -> bool {
+        if !self.watched.iter().all(|w| *w) {
+            return false;
+        }
+        if self.dirs.iter().flatten().any(|d| {
+            fs::symlink_metadata(d)
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(true)
+        }) {
+            return false;
+        }
+        match files(None) {
+            Ok(list) => !list.iter().any(|p| {
+                fs::symlink_metadata(p)
+                    .map(|m| m.file_type().is_symlink())
+                    .unwrap_or(true)
+            }),
+            Err(_) => false,
+        }
+    }
+}
+
 pub fn read_values(path: Option<&Path>) -> io::Result<Value> {
     let mut values = Value::Table(Default::default());
     for file in files(path)? {

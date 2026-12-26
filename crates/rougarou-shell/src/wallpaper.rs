@@ -393,13 +393,35 @@ impl Effect {
     }
 }
 
+struct Decoded {
+    image: Image,
+    preview: Image,
+    raw: Vec<u8>,
+}
+
+/// Largest compressed wallpaper payload kept in RAM so `current` can be dropped
+/// between redraws without re-reading disk. Larger files fall back to disk.
+const MAX_CACHED_RAW_BYTES: usize = 16 * 1024 * 1024;
+
 #[derive(Default)]
 pub struct Background {
     request: Option<(PathBuf, (i32, i32))>,
-    worker: Option<JoinHandle<Option<Image>>>,
+    worker: Option<JoinHandle<Option<Decoded>>>,
     current: Option<Image>,
+    preview: Option<std::rc::Rc<Image>>,
+    raw: Option<Vec<u8>>,
     /// What the current picture replaces, if anything, and how.
     previous: Option<(Option<Image>, Instant, Effect)>,
+}
+
+fn make_preview(image: &Image) -> Image {
+    const WIDE: f64 = 1000.;
+    let high = WIDE * f64::from(image.h) / f64::from(image.w.max(1));
+    shrink(image, WIDE, high).unwrap_or_else(|| Image {
+        pixels: image.pixels.clone(),
+        w: image.w,
+        h: image.h,
+    })
 }
 
 impl Background {
@@ -408,6 +430,40 @@ impl Background {
     }
     pub fn changing(&self) -> bool {
         self.previous.is_some()
+    }
+    pub fn has_image(&self) -> bool {
+        self.current.is_some() || self.raw.is_some() || self.preview.is_some()
+    }
+
+    /// Re-decodes the full-resolution image if it was compacted while idle.
+    pub fn ensure_loaded(&mut self) {
+        if self.current.is_some() {
+            return;
+        }
+        let room = self
+            .request
+            .as_ref()
+            .map_or((i32::MAX, i32::MAX), |(_, r)| *r);
+        let decoded = self
+            .raw
+            .as_deref()
+            .and_then(Image::from_bytes)
+            .or_else(|| self.request.as_ref().and_then(|(p, _)| Image::load(p)));
+        if let Some(image) = decoded {
+            self.current = Some(reduce(image, room));
+        }
+    }
+
+    /// Drops the full-resolution decoded bitmap once no transition is active,
+    /// keeping the small preview and compressed source bytes so redraws can
+    /// reconstruct it without holding ~32 MiB per 4K monitor permanently.
+    pub fn compact(&mut self) {
+        if !self.changing()
+            && self.preview.is_some()
+            && (self.raw.is_some() || self.request.is_some())
+        {
+            self.current = None;
+        }
     }
 
     /// `room` is what the largest outputs need. `effect` is also for the very first picture if `first` says so.
@@ -423,7 +479,12 @@ impl Background {
             let result = self.worker.take().unwrap().join().ok().flatten();
             if self.request.as_ref().is_some_and(|(old, _)| old == path) {
                 if let Some(next) = result {
-                    let old = self.current.replace(next);
+                    if effect.is_some() && (self.has_image() || first) {
+                        self.ensure_loaded();
+                    }
+                    let old = self.current.replace(next.image);
+                    self.preview = Some(std::rc::Rc::new(next.preview));
+                    self.raw = (next.raw.len() <= MAX_CACHED_RAW_BYTES).then_some(next.raw);
                     self.previous = effect
                         .filter(|_| old.is_some() || first)
                         .map(|effect| (old, Instant::now(), effect));
@@ -445,18 +506,32 @@ impl Background {
         {
             self.request = Some((path.into(), room));
             let source = path.to_path_buf();
-            let first = self.current.is_none();
+            let first = !self.has_image();
             self.worker = Some(std::thread::spawn(move || {
-                Image::load(&source)
-                    .or_else(|| {
-                        let fallback = default_asset();
-                        if first && source != fallback {
-                            Image::load(&fallback)
-                        } else {
-                            None
-                        }
-                    })
-                    .map(|image| reduce(image, room))
+                let load_raw = |p: &Path| {
+                    let bytes = std::fs::read(p).ok()?;
+                    let image = Image::from_bytes(&bytes)?;
+                    Some((bytes, image))
+                };
+                let loaded = load_raw(&source).or_else(|| {
+                    let fallback = default_asset();
+                    if first && source != fallback {
+                        load_raw(&fallback)
+                    } else {
+                        None
+                    }
+                });
+                let decoded = loaded.map(|(raw, image)| {
+                    let image = reduce(image, room);
+                    let preview = make_preview(&image);
+                    Decoded {
+                        image,
+                        preview,
+                        raw,
+                    }
+                });
+                listen::wake();
+                decoded
             }));
         }
         changed
@@ -464,6 +539,9 @@ impl Background {
 
     /// A copy small enough for the pictures in Settings.
     pub fn small(&self) -> Option<std::rc::Rc<Image>> {
+        if let Some(preview) = &self.preview {
+            return Some(preview.clone());
+        }
         const WIDE: f64 = 1000.;
         let image = self.current.as_ref()?;
         let high = WIDE * f64::from(image.h) / f64::from(image.w.max(1));
@@ -472,7 +550,7 @@ impl Background {
 
     pub fn card(&self, c: &Canvas, rect: draw::Rect) {
         let [x, y, w, h] = rect.map(|n| n.round() as i32);
-        if let Some(image) = &self.current {
+        if let Some(image) = self.preview.as_deref().or(self.current.as_ref()) {
             c.image_area(image, x, y, w, h, 1.);
         }
     }
@@ -576,7 +654,7 @@ pub fn shown<'a>(
     output: &str,
 ) -> &'a Background {
     own.get(output)
-        .filter(|b| b.current.is_some())
+        .filter(|b| b.has_image())
         .unwrap_or(general)
 }
 
@@ -603,6 +681,15 @@ pub fn span(outputs: &OutputState, output: &WlOutput) -> Option<[f64; 4]> {
 }
 
 impl Shell {
+    pub fn ensure_wall_loaded(&mut self, output: &str) {
+        if let Some(wall) = self.own_walls.get_mut(output)
+            && wall.has_image()
+        {
+            wall.ensure_loaded();
+        } else {
+            self.background.ensure_loaded();
+        }
+    }
     pub fn walls_busy(&self) -> bool {
         self.background.busy() || self.own_walls.values().any(Background::busy)
     }
@@ -834,4 +921,34 @@ fn large_pictures_shrink_to_what_the_outputs_need() {
         (20, 10, 200, 0xff000000, 0xffffffff)
     );
     assert_eq!(reduce(half, (30, 2)).w, 20, "never enlarged");
+}
+
+#[test]
+fn compacted_wallpaper_keeps_preview_and_restores_from_raw_bytes() {
+    use std::{
+        io::{Read, Seek},
+        os::fd::FromRawFd,
+    };
+    let file =
+        unsafe { std::fs::File::from_raw_fd(libc::memfd_create(c"wall".as_ptr(), libc::MFD_CLOEXEC)) };
+    draw::write_png(&file, 40, 20, &mut [0xff224466; 800]).unwrap();
+    let (mut file, mut raw) = (file, vec![]);
+    file.rewind().unwrap();
+    file.read_to_end(&mut raw).unwrap();
+    let image = Image::from_bytes(&raw).unwrap();
+    let preview = std::rc::Rc::new(make_preview(&image));
+    let mut background = Background {
+        request: Some((PathBuf::from("/nonexistent/wall.png"), (40, 20))),
+        current: Some(image),
+        preview: Some(preview),
+        raw: Some(raw),
+        ..Default::default()
+    };
+    background.compact();
+    assert!(background.current.is_none());
+    assert!(background.has_image());
+    assert!(background.small().is_some());
+    background.ensure_loaded();
+    let restored = background.current.as_ref().unwrap();
+    assert_eq!((restored.w, restored.h, restored.pixels[0]), (40, 20, 0xff224466));
 }

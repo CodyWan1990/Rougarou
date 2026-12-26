@@ -1307,6 +1307,7 @@ pub struct Preferences {
     size: (u32, u32),
     pointer: Option<(f64, f64)>,
     hits: Vec<ui::Hit>,
+    last_topo_rev: u64,
     page: Page,
 }
 
@@ -1494,7 +1495,7 @@ impl WindowHandler for Shell {
             .as_ref()
             .is_some_and(|w| w.window == *window)
         {
-            self.preferences = None;
+            self.close_preferences();
         }
     }
 
@@ -1621,6 +1622,7 @@ impl Shell {
                 size: initial_size(bounds),
                 pointer: None,
                 hits: vec![],
+                last_topo_rev: self.topo_rev,
                 page,
             });
         } else {
@@ -1660,18 +1662,26 @@ impl Shell {
     }
 
     pub(super) fn poll_preferences(&mut self) {
-        if self.preferences.is_none() {
+        let Some(topo_changed) = self
+            .preferences
+            .as_ref()
+            .map(|w| w.last_topo_rev != self.topo_rev)
+        else {
             return;
-        }
-        let (outputs, layouts) = (self.screens(), self.layouts());
+        };
+        let next_topo = topo_changed.then(|| (self.screens(), self.layouts()));
+        let topo_rev = self.topo_rev;
         let Some(w) = &mut self.preferences else {
             return;
         };
         w.poll();
-        if w.page.outputs != outputs || w.page.layouts != layouts {
-            (w.page.outputs, w.page.layouts) = (outputs, layouts);
-            w.page.rebuild();
-            w.dirty = true;
+        if let Some((outputs, layouts)) = next_topo {
+            w.last_topo_rev = topo_rev;
+            if w.page.outputs != outputs || w.page.layouts != layouts {
+                (w.page.outputs, w.page.layouts) = (outputs, layouts);
+                w.page.rebuild();
+                w.dirty = true;
+            }
         }
         self.poll_looks();
     }
@@ -1739,7 +1749,7 @@ impl Shell {
             None => return,
             Some(Effect::Look(act)) => return self.look_act(act),
             Some(Effect::Close) => {
-                self.preferences = None;
+                self.close_preferences();
                 return;
             }
             Some(Effect::Reload) => {
@@ -1906,7 +1916,7 @@ impl Shell {
             }
             K::Escape if w.page.ring.is_some() => w.page.ring = None,
             K::Escape if !w.page.query.is_empty() => self.preference_act(Act::Clear),
-            K::Escape => self.preferences = None,
+            K::Escape => self.close_preferences(),
             K::Page_Up => w.page.wheel((f64::MAX, 0.), -page),
             K::Page_Down => w.page.wheel((f64::MAX, 0.), page),
             K::Up => w.page.wheel((f64::MAX, 0.), -56.),

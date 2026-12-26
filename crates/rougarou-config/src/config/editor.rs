@@ -157,7 +157,8 @@ impl Editor {
         }
         let watcher = ConfigWatcher::new(self.path.clone());
         let mut layers = watcher.layers();
-        let (mut doc, mut sources) = ConfigWatcher::read(&layers)?;
+        let mut parsed = ConfigWatcher::read_parsed(&layers)?;
+        let mut doc = ConfigWatcher::merge_values(&parsed);
         if groups.iter().any(|g| doc.get(g) != self.document.get(g)) {
             return Err("Configuration changed. Reopen this page.".into());
         }
@@ -172,14 +173,13 @@ impl Editor {
                 if path.is_symlink() {
                     return Err("Cannot replace a symbolic link".into());
                 }
-                overlay = toml::from_str(&sources[i])?;
+                overlay = parsed[i].clone();
                 if overlay.get("bindings").is_some() {
                     return Err("Unexpected bindings in shell.toml".into());
                 }
                 slot = i;
             } else if path > &target {
-                let later: Value = toml::from_str(&sources[i])?;
-                if let Some(group) = groups.iter().find(|g| later.get(**g).is_some()) {
+                if let Some(group) = groups.iter().find(|g| parsed[i].get(**g).is_some()) {
                     return Err(format!("{} overrides {group}", path.display()).into());
                 }
             }
@@ -191,12 +191,14 @@ impl Editor {
             set(&mut overlay, group, doc.get(group).cloned())?;
         }
         let text = toml::to_string_pretty(&overlay)?;
+        let reparsed: Value = toml::from_str(&text)?;
         if layers.get(slot) != Some(&target) {
             layers.insert(slot, target.clone());
-            sources.insert(slot, String::new());
+            parsed.insert(slot, reparsed);
+        } else {
+            parsed[slot] = reparsed;
         }
-        sources[slot] = text.clone();
-        let merged = ConfigWatcher::merge_sources(&layers, &sources)?;
+        let merged = ConfigWatcher::merge_values(&parsed);
         parse_value(merged.clone())?;
         write(&target, &text)?;
         self.document = merged;
