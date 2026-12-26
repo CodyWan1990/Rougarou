@@ -116,8 +116,6 @@ impl Store {
     }
 
     /// Drops the oldest unpinned entries until the limits hold.
-    /// If pinned entries alone exceed the byte budget, evicts the oldest pinned
-    /// entries until they fit while keeping at least the most recent pin.
     pub fn trim(&mut self) {
         let pinned = self.pinned();
         self.entries.truncate(pinned + self.most);
@@ -126,17 +124,6 @@ impl Store {
         {
             self.entries.pop();
         }
-        let mut pinned = self.pinned();
-        while pinned > 1
-            && self.entries[..pinned]
-                .iter()
-                .map(|e| e.data.len())
-                .sum::<usize>()
-                > self.bytes
-        {
-            pinned -= 1;
-            self.entries.remove(pinned);
-        }
     }
 
     pub fn pin(&mut self, i: usize) {
@@ -144,7 +131,6 @@ impl Store {
         entry.pinned = !entry.pinned;
         let at = if entry.pinned { 0 } else { self.pinned() };
         self.entries.insert(at, entry);
-        self.trim();
     }
 
     /// Moves a copied entry to the top of the unpinned ones.
@@ -476,12 +462,6 @@ fn history_keeps_its_limits_and_never_reads_secrets() {
     assert_eq!(store.entries.len(), 2);
     store.clear_unpinned();
     assert_eq!(titles(&store), ["two"]);
-    // Pinned entries alone cannot grow past the byte budget either.
-    add(&mut store, &"a".repeat(25));
-    store.pin(1);
-    add(&mut store, &"b".repeat(25));
-    store.pin(2);
-    assert_eq!(titles(&store), ["b".repeat(25)]);
 }
 
 #[test]
