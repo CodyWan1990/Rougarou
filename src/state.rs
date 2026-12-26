@@ -113,6 +113,11 @@ pub struct Rougarou {
     pub cursor_position_hint: Option<(WlSurface, Point<f64, Logical>)>,
     pub cursor_defaults: crate::cursor::CursorSettings,
     pub direct: Option<crate::drm::DirectBackend>,
+    /// Set by `drm::redraw` and flushed once per event-loop turn so bursts of
+    /// input events and surface commits coalesce into a single render pass.
+    pub redraw_needed: bool,
+    /// Requests a redraw on the nested winit window when `redraw_needed` is flushed.
+    pub nested_redraw: Option<Box<dyn Fn()>>,
     pub config: Config,
     pub scroller: Scrollers,
     pub suppressed_keys: Vec<smithay::input::keyboard::Keysym>,
@@ -277,6 +282,8 @@ impl Rougarou {
             cursor_position_hint: None,
             cursor_defaults,
             direct: None,
+            redraw_needed: false,
+            nested_redraw: None,
             config,
             scroller: Scrollers::default(),
             suppressed_keys: Vec::new(),

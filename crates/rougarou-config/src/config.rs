@@ -1197,10 +1197,19 @@ impl ConfigWatcher {
         let Some(directory) = self.path.parent() else {
             return;
         };
-        for (idx, directory) in [directory.to_path_buf(), directory.join(OVERLAY_DIR)]
-            .into_iter()
-            .enumerate()
-        {
+        let mut dirs = vec![directory.to_path_buf(), directory.join(OVERLAY_DIR)];
+        for path in self.layers() {
+            if fs::symlink_metadata(&path)
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false)
+                && let Ok(real) = fs::canonicalize(&path)
+                && let Some(parent) = real.parent()
+                && !dirs.iter().any(|d| d == parent)
+            {
+                dirs.push(parent.to_path_buf());
+            }
+        }
+        for (idx, directory) in dirs.into_iter().enumerate() {
             // A missing config.d/ is the normal case; log other errors (e.g. ENOSPC).
             if let Err(error) = add_watch(&inotify, &directory, flags)
                 && (idx == 0 || directory.exists())
@@ -1208,6 +1217,25 @@ impl ConfigWatcher {
                 tracing::warn!(?error, ?directory, "could not add inotify config watch");
             }
         }
+    }
+
+    /// Whether any config path or directory is a symlink (e.g. Stow dotfiles) or
+    /// lives on a network filesystem where inotify may miss remote edits.
+    pub fn needs_fallback_poll(&self) -> bool {
+        let is_symlink = |p: &Path| {
+            fs::symlink_metadata(p)
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false)
+        };
+        if is_symlink(&self.path) {
+            return true;
+        }
+        if let Some(dir) = self.path.parent() {
+            if is_symlink(dir) || is_symlink(&dir.join(OVERLAY_DIR)) {
+                return true;
+            }
+        }
+        self.layers().iter().any(|p| is_symlink(p))
     }
 
     /// The merged config as it was last parsed successfully.

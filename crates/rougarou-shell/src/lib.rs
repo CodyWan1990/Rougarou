@@ -209,6 +209,8 @@ struct Surface {
     /// Bars, docks and panels that draw their own body.
     place: Option<(bar::Place, settings::AutoHide, Layer)>,
     region: Option<((u32, u32), bool, bar::Place)>,
+    /// Last applied input/blur card rectangles for Toast/OSD surfaces.
+    popup_region: Option<(u64, u64, Vec<[i32; 4]>)>,
     motion: motion::Motion,
     /// Slow movement goes on only once the compositor has shown the last step, which it does less often for what is covered.
     waiting: bool,
@@ -251,6 +253,9 @@ struct Shell {
     paired: Option<listen::Listener>,
     drive_news: Option<listen::Listener>,
     recorders: Option<listen::Listener>,
+    cameras: Option<listen::Listener>,
+    /// Set when sampled metrics shown on the bar changed since the last probe.
+    bar_status_dirty: bool,
     /// Who captured the screen when that was last looked at.
     captures: Vec<String>,
     /// The monitors that were asked for their brightness, and those busy changing it.
@@ -381,6 +386,8 @@ fn run() -> Result<()> {
         paired: None,
         drive_news: None,
         recorders: None,
+        cameras: None,
+        bar_status_dirty: true,
         captures: vec![],
         external_for: vec![],
         external_busy: Default::default(),
@@ -592,15 +599,29 @@ fn run() -> Result<()> {
                 .update(state.settings.shell.screen_time_enabled, focused);
             state.poll_privacy();
             state.poll_external();
+            let prev_brightness = state.status.levels[Device::Brightness as usize];
             state.status.levels[Device::Brightness as usize] = services::backlight()
                 .or_else(|| state.status.external.first().map(|m| Level { percent: m.percent, muted: false }));
+            let brightness_changed = state.status.levels[Device::Brightness as usize] != prev_brightness;
             if let Some(panel) = state.panel.clone().filter(|p| center::tab(p).is_some()) {
                 state.probe_center(&panel);
             }
             if let Some(panel) = state.panel.as_deref().and_then(devices::Panel::for_panel) {
                 state.request_device(panel, "", None);
             }
-            state.refresh_status();
+            let status_panel_open = state.panel.as_deref().is_some_and(|p| {
+                matches!(
+                    p,
+                    "sound" | "control-center" | "network" | "bluetooth" | "monitor" | "media"
+                )
+            });
+            if std::mem::take(&mut state.bar_status_dirty)
+                || brightness_changed
+                || status_panel_open
+                || state.lock.is_some()
+            {
+                state.refresh_status();
+            }
         }
         state.update_radios();
         state.update_devices();
@@ -693,13 +714,18 @@ impl Shell {
         if self.control.waiting() {
             return Duration::from_millis(3);
         }
-        let busy = self.panel.is_some()
+        let media_spectrum = self.panel.as_deref() == Some("media")
+            && self.status.media.as_ref().is_some_and(|t| t.playing);
+        let osd_fading = self.status.osd.as_ref().is_some_and(|(_, start)| {
+            start.elapsed() >= Duration::from_millis(self.settings.osd_delay_ms)
+        });
+        let busy = self.center.switching()
+            || media_spectrum
             || self
                 .preferences
                 .as_ref()
                 .is_some_and(preferences::Preferences::busy)
-            || !self.toasts.is_empty()
-            || self.status.osd.is_some()
+            || osd_fading
             || !self.jobs.is_empty()
             || !self.radios.is_empty()
             || !self.devices.is_empty()
@@ -722,7 +748,32 @@ impl Shell {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default();
-        Duration::from_millis(1001 - u64::from(now.subsec_millis()))
+        let mut wait = Duration::from_millis(1001 - u64::from(now.subsec_millis()));
+        // Caret blinking only needs ~260 ms cadence, not 60 ms.
+        let blinking = matches!(
+            self.panel.as_deref(),
+            Some("launcher" | "dmenu" | "bar" | "keyboard" | "clipboard" | auth::PANEL)
+        ) || self.center.prompt.is_some()
+            || self
+                .preferences
+                .as_ref()
+                .is_some_and(preferences::Preferences::blinking);
+        if blinking {
+            wait = wait.min(Duration::from_millis(260));
+        }
+        // Wake right when an active OSD delay ends (to start its fade-out).
+        if let Some((_, start)) = &self.status.osd {
+            let delay = Duration::from_millis(self.settings.osd_delay_ms);
+            wait = wait.min(delay.saturating_sub(start.elapsed()).max(Duration::from_millis(16)));
+        }
+        // Wake right when the soonest toast timeout expires (progress bars use `motion.next`).
+        for t in &self.toasts {
+            if let (Some(since), Some(timeout)) = (t.since, t.timeout) {
+                let rem = timeout.saturating_sub(since.elapsed());
+                wait = wait.min(rem.max(Duration::from_millis(16)));
+            }
+        }
+        wait
     }
 
     /// Reads levels and the player again when they changed, or on the `clock` when nothing reports changes.
@@ -1004,6 +1055,7 @@ impl Shell {
             hidden: false,
             place: placed.map(|(place, _)| (place, settings::AutoHide::Off, level)),
             region: None,
+            popup_region: None,
             shown: None,
             motion: Default::default(),
             waiting: false,
@@ -1628,6 +1680,8 @@ impl Shell {
             if let Some((cards, _)) = &popup {
                 self.popup_regions(i, cards);
             }
+            let s = &self.surfaces[i];
+            let surface = s.layer.wl_surface();
             if matches!(s.kind, Kind::Corner(_)) {
                 surface.set_input_region(
                     Region::new(&self.compositor)
@@ -1716,7 +1770,42 @@ impl Shell {
         let mut wanted = bar::wanted(&self.settings);
         // The graphs of the System tab show the card too.
         wanted.gpu |= self.panel.as_deref() == Some("system");
+        let show_sysmon = bar::shows(&self.settings, &["sysmon"]);
+        let show_battery = bar::shows(&self.settings, &["battery"]);
+        let before_battery = show_battery.then(|| (self.status.battery, self.status.charge.clone()));
+        let before_sysmon = show_sysmon.then(|| {
+            (
+                self.status.cpu,
+                self.status.memory,
+                self.status.swap,
+                self.status.cpu_temp.map(f64::to_bits),
+                self.status.cpu_clock.map(|(a, b)| (a.to_bits(), b.to_bits())),
+                self.status.gpu,
+                self.status.network.map(|(a, b)| (a.to_bits(), b.to_bits())),
+                self.status.disks.len(),
+            )
+        });
         self.status.sample(self.settings.monitor, &wanted);
+        if let Some((bat, charge)) = before_battery
+            && (self.status.battery != bat || self.status.charge != charge)
+        {
+            self.bar_status_dirty = true;
+        }
+        if let Some(prev) = before_sysmon {
+            let now = (
+                self.status.cpu,
+                self.status.memory,
+                self.status.swap,
+                self.status.cpu_temp.map(f64::to_bits),
+                self.status.cpu_clock.map(|(a, b)| (a.to_bits(), b.to_bits())),
+                self.status.gpu,
+                self.status.network.map(|(a, b)| (a.to_bits(), b.to_bits())),
+                self.status.disks.len(),
+            );
+            if now != prev {
+                self.bar_status_dirty = true;
+            }
+        }
     }
 
     fn refresh_status(&mut self) {

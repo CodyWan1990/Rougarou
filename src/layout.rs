@@ -1619,13 +1619,18 @@ impl Scroller {
         &mut self.workspaces[self.active_workspace]
     }
 
-    fn switch_workspace(&mut self, workspace: usize) -> bool {
+    fn switch_workspace(
+        &mut self,
+        workspace: usize,
+        animations: &mut HashMap<usize, WindowAnimation>,
+    ) -> bool {
         if workspace == self.active_workspace || workspace >= WORKSPACE_COUNT {
             return false;
         }
         let active = self.active_workspace;
         for window in &self.workspaces[active].windows {
             self.space.unmap_elem(window);
+            animations.remove(&window.id());
         }
         self.active_workspace = workspace;
         true
@@ -2988,10 +2993,24 @@ impl Rougarou {
             Action::MoveToMonitorRight => self.change_monitor(Direction::Right, true),
             Action::MoveToMonitorUp => self.change_monitor(Direction::Up, true),
             Action::MoveToMonitorDown => self.change_monitor(Direction::Down, true),
-            Action::SwitchWorkspace(workspace) => self
-                .scroller
-                .focused_mut()
-                .is_some_and(|scroller| scroller.switch_workspace(workspace)),
+            Action::SwitchWorkspace(workspace) => {
+                let idx = self
+                    .scroller
+                    .focused_output
+                    .as_deref()
+                    .and_then(|name| {
+                        self.scroller
+                            .monitors
+                            .iter()
+                            .position(|monitor| monitor.name == name)
+                    })
+                    .unwrap_or(0);
+                let animations = &mut self.scroller.animations;
+                self.scroller
+                    .monitors
+                    .get_mut(idx)
+                    .is_some_and(|scroller| scroller.switch_workspace(workspace, animations))
+            }
             Action::MoveToWorkspace(workspace) => self.move_focused_to_workspace(workspace),
             Action::PreviousWorkspace => self.change_workspace(-1, false),
             Action::NextWorkspace => self.change_workspace(1, false),
@@ -3200,12 +3219,24 @@ impl Rougarou {
 
     fn change_workspace(&mut self, delta: i32, move_window: bool) -> bool {
         let target = {
-            let Some(scroller) = self.scroller.focused_mut() else {
+            let idx = self
+                .scroller
+                .focused_output
+                .as_deref()
+                .and_then(|name| {
+                    self.scroller
+                        .monitors
+                        .iter()
+                        .position(|monitor| monitor.name == name)
+                })
+                .unwrap_or(0);
+            let animations = &mut self.scroller.animations;
+            let Some(scroller) = self.scroller.monitors.get_mut(idx) else {
                 return false;
             };
             let target = workspace_neighbor(scroller.active_workspace, delta);
             if !move_window {
-                return scroller.switch_workspace(target);
+                return scroller.switch_workspace(target, animations);
             }
             target
         };
@@ -3248,10 +3279,13 @@ impl Rougarou {
                 .map(|monitor| OverviewSelection::new(monitor, workspace));
             self.retarget_overview(true);
         }
+        let animations = &mut self.scroller.animations;
         let changed = self
             .scroller
-            .monitor_mut(output)
-            .is_some_and(|monitor| monitor.switch_workspace(workspace));
+            .monitors
+            .iter_mut()
+            .find(|monitor| monitor.name == output)
+            .is_some_and(|monitor| monitor.switch_workspace(workspace, animations));
         if changed {
             self.scroller.focused_output = Some(output.into());
             self.relayout(true);
@@ -3828,7 +3862,10 @@ impl Rougarou {
     /// The window and part of the bar under `position`, if a bar is there and
     /// nothing covers it.
     pub(crate) fn title_bar_at(&self, position: Point<f64, Logical>) -> Option<(Window, BarPart)> {
-        if self.session_locked() {
+        if self.session_locked()
+            || self.overview_visible()
+            || (!self.config.layout.tab_grouping && !self.config.appearance.titlebars)
+        {
             return None;
         }
         let monitor = self.monitor_at(position)?;
@@ -3939,11 +3976,21 @@ impl Rougarou {
     }
 
     pub(crate) fn renders_fullscreen(&self, output: &Output) -> bool {
-        !self.overview_visible()
-            && !self.scroller.scratchpads.values().any(|runtime| {
-                runtime.visible && runtime.output.as_deref() == Some(output.name().as_str())
-            })
-            && self.fullscreen_window(output).is_some()
+        if self.overview_visible() {
+            return false;
+        }
+        let Some(monitor) = self.scroller.monitor_for(output) else {
+            return false;
+        };
+        if monitor.active().fullscreen.is_none() {
+            return false;
+        }
+        let name = monitor.name.as_str();
+        !self
+            .scroller
+            .scratchpads
+            .values()
+            .any(|runtime| runtime.visible && runtime.output.as_deref() == Some(name))
     }
 
     pub fn x11_override_windows(&self, output: &Output) -> Vec<(Window, Point<i32, Logical>)> {
@@ -4863,7 +4910,9 @@ impl Rougarou {
                 })
                 .collect::<Vec<_>>();
             for (window, position) in moved {
-                monitor.space.map_element(window, position, false);
+                if monitor.space.element_location(&window) != Some(position) {
+                    monitor.space.map_element(window, position, false);
+                }
             }
         }
         let scratchpads = self
@@ -4884,7 +4933,9 @@ impl Rougarou {
             })
             .collect::<Vec<_>>();
         for (_, window, output, position, _) in &scratchpads {
-            if let Some(monitor) = self.scroller.monitor_mut(output) {
+            if let Some(monitor) = self.scroller.monitor_mut(output)
+                && monitor.space.element_location(window) != Some(*position)
+            {
                 monitor.space.map_element(window.clone(), *position, true);
                 monitor.space.raise_element(window, false);
             }
@@ -4919,12 +4970,46 @@ impl Rougarou {
     /// Whether anything on screen is still moving, so the backend keeps queueing
     /// repaints. The overview tweens count: without them the transition would
     /// stall on the first frame that produced no damage.
+    #[allow(dead_code)]
     pub fn animations_active(&self) -> bool {
         let now = self.start_time.elapsed();
         !self.scroller.animations.is_empty()
             || !self.scroller.overview_zoom.finished(now)
             || !self.scroller.overview_scroll.finished(now)
             || !self.scroller.overview_pan.finished(now)
+    }
+
+    /// Whether anything visible on `output` is still animating. Scoping this per
+    /// output avoids driving empty-frame repaint timers on idle sibling monitors.
+    pub fn animations_active_on(&self, output: &Output) -> bool {
+        let now = self.start_time.elapsed();
+        if !self.scroller.overview_zoom.finished(now)
+            || !self.scroller.overview_scroll.finished(now)
+            || !self.scroller.overview_pan.finished(now)
+        {
+            return true;
+        }
+        if self.scroller.animations.is_empty() {
+            return false;
+        }
+        let Some(monitor) = self.scroller.monitor_for(output) else {
+            return false;
+        };
+        if monitor.workspaces[monitor.active_workspace]
+            .windows
+            .iter()
+            .any(|w| self.scroller.animations.contains_key(&w.id()))
+        {
+            return true;
+        }
+        let name = monitor.name.as_str();
+        self.scroller.scratchpads.values().any(|runtime| {
+            runtime.output.as_deref() == Some(name)
+                && runtime
+                    .window
+                    .as_ref()
+                    .is_some_and(|w| self.scroller.animations.contains_key(&w.id()))
+        })
     }
 
     pub(crate) fn sync_focus(&mut self) {

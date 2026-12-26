@@ -42,14 +42,18 @@ fn listeners(list: &Value) -> Vec<String> {
 
 /// Which of the user's programs have a camera open.
 fn watchers() -> Vec<String> {
+    use std::os::unix::fs::MetadataExt;
     let entries = |path: &std::path::Path| std::fs::read_dir(path).into_iter().flatten().flatten();
     let videos = entries(std::path::Path::new("/dev"))
         .any(|e| e.file_name().to_string_lossy().starts_with("video"));
     if !videos {
         return vec![];
     }
+    // SAFETY: `geteuid` has no preconditions and always succeeds.
+    let uid = unsafe { libc::geteuid() };
     entries(std::path::Path::new("/proc"))
         .filter(|e| e.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()))
+        .filter(|e| e.metadata().is_ok_and(|m| m.uid() == uid))
         .filter(|e| {
             entries(&e.path().join("fd")).any(|fd| {
                 std::fs::read_link(fd.path())
@@ -89,20 +93,29 @@ impl Shell {
             .collect();
         let before = std::mem::replace(&mut self.captures, screen.clone());
         let screen = screen.into_iter().filter(|n| before.contains(n)).collect();
-        let heard = self
+        let mic_due = self
             .recorders
             .get_or_insert_with(listen::Listener::recorders)
             .due(true);
+        let cam_due = self
+            .cameras
+            .get_or_insert_with(listen::Listener::cameras)
+            .due(true);
+        if !mic_due && !cam_due {
+            self.privacy_changed([None, None, Some(screen)]);
+            return;
+        }
         self.work(
             move || {
-                let mic = heard.then(|| {
+                let mic = mic_due.then(|| {
                     let words = feed::args(&["pactl", "-f", "json", "list"]);
                     let text = feed::exec(&words, None, 5).unwrap_or_default();
                     listeners(&serde_json::from_str(&text).unwrap_or_default())
                 });
-                (mic, watchers())
+                let camera = cam_due.then(watchers);
+                (mic, camera)
             },
-            move |shell, (mic, camera)| shell.privacy_changed([mic, Some(camera), Some(screen)]),
+            move |shell, (mic, camera)| shell.privacy_changed([mic, camera, Some(screen)]),
         );
     }
 

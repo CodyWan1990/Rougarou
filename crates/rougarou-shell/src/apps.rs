@@ -70,6 +70,7 @@ pub struct App {
     pub path: String,
     pub subtitle: String,
     pub category: Option<usize>,
+    startup_wm_class: Option<String>,
     icon_name: String,
     icon: OnceCell<Option<Icon>>,
     packaged: OnceCell<bool>,
@@ -255,6 +256,7 @@ impl App {
             let mut subtitle = String::new();
             let mut path = id.clone();
             let mut category = None;
+            let mut startup_wm_class = None;
             if g_type_check_instance_is_a(info, g_desktop_app_info_get_type()) != 0 {
                 let mut desc = g_desktop_app_info_get_generic_name(info);
                 if desc.is_null() {
@@ -270,6 +272,11 @@ impl App {
                 let raw = g_desktop_app_info_get_categories(info);
                 if !raw.is_null() {
                     category = super::launcher::category(&CStr::from_ptr(raw).to_string_lossy());
+                }
+                let wm_class = g_desktop_app_info_get_string(info, c"StartupWMClass".as_ptr());
+                if !wm_class.is_null() {
+                    startup_wm_class = Some(CStr::from_ptr(wm_class).to_string_lossy().into_owned());
+                    g_free(wm_class.cast());
                 }
             }
             let mut icon_name = String::new();
@@ -290,6 +297,7 @@ impl App {
                 path,
                 category,
                 subtitle,
+                startup_wm_class,
                 icon_name,
                 icon: OnceCell::new(),
                 packaged: OnceCell::new(),
@@ -445,7 +453,8 @@ impl App {
                 None
             } else {
                 apps.iter().position(|a| {
-                    a.key(c"StartupWMClass")
+                    a.startup_wm_class
+                        .as_deref()
                         .is_some_and(|class| class.eq_ignore_ascii_case(id))
                 })
             }
@@ -610,6 +619,7 @@ impl App {
             path: SHELL.into(),
             category: None,
             subtitle: String::new(),
+            startup_wm_class: None,
             icon_name: String::new(),
             icon: OnceCell::new(),
             packaged: OnceCell::new(),
@@ -652,6 +662,7 @@ impl App {
             path: format!("/apps/{id}.desktop"),
             category: None,
             subtitle: String::new(),
+            startup_wm_class: None,
             icon_name: String::new(),
             icon: OnceCell::from(Icon::load(&super::settings::asset("rougarou.png"))),
             packaged: OnceCell::new(),

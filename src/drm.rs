@@ -218,6 +218,7 @@ struct ActiveOutput {
     mirror: Option<Mirror>,
     profile: Option<(PathBuf, crate::color::Profile)>,
     kms: KmsOutput,
+    dirty: bool,
     frame_pending: bool,
     repaint_scheduled: bool,
     /// A frame that drew nothing defers its frame callbacks to about when the
@@ -406,17 +407,22 @@ pub fn init(
                         }
                         state.session_lock_frame_presented(&output.output);
                         output.frame_pending = false;
-                        output.repaint_scheduled = true;
-                        // The delay gathers commits into one frame on a fixed
-                        // refresh. Under VRR the display waits for the next
-                        // flip instead, so holding a game's frame back would
-                        // only add latency and jitter.
-                        let delay = if output.vrr_active {
-                            Duration::ZERO
-                        } else {
-                            frame_duration(&output.output).mul_f64(0.6)
-                        };
-                        repaint = Some((crtc, delay));
+                        let needs_next = output.dirty
+                            || state.animations_active_on(&output.output)
+                            || output.mirror.as_ref().is_some_and(|m| m.stale);
+                        if needs_next && !output.repaint_scheduled {
+                            output.repaint_scheduled = true;
+                            // The delay gathers commits into one frame on a fixed
+                            // refresh. Under VRR the display waits for the next
+                            // flip instead, so holding a game's frame back would
+                            // only add latency and jitter.
+                            let delay = if output.vrr_active {
+                                Duration::ZERO
+                            } else {
+                                frame_duration(&output.output).mul_f64(0.6)
+                            };
+                            repaint = Some((crtc, delay));
+                        }
                     }
                 }
                 DrmEvent::Error(error) => warn!(?error, "DRM event error"),
@@ -508,10 +514,12 @@ pub fn init(
                     }
                     for output in &mut backend.outputs {
                         output.kms.reset_buffers();
+                        output.dirty = true;
                         output.frame_pending = false;
                         output.repaint_scheduled = false;
                         output.copy_again();
                     }
+                    state.redraw_needed = true;
                     // Whoever held the VT may have loaded its own gamma ramp.
                     for output in &backend.outputs {
                         let name = output.output.name();
@@ -719,7 +727,19 @@ pub fn redraw(state: &mut Rougarou) {
     if crate::state::shutting_down() {
         return;
     }
-    with_backend(state, |backend, state| backend.render(state));
+    state.redraw_needed = true;
+}
+
+/// Flushes any pending redraw request once per event-loop iteration.
+pub fn flush_redraw(state: &mut Rougarou) {
+    if !std::mem::take(&mut state.redraw_needed) || crate::state::shutting_down() {
+        return;
+    }
+    if state.direct.is_some() {
+        with_backend(state, |backend, state| backend.render(state));
+    } else if let Some(trigger) = &state.nested_redraw {
+        trigger();
+    }
 }
 
 /// The configured theme changed; reload whatever shape is currently showing.
@@ -1238,6 +1258,7 @@ impl DirectBackend {
             }),
             profile: None,
             kms,
+            dirty: true,
             frame_pending: false,
             repaint_scheduled: false,
             frame_callbacks_deferred: false,
@@ -1387,8 +1408,10 @@ impl DirectBackend {
 
     fn render_output_at(&mut self, state: &mut Rougarou, index: usize) {
         if self.outputs[index].frame_pending || self.outputs[index].repaint_scheduled {
+            self.outputs[index].dirty = true;
             return;
         }
+        self.outputs[index].dirty = false;
         if self.outputs[index].mirror.is_some() {
             if let Err(error) = self.render_mirror(state, index) {
                 warn!(%error, "failed to copy a monitor");
@@ -1498,7 +1521,7 @@ impl DirectBackend {
         // stops. Mid-animation that would strand a window short of its target,
         // and a frame skipped over a stuck fence would never be retried.
         let active = &mut self.outputs[index];
-        if (state.animations_active() || retry)
+        if (state.animations_active_on(&active.output) || retry)
             && !active.frame_pending
             && !active.repaint_scheduled
         {

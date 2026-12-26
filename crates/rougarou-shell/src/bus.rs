@@ -40,6 +40,7 @@ unsafe extern "C" {
     pub fn sd_bus_process(bus: Ptr, msg: *mut Ptr) -> c_int;
     fn sd_bus_get_fd(bus: Ptr) -> c_int;
     fn sd_bus_get_events(bus: Ptr) -> c_int;
+    fn sd_bus_get_timeout(bus: Ptr, timeout_usec: *mut u64) -> c_int;
     pub fn sd_bus_wait(bus: Ptr, timeout: u64) -> c_int;
     pub fn sd_bus_set_method_call_timeout(bus: Ptr, usec: u64) -> c_int;
     pub fn sd_bus_message_get_path(msg: Ptr) -> Str;
@@ -185,8 +186,21 @@ impl<T> Inbox<T> {
                     revents: 0,
                 },
             ];
-            // Now and then anyway, for calls nobody answers.
-            if libc::poll(fds.as_mut_ptr(), 2, 1000) < 0
+            let mut timeout_usec = u64::MAX;
+            let timeout_ms = if sd_bus_get_timeout(bus.0, &mut timeout_usec) < 0 {
+                return false;
+            } else if timeout_usec == u64::MAX {
+                -1
+            } else {
+                let mut now: libc::timespec = std::mem::zeroed();
+                libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now);
+                let now_usec = (now.tv_sec as u64)
+                    .saturating_mul(1_000_000)
+                    .saturating_add((now.tv_nsec as u64) / 1_000);
+                let rem_ms = timeout_usec.saturating_sub(now_usec).div_ceil(1_000);
+                rem_ms.min(c_int::MAX as u64) as c_int
+            };
+            if libc::poll(fds.as_mut_ptr(), 2, timeout_ms) < 0
                 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
             {
                 return false;

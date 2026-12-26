@@ -44,9 +44,10 @@ pub struct ScreencopyState {
     pub toplevel_capture_source: ToplevelCaptureSourceState,
     pub image_copy_capture: ImageCopyCaptureState,
     pub foreign_toplevel_list: ForeignToplevelListState,
-    /// Live capture sessions. Held, not read: `Session` closes itself on drop,
-    /// so letting one go here would stop a client's capture mid-stream.
-    sessions: Vec<Session>,
+    /// Live capture sessions paired with their cached client process name.
+    /// `Session` closes itself on drop, so letting one go here would stop a
+    /// client's capture mid-stream.
+    sessions: Vec<(Session, Option<String>)>,
     toplevels: HashMap<usize, (WeakWindow, ForeignToplevelHandle)>,
     pending: Vec<PendingCapture>,
 }
@@ -189,9 +190,7 @@ impl Rougarou {
             .screencopy_state
             .sessions
             .iter()
-            .filter_map(|s| s.as_ref().client()?.get_credentials(&self.display_handle).ok())
-            .filter_map(|c| std::fs::read_to_string(format!("/proc/{}/comm", c.pid)).ok())
-            .map(|name| name.trim().to_owned())
+            .filter_map(|(_, name)| name.clone())
             .collect();
         names.sort();
         names.dedup();
@@ -352,7 +351,13 @@ impl ImageCopyCaptureHandler for Rougarou {
         // is no rejection case to handle here.
         if let Some(constraints) = self.capture_constraints(&session.source()) {
             session.update_constraints(constraints);
-            self.screencopy_state.sessions.push(session);
+            let comm = session
+                .as_ref()
+                .client()
+                .and_then(|c| c.get_credentials(&self.display_handle).ok())
+                .and_then(|c| std::fs::read_to_string(format!("/proc/{}/comm", c.pid)).ok())
+                .map(|name| name.trim().to_owned());
+            self.screencopy_state.sessions.push((session, comm));
             self.ipc.touch();
         }
     }
@@ -382,6 +387,6 @@ impl ImageCopyCaptureHandler for Rougarou {
         self.ipc.touch();
         self.screencopy_state
             .sessions
-            .retain(|owned| owned.as_ref() != session);
+            .retain(|(owned, _)| owned.as_ref() != session);
     }
 }

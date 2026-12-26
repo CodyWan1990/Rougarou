@@ -65,46 +65,69 @@ impl Listener {
 
     /// Volume, mute and the choice of device.
     pub fn sound() -> Self {
-        Self::pulse(about_levels)
+        pulse_hub().sound.clone()
     }
 
     /// Applications starting and stopping to record.
     pub fn recorders() -> Self {
-        Self::pulse(|line| line.contains("on source-output #"))
+        pulse_hub().recorders.clone()
     }
 
-    /// Lines of the sound server that are `wanted`.
-    fn pulse(wanted: fn(&str) -> bool) -> Self {
-        Self::start(move |changed| {
-            let mut command = Command::new("pactl");
-            command
-                .arg("subscribe")
-                .env("LC_ALL", "C")
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null());
-            // SAFETY: only a system call between fork and exec. It ends with this thread, however the shell goes.
-            unsafe {
-                command.pre_exec(|| {
-                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-                    Ok(())
-                });
+    /// Programs opening or closing `/dev/video*`, or cameras being plugged in.
+    pub fn cameras() -> Self {
+        Self::start(|changed| {
+            // SAFETY: creates a new inotify descriptor closed on exec.
+            let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
+            if fd < 0 {
+                return false;
             }
-            let mut child = match command.spawn() {
-                Ok(child) => child,
-                Err(error) => return error.kind() != std::io::ErrorKind::NotFound,
-            };
-            if let Some(out) = child.stdout.take() {
-                changed();
-                for line in BufReader::new(out).lines().map_while(Result::ok) {
-                    if wanted(&line) {
-                        changed();
+            struct Guard(libc::c_int);
+            impl Drop for Guard {
+                fn drop(&mut self) {
+                    unsafe {
+                        libc::close(self.0);
                     }
                 }
             }
-            let _ = child.kill();
-            let _ = child.wait();
-            true
+            let _guard = Guard(fd);
+            let add_watch = |path: &std::ffi::CStr, mask: u32| {
+                unsafe { libc::inotify_add_watch(fd, path.as_ptr(), mask) };
+            };
+            let watch_videos = || {
+                let mask =
+                    libc::IN_OPEN | libc::IN_CLOSE_WRITE | libc::IN_CLOSE_NOWRITE;
+                if let Ok(entries) = std::fs::read_dir("/dev") {
+                    for entry in entries.flatten() {
+                        let name = entry.file_name();
+                        if name.to_string_lossy().starts_with("video")
+                            && let Ok(cpath) = std::ffi::CString::new(
+                                entry.path().as_os_str().as_encoded_bytes(),
+                            )
+                        {
+                            add_watch(&cpath, mask);
+                        }
+                    }
+                }
+            };
+            add_watch(c"/dev", libc::IN_CREATE | libc::IN_DELETE);
+            watch_videos();
+            changed();
+            let mut buf = [0u8; 4096];
+            loop {
+                // SAFETY: `buf` is valid for writes up to its length.
+                let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+                if n <= 0 {
+                    if n < 0
+                        && std::io::Error::last_os_error().kind()
+                            == std::io::ErrorKind::Interrupted
+                    {
+                        continue;
+                    }
+                    return true;
+                }
+                watch_videos();
+                changed();
+            }
         })
     }
 
@@ -189,6 +212,82 @@ fn about_levels(line: &str) -> bool {
     ["on sink #", "on source #", "on server"]
         .iter()
         .any(|what| line.contains(what))
+}
+
+struct PulseHub {
+    sound: Listener,
+    recorders: Listener,
+}
+
+/// Shares one `pactl subscribe` process between volume/device listeners and
+/// microphone-recorder listeners.
+fn pulse_hub() -> &'static PulseHub {
+    static HUB: OnceLock<PulseHub> = OnceLock::new();
+    HUB.get_or_init(|| {
+        let sound = Listener {
+            fresh: Arc::new(AtomicBool::new(true)),
+            live: Arc::default(),
+        };
+        let recorders = Listener {
+            fresh: Arc::new(AtomicBool::new(true)),
+            live: Arc::default(),
+        };
+        let s = sound.clone();
+        let r = recorders.clone();
+        std::thread::spawn(move || {
+            let mark = |l: &Listener| {
+                l.live.store(true, Relaxed);
+                l.fresh.store(true, Relaxed);
+                wake();
+            };
+            loop {
+                let mut command = Command::new("pactl");
+                command
+                    .arg("subscribe")
+                    .env("LC_ALL", "C")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null());
+                // SAFETY: only a system call between fork and exec. It ends with this thread, however the shell goes.
+                unsafe {
+                    command.pre_exec(|| {
+                        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                        Ok(())
+                    });
+                }
+                let mut child = match command.spawn() {
+                    Ok(child) => child,
+                    Err(error) => {
+                        s.live.store(false, Relaxed);
+                        r.live.store(false, Relaxed);
+                        if error.kind() == std::io::ErrorKind::NotFound {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_secs(5));
+                        continue;
+                    }
+                };
+                if let Some(out) = child.stdout.take() {
+                    mark(&s);
+                    mark(&r);
+                    for line in BufReader::new(out).lines().map_while(Result::ok) {
+                        if about_levels(&line) {
+                            mark(&s);
+                        }
+                        if line.contains("on source-output #") {
+                            mark(&r);
+                        }
+                    }
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+                s.live.store(false, Relaxed);
+                r.live.store(false, Relaxed);
+                std::thread::sleep(Duration::from_secs(5));
+            }
+        });
+        PulseHub { sound, recorders }
+    })
 }
 
 #[test]

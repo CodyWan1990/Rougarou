@@ -29,7 +29,10 @@ use std::{
     ffi::{OsStr, OsString},
     io,
     rc::Rc,
-    sync::{Mutex, OnceLock},
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -155,18 +158,19 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
     install_signal_handlers(event_loop.get_signal());
 
     let config_watcher = Rc::new(RefCell::new(config_watcher));
-    watch_config(&event_loop.handle(), &config_watcher);
-    // The fallback for what inotify cannot see - a config.toml symlinked
-    // elsewhere, a network home - and the reaper for exited children.
-    let fallback_watcher = config_watcher.clone();
-    event_loop.handle().insert_source(
-        Timer::from_duration(CONFIG_FALLBACK_POLL),
-        move |_, _, state| {
-            reload_config(state, &mut fallback_watcher.borrow_mut());
-            reap_children();
-            TimeoutAction::ToDuration(CONFIG_FALLBACK_POLL)
-        },
-    )?;
+    let inotify_ok = watch_config(&event_loop.handle(), &config_watcher);
+    // Only poll when inotify could not be installed or a config file/dir is a
+    // symlink whose target may live elsewhere.
+    if !inotify_ok || config_watcher.borrow().needs_fallback_poll() {
+        let fallback_watcher = config_watcher.clone();
+        event_loop.handle().insert_source(
+            Timer::from_duration(CONFIG_FALLBACK_POLL),
+            move |_, _, state| {
+                reload_config(state, &mut fallback_watcher.borrow_mut());
+                TimeoutAction::ToDuration(CONFIG_FALLBACK_POLL)
+            },
+        )?;
+    }
 
     let started = match &mode {
         Mode::Direct => drm::init(&mut event_loop, &mut state),
@@ -230,16 +234,17 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let cursor_settings = state.cursor_settings(&state.config.theme);
-    if desktop
-        && let Err(error) = supervise_shell(
-            &event_loop.handle(),
-            &mut state,
-            &cursor_settings,
-            mode == Mode::Direct,
-        )
-    {
-        tracing::error!(%error, "could not start desktop shell");
-    }
+    let mut shell_supervisor = if desktop {
+        match ShellSupervisor::start(&mut state, &cursor_settings, mode == Mode::Direct) {
+            Ok(supervisor) => Some(supervisor),
+            Err(error) => {
+                tracing::error!(%error, "could not start desktop shell");
+                None
+            }
+        }
+    } else {
+        None
+    };
     for command in &state.config.autostart {
         if shell_startup(command) {
             continue;
@@ -263,8 +268,17 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
 
     phase(&clock, "startup complete");
     let result = event_loop.run(None, &mut state, |state| {
+        if CHILD_EXITED.swap(false, Ordering::AcqRel) {
+            reap_children();
+            if let Some(supervisor) = &mut shell_supervisor
+                && !supervisor.check(state)
+            {
+                shell_supervisor = None;
+            }
+        }
         state.end_activity_iteration();
         ipc::flush(state);
+        drm::flush_redraw(state);
         let _ = state.display_handle.flush_clients();
     });
     shutdown(state, event_loop, &mode);
@@ -384,13 +398,13 @@ const CONFIG_SETTLE: Duration = Duration::from_millis(100);
 fn watch_config(
     handle: &LoopHandle<'static, Rougarou>,
     config_watcher: &Rc<RefCell<config::ConfigWatcher>>,
-) {
+) -> bool {
     use smithay::reexports::rustix::fs::inotify;
     let fd = match inotify::init(inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK) {
         Ok(fd) => fd,
         Err(error) => {
             tracing::warn!(?error, "could not watch the config; polling it instead");
-            return;
+            return false;
         }
     };
     config_watcher.borrow().watch(&fd);
@@ -427,7 +441,9 @@ fn watch_config(
     );
     if let Err(error) = registered {
         tracing::warn!(?error, "could not watch the config; polling it instead");
+        return false;
     }
+    true
 }
 
 fn reload_config(state: &mut Rougarou, config_watcher: &mut config::ConfigWatcher) {
@@ -720,80 +736,93 @@ fn shell_startup(command: &[String]) -> bool {
     }
 }
 
-fn supervise_shell(
-    handle: &LoopHandle<'static, Rougarou>,
-    state: &mut Rougarou,
-    cursor: &cursor::CursorSettings,
+struct ShellSupervisor {
+    command: std::process::Command,
+    child: std::process::Child,
     direct: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let mut command = std::process::Command::new(std::env::current_exe()?);
-    apply_session_env(&mut command);
-    command
-        .arg("shell")
-        .env("ROUGAROU_DIRECT", if direct { "1" } else { "0" })
-        .envs(cursor.environment_values());
-    if let Some(theme) = &state.config.theme.icon_theme {
-        command.env("ROUGAROU_ICON_THEME", theme);
+    started: Instant,
+    retries: u32,
+}
+
+impl ShellSupervisor {
+    fn start(
+        state: &mut Rougarou,
+        cursor: &cursor::CursorSettings,
+        direct: bool,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let mut command = std::process::Command::new(std::env::current_exe()?);
+        apply_session_env(&mut command);
+        command
+            .arg("shell")
+            .env("ROUGAROU_DIRECT", if direct { "1" } else { "0" })
+            .envs(cursor.environment_values());
+        if let Some(theme) = &state.config.theme.icon_theme {
+            command.env("ROUGAROU_ICON_THEME", theme);
+        }
+        // Only for the first one: a shell that comes back must not open everything again.
+        let restore = state.restore_session();
+        if !restore.is_empty() {
+            command.env(RESTORE, restore.join("\n"));
+        }
+        let child = command.spawn()?;
+        command.env_remove(RESTORE);
+        state.shell = Some(child.id());
+        Ok(Self {
+            command,
+            child,
+            direct,
+            started: Instant::now(),
+            retries: 0,
+        })
     }
-    // Only for the first one: a shell that comes back must not open everything again.
-    let restore = state.restore_session();
-    if !restore.is_empty() {
-        command.env(RESTORE, restore.join("\n"));
+
+    /// Reaps the shell child if it exited and restarts it when appropriate.
+    /// Returns `false` when supervision should stop.
+    fn check(&mut self, state: &mut Rougarou) -> bool {
+        let exited = self.child.try_wait();
+        if !matches!(exited, Ok(None)) {
+            state.shell = None;
+        }
+        match exited {
+            Ok(None) => return true,
+            Ok(Some(status)) if status.success() && !self.direct => {
+                state.begin_shutdown();
+                return false;
+            }
+            Ok(Some(status)) => tracing::warn!(%status, "desktop shell exited"),
+            Err(error) => {
+                tracing::error!(%error, "lost shell process");
+                return false;
+            }
+        }
+        if self.started.elapsed() >= Duration::from_secs(60) {
+            self.retries = 0;
+        }
+        // Without a shell nobody could unlock, so a locked session never gives up.
+        let locked = state.session_locked();
+        if locked {
+            self.command.env(LOCKED, "1");
+        } else {
+            self.command.env_remove(LOCKED);
+        }
+        if self.retries >= 3 && !locked {
+            tracing::error!("shell restart limit reached");
+            return false;
+        }
+        self.retries += 1;
+        match self.command.spawn() {
+            Ok(next) => {
+                state.shell = Some(next.id());
+                self.child = next;
+                self.started = Instant::now();
+                true
+            }
+            Err(error) => {
+                tracing::error!(%error, "shell restart failed");
+                false
+            }
+        }
     }
-    let mut child = command.spawn()?;
-    command.env_remove(RESTORE);
-    state.shell = Some(child.id());
-    let mut started = Instant::now();
-    let mut retries = 0;
-    handle.insert_source(
-        Timer::from_duration(Duration::from_secs(1)),
-        move |_, _, state| {
-            let exited = child.try_wait();
-            if !matches!(exited, Ok(None)) {
-                state.shell = None;
-            }
-            match exited {
-                Ok(None) => return TimeoutAction::ToDuration(Duration::from_secs(1)),
-                Ok(Some(status)) if status.success() && !direct => {
-                    state.begin_shutdown();
-                    return TimeoutAction::Drop;
-                }
-                Ok(Some(status)) => tracing::warn!(%status, "desktop shell exited"),
-                Err(error) => {
-                    tracing::error!(%error, "lost shell process");
-                    return TimeoutAction::Drop;
-                }
-            }
-            if started.elapsed() >= Duration::from_secs(60) {
-                retries = 0;
-            }
-            // Without a shell nobody could unlock, so a locked session never gives up.
-            let locked = state.session_locked();
-            if locked {
-                command.env(LOCKED, "1");
-            } else {
-                command.env_remove(LOCKED);
-            }
-            if retries >= 3 && !locked {
-                tracing::error!("shell restart limit reached");
-                return TimeoutAction::Drop;
-            }
-            retries += 1;
-            match command.spawn() {
-                Ok(next) => {
-                    state.shell = Some(next.id());
-                    child = next;
-                }
-                Err(error) => {
-                    tracing::error!(%error, "shell restart failed");
-                    return TimeoutAction::Drop;
-                }
-            }
-            started = Instant::now();
-            TimeoutAction::ToDuration(Duration::from_secs(1))
-        },
-    )?;
-    Ok(())
 }
 
 pub(crate) fn spawn<T: AsRef<OsStr>>(
@@ -832,6 +861,9 @@ fn terminate_children() {
 
 /// The event loop's stop switch, so the signal handler can reach it.
 static LOOP_SIGNAL: OnceLock<LoopSignal> = OnceLock::new();
+/// Set by `SIGCHLD` so the main loop reaps children and restarts the shell
+/// immediately instead of polling on a 1 s timer.
+static CHILD_EXITED: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn on_terminate(_signal: libc::c_int) {
     state::start_shutdown();
@@ -841,12 +873,19 @@ extern "C" fn on_terminate(_signal: libc::c_int) {
     }
 }
 
+extern "C" fn on_child(_signal: libc::c_int) {
+    CHILD_EXITED.store(true, Ordering::Release);
+    if let Some(signal) = LOOP_SIGNAL.get() {
+        signal.wakeup();
+    }
+}
+
 /// A display manager ends the session with `SIGTERM`. Without a handler the
 /// process dies on the spot and none of [`shutdown`] runs, leaving the seat
 /// open and the session environment polluted.
 fn install_signal_handlers(signal: LoopSignal) {
     let _ = LOOP_SIGNAL.set(signal);
-    // SAFETY: the handler only performs relaxed atomic stores and a write to the
+    // SAFETY: the handlers only perform atomic stores and a write to the
     // event loop's eventfd, all of which are async-signal-safe.
     unsafe {
         libc::signal(
@@ -857,6 +896,10 @@ fn install_signal_handlers(signal: LoopSignal) {
             libc::SIGINT,
             on_terminate as *const () as libc::sighandler_t,
         );
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = on_child as *const () as libc::sighandler_t;
+        action.sa_flags = libc::SA_RESTART | libc::SA_NOCLDSTOP;
+        libc::sigaction(libc::SIGCHLD, &action, std::ptr::null_mut());
     }
 }
 

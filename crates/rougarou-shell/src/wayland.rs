@@ -478,8 +478,13 @@ impl Shell {
         let (x, y) = event.position;
         match event.kind {
             PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
-                (s.pointer, s.dirty) = (Some((x, y)), true);
+                let prev = s.pointer.and_then(|(px, py)| {
+                    s.hits.iter().position(|h| h.contains(px as i32, py as i32))
+                });
                 let target = s.hits.iter().position(|h| h.contains(x as i32, y as i32));
+                let entered = matches!(event.kind, PointerEventKind::Enter { .. });
+                s.pointer = Some((x, y));
+                s.dirty |= entered || prev != target;
                 self.hover(&event.surface, target);
             }
             PointerEventKind::Leave { .. } => {
@@ -591,9 +596,15 @@ impl PointerHandler for Shell {
             };
             let (x, y) = event.position;
             if s.kind == Kind::Toast {
-                s.pointer =
-                    (!matches!(event.kind, PointerEventKind::Leave { .. })).then_some((x, y));
-                s.dirty = true;
+                let prev = s.pointer.and_then(|(px, py)| {
+                    s.hits.iter().position(|h| h.contains(px as i32, py as i32))
+                });
+                let next = (!matches!(event.kind, PointerEventKind::Leave { .. })).then_some((x, y));
+                let target = next.and_then(|(nx, ny)| {
+                    s.hits.iter().position(|h| h.contains(nx as i32, ny as i32))
+                });
+                s.pointer = next;
+                s.dirty |= !matches!(event.kind, PointerEventKind::Motion { .. }) || prev != target;
             }
             let hit = s.hits.iter().find(|h| h.contains(x as i32, y as i32));
             match event.kind {
@@ -648,8 +659,13 @@ impl PointerHandler for Shell {
                             s.hits.iter().position(|h| h.contains(x as i32, y as i32))
                         })
                     };
-                    // Magnified icons follow every movement, the rest only changes between targets.
-                    let moved = s.kind == Kind::Dock || at(s.pointer) != at(Some((x, y)));
+                    // Magnified dock icons follow every movement; unmagnified docks and bars only change between targets.
+                    let magnified = s.kind == Kind::Dock && {
+                        let name = output_name(&self.outputs, &s.output);
+                        let cfg = self.settings.docks.get(&name);
+                        cfg.magnification && cfg.magnification_scale > 1.
+                    };
+                    let moved = magnified || at(s.pointer) != at(Some((x, y)));
                     s.pointer = Some((x, y));
                     s.dirty |= moved;
                     let target = at(s.pointer);

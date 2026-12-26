@@ -1,3 +1,9 @@
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
+
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -6,7 +12,10 @@ use smithay::{
     },
     output::{Mode, Output, PhysicalProperties, Subpixel},
     reexports::{
-        calloop::EventLoop,
+        calloop::{
+            EventLoop,
+            timer::{TimeoutAction, Timer},
+        },
         wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
     },
     utils::{Rectangle, Transform},
@@ -19,7 +28,7 @@ use crate::{
 };
 
 pub fn init(
-    event_loop: &mut EventLoop<Rougarou>,
+    event_loop: &mut EventLoop<'static, Rougarou>,
     state: &mut Rougarou,
     capture_preview: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -63,9 +72,20 @@ pub fn init(
         state.enable_background_effects();
     }
 
+    let backend = Rc::new(RefCell::new(backend));
+    let redraw_backend = backend.clone();
+    state.nested_redraw = Some(Box::new(move || {
+        if let Ok(backend) = redraw_backend.try_borrow() {
+            backend.window().request_redraw();
+        }
+    }));
+    state.redraw_needed = true;
+
     let mut sequence = 0;
-    let mut capture_pending = capture_preview;
-    let mut first_frame = None;
+    let mut capture_armed = false;
+    let capture_ready = Rc::new(Cell::new(false));
+    let anim_timer_armed = Rc::new(Cell::new(false));
+    let loop_handle = event_loop.handle();
     event_loop
         .handle()
         .insert_source(source, move |event, _, state| match event {
@@ -82,20 +102,44 @@ pub fn init(
                 smithay::desktop::layer_map_for_output(&output).arrange();
                 state.relayout(true);
                 state.configure_lock_surfaces();
+                crate::drm::redraw(state);
             }
-            WinitEvent::Input(event) => state.process_input(event),
+            WinitEvent::Input(event) => {
+                state.process_input(event);
+                crate::drm::redraw(state);
+            }
             WinitEvent::Redraw => {
+                let mut backend = backend.borrow_mut();
                 let frame_duration = crate::drm::frame_duration(&output);
                 let frame_target = state.clock.now() + frame_duration;
                 state.pre_repaint(&output, frame_target);
-                let damage = Rectangle::from_size(backend.window_size());
+                let window_size = backend.window_size();
+                if capture_preview && !capture_armed {
+                    capture_armed = true;
+                    let ready = capture_ready.clone();
+                    let _ = loop_handle.insert_source(
+                        Timer::from_duration(Duration::from_secs(5)),
+                        move |_, _, state| {
+                            ready.set(true);
+                            crate::drm::redraw(state);
+                            TimeoutAction::Drop
+                        },
+                    );
+                }
                 // Skip the frame rather than the session. The DRM path already
                 // warns and returns on a failed frame; this one used to panic,
                 // which turns one bad frame into a lost nested session.
                 let mut requests = state.screencopy_state.take_for_output(&output);
+                let save_preview = capture_ready.replace(false);
+                let need_readback = save_preview || !requests.is_empty();
                 let mut capture = None;
-                let mut save_preview = false;
+                let mut rendered_damage = None;
                 let feedback = (|| {
+                    let age = if need_readback {
+                        0
+                    } else {
+                        backend.buffer_age().unwrap_or(0)
+                    };
                     let (renderer, mut framebuffer) = backend
                         .bind()
                         .map_err(|error| tracing::warn!(?error, "failed to bind the window"))
@@ -110,57 +154,65 @@ pub fn init(
                         .render_output(
                             renderer,
                             &mut framebuffer,
-                            0,
+                            age,
                             &elements,
                             clear_color(state, &output),
                         )
                         .map_err(|error| tracing::warn!(?error, "failed to render frame"))
                         .ok()?;
-                    if capture_pending
-                        && first_frame
-                            .get_or_insert_with(std::time::Instant::now)
-                            .elapsed()
-                            >= std::time::Duration::from_secs(5)
-                    {
-                        capture_pending = false;
-                        save_preview = true;
-                    }
-                    if save_preview || !requests.is_empty() {
-                        let size = damage.size;
-                        let rect = Rectangle::from_size((size.w, size.h).into());
+                    rendered_damage = result.damage.cloned();
+                    if need_readback {
+                        let rect = Rectangle::from_size((window_size.w, window_size.h).into());
                         capture =
                             Some(renderer.copy_framebuffer(&framebuffer, rect, Fourcc::Abgr8888));
                     }
                     Some(state.take_presentation_feedback(&output, &result.states))
                 })();
-                if let Err(error) = backend.submit(Some(&[damage])) {
-                    tracing::warn!(?error, "failed to submit frame");
+                if rendered_damage.is_some() || need_readback {
+                    let submit_damage = rendered_damage.as_deref();
+                    if let Err(error) = backend.submit(submit_damage) {
+                        tracing::warn!(?error, "failed to submit frame");
+                    } else {
+                        // The nested window has no vblank to wait for: a submitted
+                        // frame is as presented as it gets.
+                        state.session_lock_frame_queued(&output);
+                        state.session_lock_frame_presented(&output);
+                    }
+                    sequence += 1;
+                    if let Some(mut feedback) = feedback {
+                        feedback.presented(
+                            state.clock.now(),
+                            Refresh::fixed(frame_duration),
+                            sequence,
+                            wp_presentation_feedback::Kind::Vsync,
+                        );
+                    }
                 } else {
-                    // The nested window has no vblank to wait for: a submitted
-                    // frame is as presented as it gets.
                     state.session_lock_frame_queued(&output);
                     state.session_lock_frame_presented(&output);
-                }
-                sequence += 1;
-                if let Some(mut feedback) = feedback {
-                    feedback.presented(
-                        state.clock.now(),
-                        Refresh::fixed(frame_duration),
-                        sequence,
-                        wp_presentation_feedback::Kind::Vsync,
-                    );
                 }
 
                 state.send_frames(&output);
                 state.finish_frame();
-                backend.window().request_redraw();
+
+                if state.animations_active_on(&output) && !anim_timer_armed.replace(true) {
+                    let armed = anim_timer_armed.clone();
+                    let _ = loop_handle.insert_source(
+                        Timer::from_duration(frame_duration),
+                        move |_, _, state| {
+                            armed.set(false);
+                            crate::drm::redraw(state);
+                            TimeoutAction::Drop
+                        },
+                    );
+                }
 
                 // Smithay maps pixels with no EGL surface current, so submit the window first.
                 if let Some(mapping) = capture {
                     let deliver = || -> Result<(), Box<dyn std::error::Error>> {
                         let mapping = mapping?;
                         let pixels = backend.renderer().map_texture(&mapping)?;
-                        let size = damage.size;
+                        let size = window_size;
                         if !requests.is_empty() {
                             let frame = crate::shell::draw::preview_pixels(size.w, size.h, pixels)?;
                             // SAFETY: `frame` is a contiguous `Vec<u32>` with no padding; reinterpreting as native-endian bytes avoids a full-screen copy.

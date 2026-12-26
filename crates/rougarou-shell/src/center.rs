@@ -1914,9 +1914,15 @@ impl Shell {
         let target = s.hits.iter().position(|h| h.contains(x as i32, y as i32));
         match event.kind {
             Event::Enter { .. } | Event::Motion { .. } => {
-                (s.pointer, s.dirty) = (Some((x, y)), true);
-                self.center.focus = None;
-                if self.center.drag.as_ref().is_some_and(|d| !d.held) {
+                let prev = s.pointer.and_then(|(px, py)| {
+                    s.hits.iter().position(|h| h.contains(px as i32, py as i32))
+                });
+                let entered = matches!(event.kind, Event::Enter { .. });
+                let dragging = self.center.drag.as_ref().is_some_and(|d| !d.held);
+                let focus_cleared = self.center.focus.take().is_some();
+                s.pointer = Some((x, y));
+                s.dirty |= entered || dragging || focus_cleared || prev != target;
+                if dragging {
                     self.drag_to(x);
                 } else {
                     self.hover(&event.surface, target);

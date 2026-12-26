@@ -70,11 +70,12 @@ impl Tween {
     /// overview mid-open resumes from what is on screen instead of snapping to
     /// the far end and easing back.
     pub(super) fn retarget(&mut self, to: f64, now: Duration, duration: Option<Duration>) {
-        if self.to == to && !self.finished(now) {
+        let current = self.value(now);
+        if self.to == to && (!self.finished(now) || (current - to).abs() < 1e-6) {
             return;
         }
         *self = Self {
-            from: self.value(now),
+            from: current,
             to,
             start: now,
             duration: duration.unwrap_or_default(),

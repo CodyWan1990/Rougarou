@@ -25,23 +25,35 @@ fn height(v: &View, size: f64) -> f64 {
 
 /// `less than 1 day`, `16 days`, `1 year 2 months`.
 fn age() -> String {
+    static CACHED: std::sync::Mutex<Option<(std::time::Instant, String)>> =
+        std::sync::Mutex::new(None);
+    let mut guard = CACHED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, value)) = guard.as_ref()
+        && at.elapsed() < std::time::Duration::from_secs(3600)
+    {
+        return value.clone();
+    }
     let born = ["/", "/etc", "/var", "/home"]
         .iter()
         .filter_map(|p| std::fs::symlink_metadata(p).ok()?.created().ok())
         .min();
-    let Some(days) = born
+    let value = match born
         .and_then(|t| t.elapsed().ok())
         .map(|d| d.as_secs() / 86400)
-    else {
-        return "unknown".into();
+    {
+        None => "unknown".into(),
+        Some(days) => {
+            let count = |n: u64, name: &str| format!("{n} {name}{}", if n == 1 { "" } else { "s" });
+            match (days / 365, days % 365 / 30) {
+                (0, _) if days == 0 => "less than 1 day".into(),
+                (0, _) => count(days, "day"),
+                (years, 0) => count(years, "year"),
+                (years, months) => format!("{} {}", count(years, "year"), count(months, "month")),
+            }
+        }
     };
-    let count = |n: u64, name: &str| format!("{n} {name}{}", if n == 1 { "" } else { "s" });
-    match (days / 365, days % 365 / 30) {
-        (0, _) if days == 0 => "less than 1 day".into(),
-        (0, _) => count(days, "day"),
-        (years, 0) => count(years, "year"),
-        (years, months) => format!("{} {}", count(years, "year"), count(months, "month")),
-    }
+    *guard = Some((std::time::Instant::now(), value.clone()));
+    value
 }
 
 /// Processor, graphics, system and kernel names, which do not change while running.
@@ -150,10 +162,18 @@ fn machine() -> &'static [String; 4] {
     })
 }
 
-/// Mount point and usage of up to four real disks.
+/// Mount point and usage of up to four real disks (cached for 2 s so hover redraws skip `/proc/self/mounts` + `statvfs`).
 fn disks() -> Vec<(String, String)> {
+    static CACHED: std::sync::Mutex<Option<(std::time::Instant, Vec<(String, String)>)>> =
+        std::sync::Mutex::new(None);
+    let mut guard = CACHED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, value)) = guard.as_ref()
+        && at.elapsed() < std::time::Duration::from_secs(2)
+    {
+        return value.clone();
+    }
     let mounts = std::fs::read_to_string("/proc/self/mounts").unwrap_or_default();
-    mount_points(&mounts)
+    let value: Vec<_> = mount_points(&mounts)
         .into_iter()
         .take(4)
         .filter_map(|path| {
@@ -174,7 +194,9 @@ fn disks() -> Vec<(String, String)> {
                 ),
             ))
         })
-        .collect()
+        .collect();
+    *guard = Some((std::time::Instant::now(), value.clone()));
+    value
 }
 
 /// The shortest mount point of every disk.

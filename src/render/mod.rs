@@ -519,11 +519,33 @@ pub fn clear_color(state: &Rougarou, output: &Output) -> [f32; 4] {
     }
 }
 
-#[derive(Default)]
 struct OutputCache {
     shadows: HashMap<Id, PixelShaderElement>,
     unfocused_rings: HashMap<Id, PixelShaderElement>,
     tab_buffers: HashMap<BarKey, (BarCacheKey, MemoryRenderBuffer)>,
+    overview_cards: [Id; crate::layout::WORKSPACE_COUNT],
+    overview_shadows: [Option<(i32, PixelShaderElement)>; crate::layout::WORKSPACE_COUNT],
+    overview_ring: Option<((i32, i32), PixelShaderElement)>,
+    /// Apart from `overview_ring`, or the two would evict each other every frame.
+    drop_ring: Option<((i32, i32), PixelShaderElement)>,
+    new_workspace: Option<(Size<i32, Physical>, MemoryRenderBuffer)>,
+    overview_dims: HashMap<usize, Id>,
+}
+
+impl Default for OutputCache {
+    fn default() -> Self {
+        Self {
+            shadows: HashMap::new(),
+            unfocused_rings: HashMap::new(),
+            tab_buffers: HashMap::new(),
+            overview_cards: std::array::from_fn(|_| Id::new()),
+            overview_shadows: std::array::from_fn(|_| None),
+            overview_ring: None,
+            drop_ring: None,
+            new_workspace: None,
+            overview_dims: HashMap::new(),
+        }
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -532,6 +554,7 @@ struct BarCacheKey {
     scale: u64,
     active: usize,
     focused: bool,
+    buttons: bool,
     hovered: Option<BarPart>,
     titles: Vec<String>,
     generation: usize,
@@ -552,13 +575,6 @@ pub struct Effects {
     /// the damage tracker repaints them, even when nothing has moved.
     generation: usize,
     appearance: AppearanceConfig,
-    overview_cards: [Id; crate::layout::WORKSPACE_COUNT],
-    overview_shadows: [Option<(i32, PixelShaderElement)>; crate::layout::WORKSPACE_COUNT],
-    overview_ring: Option<((i32, i32), PixelShaderElement)>,
-    /// Apart from `overview_ring`, or the two would evict each other every frame.
-    drop_ring: Option<((i32, i32), PixelShaderElement)>,
-    new_workspace: Option<(Size<i32, Physical>, MemoryRenderBuffer)>,
-    overview_dims: HashMap<usize, Id>,
     snap_id: Id,
     snap_commit: CommitCounter,
     tab_font: Font,
@@ -590,12 +606,6 @@ impl Effects {
             window_program,
             generation: 0,
             appearance,
-            overview_cards: std::array::from_fn(|_| Id::new()),
-            overview_shadows: std::array::from_fn(|_| None),
-            overview_ring: None,
-            drop_ring: None,
-            new_workspace: None,
-            overview_dims: HashMap::new(),
             snap_id: Id::new(),
             snap_commit: CommitCounter::default(),
             tab_font: bundled_font(),
@@ -638,6 +648,10 @@ impl Effects {
             }
             for cache in self.outputs.values_mut() {
                 cache.unfocused_rings.clear();
+                cache.overview_ring = None;
+                cache.drop_ring = None;
+                cache.new_workspace = None;
+                cache.overview_shadows = std::array::from_fn(|_| None);
                 if appearance.shadow_enabled() {
                     for shadow in cache.shadows.values_mut() {
                         shadow.update_uniforms(shadow_uniforms(&appearance));
@@ -647,10 +661,6 @@ impl Effects {
                 }
             }
             self.generation = self.generation.wrapping_add(1);
-            self.overview_ring = None;
-            self.drop_ring = None;
-            self.new_workspace = None;
-            self.overview_shadows = std::array::from_fn(|_| None);
             if let Some(ring) = &mut self.ring {
                 ring.update_uniforms(ring_uniforms(&appearance, appearance.focus_ring_color));
             }
@@ -892,6 +902,7 @@ impl Effects {
                     scale: scale.x.to_bits(),
                     active: bar.active,
                     focused: bar.focused,
+                    buttons: bar.buttons,
                     hovered: bar.hovered,
                     titles: bar.titles,
                     generation: self.generation,
@@ -905,7 +916,7 @@ impl Effects {
                             titles: &key.titles,
                             active: key.active,
                             focused: key.focused,
-                            buttons: bar.buttons,
+                            buttons: key.buttons,
                             hovered: key.hovered,
                             focus_color: self.appearance.focus_ring_color,
                             bar_color: self.appearance.titlebar_color,
@@ -1005,6 +1016,7 @@ impl Effects {
         let shelf_picked = state.shelf_picked();
         let drop_on = state.overview_drop_card(output);
         let backdrop = state.config.overview.backdrop_color;
+        let output_name = output.name();
 
         let mut shadowed = Vec::new();
         let mut shadows = Vec::new();
@@ -1026,6 +1038,7 @@ impl Effects {
                 && let Some(selected) = workspace.windows.iter().find(|preview| preview.selected)
             {
                 let ring = self.overview_ring(
+                    &output_name,
                     overview_screen_rect(selected.geometry, workspace.card, workspace.zoom),
                     workspace.zoom,
                 );
@@ -1033,12 +1046,17 @@ impl Effects {
             }
             if drop_on == Some(workspace.workspace) {
                 elements.extend(
-                    self.drop_ring(workspace.card)
+                    self.drop_ring(&output_name, workspace.card)
                         .map(PawRenderElements::Shader),
                 );
             }
             if state.is_new_workspace(output, workspace.workspace) {
-                elements.extend(self.new_workspace_label(renderer, workspace.card, scale));
+                elements.extend(self.new_workspace_label(
+                    &output_name,
+                    renderer,
+                    workspace.card,
+                    scale,
+                ));
             }
 
             for preview in &workspace.windows {
@@ -1050,8 +1068,16 @@ impl Effects {
                             .to_physical(scale)
                             .to_i32_round();
                     if let Some(area) = area.intersection(band) {
+                        let dim_id = self
+                            .outputs
+                            .entry(output_name.clone())
+                            .or_default()
+                            .overview_dims
+                            .entry(id)
+                            .or_insert_with(Id::new)
+                            .clone();
                         elements.push(PawRenderElements::Solid(SolidColorRenderElement::new(
-                            self.overview_dims.entry(id).or_insert_with(Id::new).clone(),
+                            dim_id,
                             area,
                             CommitCounter::default(),
                             backdrop.map(|channel| channel * OVERVIEW_DIM),
@@ -1098,8 +1124,14 @@ impl Effects {
                 );
             }
 
+            let card_id = self
+                .outputs
+                .entry(output_name.clone())
+                .or_default()
+                .overview_cards[workspace.workspace]
+                .clone();
             elements.push(PawRenderElements::Solid(SolidColorRenderElement::new(
-                self.overview_cards[workspace.workspace].clone(),
+                card_id,
                 card,
                 CommitCounter::default(),
                 OVERVIEW_CARD,
@@ -1109,18 +1141,20 @@ impl Effects {
             // and drawing them all last keeps one card's shadow from landing on
             // top of the next card's wallpaper.
             shadows.extend(
-                self.overview_shadow(workspace.workspace, workspace.card)
+                self.overview_shadow(&output_name, workspace.workspace, workspace.card)
                     .map(PawRenderElements::Shader),
             );
             shadowed.push(workspace.workspace);
         }
-        if !state.overview_dimming() {
-            self.overview_dims.clear();
-        }
-        // ponytail: linear lookup, bounded by the workspaces one output shows.
-        for (workspace, shadow) in self.overview_shadows.iter_mut().enumerate() {
-            if !shadowed.contains(&workspace) {
-                *shadow = None;
+        if let Some(cache) = self.outputs.get_mut(&output_name) {
+            if !state.overview_dimming() {
+                cache.overview_dims.clear();
+            }
+            // ponytail: linear lookup, bounded by the workspaces one output shows.
+            for (workspace, shadow) in cache.overview_shadows.iter_mut().enumerate() {
+                if !shadowed.contains(&workspace) {
+                    *shadow = None;
+                }
             }
         }
         elements.append(&mut shadows);
@@ -1129,14 +1163,17 @@ impl Effects {
 
     fn overview_ring(
         &mut self,
+        output_name: &str,
         window: Rectangle<i32, Logical>,
         zoom: f64,
     ) -> Option<PixelShaderElement> {
         let radius = (f64::from(self.appearance.corner_radius) * zoom).round() as i32;
         let color = self.appearance.focus_ring_color;
+        let program = self.ring_program.as_ref()?;
+        let cache = self.outputs.entry(output_name.to_owned()).or_default();
         cached_ring(
-            self.ring_program.as_ref()?,
-            &mut self.overview_ring,
+            program,
+            &mut cache.overview_ring,
             window,
             OVERVIEW_RING_WIDTH,
             radius,
@@ -1144,10 +1181,16 @@ impl Effects {
         )
     }
 
-    fn drop_ring(&mut self, card: Rectangle<i32, Logical>) -> Option<PixelShaderElement> {
+    fn drop_ring(
+        &mut self,
+        output_name: &str,
+        card: Rectangle<i32, Logical>,
+    ) -> Option<PixelShaderElement> {
+        let program = self.ring_program.as_ref()?;
+        let cache = self.outputs.entry(output_name.to_owned()).or_default();
         cached_ring(
-            self.ring_program.as_ref()?,
-            &mut self.drop_ring,
+            program,
+            &mut cache.drop_ring,
             card,
             OVERVIEW_RING_WIDTH,
             0,
@@ -1158,6 +1201,7 @@ impl Effects {
     /// What it says on the empty card that shows while a window is dragged.
     fn new_workspace_label(
         &mut self,
+        output_name: &str,
         renderer: &mut GlesRenderer,
         card: Rectangle<i32, Logical>,
         scale: Scale<f64>,
@@ -1168,7 +1212,10 @@ impl Effects {
             (width, 32).into(),
         );
         let size = area.size.to_f64().to_physical(scale).to_i32_round();
-        if self
+        let appearance = self.appearance;
+        let tab_font = &self.tab_font;
+        let cache = self.outputs.entry(output_name.to_owned()).or_default();
+        if cache
             .new_workspace
             .as_ref()
             .is_none_or(|(cached, _)| *cached != size)
@@ -1179,15 +1226,12 @@ impl Effects {
                 focused: false,
                 buttons: false,
                 hovered: None,
-                focus_color: self.appearance.focus_ring_color,
-                bar_color: self.appearance.titlebar_color,
+                focus_color: appearance.focus_ring_color,
+                bar_color: appearance.titlebar_color,
             };
-            self.new_workspace = Some((
-                size,
-                title_buffer(&self.tab_font, size, scale.x as f32, &look),
-            ));
+            cache.new_workspace = Some((size, title_buffer(tab_font, size, scale.x as f32, &look)));
         }
-        let (_, buffer) = self.new_workspace.as_ref()?;
+        let (_, buffer) = cache.new_workspace.as_ref()?;
         let at = area.loc.to_f64().to_physical(scale);
         MemoryRenderBufferRenderElement::from_buffer(
             renderer,
@@ -1204,6 +1248,7 @@ impl Effects {
 
     fn overview_shadow(
         &mut self,
+        output_name: &str,
         workspace: usize,
         card: Rectangle<i32, Logical>,
     ) -> Option<PixelShaderElement> {
@@ -1216,10 +1261,12 @@ impl Effects {
             (card.loc.x - spread, card.loc.y - spread + offset).into(),
             card.size + (spread * 2, spread * 2).into(),
         );
+        let program = self.shadow_program.as_ref()?;
+        let cache = self.outputs.entry(output_name.to_owned()).or_default();
         Some(cached_shader(
-            &mut self.overview_shadows[workspace],
+            &mut cache.overview_shadows[workspace],
             card.size.h,
-            self.shadow_program.as_ref()?,
+            program,
             area,
             || {
                 vec![

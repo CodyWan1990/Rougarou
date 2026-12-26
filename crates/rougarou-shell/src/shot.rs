@@ -842,17 +842,32 @@ impl Shell {
             return false;
         };
         let (at, before) = (event.position, (shot.at, shot.selection.is_some()));
-        (s.pointer, s.dirty) = (Some(at), true);
-        let hit = s
+        let prev_hit = s.pointer.and_then(|(px, py)| {
+            s.hits
+                .iter()
+                .position(|h| h.contains(px as i32, py as i32))
+        });
+        let hit_idx = s
             .hits
             .iter()
-            .find(|h| h.contains(at.0 as i32, at.1 as i32))
-            .map(|h| h.action.clone())
+            .position(|h| h.contains(at.0 as i32, at.1 as i32))
             .filter(|_| shot.press.is_none());
+        let hit = hit_idx.map(|i| s.hits[i].action.clone());
+        let prev_hover = shot.hover;
+        let is_motion = matches!(event.kind, PointerEventKind::Motion { .. });
+        let needs_redraw = !is_motion
+            || shot.selection.is_none()
+            || shot.press.is_some()
+            || prev_hit != hit_idx;
+        s.pointer = Some(at);
+        s.dirty |= needs_redraw;
         let mut act = None;
         match event.kind {
             PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
-                shot.drag(screen, at)
+                shot.drag(screen, at);
+                if shot.hover != prev_hover {
+                    s.dirty = true;
+                }
             }
             PointerEventKind::Leave { .. } => {
                 s.pointer = None;

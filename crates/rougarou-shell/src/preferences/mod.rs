@@ -1360,7 +1360,11 @@ impl Preferences {
         self.page.hold.is_some()
             || self.page.pictures.busy()
             || self.page.looks.waiting()
-            || self.page.focus.is_some()
+    }
+
+    /// Whether a text field has focus and needs periodic caret blinks.
+    pub fn blinking(&self) -> bool {
+        self.page.focus.is_some()
     }
 
     pub fn stop_recording(&mut self) {

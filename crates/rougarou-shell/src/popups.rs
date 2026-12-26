@@ -670,7 +670,10 @@ pub fn draw_toasts(
             };
             let at = motion.ease(&t.key.to_string(), at, ANIM_NORMAL);
             let part = eased(shown) * (1. - t.leaving.map_or(0., eased));
-            moving |= part < 1. || t.since.is_some() && t.timeout.is_some();
+            moving |= part < 1. || t.leaving.is_some();
+            if part >= 1. && t.leaving.is_none() && t.since.is_some() && t.timeout.is_some() {
+                motion.again(Duration::from_millis(66));
+            }
             let bottom = cfg.position.starts_with("bottom_");
             let card = [
                 pad(cfg.offset_x),
@@ -1322,30 +1325,36 @@ impl Shell {
     }
 
     /// Lets the pointer through beside the cards and blurs what is behind them.
-    pub fn popup_regions(&self, i: usize, cards: &[Rect]) {
+    pub fn popup_regions(&mut self, i: usize, cards: &[Rect]) {
+        let opacity = if self.surfaces[i].kind == Kind::Osd {
+            self.settings.osd.background_opacity
+        } else {
+            self.settings.notification.background_opacity
+        };
+        let radius = self.settings.radius(12.);
+        let key: Vec<[i32; 4]> = cards.iter().map(|r| r.map(|n| n.round() as i32)).collect();
+        let state = (opacity.to_bits(), radius.to_bits(), key);
+        if self.surfaces[i].popup_region.as_ref() == Some(&state) {
+            return;
+        }
         let s = &self.surfaces[i];
         let region = |rects: &mut dyn Iterator<Item = [i32; 4]>| {
             Region::new(&self.compositor)
                 .ok()
                 .inspect(|r| rects.for_each(|[x, y, w, h]| r.add(x, y, w, h)))
         };
-        let whole = |r: &Rect| r.map(|n| n.round() as i32);
-        let input = region(&mut cards.iter().filter(|_| s.kind == Kind::Toast).map(whole));
+        let input = region(&mut state.2.iter().filter(|_| s.kind == Kind::Toast).copied());
         s.layer
             .wl_surface()
             .set_input_region(input.as_ref().map(Region::wl_region));
         if let Some(effect) = &s.extra.blur {
-            let opacity = if s.kind == Kind::Osd {
-                self.settings.osd.background_opacity
-            } else {
-                self.settings.notification.background_opacity
-            };
-            let round = [self.settings.radius(12.); 4];
+            let round = [radius; 4];
             let area = (opacity > 0. && opacity < 1. && !cards.is_empty())
                 .then(|| region(&mut cards.iter().flat_map(|r| draw::rounded_rows(*r, round))))
                 .flatten();
             effect.set_blur_region(area.as_ref().map(Region::wl_region));
         }
+        self.surfaces[i].popup_region = Some(state);
     }
 }
 
