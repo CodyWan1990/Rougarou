@@ -753,11 +753,20 @@ fn default_bindings_name_every_configurable_action() {
 }
 
 #[test]
+fn the_default_ring_gives_way_to_narrower_gaps() {
+    let ring = |text: &str| parse(text).map(|c| c.appearance.focus_ring_width);
+    assert_eq!(ring("[appearance]\ngaps = 0\n"), Ok(0));
+    assert_eq!(ring("[appearance]\ngaps = 15\n"), Ok(2));
+    assert_eq!(ring("[appearance]\nfocus_ring_width = 0\n"), Ok(0));
+    assert!(ring("[appearance]\ngaps = 2\nfocus_ring_width = 3\n").is_err());
+}
+
+#[test]
 fn the_fallback_is_navigation_and_a_terminal() {
     let fallback = parse(FALLBACK_CONFIG).unwrap();
 
-    assert_eq!(fallback.appearance.gaps, 0);
-    assert_eq!(fallback.appearance.focus_ring_width, 0);
+    assert_eq!(fallback.appearance.gaps, 4);
+    assert_eq!(fallback.appearance.focus_ring_width, 2);
     assert_eq!(fallback.appearance.corner_radius, 0);
     assert!(!fallback.appearance.blur_enabled());
     assert!(!fallback.appearance.shadow_enabled());
@@ -900,6 +909,9 @@ fn compositor_editor_claims_only_changed_sections_and_validates_edits() {
     let displays: toml::Value = toml::from_str(MONITORS).unwrap();
     editor
         .save("monitors", displays.get("monitors").cloned())
+        .unwrap();
+    editor
+        .save("appearance.focus_ring_width", Some(9.into()))
         .unwrap();
     assert!(editor.save("appearance.gaps", None).is_err());
     editor.save("appearance.focus_ring_width", None).unwrap();
@@ -1286,7 +1298,7 @@ fn a_rejected_drop_in_falls_back_to_config_toml_at_startup() {
     // is what a settings tool is shown.
     let config = watcher.base_only().unwrap();
     assert_eq!(config.autostart, [["waybar"]]);
-    assert_eq!(config.appearance.focus_ring_width, 0);
+    assert_eq!(config.appearance.focus_ring_width, 2);
     // The rejected section never reaches the document a settings tool is shown.
     assert!(watcher.document().get("appearance").is_none());
 

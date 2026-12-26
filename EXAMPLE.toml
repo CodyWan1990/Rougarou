@@ -4,8 +4,8 @@
 # it takes when you leave it out noted beside it. This file is documentation:
 # Rougarou never reads it. Copy the parts you want into ~/.config/rougarou/config.toml.
 #
-# What you leave out is off. Rougarou ships almost nothing turned on - no gaps,
-# no rounded corners, no blur, no shadows, no animations - so this file read
+# What you leave out is off. Rougarou ships almost nothing turned on - narrow gaps
+# and a thin border around windows, but no rounded corners, no blur, no shadows, no animations - so this file read
 # top to bottom is closer to "everything at once" than to a starting point.
 #
 # Three things are not decoration and so start on regardless: middle-click
@@ -82,19 +82,19 @@ split = "alternate"
 # Default: true.
 gaps = true
 
-# Every switch here defaults to off. With corner_radius at 0 and no
+# Almost every switch here defaults to off. With corner_radius at 0 and no
 # transparency, Rougarou skips the window shader entirely - that is the gaming
 # path, and it is what you get without this section.
 [appearance]
 # Logical pixels between windows and output edges.
-# At most 256. Default: 0.
+# At most 256. Default: 4.
 gaps = 15
 # A workspace's only tiled window fills it: no gaps around it and no focus
 # ring. Floating windows do not count. In scrolling the window also takes the
 # full width, as layout.scrolling.lone_window_full_width does. Default: false.
 smart_gaps = false
-# The ring cannot be wider than the gap it sits in. Default: 0, so a ring
-# needs gaps to sit in as well as a width.
+# The ring cannot be wider than the gap it sits in. 0 turns it off. Default: 2,
+# or less if the gaps are narrower.
 focus_ring_width = 1
 focus_ring_color = "#0b3d91"
 # A border around the windows without the focus, as wide as the ring. A width of

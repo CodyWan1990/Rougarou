@@ -63,10 +63,11 @@ pub const NUMBERED_SCRATCHPAD_PREFIX: &str = "__rougarou_numbered_";
 /// `the_fallback_and_the_compiled_defaults_agree` holds the two together.
 const FALLBACK_CONFIG: &str = r#"# Rougarou's built-in fallback: enough to move around, open a terminal and log
 # out again. Almost everything Rougarou can do beyond this is off until you turn it
-# on here - gaps, rounded corners, blur, shadows, animations, the overview,
+# on here - rounded corners, blur, shadows, animations, the overview,
 # scratchpads, and the rest of the keybindings.
 #
-# The exceptions are the two sections at the bottom. Primary selection and
+# Windows do get narrow gaps and a thin border, so the focused one stands out.
+# The other exceptions are the two sections at the bottom. Primary selection and
 # fullscreen scanout are not decoration: a session missing them reads as
 # broken rather than as minimal.
 #
@@ -531,9 +532,10 @@ pub struct AppearanceConfig {
 impl Default for AppearanceConfig {
     fn default() -> Self {
         Self {
-            gaps: 0,
+            // Room for the rings of two neighbors side by side.
+            gaps: 2 * Self::DEFAULT_FOCUS_RING_WIDTH,
             smart_gaps: false,
-            focus_ring_width: 0,
+            focus_ring_width: Self::DEFAULT_FOCUS_RING_WIDTH,
             focus_ring_color: [11.0 / 255.0, 61.0 / 255.0, 145.0 / 255.0, 1.0],
             unfocused_borders: true,
             unfocused_border_color: [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0, 1.0],
@@ -562,6 +564,7 @@ impl Default for AppearanceConfig {
 
 impl AppearanceConfig {
     pub const DEFAULT_SHADOW_RADIUS: i32 = 12;
+    pub const DEFAULT_FOCUS_RING_WIDTH: i32 = 2;
 
     /// Effective blur radius for app windows.
     pub fn effective_window_blur_radius(&self) -> i32 {
@@ -1883,9 +1886,13 @@ fn parse_value(mut document: toml::Value) -> Result<Config, String> {
     ] {
         at_most(field, value, max)?;
     }
+    // A config that only turns the gaps off never asked for the default ring.
+    if a.focus_ring_width == AppearanceConfig::DEFAULT_FOCUS_RING_WIDTH {
+        a.focus_ring_width = a.focus_ring_width.min(a.gaps);
+    }
     if a.focus_ring_width < 0 || a.focus_ring_width > a.gaps {
         return Err(
-            "appearance.focus_ring_width cannot exceed appearance.gaps, which defaults to 0 - set gaps as well"
+            "appearance.focus_ring_width cannot exceed appearance.gaps, which defaults to 4 - set gaps as well"
                 .into(),
         );
     }
