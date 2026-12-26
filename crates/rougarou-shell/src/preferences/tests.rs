@@ -800,11 +800,121 @@ fn unread_settings_say_so() {
             crate::config::editor::put(&mut next, &row.path, Some(value)).unwrap();
             known(&next) != before
         });
-        if read == catalog::idle(&row.path) {
+        if read == row.idle {
             wrong.push(format!("{} {key}", if read { "works:" } else { "unread:" }));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The same for the widgets on the bar: what they ask for while they are drawn, pointed at and clicked.
+#[test]
+fn unread_widget_settings_say_so() {
+    use super::super::{bar, status};
+    let mut busy = status::Status::default();
+    busy.levels = [Some(status::Level {
+        percent: 0,
+        muted: true,
+    }); 3];
+    (busy.battery, busy.charge) = (Some(100), "Full".into());
+    busy.radios = [Some(false); 2];
+    busy.media = Some(status::Track {
+        title: "Song".into(),
+        ..Default::default()
+    });
+    let mut calm = status::Status::default();
+    calm.levels = [
+        Some(status::Level {
+            percent: 50,
+            muted: false,
+        }),
+        None,
+        None,
+    ];
+    calm.battery = Some(5);
+    calm.media = Some(status::Track {
+        playing: true,
+        title: "Song".into(),
+        ..Default::default()
+    });
+    calm.media.as_mut().unwrap().art = Some(settings::asset("rougarou-default-bg.png"));
+    calm.network = Some((1., 1.));
+    calm.drives = vec![Default::default()];
+    let state = |focused: bool| {
+        json!({"outputs":[{"name":"DP-1","active":0,"focused":focused,"layout":"dwindle","occupied":[true,false]}],
+        "windows":[{"id":1,"title":"Notes","output":"DP-1","workspace":0,"focused":focused}],
+        "keyboard":{"layout":"German","layouts":["German"],"caps_lock":true}})
+    };
+    let rounds = [
+        (&busy, state(true), "top"),
+        (&calm, state(false), "left"),
+        (&calm, state(true), "top"),
+        (&status::Status::default(), state(false), "top"),
+    ];
+    let (mut page, _) = page();
+    let mut wrong = vec![];
+    for (kind, ..) in catalog::widgets() {
+        let store = page.store.saved_with("widget.probe.type", (*kind).into());
+        let rows = catalog::widget_rows(&store, "probe");
+        // As it is, and with every choice there is.
+        let mut tries = vec![
+            "capsule=true\ncapsule_border='primary'".to_string(),
+            String::new(),
+        ];
+        for row in &rows {
+            let key = row.path[2..].join(".");
+            match &row.control {
+                Control::Toggle => tries.extend([true, false].map(|on| format!("{key}={on}"))),
+                Control::Pick { options, .. } => {
+                    tries.extend(options.iter().map(|(o, _)| format!("{key}={o}")))
+                }
+                _ => {}
+            }
+        }
+        // It only looks at who listens when it is about the microphone.
+        tries.push("device='input'\nhide_when_inactive=true".into());
+        tries.push("text='x'".into());
+        tries.push("custom_image='rougarou-default-bg.png'".into());
+        bar::READ.take();
+        for options in &tries {
+            for (status, state, edge) in &rounds {
+                let text = format!(
+                    "weather.enabled=true\n[bar.main]\nposition='{edge}'\nstart=['probe']\ncenter=[]\nend=[]\n[widget.probe]\ntype='{kind}'\n{options}"
+                );
+                bar::paint(&text, state, status, 600);
+                let settings = Settings::read(&text);
+                bar::tooltip(&settings, status, state, "DP-1", "probe");
+                bar::gesture(&settings, "DP-1", "probe", "left");
+            }
+        }
+        let read = bar::READ.take();
+        for row in &rows {
+            let key = row.path[2..].join(".");
+            // What the mouse does is asked for by the name of the gesture.
+            // The tray is empty here, and a spacer has nothing in it.
+            if key.starts_with("actions.")
+                || catalog::widget_idle(kind, "")
+                || ["tray", "spacer"].contains(kind) && key == "capsule_padding"
+            {
+                continue;
+            }
+            if read.contains(&key) == row.idle {
+                wrong.push(format!(
+                    "{} {kind}.{key}",
+                    if row.idle { "works:" } else { "unread:" }
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn grouped_widgets_stay_on_the_bar() {
+    let settings = Settings::read(
+        "[bar.main]\nstart=['clock','group:g','volume']\n[[bar.main.capsule_group]]\nid='g'\nmembers=['cpu','ram']",
+    );
+    assert_eq!(settings.bars.base.start, ["clock", "cpu", "ram", "volume"]);
 }
 
 #[test]

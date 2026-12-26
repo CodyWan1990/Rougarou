@@ -18,7 +18,7 @@
 ~.color_2 | =settings.widgets.settings.color-2.label+=settings.widgets.settings.color-2.description | color |  |  | "primary"
 @ battery battery-4
 # widget widget
-~.display_mode | =settings.widgets.settings.display-mode.label+=settings.widgets.settings.display-mode.description | select settings.widgets.options none=settings.widgets.options.none glyph=settings.widgets.options.glyph graphic=settings.widgets.options.graphic |  |  | "glyph"
+~.display_mode | =settings.widgets.settings.display-mode.label+=settings.widgets.settings.display-mode.description | select settings.widgets.options none=settings.widgets.options.none glyph=settings.widgets.options.glyph |  |  | "glyph"
 ~.show_label | =settings.widgets.settings.show-label.label+=settings.widgets.settings.show-label.description | toggle |  |  | true
 ~.label_content | =settings.widgets.settings.label-content.label+=settings.widgets.settings.label-content.description | select settings.widgets.options percent=settings.widgets.options.percent time=settings.widgets.options.time rate=settings.widgets.options.rate |  | ~.show_label | "percent"
 ~.hide_when_plugged | =settings.widgets.settings.hide-when-plugged.label+=settings.widgets.settings.hide-when-plugged.description | toggle |  |  | false
@@ -144,7 +144,7 @@
 ~.network_speed_unit | =settings.widgets.settings.network-speed-unit.label+=settings.widgets.settings.network-speed-unit.description | select settings.widgets.options auto=settings.widgets.options.auto kb=settings.widgets.options.kilobytes mb=settings.widgets.options.megabytes |  | ~.stat=net_rx,~.stat=net_tx | "auto"
 ~.network_speed_compact | =settings.widgets.settings.network-speed-compact.label+=settings.widgets.settings.network-speed-compact.description | toggle |  | ~.stat=net_rx,~.stat=net_tx | false
 # widget presentation
-~.visualization | =settings.widgets.settings.visualization.label+=settings.widgets.settings.visualization.description | seg settings.widgets.options gauge=settings.widgets.options.gauge graph=settings.widgets.options.graph none=settings.widgets.options.none |  |  | "gauge"
+~.visualization | =settings.widgets.settings.visualization.label+=settings.widgets.settings.visualization.description | seg settings.widgets.options gauge=settings.widgets.options.gauge none=settings.widgets.options.none |  |  | "gauge"
 ~.show_value | =settings.widgets.settings.show-value.label+=settings.widgets.settings.show-value.description | toggle |  |  | true
 ~.label_show_units | =settings.widgets.settings.label-show-units.label+=settings.widgets.settings.label-show-units.description | toggle |  | ~.show_value | true
 ~.label_min_width | =settings.widgets.settings.label-min-width.label+=settings.widgets.settings.label-min-width.description | slider 0 200 1 int |  | ~.show_value | 0
@@ -239,7 +239,7 @@
 ~.label_overrides | =settings.widgets.settings.label-overrides.label+=settings.widgets.settings.label-overrides.workspaces-description | map @settings.widgets.map-placeholders.workspace @settings.widgets.map-placeholders.workspace-label |  |  | {}
 ~.show_icons | =settings.widgets.settings.show-icons.label+=settings.widgets.settings.show-icons.description | toggle |  | ~.style=focus_hint | true
 # widget workspaces.pills
-~.style | =settings.widgets.settings.style.label+=settings.widgets.settings.style.workspaces-description | seg settings.widgets.options regular=settings.widgets.options.pills minimal=settings.widgets.options.minimal underline=settings.widgets.options.style-underline focus_hint=settings.widgets.options.focus-hint |  |  | "regular"
+~.style | =settings.widgets.settings.style.label+=settings.widgets.settings.style.workspaces-description | seg settings.widgets.options regular=settings.widgets.options.pills minimal=settings.widgets.options.minimal underline=settings.widgets.options.style-underline |  |  | "regular"
 ~.underline_width | =settings.widgets.settings.underline-width.label+=settings.widgets.settings.underline-width.description | slider 0 8 0.5 |  | ~.style=underline | 2.0
 ~.pill_scale | =settings.widgets.settings.pill-scale.label+=settings.widgets.settings.pill-scale.workspaces-description | slider 0.1 1 0.05 |  | ~.style=regular | 1.0
 ~.active_pill_size | =settings.widgets.settings.active-pill-size.label+=settings.widgets.settings.active-pill-size.workspaces-description | slider 0.25 8 0.05 |  | ~.style=regular | 2.2
@@ -249,7 +249,7 @@
 ~.change_color_on_hover | =settings.widgets.settings.change-color-on-hover.label+=settings.widgets.settings.change-color-on-hover.description | toggle |  |  | true
 ~.focused_color | =settings.widgets.settings.focused-color.label+=settings.widgets.settings.focused-color.description | color |  |  | "primary"
 ~.occupied_color | =settings.widgets.settings.occupied-color.label+=settings.widgets.settings.occupied-color.description | color |  |  | "secondary"
-~.empty_color | =settings.widgets.settings.empty-color.label+=settings.widgets.settings.empty-color.description | color |  |  | "secondary"
+~.empty_color | =settings.widgets.settings.empty-color.label+=settings.widgets.settings.empty-color.description | color |  |  | "on_surface_variant"
 ~.urgent_color | =settings.widgets.settings.urgent-color.label+=settings.widgets.settings.urgent-color.description | color |  |  | "error"
 @ look -
 # widget look

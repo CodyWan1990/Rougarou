@@ -627,7 +627,7 @@ impl Page {
                         y += line + 2. * SPACE_SM;
                     }
                     // One line for all of them.
-                    self.idle.set(group.iter().all(|r| catalog::idle(&r.path)));
+                    self.idle.set(group.iter().all(|r| r.idle));
                     if self.idle.get() {
                         let banner = [x, y, w, 36.];
                         v.c.fill(

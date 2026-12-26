@@ -41,6 +41,15 @@ pub struct Layout {
     pub groups: Vec<Table>,
 }
 
+/// What the pickers say about a widget that shows nothing yet.
+fn unfinished(kind: &str) -> String {
+    if catalog::widget_idle(kind, "") {
+        super::cards::IDLE.into()
+    } else {
+        String::new()
+    }
+}
+
 fn members(group: &Table) -> Vec<String> {
     group
         .get("members")
@@ -665,6 +674,7 @@ impl Page {
             .iter()
             .map(|(id, label, glyph)| Item {
                 glyph: (*glyph).into(),
+                note: unfinished(id),
                 ..Item::new(id, label)
             })
             .collect();
@@ -721,6 +731,7 @@ impl Page {
                 .iter()
                 .map(|(id, label, glyph)| Item {
                     glyph: (*glyph).into(),
+                    note: unfinished(id),
                     ..Item::new(id, label)
                 })
                 .collect();

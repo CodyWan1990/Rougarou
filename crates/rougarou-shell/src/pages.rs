@@ -157,36 +157,22 @@ fn disks() -> Vec<(String, String)> {
         .into_iter()
         .take(4)
         .filter_map(|path| {
-            let name = std::ffi::CString::new(path.as_str()).ok()?;
-            // SAFETY: statvfs fills the struct it is given.
-            let info = unsafe {
-                let mut info: libc::statvfs = std::mem::zeroed();
-                if libc::statvfs(name.as_ptr(), &mut info) != 0 {
-                    return None;
-                }
-                info
-            };
-            let (all, free) = (
-                info.f_blocks as f64 * info.f_frsize as f64,
-                info.f_bavail as f64 * info.f_frsize as f64,
-            );
+            let (all, free) = status::space(&path)?;
             let (unit, by) = if all >= 1e12 {
                 ("TB", 1e12)
             } else {
                 ("GB", 1e9)
             };
             let used = (all - free).max(0.);
-            (all > 0.).then(|| {
-                (
-                    path,
-                    format!(
-                        "{:.1} / {:.1} {unit} ({:.0}%)",
-                        used / by,
-                        all / by,
-                        used * 100. / all
-                    ),
-                )
-            })
+            Some((
+                path,
+                format!(
+                    "{:.1} / {:.1} {unit} ({:.0}%)",
+                    used / by,
+                    all / by,
+                    used * 100. / all
+                ),
+            ))
         })
         .collect()
 }
@@ -3403,7 +3389,7 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
     }
     status.history[1].id = Some(7);
     status.history[1].buttons = vec![name("Open"), name("Snooze")];
-    status.sample(true, false);
+    status.sample(true, &Default::default());
     status.media = Some(status::Track {
         title: name("Song"),
         artist: name("Band"),

@@ -198,7 +198,7 @@ impl Page {
             }
             text += more;
         };
-        if catalog::idle(&row.path) {
+        if row.idle {
             add(IDLE);
         }
         if row.path.len() > 2
@@ -298,7 +298,7 @@ impl Page {
 
     /// Whether a card has to say itself that it does nothing.
     pub fn marked(&self, row: &Row) -> bool {
-        !self.idle.get() && catalog::idle(&row.path)
+        !self.idle.get() && row.idle
     }
 
     /// The button that brings back a setting's default. Returns its width.
@@ -352,7 +352,7 @@ impl Page {
     /// The name of a card, its undo button and what is wrong with it. Returns how far down the rest starts.
     pub fn title(&self, v: &mut View, row: &Row, [x, y, w]: [f64; 3], lines: i32) -> f64 {
         let settings = v.settings;
-        let dead = catalog::idle(&row.path);
+        let dead = row.idle;
         let room = w - self.undo(v, row, x + w + 6., y - 4., 26.);
         let mut from = x;
         if self.changed(row) {

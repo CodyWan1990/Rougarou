@@ -258,9 +258,55 @@ pub fn time(pattern: &str) -> String {
     time_at(pattern, now())
 }
 
+#[link(name = "glib-2.0")]
+unsafe extern "C" {
+    fn g_time_zone_new_identifier(name: *const libc::c_char) -> *mut libc::c_void;
+    fn g_time_zone_find_interval(zone: *mut libc::c_void, kind: i32, at: i64) -> i32;
+    fn g_time_zone_get_offset(zone: *mut libc::c_void, interval: i32) -> i32;
+    fn g_time_zone_is_dst(zone: *mut libc::c_void, interval: i32) -> i32;
+    fn g_time_zone_get_abbreviation(zone: *mut libc::c_void, interval: i32) -> *const libc::c_char;
+    fn g_time_zone_unref(zone: *mut libc::c_void);
+}
+
+/// The time somewhere else, such as `Europe/Berlin`. Local time for an empty or unknown name.
+pub fn time_in(pattern: &str, zone: &str) -> String {
+    zoned(pattern, zone, now())
+}
+
+fn zoned(pattern: &str, zone: &str, at: i64) -> String {
+    const UNIVERSAL: i32 = 2;
+    let Some(name) = std::ffi::CString::new(zone.trim())
+        .ok()
+        .filter(|n| !n.is_empty())
+    else {
+        return time_at(pattern, at);
+    };
+    // SAFETY: the zone is checked for null and given back once `tm`, which points to its name, was used.
+    unsafe {
+        let zone = g_time_zone_new_identifier(name.as_ptr());
+        if zone.is_null() {
+            return time_at(pattern, at);
+        }
+        let interval = g_time_zone_find_interval(zone, UNIVERSAL, at);
+        let offset = i64::from(g_time_zone_get_offset(zone, interval));
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::gmtime_r(&(at + offset), &mut tm);
+        tm.tm_gmtoff = offset;
+        tm.tm_isdst = g_time_zone_is_dst(zone, interval);
+        tm.tm_zone = g_time_zone_get_abbreviation(zone, interval);
+        let out = fill(pattern, &tm);
+        g_time_zone_unref(zone);
+        out
+    }
+}
+
 pub fn time_at(pattern: &str, at: i64) -> String {
+    fill(pattern, &local(at))
+}
+
+fn fill(pattern: &str, at: &libc::tm) -> String {
     if !pattern.contains("{:") {
-        return date(pattern, at);
+        return written(pattern, at);
     }
     let mut out = String::new();
     let mut rest = pattern;
@@ -269,7 +315,7 @@ pub fn time_at(pattern: &str, at: i64) -> String {
         let Some(end) = rest[start..].find('}') else {
             break;
         };
-        out.push_str(&date(&rest[start + 2..start + end], at));
+        out.push_str(&written(&rest[start + 2..start + end], at));
         rest = &rest[start + end + 1..];
     }
     out + rest
@@ -306,12 +352,16 @@ pub fn noon(year: i32, month: i32, day: i32) -> i64 {
 
 /// `strftime` for a moment in local time.
 pub fn date(format: &str, at: i64) -> String {
+    written(format, &local(at))
+}
+
+fn written(format: &str, at: &libc::tm) -> String {
     let Ok(format) = std::ffi::CString::new(format) else {
         return String::new();
     };
     let mut buf = [0 as libc::c_char; 256];
     unsafe {
-        let len = libc::strftime(buf.as_mut_ptr(), buf.len(), format.as_ptr(), &local(at));
+        let len = libc::strftime(buf.as_mut_ptr(), buf.len(), format.as_ptr(), at);
         String::from_utf8_lossy(std::slice::from_raw_parts(buf.as_ptr().cast(), len)).into_owned()
     }
 }
@@ -331,6 +381,13 @@ fn names_colours_and_times_resolve_like_the_original() {
     assert_eq!(alpha(0xff123456, 0.5), 0x80123456);
     assert_eq!(time("at {:%%} x"), "at % x");
     assert_eq!(time("{:%H:%M}").len(), 5);
+    // Winter and summer in Berlin.
+    let berlin = |at| zoned("{:%H:%M %Z}", "Europe/Berlin", at);
+    assert_eq!(
+        (berlin(1_767_268_800), berlin(1_782_907_200)),
+        ("13:00 CET".into(), "14:00 CEST".into())
+    );
+    assert_eq!(zoned("{:%H}", "No/Where", 0), time_at("{:%H}", 0));
 }
 
 #[test]

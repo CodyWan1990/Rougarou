@@ -179,10 +179,18 @@ pub fn chrome(
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The options that were asked for, so that a test can tell which ones nothing uses.
+    pub static READ: std::cell::RefCell<std::collections::BTreeSet<String>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+}
+
 struct Options<'a>(Option<&'a toml::Table>);
 
 impl<'a> Options<'a> {
     fn get(&self, key: &str) -> Option<&'a toml::Value> {
+        #[cfg(test)]
+        READ.with_borrow_mut(|read| read.insert(key.into()));
         self.0?.get(key)
     }
     fn str(&self, key: &str) -> &'a str {
@@ -281,14 +289,20 @@ fn capsule(settings: &Settings, bar: &look::Bar, o: &Options, kind: &str) -> Opt
 enum Art<'a> {
     Glyph(char, u32),
     Text(Line, u32),
-    Picture(std::path::PathBuf),
+    /// A file, and the color to draw its shape in instead of its own.
+    Picture(std::path::PathBuf, Option<u32>),
     App(&'a App),
+    /// A window on the taskbar: its app, how solid it is and the dot below it.
+    Window(Option<&'a App>, f64, Option<u32>),
     /// A workspace: a filled pill, or with no fill a bare label with an optional underline.
     Pill {
         text: Line,
         fill: u32,
         ink: u32,
-        line: f64,
+        /// How thick the underline is, and its color.
+        line: (f64, u32),
+        /// Whether the pointer changes its colors.
+        lively: bool,
         key: String,
     },
     Gauge(f64, u32),
@@ -347,36 +361,127 @@ pub fn rate(n: f64) -> String {
     }
 }
 
-/// What a sysmon widget shows: glyph, text and how full its gauge is.
-fn reading(status: &Status, stat: &str) -> (&'static str, String, f64) {
+/// The disk a sysmon widget watches.
+fn disk<'a>(o: &Options<'a>) -> &'a str {
+    Some(o.str("path")).filter(|p| !p.is_empty()).unwrap_or("/")
+}
+
+/// What the bars show that is not read all the time.
+pub fn wanted(settings: &Settings) -> status::Wanted {
+    let mut out = status::Wanted::default();
+    for id in settings.bars.all().flat_map(look::Bar::lanes).flatten() {
+        let (o, kind) = options(settings, id);
+        if kind != "sysmon" || !settings.bar {
+            continue;
+        }
+        match o.str("stat") {
+            "cpu_freq" => out.clock = true,
+            stat if stat.starts_with("gpu_") => out.gpu = true,
+            stat if stat.starts_with("disk_") => {
+                out.disks.insert(disk(&o).into());
+            }
+            _ => (),
+        }
+    }
+    out
+}
+
+/// A speed as a sysmon widget's options want it.
+fn speed(o: &Options, n: f64) -> String {
+    let text = match o.str("network_speed_unit") {
+        "kb" => format!("{:.0} kB/s", n / 1e3),
+        "mb" => format!("{:.1} MB/s", n / 1e6),
+        _ => rate(n),
+    };
+    if !o.on("network_speed_compact", false) {
+        return text;
+    }
+    // "1.2 MB/s" becomes "1.2M".
+    text.trim_end_matches("B/s").replace(' ', "").to_uppercase()
+}
+
+/// What a sysmon widget with the options `o` shows about a stat: glyph, text and how full its gauge is.
+fn reading(status: &Status, stat: &str, o: &Options) -> (&'static str, String, f64) {
     let percent =
         |n: Option<u64>| n.map_or(("--".into(), 0.), |n| (format!("{n}%"), n as f64 / 100.));
-    let rate = |n: Option<f64>| n.map_or("--".into(), rate);
+    let traffic = || match o.str("interface") {
+        "" => status.network,
+        name => status.interfaces.get(name).copied(),
+    };
+    let rate = |n: Option<f64>| n.map_or("--".into(), |n| speed(o, n));
+    let memory = |mib: u64| {
+        if mib >= 1024 {
+            format!("{:.1} GiB", mib as f64 / 1024.)
+        } else {
+            format!("{mib} MiB")
+        }
+    };
+    let heat = |c: Option<f64>| {
+        c.map_or(("--".into(), 0.), |c| {
+            (format!("{c:.0}°C"), (c - 30.) / 70.)
+        })
+    };
+    let vram = status
+        .gpu
+        .vram
+        .map(|(used, all)| (used, used as f64 / all.max(1) as f64));
+    // Bytes used or free, and which part of the disk that is.
+    let space = status.disks.get(disk(o)).map(|&(all, free)| {
+        let n = if stat.starts_with("disk_free") {
+            free
+        } else {
+            all - free
+        };
+        (n, n / all)
+    });
     let ((text, level), glyph) = match stat {
         "ram_used" => (
             (
-                status.memory_used.map_or("--".into(), |mib| {
-                    if mib >= 1024 {
-                        format!("{:.1} GiB", mib as f64 / 1024.)
-                    } else {
-                        format!("{mib} MiB")
-                    }
-                }),
+                status.memory_used.map_or("--".into(), memory),
                 status.memory.unwrap_or(0) as f64 / 100.,
             ),
             "memory",
         ),
         "ram_pct" => (percent(status.memory), "memory"),
         "swap_pct" => (percent(status.swap), "memory"),
-        "cpu_temp" => (
-            status.cpu_temp.map_or(("--".into(), 0.), |c| {
-                (format!("{c:.0}°C"), (c - 30.) / 70.)
+        "cpu_temp" => (heat(status.cpu_temp), "cpu-temperature"),
+        "cpu_freq" => (
+            status.cpu_clock.map_or(("--".into(), 0.), |(now, most)| {
+                (format!("{:.1} GHz", now / 1000.), now / most.max(1.))
             }),
-            "cpu-temperature",
+            "cpu-usage",
         ),
-        "net_rx" => ((rate(status.network.map(|n| n.0)), 0.), "download"),
-        "net_tx" => ((rate(status.network.map(|n| n.1)), 0.), "upload"),
-        _ => (percent(status.cpu), "cpu-usage"),
+        "gpu_temp" => (heat(status.gpu.temp), "cpu-temperature"),
+        "gpu_usage" => (percent(status.gpu.busy.map(|n| n as u64)), "gpu-usage"),
+        "gpu_vram" => (
+            percent(vram.map(|(_, part)| (part * 100.).round() as u64)),
+            "gpu-usage",
+        ),
+        "gpu_vram_used" => (
+            vram.map_or(("--".into(), 0.), |(used, part)| {
+                (memory(used / (1024 * 1024)), part)
+            }),
+            "gpu-usage",
+        ),
+        "disk_used_pct" | "disk_free_pct" => (
+            percent(space.map(|(_, part)| (part * 100.).round() as u64)),
+            "storage",
+        ),
+        "disk_used" | "disk_free" => (
+            space.map_or(("--".into(), 0.), |(n, part)| {
+                let text = if n >= 1e12 {
+                    format!("{:.1} TB", n / 1e12)
+                } else {
+                    format!("{:.0} GB", n / 1e9)
+                };
+                (text, part)
+            }),
+            "storage",
+        ),
+        "net_rx" => ((rate(traffic().map(|n| n.0)), 0.), "download"),
+        "net_tx" => ((rate(traffic().map(|n| n.1)), 0.), "upload"),
+        "cpu_usage" => (percent(status.cpu), "cpu-usage"),
+        _ => (("--".into(), 0.), "cpu-usage"),
     };
     (glyph, text, level.clamp(0., 1.))
 }
@@ -384,6 +489,10 @@ fn reading(status: &Status, stat: &str) -> (&'static str, String, f64) {
 impl<'a> Bar<'a> {
     fn cfg(&self) -> &'a look::Bar {
         self.settings.bars.get(self.output)
+    }
+
+    fn monitors(&self) -> impl Iterator<Item = &'a Value> + use<'a> {
+        self.state["outputs"].as_array().into_iter().flatten()
     }
 
     fn widget(&self, c: &Canvas, id: &'a str) -> Option<Widget<'a>> {
@@ -422,10 +531,13 @@ impl<'a> Bar<'a> {
             .into_iter()
             .find(|s| !s.is_empty())
             .unwrap_or(&settings.font_family);
+        let weight = o
+            .num("font_weight")
+            .map_or(cfg.font_weight, |w| w as i32);
         let font = |size: f64| Font {
             family,
             size: size * text_scale,
-            weight: o.num("font_weight").map_or(cfg.font_weight, |w| w as i32),
+            weight,
         };
         let body = if vertical { 13. } else { FONT_BODY };
 
@@ -449,7 +561,7 @@ impl<'a> Bar<'a> {
             }
         };
         // A glyph button, or the configured image in its place.
-        let button = |fallback: &str| {
+        let icon = |fallback: &str, own: &str, color: u32| {
             let path = o.str("custom_image");
             if !path.is_empty() {
                 let path = if path.contains('/') {
@@ -457,38 +569,87 @@ impl<'a> Bar<'a> {
                 } else {
                     settings::asset(path)
                 };
-                return Piece {
-                    art: Art::Picture(path),
-                    w: GLYPH * scale,
-                    h: GLYPH * scale,
-                    action: None,
-                };
+                if draw::with_image(&path, |_| ()).is_some() {
+                    let tint = o.on("custom_image_colorize", false).then_some(color);
+                    return Piece {
+                        art: Art::Picture(path, tint),
+                        w: GLYPH * scale,
+                        h: GLYPH * scale,
+                        action: None,
+                    };
+                }
             }
-            glyph(
-                if o.str("glyph").is_empty() {
-                    fallback
-                } else {
-                    o.str("glyph")
-                },
-                icon_ink,
-            )
+            glyph(if own.is_empty() { fallback } else { own }, color)
         };
+        let button = |fallback: &str| icon(fallback, o.str("glyph"), icon_ink);
 
-        let monitor = self.state["outputs"]
-            .as_array()
-            .and_then(|list| list.iter().find(|m| m["name"] == self.output));
+        let monitor = self.monitors().find(|m| m["name"] == self.output);
         let windows = ui::windows(self.state);
         let app = |w: &Value| {
             App::for_window(self.apps, w["app_id"].as_str()?).and_then(|i| self.apps.get(i))
+        };
+        let done = |pieces: Vec<Piece<'a>>, gap: f64, limits: (f64, f64), dot: bool| {
+            if pieces.is_empty() && kind != "spacer" {
+                return None;
+            }
+            let along = |p: &Piece| if vertical { p.h } else { p.w };
+            let main =
+                pieces.iter().map(along).sum::<f64>() + gap * pieces.len().saturating_sub(1) as f64;
+            let cross = pieces
+                .iter()
+                .map(|p| if vertical { p.w } else { p.h })
+                .fold(0., f64::max);
+            let pad = if kind == "spacer" {
+                0.
+            } else {
+                o.num("capsule_padding")
+                    .unwrap_or(cfg.capsule_padding)
+                    .clamp(0., 48.)
+                    * scale
+            };
+            Some(Widget {
+                id,
+                kind,
+                pieces,
+                gap,
+                scale,
+                pad,
+                main: main.clamp(limits.0, limits.1),
+                cross,
+                capsule,
+                ink,
+                dot,
+            })
         };
         let (mut pieces, mut gap, mut limits, mut dot) = (vec![], SPACE_XS, (0., f64::MAX), false);
         match kind {
             "workspaces" => {
                 gap = 4. * scale;
-                let monitor = monitor?;
                 let height =
                     (16. * scale * o.num("pill_scale").unwrap_or(1.).clamp(0.2, 2.)).round();
-                let focused = monitor["focused"] == true || !o.on("focused_output_only", false);
+                // What a state is painted in, and what is written on that.
+                let state = |key: &str, role: &str| {
+                    let own = o.str(key).trim().replace('-', "_").to_ascii_lowercase();
+                    match settings.spec(&own) {
+                        Some(color) if style::ROLES.contains(&format!("on_{own}").as_str()) => {
+                            (color, settings.role(&format!("on_{own}")))
+                        }
+                        Some(color) => {
+                            let ink = settings.role("on_surface");
+                            (color, super::generate::readable(ink, color, 4.5))
+                        }
+                        None => (settings.role(role), settings.role(&format!("on_{role}"))),
+                    }
+                };
+                let colors = [
+                    state("focused_color", "primary"),
+                    state("occupied_color", "secondary"),
+                    state("urgent_color", "error"),
+                    state("empty_color", "on_surface_variant"),
+                ];
+                let lively = o.on("change_color_on_hover", true);
+                let names = o.get("label_overrides").and_then(toml::Value::as_table);
+                let all = o.on("show_all_outputs", false);
                 // `minimal` and `underline` draw bare labels, sized like the bar's other text.
                 // shortcut: focus_hint draws as regular pills, add its dots and app icon if someone uses it
                 let style = o.str("style");
@@ -498,29 +659,35 @@ impl<'a> Bar<'a> {
                 } else {
                     0.
                 };
-                for (i, busy) in monitor["occupied"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .enumerate()
-                {
+                let spaces = self
+                    .monitors()
+                    .filter(|m| all || m["name"] == self.output)
+                    .flat_map(|m| {
+                        let list = m["occupied"].as_array().into_iter().flatten();
+                        list.enumerate().map(move |(i, busy)| (m, i, busy))
+                    });
+                for (monitor, i, busy) in spaces {
+                    let focused = monitor["focused"] == true || !o.on("focused_output_only", false);
                     let active = monitor["active"] == i;
                     let busy = *busy == true;
                     if o.on("hide_when_empty", false) && !busy && !active {
                         continue;
                     }
-                    let (role, opacity) = match () {
-                        _ if active => (if focused { "primary" } else { "secondary" }, 1.),
-                        _ if status.alerts.contains(&i) => ("error", 1.),
-                        _ if busy => ("secondary", if bare { 1. } else { 0.24 }),
-                        _ => ("on_surface_variant", if bare { 0.8 } else { 0.12 }),
+                    let (color, opacity) = match () {
+                        _ if active => (colors[usize::from(!focused)], 1.),
+                        _ if status.alerts.contains(&i) => (colors[2], 1.),
+                        _ if busy => (colors[1], if bare { 1. } else { 0.24 }),
+                        _ => (colors[3], if bare { 0.8 } else { 0.12 }),
                     };
                     let shown = o.on("show_labels", true)
                         && (busy || active || !o.on("labels_only_when_occupied", false));
                     let text = c.line(
                         font(if bare { FONT_BODY } else { FONT_MINI }),
                         &if shown {
-                            (i + 1).to_string()
+                            let number = (i + 1).to_string();
+                            names
+                                .and_then(|n| n.get(&number)?.as_str())
+                                .map_or(number, Into::into)
                         } else {
                             String::new()
                         },
@@ -543,7 +710,7 @@ impl<'a> Bar<'a> {
                     } else {
                         height
                     };
-                    let fill = style::alpha(settings.role(role), opacity);
+                    let fill = style::alpha(color.0, opacity);
                     pieces.push(Piece {
                         w: if vertical { height } else { w },
                         h: if vertical { w } else { height },
@@ -553,38 +720,69 @@ impl<'a> Bar<'a> {
                             ink: if bare {
                                 fill
                             } else if opacity < 1. {
-                                settings.role(role)
+                                color.0
                             } else {
-                                settings.role(&format!("on_{role}"))
+                                color.1
                             },
-                            line: if active { line } else { 0. },
-                            key: format!("{id}/{i}"),
+                            line: (if active { line } else { 0. }, colors[0].0),
+                            lively,
+                            key: format!("{id}/{}/{i}", monitor["name"]),
                         },
                         action: Some(Action::Command(
-                            json!({"cmd":"focus-workspace","index":i,"output":self.output}),
+                            json!({"cmd":"focus-workspace","index":i,"output":monitor["name"]}),
                         )),
                     });
                 }
             }
             "taskbar" => {
-                for w in windows.iter().filter(|w| w["output"] == self.output) {
-                    let size = o.num("icon_size").unwrap_or(GLYPH) * scale;
-                    let mut piece = app(w).filter(|a| a.icon().is_some()).map_or_else(
-                        || glyph("app-window", icon_ink),
-                        |a| Piece {
-                            art: Art::App(a),
-                            w: size,
-                            h: size,
-                            action: None,
-                        },
-                    );
-                    piece.action =
-                        Some(Action::Command(json!({"cmd":"focus-window","id":w["id"]})));
-                    pieces.push(piece);
+                gap = o.num("item_spacing").unwrap_or(4.).clamp(0., 48.) * scale;
+                let size = GLYPH * scale * o.num("icon_scale").unwrap_or(1.).clamp(0.1, 2.);
+                let all = o.on("show_all_outputs", false);
+                let current = o.on("only_active_workspace", false);
+                let hidden = o.get("hidden_workspaces").and_then(toml::Value::as_array);
+                let dot = o.on("show_active_indicator", true).then(|| {
+                    settings
+                        .spec(o.str("active_indicator_color"))
+                        .unwrap_or(settings.role("primary"))
+                });
+                for w in windows.iter().filter(|w| all || w["output"] == self.output) {
+                    let shown = self.monitors().any(|m| {
+                        m["name"] == w["output"] && m["active"] == w["workspace"]
+                    });
+                    let left_out = w["workspace"].as_u64().is_some_and(|i| {
+                        let name = (i + 1).to_string();
+                        current
+                            || hidden.is_some_and(|h| h.iter().any(|n| n.as_str() == Some(&name)))
+                    });
+                    if left_out && !shown {
+                        continue;
+                    }
+                    let focused = w["focused"] == true;
+                    let opacity = if focused {
+                        o.num("active_opacity")
+                    } else {
+                        o.num("inactive_opacity")
+                    };
+                    pieces.push(Piece {
+                        art: Art::Window(
+                            app(w),
+                            opacity.unwrap_or(1.).clamp(0., 1.),
+                            dot.filter(|_| focused),
+                        ),
+                        w: size,
+                        h: size,
+                        action: Some(Action::Command(json!({"cmd":"focus-window","id":w["id"]}))),
+                    });
                 }
             }
             "active_window" => {
-                let w = windows.iter().find(|w| w["focused"] == true)?;
+                let Some(w) = windows.iter().find(|w| w["focused"] == true) else {
+                    if !o.on("show_empty_label", false) || vertical {
+                        return None;
+                    }
+                    pieces.push(label("No window", muted, None));
+                    return done(pieces, gap, limits, dot);
+                };
                 let size = o.num("icon_size").unwrap_or(FONT_BODY) * scale;
                 let (min, max) = (
                     o.num("min_length").unwrap_or(80.) * scale,
@@ -616,7 +814,8 @@ impl<'a> Bar<'a> {
                 } else {
                     [o.str("format"), "{:%H:%M}"]
                 };
-                let text = style::time(format.into_iter().find(|f| !f.is_empty()).unwrap());
+                let format = format.into_iter().find(|f| !f.is_empty()).unwrap();
+                let text = style::time_in(format, o.str("timezone"));
                 if vertical {
                     gap = 0.;
                     pieces.extend(text.lines().map(|line| label(line, ink, None)));
@@ -632,6 +831,12 @@ impl<'a> Bar<'a> {
             "wallpaper" => pieces.push(button("wallpaper-selector")),
             "clipboard" => pieces.push(button("clipboard")),
             "screenshot" => pieces.push(button("screenshot")),
+            "custom_button" => {
+                pieces.push(button("circuit-pushbutton"));
+                if !o.str("label").is_empty() && !vertical {
+                    pieces.push(label(o.str("label"), ink, None));
+                }
+            }
             "theme_mode" => pieces.push(glyph(
                 "theme-mode",
                 if settings.light {
@@ -701,14 +906,16 @@ impl<'a> Bar<'a> {
                 },
                 icon_ink,
             )),
-            "bluetooth" => pieces.push(glyph(
-                if status.radios[1] == Some(false) {
-                    "bluetooth-off"
-                } else {
-                    "bluetooth"
-                },
-                icon_ink,
-            )),
+            "bluetooth" => {
+                let off = status.radios[1] == Some(false);
+                if off && o.on("hide_when_adapter_off", false) {
+                    return None;
+                }
+                pieces.push(glyph(
+                    if off { "bluetooth-off" } else { "bluetooth" },
+                    icon_ink,
+                ));
+            }
             "notifications" => {
                 if status.unread == 0 && o.on("hide_when_no_unread", false) {
                     return None;
@@ -739,38 +946,69 @@ impl<'a> Bar<'a> {
                     pieces.push(label(name, ink, None));
                 }
             }
-            "volume" | "brightness" => {
+            "volume" => {
                 let input = o.str("device") == "input";
-                let index = if kind == "brightness" {
-                    2
-                } else {
-                    usize::from(input)
-                };
-                let level = status.levels[index];
-                let level = if kind == "brightness" {
-                    Some(level?)
-                } else {
-                    level
-                };
+                if input && o.on("hide_when_inactive", false) && status.privacy[0].is_empty() {
+                    return None;
+                }
+                let level = status.levels[usize::from(input)];
                 let shown = level.unwrap_or(Level {
                     percent: 0,
                     muted: true,
                 });
-                pieces.push(glyph(
-                    if index == 2 {
-                        "brightness-high"
+                let warning = level.filter(|l| l.muted).map(|_| {
+                    settings
+                        .spec(o.str("mute_color"))
+                        .unwrap_or(settings.role("error"))
+                });
+                if o.on("show_glyph", true) {
+                    let own = if shown.muted || shown.percent == 0 {
+                        "mute_glyph"
                     } else {
-                        volume_glyph(shown, input)
-                    },
-                    icon_ink,
-                ));
+                        "glyph"
+                    };
+                    pieces.push(icon(
+                        volume_glyph(shown, input),
+                        o.str(own),
+                        warning.unwrap_or(icon_ink),
+                    ));
+                }
                 if o.on("show_label", true) {
-                    pieces.push(label(&format!("{}%", shown.percent), ink, None));
+                    pieces.push(label(
+                        &format!("{}%", shown.percent),
+                        warning.unwrap_or(ink),
+                        None,
+                    ));
+                }
+            }
+            "brightness" => {
+                let level = status.levels[2];
+                if level.is_none() && !o.on("show_when_unavailable", false) {
+                    return None;
+                }
+                if o.on("show_glyph", true) {
+                    pieces.push(glyph("brightness-high", icon_ink));
+                }
+                if o.on("show_label", true) {
+                    let text = level.map_or("--".into(), |l| format!("{}%", l.percent));
+                    pieces.push(label(&text, ink, None));
                 }
             }
             "battery" => {
                 let n = status.battery?;
-                pieces.push(glyph(
+                let warning = (n <= settings.battery_low && settings.battery_low > 0).then(|| {
+                    settings
+                        .spec(o.str("warning_color"))
+                        .unwrap_or(settings.role("error"))
+                });
+                let plugged = !matches!(status.charge.as_str(), "" | "Discharging" | "Unknown");
+                let full = status.charge == "Full" || plugged && n == 100;
+                if plugged && o.on("hide_when_plugged", false)
+                    || full && o.on("hide_when_full", false)
+                {
+                    return None;
+                }
+                let icon = glyph(
                     match n {
                         0..=12 => "battery-0",
                         13..=37 => "battery-1",
@@ -778,9 +1016,14 @@ impl<'a> Bar<'a> {
                         63..=87 => "battery-3",
                         _ => "battery-4",
                     },
-                    icon_ink,
-                ));
-                pieces.push(label(&format!("{n}%"), ink, None));
+                    warning.unwrap_or(icon_ink),
+                );
+                if o.str("display_mode") != "none" {
+                    pieces.push(icon);
+                }
+                if o.on("show_label", true) {
+                    pieces.push(label(&format!("{n}%"), warning.unwrap_or(ink), None));
+                }
             }
             "media" => {
                 let track = status.media.as_ref();
@@ -803,7 +1046,7 @@ impl<'a> Bar<'a> {
                         Some(path) => {
                             let size = o.num("art_size").unwrap_or(16.) * scale;
                             Piece {
-                                art: Art::Picture(path.into()),
+                                art: Art::Picture(path.into(), None),
                                 w: size,
                                 h: size,
                                 action: None,
@@ -837,14 +1080,19 @@ impl<'a> Bar<'a> {
                     } else {
                         o.str("stat")
                     },
+                    &o,
                 );
+                let mut head = vec![];
                 if o.on("show_glyph", true) {
-                    pieces.push(button(name));
+                    head.push(button(name));
+                }
+                if !o.str("custom_label").is_empty() && !vertical {
+                    head.push(label(o.str("custom_label"), ink, None));
                 }
                 // shortcut: `graph` draws the gauge, add sample history with the System tab
                 if o.str("visualization") != "none" && !vertical {
                     let base = FONT_BODY * scale;
-                    let stem = (base * if pieces.is_empty() { 1.2 } else { 0.85 }).round();
+                    let stem = (base * if head.is_empty() { 1.2 } else { 0.85 }).round();
                     pieces.push(Piece {
                         art: Art::Gauge(level, ink),
                         w: (base * 0.3).round().max(3.),
@@ -853,10 +1101,23 @@ impl<'a> Bar<'a> {
                     });
                 }
                 if o.on("show_value", true) {
-                    pieces.push(label(&text, ink, None));
+                    let text = if o.on("label_show_units", true) || text == "--" {
+                        &text
+                    } else {
+                        text.trim_end_matches(|c: char| !c.is_ascii_digit())
+                    };
+                    let mut value = label(text, ink, None);
+                    if !vertical {
+                        let least = o.num("label_min_width").unwrap_or(0.) * scale;
+                        value.w = value.w.max(least);
+                    }
+                    pieces.push(value);
                 }
                 if o.str("glyph_position") == "after" {
                     pieces.reverse();
+                    pieces.extend(head);
+                } else {
+                    pieces.splice(..0, head);
                 }
             }
             "weather" => {
@@ -870,34 +1131,59 @@ impl<'a> Bar<'a> {
                     now.as_ref().map_or("weather-cloud", |n| n.0.0),
                     icon_ink,
                 ));
+                let (warm, sky) = (
+                    o.on("show_temperature", true),
+                    o.on("show_condition", true),
+                );
                 let text = match now {
                     _ if !settings.weather.enabled => "Weather off".into(),
                     _ if !super::feed::located(settings) => "No location".into(),
-                    Some(((_, degrees), code)) if o.on("show_condition", true) => {
-                        format!("{degrees} {}", super::feed::Weather::describe(code, true))
+                    Some(((_, degrees), code)) if sky => {
+                        let sky = super::feed::Weather::describe(code, true);
+                        if warm {
+                            format!("{degrees} {sky}")
+                        } else {
+                            sky.to_string()
+                        }
                     }
-                    Some(((_, degrees), _)) => degrees,
+                    Some(((_, degrees), _)) if warm => degrees,
+                    Some(_) => String::new(),
                     None => "--".into(),
                 };
-                if !vertical {
-                    pieces.push(label(&text, ink, None));
+                if !vertical && !text.is_empty() {
+                    let max = o.num("max_length").unwrap_or(160.) * scale;
+                    let room = max - pieces[0].w - SPACE_XS;
+                    pieces.push(label(&text, ink, Some(room.max(1.))));
                 }
             }
             "keyboard_layout" => {
-                pieces.push(glyph("keyboard", icon_ink));
-                pieces.push(label(self.state["keyboard"]["layout"].as_str()?, ink, None));
+                let keyboard = &self.state["keyboard"];
+                let several = keyboard["layouts"].as_array().is_none_or(|l| l.len() > 1);
+                if !several && o.on("hide_when_single_layout", false) {
+                    return None;
+                }
+                let name = keyboard["layout"].as_str()?;
+                if o.on("show_glyph", true) {
+                    pieces.push(button("keyboard"));
+                }
+                if o.on("show_label", true) {
+                    pieces.push(label(name, ink, None));
+                }
             }
             "lock_keys" => {
                 pieces.push(glyph("lock", icon_ink));
-                for (key, text, default) in [
-                    ("caps_lock", "C", true),
-                    ("num_lock", "N", true),
-                    ("scroll_lock", "S", false),
+                let full = o.str("display") == "full" && !vertical;
+                let hide = o.on("hide_when_off", false);
+                for (key, short, long, default) in [
+                    ("caps_lock", "C", "Caps", true),
+                    ("num_lock", "N", "Num", true),
+                    ("scroll_lock", "S", "Scroll", false),
                 ] {
-                    if o.on(&format!("show_{key}"), default) {
+                    let on = self.state["keyboard"][key] == true;
+                    if o.on(&format!("show_{key}"), default) && (on || !hide) {
                         pieces.push(label(
-                            text,
-                            if self.state["keyboard"][key] == true {
+                            if full { long } else { short },
+                            if on {
                                 settings.role("primary")
                             } else {
                                 muted
@@ -905,6 +1191,9 @@ impl<'a> Bar<'a> {
                             None,
                         ));
                     }
+                }
+                if hide && pieces.len() == 1 {
+                    return None;
                 }
             }
             "tray" => {
@@ -936,37 +1225,7 @@ impl<'a> Bar<'a> {
             "spacer" => limits.0 = o.num("length").unwrap_or(20.) * scale,
             _ => return None,
         }
-        if pieces.is_empty() && kind != "spacer" {
-            return None;
-        }
-        let along = |p: &Piece| if vertical { p.h } else { p.w };
-        let main =
-            pieces.iter().map(along).sum::<f64>() + gap * pieces.len().saturating_sub(1) as f64;
-        let cross = pieces
-            .iter()
-            .map(|p| if vertical { p.w } else { p.h })
-            .fold(0., f64::max);
-        let pad = if kind == "spacer" {
-            0.
-        } else {
-            o.num("capsule_padding")
-                .unwrap_or(cfg.capsule_padding)
-                .clamp(0., 48.)
-                * scale
-        };
-        Some(Widget {
-            id,
-            kind,
-            pieces,
-            gap,
-            scale,
-            pad,
-            main: main.clamp(limits.0, limits.1),
-            cross,
-            capsule,
-            ink,
-            dot,
-        })
+        done(pieces, gap, limits, dot)
     }
 
     pub fn draw(&self, c: &Canvas, place: &Place, motion: &mut Motion, hits: &mut Vec<Hit>) {
@@ -1084,9 +1343,6 @@ impl<'a> Bar<'a> {
         hits: &mut Vec<Hit>,
         (leading, trailing): (bool, bool),
     ) {
-        if w.kind == "spacer" {
-            return;
-        }
         let (settings, cfg) = (self.settings, self.cfg());
         let vertical = cfg.position.vertical();
         // Swaps axes for bars on the left and right edges.
@@ -1097,6 +1353,12 @@ impl<'a> Bar<'a> {
                 [main, body[1] + cross, length, depth]
             }
         };
+        if w.kind == "spacer" {
+            if options(settings, w.id).0.on("interactive", false) {
+                hits.push(hit(rect(at, 0., w.main, cfg.thickness), Action::Widget(w.id.into())));
+            }
+            return;
+        }
         let depth = (cfg.thickness * cfg.capsule_thickness).round().max(1.);
         let inset = ((cfg.thickness - depth) / 2.).floor();
         let content = if w.capsule.is_some() { at + w.pad } else { at };
@@ -1183,15 +1445,41 @@ impl<'a> Bar<'a> {
                     );
                 }
                 Art::Text(line, color) => c.write(line, r[0], r[1], *color),
-                Art::Picture(path) => {
+                Art::Picture(path, tint) => {
                     let round = if w.kind == "media" { r[2] / 2. } else { 0. };
                     draw::with_image(path, |icon| {
-                        c.clip(r, [round; 4], || c.picture(icon, r[0], r[1], r[2], 1.))
+                        c.clip(r, [round; 4], || match tint {
+                            Some(color) => c.tinted(icon, r[0], r[1], r[2], *color),
+                            None => c.picture(icon, r[0], r[1], r[2], 1.),
+                        })
                     });
                 }
                 Art::App(app) => {
                     if let Some(icon) = app.icon() {
                         c.picture(icon, r[0], r[1], r[2], 1.);
+                    }
+                }
+                Art::Window(app, opacity, dot) => {
+                    match app.and_then(App::icon) {
+                        Some(icon) => c.picture(icon, r[0], r[1], r[2], *opacity),
+                        None => {
+                            c.glyph(
+                                style::glyph("app-window"),
+                                r[2],
+                                r[0] + r[2] / 2.,
+                                r[1] + r[3] / 2.,
+                                style::alpha(w.ink, *opacity),
+                            );
+                        }
+                    }
+                    if let Some(color) = dot {
+                        let size = 4. * w.scale;
+                        let at = (r[1] + r[3] + 1.).min(body[1] + body[3] - size);
+                        c.fill(
+                            [r[0] + (r[2] - size) / 2., at, size, size],
+                            [size / 2.; 4],
+                            *color,
+                        );
                     }
                 }
                 Art::Tray(id) => self.tray.draw(c, settings, id, r, w.ink),
@@ -1208,13 +1496,14 @@ impl<'a> Bar<'a> {
                     text,
                     fill,
                     ink,
-                    line,
+                    line: (line, accent),
+                    lively,
                     key,
                 } => {
                     let grown = motion.ease(key, length, style::ANIM_NORMAL);
                     r = rect(main, top, grown, across);
                     main += grown - length;
-                    let hot = cfg.hover_highlight && inside(r);
+                    let hot = cfg.hover_highlight && *lively && inside(r);
                     let bare = *fill == 0;
                     let (fill, ink) = match hot {
                         false => (*fill, *ink),
@@ -1227,7 +1516,7 @@ impl<'a> Bar<'a> {
                     } else {
                         [r[0], r[1] + r[3] - line, r[2], *line]
                     };
-                    c.fill(strip, [line / 2.; 4], settings.role("primary"));
+                    c.fill(strip, [line / 2.; 4], *accent);
                     c.write(
                         text,
                         r[0] + (r[2] - text.w) / 2.,
@@ -1294,7 +1583,7 @@ pub fn dead_zone(settings: &Settings, output: &str, gesture: &str) -> Option<Str
 /// The command a mouse gesture runs on a widget: its own `actions`, the bar's, then the defaults.
 pub fn gesture(settings: &Settings, output: &str, id: &str, gesture: &str) -> Option<String> {
     let (o, kind) = options(settings, id);
-    if !o.on("interactive", true) {
+    if !o.on("interactive", kind != "spacer") {
         return None;
     }
     let own = Options(o.get("actions").and_then(toml::Value::as_table));
@@ -1306,7 +1595,7 @@ pub fn gesture(settings: &Settings, output: &str, id: &str, gesture: &str) -> Op
     {
         return (!command.is_empty()).then(|| command.into());
     }
-    let mic = o.str("device") == "input";
+    let mic = kind == "volume" && o.str("device") == "input";
     Some(
         match (kind, gesture) {
             ("tray", "left" | "right") | ("workspaces" | "taskbar", "left") => return None,
@@ -1375,7 +1664,8 @@ pub fn gesture(settings: &Settings, output: &str, id: &str, gesture: &str) -> Op
                 }
             }
             ("weather", "left") => "panel-toggle control-center weather",
-            (_, "middle") => return Some(format!("settings-open-widget {id}")),
+            // Nothing to do yet: that is chosen in its settings.
+            ("custom_button", "left") | (_, "middle") => return Some(format!("settings-open-widget {id}")),
             _ => return None,
         }
         .into(),
@@ -1399,8 +1689,9 @@ pub fn tooltip(
         return Some(Tip::Text(custom.into()));
     }
     Some(match kind {
-        "clock" => Tip::Text(style::time(
+        "clock" => Tip::Text(style::time_in(
             Some(o.str("tooltip_format")).filter(|f| !f.is_empty())?,
+            o.str("timezone"),
         )),
         "volume" => {
             let input = o.str("device") == "input";
@@ -1442,7 +1733,7 @@ pub fn tooltip(
             } else {
                 o.str("stat")
             };
-            let stats = [
+            let mut stats = vec![
                 ("cpu_usage", "CPU"),
                 ("cpu_temp", "CPU Temp"),
                 ("ram_used", "RAM"),
@@ -1450,6 +1741,22 @@ pub fn tooltip(
                 ("net_rx", "Download"),
                 ("net_tx", "Upload"),
             ];
+            // These only show on the widgets that are about them.
+            stats.extend(
+                [
+                    ("cpu_freq", "CPU Freq"),
+                    ("gpu_temp", "GPU Temp"),
+                    ("gpu_usage", "GPU"),
+                    ("gpu_vram", "GPU VRAM"),
+                    ("gpu_vram_used", "GPU VRAM"),
+                    ("disk_used_pct", "Disk Used"),
+                    ("disk_used", "Disk Used"),
+                    ("disk_free_pct", "Disk Free"),
+                    ("disk_free", "Disk Free"),
+                ]
+                .into_iter()
+                .filter(|(stat, _)| *stat == own),
+            );
             let own = if own == "ram_pct" { "ram_used" } else { own };
             // The widget's own reading comes first.
             let (first, rest): (Vec<_>, Vec<_>) =
@@ -1458,7 +1765,7 @@ pub fn tooltip(
                 first
                     .into_iter()
                     .chain(rest)
-                    .map(|(stat, name)| (name, reading(status, stat).1))
+                    .map(|(stat, name)| (name, reading(status, stat, &o).1))
                     .filter(|(_, value)| value != "--")
                     .collect(),
             )
@@ -1494,13 +1801,22 @@ pub fn clocks(settings: &Settings) -> String {
         .map(|(id, _)| {
             let o = options(settings, id).0;
             let format = o.str("format");
-            style::time(if format.is_empty() {
+            let format = if format.is_empty() {
                 "{:%H:%M}"
             } else {
                 format
-            }) + "\n"
+            };
+            style::time_in(format, o.str("timezone")) + "\n"
         })
         .collect()
+}
+
+/// Whether a widget on the bar needs to know who listens.
+pub fn hears(settings: &Settings) -> bool {
+    settings.bars.all().flat_map(look::Bar::lanes).flatten().any(|id| {
+        let (o, kind) = options(settings, id);
+        kind == "volume" && o.str("device") == "input" && o.on("hide_when_inactive", false)
+    })
 }
 
 /// Whether any bar shows a widget of this kind.
@@ -1518,7 +1834,11 @@ pub fn shows(settings: &Settings, kinds: &[&str]) -> bool {
 pub(super) fn paint(toml: &str, state: &Value, status: &Status, width: i32) -> (Vec<Hit>, Vec<u8>) {
     let settings = Settings::read(toml);
     let place = place(settings.bars.get("DP-1"), &settings.shadow, true, false);
-    let height = place.size.1 as i32;
+    // `width` is how long the bar is, also on the sides.
+    let (width, height) = match place.size {
+        (thick, 0) => (thick as i32, width),
+        (_, thick) => (width, thick as i32),
+    };
     let (mut hits, mut data) = (vec![], vec![0; (width * height * 4) as usize]);
     Canvas::paint(&mut data, width, height, 1, |c| {
         Bar {
@@ -1660,6 +1980,162 @@ fn tooltips_say_what_the_widget_leaves_out() {
             ("Swap", "0%".into())
         ]))
     );
+}
+
+#[test]
+fn every_stat_shows_its_own_reading() {
+    let settings = Settings::read(
+        "[bar.default]\nstart=['a','b']\n[bar.default.monitor.DP-2]\nend=['c']\n[widget.a]\ntype='sysmon'\nstat='gpu_temp'\n\
+        [widget.b]\ntype='sysmon'\nstat='disk_free'\n[widget.c]\ntype='sysmon'\nstat='disk_used'\npath='/home'",
+    );
+    let wants = wanted(&settings);
+    assert!(wants.gpu && !wants.clock);
+    assert!(wants.disks.iter().eq(["/", "/home"]));
+    let gib = 1 << 30;
+    let mut status = Status::default();
+    status.cpu = Some(4);
+    status.cpu_clock = Some((2500., 5000.));
+    status.gpu = status::Gpu {
+        busy: Some(7.),
+        temp: Some(65.),
+        vram: Some((2 * gib, 8 * gib)),
+    };
+    status.disks = [("/".into(), (2e12, 1.5e12))].into();
+    for (stat, text, level) in [
+        ("cpu_usage", "4%", 0.04),
+        ("cpu_freq", "2.5 GHz", 0.5),
+        ("gpu_temp", "65°C", 0.5),
+        ("gpu_usage", "7%", 0.07),
+        ("gpu_vram", "25%", 0.25),
+        ("gpu_vram_used", "2.0 GiB", 0.25),
+        ("disk_used_pct", "25%", 0.25),
+        ("disk_used", "500 GB", 0.25),
+        ("disk_free_pct", "75%", 0.75),
+        ("disk_free", "1.5 TB", 0.75),
+        ("no_such_stat", "--", 0.),
+    ] {
+        let (_, shown, full) = reading(&status, stat, &Options(None));
+        assert_eq!((shown.as_str(), full), (text, level), "{stat}");
+    }
+    let show = |stat, options: &str| {
+        let table: toml::Table = toml::from_str(options).unwrap();
+        let mut status = Status::default();
+        status.network = Some((2_500_000., 0.));
+        status.interfaces = [("eth0".into(), (1_200_000., 0.))].into();
+        reading(&status, stat, &Options(Some(&table))).1
+    };
+    assert_eq!(show("disk_used", "path='/home'"), "--");
+    assert_eq!(show("net_rx", ""), "2.5 MB/s");
+    assert_eq!(show("net_rx", "interface='eth0'"), "1.2 MB/s");
+    assert_eq!(show("net_rx", "interface='gone'"), "--");
+    assert_eq!(show("net_rx", "network_speed_unit='kb'"), "2500 kB/s");
+    assert_eq!(show("net_rx", "network_speed_compact=true"), "2.5M");
+    // Every stat Settings offers is one the bar knows.
+    let offered = include_str!("../../../assets/shell/widgets.txt")
+        .lines()
+        .find(|l| l.starts_with("~.stat "))
+        .unwrap();
+    (status.memory, status.memory_used, status.swap) = (Some(1), Some(1), Some(1));
+    (status.cpu_temp, status.network) = (Some(40.), Some((1., 1.)));
+    for (stat, _) in offered
+        .split(' ')
+        .filter_map(|w| w.split_once("=settings."))
+        .filter(|(stat, _)| !stat.is_empty() && !stat.contains('.'))
+    {
+        assert_ne!(reading(&status, stat, &Options(None)).1, "--", "{stat}");
+    }
+}
+
+#[test]
+fn a_custom_button_shows_its_icon_or_image_and_label() {
+    let show = |options: &str| {
+        let text =
+            format!("[bar.main]\nstart=['mine']\n[widget.mine]\ntype='custom_button'\n{options}");
+        let (hits, data) = paint(&text, &json!({}), &Status::default(), 400);
+        let hit = hits
+            .into_iter()
+            .find(|h| matches!(&h.action, Action::Widget(w) if w == "mine"));
+        (hit.expect("a button").w, data)
+    };
+    let plain = show("");
+    assert!(show("label='Backup'").0 > plain.0);
+    assert_ne!(show("glyph='paw'").1, plain.1);
+    // A picture that is gone leaves the icon.
+    assert_eq!(show("custom_image='/no/such.png'").1, plain.1);
+    let image = "custom_image='rougarou-default-bg.png'\ncustom_image_colorize=";
+    let own = show(&format!("{image}false")).1;
+    assert!(own != plain.1 && own != show(&format!("{image}true")).1);
+
+    let run = |options: &str| {
+        let settings = Settings::read(&format!("[widget.mine]\ntype='custom_button'\n{options}"));
+        gesture(&settings, "DP-1", "mine", "left")
+    };
+    assert_eq!(run("").as_deref(), Some("settings-open-widget mine"));
+    assert_eq!(
+        run("actions.left='exec kitty'").as_deref(),
+        Some("exec kitty")
+    );
+}
+
+#[test]
+fn widgets_hide_and_change_as_their_options_say() {
+    let state = json!({"outputs":[
+        {"name":"DP-1","active":0,"focused":true,"occupied":[true,false,true]},
+        {"name":"DP-2","active":1,"occupied":[false,true]}],
+        "windows":[{"id":1,"output":"DP-1","workspace":0},{"id":2,"output":"DP-1","workspace":2},{"id":3,"output":"DP-2","workspace":1}],
+        "keyboard":{"layout":"German","layouts":["German"]}});
+    let mut status = Status::default();
+    (status.battery, status.charge) = (Some(100), "Full".into());
+    status.radios = [Some(true), Some(false)];
+    status.levels = [Some(Level { percent: 40, muted: true }), Some(Level { percent: 9, muted: false }), None];
+    status.cpu = Some(4);
+    // How wide the widget is, how many targets are in it, and what it looks like.
+    let show = |kind: &str, options: &str| {
+        let text = format!("[bar.main]\nstart=['probe']\ncenter=[]\nend=[]\n[widget.probe]\ntype='{kind}'\n{options}");
+        let (hits, data) = paint(&text, &state, &status, 600);
+        let width = hits.iter().find(|h| matches!(&h.action, Action::Widget(_))).map(|h| h.w);
+        (width, hits.len().saturating_sub(1), data)
+    };
+    for (kind, option) in [
+        ("battery", "hide_when_plugged=true"),
+        ("battery", "hide_when_full=true"),
+        ("battery", "display_mode='none'\nshow_label=false"),
+        ("bluetooth", "hide_when_adapter_off=true"),
+        ("keyboard_layout", "hide_when_single_layout=true"),
+        ("lock_keys", "hide_when_off=true"),
+        ("volume", "device='input'\nhide_when_inactive=true"),
+    ] {
+        let device = option.lines().next().filter(|l| l.starts_with("device")).unwrap_or_default();
+        assert!(show(kind, device).0.is_some(), "{kind}");
+        assert_eq!(show(kind, option).0, None, "{kind} {option}");
+    }
+    // These two are only there when asked for.
+    for (kind, option) in [("brightness", "show_when_unavailable=true"), ("active_window", "show_empty_label=true")] {
+        assert_eq!(show(kind, "").0, None);
+        assert!(show(kind, option).0.is_some(), "{kind}");
+    }
+    let wider = |kind: &str, options: &str| show(kind, options).0 > show(kind, "").0;
+    assert!(wider("lock_keys", "display='full'"));
+    assert!(wider("sysmon", "custom_label='CPU'") && wider("sysmon", "label_min_width=90"));
+    assert!(show("sysmon", "label_show_units=false").0 < show("sysmon", "").0);
+    assert!(show("volume", "show_glyph=false").0 < show("volume", "").0);
+    for (kind, option) in [
+        ("volume", "mute_color='primary'"),
+        ("volume", "mute_glyph='paw'"),
+        ("workspaces", "focused_color='#00ff00'"),
+        ("workspaces", "occupied_color='#00ff00'"),
+        ("workspaces", "empty_color='#00ff00'"),
+        ("workspaces", "label_overrides={1='web'}"),
+        ("taskbar", "inactive_opacity=0.3"),
+    ] {
+        assert_ne!(show(kind, option).2, show(kind, "").2, "{kind} {option}");
+    }
+    let count = |kind, options| show(kind, options).1;
+    assert_eq!((count("workspaces", ""), count("workspaces", "show_all_outputs=true")), (3, 5));
+    assert_eq!(count("taskbar", ""), 2);
+    assert_eq!(count("taskbar", "show_all_outputs=true"), 3);
+    assert_eq!(count("taskbar", "only_active_workspace=true"), 1);
+    assert_eq!(count("taskbar", "hidden_workspaces=['3']"), 1);
 }
 
 #[test]

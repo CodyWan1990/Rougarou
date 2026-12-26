@@ -200,6 +200,8 @@ struct Surface {
     dirty: bool,
     entered: Option<Instant>,
     scroll: f64,
+    /// The same to the side.
+    sideways: f64,
     hovered: bool,
     /// When the pointer left it.
     left: Option<Instant>,
@@ -347,7 +349,7 @@ fn run() -> Result<()> {
     let mut status = Status::default();
     status.direct =
         std::env::var_os("ROUGAROU_DIRECT").as_deref() == Some(std::ffi::OsStr::new("1"));
-    status.sample(settings.monitor, false);
+    status.sample(settings.monitor, &bar::wanted(&settings));
     let mut last_sample = Instant::now();
     let mut last_probe = Instant::now();
     let mut last_second = i64::MIN;
@@ -564,10 +566,7 @@ fn run() -> Result<()> {
         if last_sample.elapsed() >= Duration::from_millis(900) {
             // The graphs take a reading every second, the rest is read every two.
             last_sample = Instant::now();
-            state.status.sample(
-                state.settings.monitor,
-                state.panel.as_deref() == Some("system"),
-            );
+            state.sample();
             if state.panel.as_deref() == Some("system") {
                 state.panel_dirty();
             }
@@ -940,6 +939,7 @@ impl Shell {
             pointer: None,
             drag: None,
             scroll: 0.,
+            sideways: 0.,
             hits: vec![],
         });
     }
@@ -1632,6 +1632,13 @@ impl Shell {
         self.redraw();
         self.add(out, Kind::Panel);
     }
+    fn sample(&mut self) {
+        let mut wanted = bar::wanted(&self.settings);
+        // The graphs of the System tab show the card too.
+        wanted.gpu |= self.panel.as_deref() == Some("system");
+        self.status.sample(self.settings.monitor, &wanted);
+    }
+
     fn refresh_status(&mut self) {
         self.redraw_lock();
         for surface in &mut self.surfaces {
@@ -1950,7 +1957,7 @@ impl Shell {
                     _ => (),
                 }
                 self.hide_osd();
-                self.status.sample(self.settings.monitor, self.panel.as_deref() == Some("system"));
+                self.sample();
                 self.close_popups(0);
                 self.surfaces.retain(|s| !matches!(s.kind, Kind::Bar | Kind::Dock | Kind::Desk));
                 self.corner = None;

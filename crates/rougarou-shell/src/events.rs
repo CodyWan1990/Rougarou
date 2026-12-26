@@ -38,6 +38,8 @@ pub struct Moment {
     walls: BTreeMap<String, PathBuf>,
     /// Percent, and what the kernel calls its state.
     battery: Option<(u64, String)>,
+    /// Whether it is running out. Stays set until it is charged, so that it warns once.
+    low: bool,
     locked: bool,
 }
 
@@ -48,6 +50,8 @@ enum Event {
     Hook(&'static str, Env),
     Show(Shown),
     Sound(&'static str),
+    /// The battery is this low, or no longer.
+    Low(Option<u64>),
 }
 
 /// The hook for a battery state, whether the charger is in, and the name commands get to see.
@@ -76,6 +80,16 @@ impl Moment {
         {
             new.1.clone_from(&old.1);
         }
+        self
+    }
+
+    /// Notes whether the battery is low, at `limit` percent. `was` keeps it so until it has gained a little.
+    fn drained(mut self, limit: u64, was: bool) -> Self {
+        self.low = self.battery.as_ref().is_some_and(|(percent, state)| {
+            limit > 0
+                && *percent <= limit + if was { 5 } else { 0 }
+                && charge(state).is_some_and(|c| !c.1)
+        });
         self
     }
 
@@ -263,6 +277,10 @@ impl Moment {
                 ));
             }
         }
+        if old.low != self.low {
+            let percent = self.battery.as_ref().map(|b| b.0);
+            out.push(Event::Low(percent.filter(|_| self.low)));
+        }
         if old.locked != self.locked {
             out.push(Hook(
                 if self.locked {
@@ -355,13 +373,21 @@ impl Shell {
                 .unwrap_or_else(|| settings::asset("rougarou-default-bg.png")),
             walls: s.walls.clone(),
             battery: self.status.battery.map(|n| (n, self.status.charge.clone())),
+            low: false,
             locked: self.lock.as_ref().is_some_and(lock::Lock::locked),
         };
+        let limit = s.battery_low;
         let Some(old) = old else {
+            let now = now.drained(limit, false);
+            // Unlike the rest, this matters even if it was so before the shell started.
+            let low = now.battery.as_ref().map(|b| b.0).filter(|_| now.low);
             self.moment = Some(now);
+            if low.is_some() {
+                self.warn_battery(low);
+            }
             return;
         };
-        let now = now.carry(old);
+        let now = now.carry(old).drained(limit, old.low);
         if now == *old {
             return;
         }
@@ -375,12 +401,30 @@ impl Shell {
             match event {
                 Event::Hook(name, env) => self.hook(name, &env),
                 Event::Sound(name) => self.play(name),
+                Event::Low(percent) => self.warn_battery(percent),
                 // Control Center shows these itself.
                 Event::Show(Shown::Text { kind, .. })
                     if kind < 7 && self.panel.as_deref().and_then(center::tab).is_some() => {}
                 Event::Show(shown) => self.show_osd(shown),
             }
         }
+    }
+
+    /// Says that the battery is low until it is closed or charging, or takes that back.
+    fn warn_battery(&mut self, percent: Option<u64>) {
+        const TAG: &str = "battery-low";
+        self.unask(TAG);
+        let Some(percent) = percent else { return };
+        self.push_toast(popups::Toast {
+            app: "Rougarou".into(),
+            title: tr("notifications.internal.battery-low-title").into(),
+            body: tr("notifications.internal.battery-low-body")
+                .replace("{device}", tr("notifications.internal.battery"))
+                .replace("{percent}", &percent.to_string()),
+            urgency: 2,
+            tag: TAG.into(),
+            ..Default::default()
+        });
     }
 
     /// Runs the commands set for an event, without waiting for them.
@@ -515,6 +559,35 @@ fn only_known_changes_are_events() {
             ]
         )]
     );
+}
+
+#[test]
+fn a_low_battery_warns_once_until_it_is_charged() {
+    let limit = Settings::read("battery.warning_threshold=20").battery_low;
+    let mut last = Moment::default();
+    let mut step = |percent, state: &str, limit| {
+        let mut next = last.clone();
+        next.battery = Some((percent, state.into()));
+        let next = next.carry(&last).drained(limit, last.low);
+        let events = next.since(&last);
+        last = next;
+        events.into_iter().find_map(|e| match e {
+            Event::Low(n) => Some(n),
+            _ => None,
+        })
+    };
+    assert_eq!(step(21, "Discharging", limit), None);
+    assert_eq!(step(20, "Discharging", limit), Some(Some(20)));
+    // Neither going on down, wavering around the limit nor an unknown state warns again.
+    for (percent, state) in [(19, "Discharging"), (21, "Discharging"), (20, "Unknown")] {
+        assert_eq!(step(percent, state, limit), None);
+    }
+    assert_eq!(step(20, "Charging", limit), Some(None));
+    assert_eq!(step(19, "Discharging", limit), Some(Some(19)));
+    // Charged while the computer slept.
+    assert_eq!(step(80, "Discharging", limit), Some(None));
+    assert_eq!(step(5, "Charging", limit), None);
+    assert_eq!(step(0, "Discharging", 0), None);
 }
 
 #[test]

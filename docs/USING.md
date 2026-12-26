@@ -38,6 +38,8 @@ The default bar shows selected readings. The bar hides readings when space is li
 
 **Settings → Bar → Presets** saves the bar under a name: its place, size and widgets, with their settings and what single monitors have of their own. **Use** switches to a saved bar, **Update** replaces it with the bar as it is now, and typing over its name renames it. Pressing **Use** asks again if the bar there is now isn't saved. Presets are kept as `[bar_presets.NAME]` in the shell's settings, so **Export config** includes them. A preset holds only the bar. To keep it with colors and wallpaper, save a look with **Include the bar**. `rougarou msg bar-switcher` [switches between them quickly](#switching-quickly).
 
+**Your own button.** Add a **Custom Button** to the bar in **Settings → Bar**. Click it to choose its icon or image, label, tooltip and what each mouse button does, such as starting an app or running a command. Once a left click does something of its own, a middle click opens these settings. Vertical bars leave the label out.
+
 Select the clock for a monthly calendar. Use the wheel, arrow keys or Page Up and Page Down to change months. Home returns to today. See [adding events](#calendar-desktop-icons-and-drives) below.
 
 ## Control Center
@@ -231,6 +233,8 @@ Settings › System has the clock, printers, users and updates, all in the windo
 ## Notifications
 
 **Notifications** shows the 50 most recent shell and IPC messages in memory. Do Not Disturb suppresses popups while keeping history. The optional D-Bus notification service only starts in supervised direct sessions. Nested mode leaves the host service alone.
+
+On a laptop, a warning appears when the battery drops to the **Battery Warning Threshold** in **Settings › Power & Session** (10% by default, 0 turns it off). It shows even with Do Not Disturb on, and goes away when you plug in the charger.
 
 ## Locking and being away
 

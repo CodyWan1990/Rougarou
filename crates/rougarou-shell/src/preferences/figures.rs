@@ -95,7 +95,7 @@ impl Page {
                 high,
             ];
             let on = self.store.get(&row.path).and_then(|v| v.as_bool()) == Some(true);
-            let idle = catalog::idle(&row.path);
+            let idle = row.idle;
             let lit = on && !idle;
             v.slab(rect, lit, v.over(rect));
             self.tip(rect, row);

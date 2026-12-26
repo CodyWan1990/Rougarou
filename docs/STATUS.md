@@ -8,7 +8,7 @@ Rougarou is an alpha. "Works" below means it is built and in use, not that every
 | --- | --- | --- |
 | Windows and workspaces | Five layouts, overview, scratchpads, direct sessions, running in a window, X11 apps through XWayland | Wider testing on different graphics cards |
 | Shell | One bar and dock per monitor, whole and fractional scaling, menus, tooltips, transitions | Screen reader support, drawing on the graphics card |
-| Bar and dock | Widgets, gestures, workspace alerts, auto-hide, magnification, tray and dock menus | Several bars on one monitor, a tray drawer, scrolling when a bar is too full |
+| Bar and dock | Widgets, gestures, workspace alerts, auto-hide, magnification, tray and dock menus | Several bars on one monitor, a tray drawer, an audio visualizer, taskbar grouping, a shared capsule around grouped widgets, scrolling when a bar is too full |
 | Launcher | Apps, calculator, currencies, emoji, windows, wallpapers, session and settings; window switcher; dmenu mode | Dragging pins into order |
 | Control Center | Sound per app, Wi-Fi with passwords, VPN, Bluetooth, media, weather, charge limits, screen time, company Wi-Fi with a name and password, mobile data, Bluetooth codes, a calendar with your own events and reminders, brightness of external monitors with ddcutil | Company Wi-Fi with certificates (EAP-TLS), online calendar accounts and syncing |
 | Settings | Search, widget editor, monitor arrangement, per-monitor overrides, export, clock, printers, users and updates | Adding or deleting bars, the settings marked "Not active yet" |

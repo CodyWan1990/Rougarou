@@ -1711,6 +1711,8 @@ fn groups() -> Vec<Row> {
             "settings.entities.widget.group.{label}-description"
         ))
         .into();
+        // The widgets show, but without a capsule around them.
+        row.idle = true;
         row
     })
     .collect()

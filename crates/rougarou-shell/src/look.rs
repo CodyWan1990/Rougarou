@@ -55,6 +55,14 @@ impl Shadow {
     }
 }
 
+/// Widgets that share a capsule.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct Group {
+    id: String,
+    #[serde(default)]
+    members: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Bar {
     pub enabled: bool,
@@ -85,6 +93,8 @@ pub struct Bar {
     pub start: Vec<String>,
     pub center: Vec<String>,
     pub end: Vec<String>,
+    #[serde(default)]
+    capsule_group: Vec<Group>,
     pub capsule: bool,
     pub capsule_fill: String,
     #[serde(default)]
@@ -158,7 +168,26 @@ impl Bar {
         ]
         .map(|r| finite_clamp(r.unwrap_or(base), 0., 80., base))
     }
+    /// Puts the widgets of a group in its place.
+    // shortcut: their shared capsule is not drawn, do that along with its settings
+    fn ungroup(&mut self) {
+        for lane in [&mut self.start, &mut self.center, &mut self.end] {
+            *lane = std::mem::take(lane)
+                .into_iter()
+                .flat_map(|id| match id.strip_prefix("group:") {
+                    Some(name) => self
+                        .capsule_group
+                        .iter()
+                        .find(|g| g.id == name)
+                        .map(|g| g.members.clone())
+                        .unwrap_or_default(),
+                    None => vec![id],
+                })
+                .collect();
+        }
+    }
     fn clamp(&mut self) {
+        self.ungroup();
         self.thickness = finite_clamp(self.thickness, 10., 120., 28.);
         self.scale = finite_clamp(self.scale, 0.5, 4., 1.);
         self.font_scale = finite_clamp(self.font_scale, 0.5, 2., 1.);

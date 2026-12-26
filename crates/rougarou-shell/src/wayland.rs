@@ -655,15 +655,19 @@ impl PointerHandler for Shell {
                     let target = at(s.pointer);
                     self.hover(&event.surface, target);
                 }
-                PointerEventKind::Axis { vertical, .. } if s.kind == Kind::Bar => {
-                    let steps = scroll_steps(&mut s.scroll, vertical);
-                    let gesture = if steps < 0 {
-                        "scroll_up"
-                    } else {
-                        "scroll_down"
-                    };
-                    for _ in 0..steps.unsigned_abs().min(5) {
-                        self.gesture(event, gesture);
+                PointerEventKind::Axis {
+                    vertical,
+                    horizontal,
+                    ..
+                } if s.kind == Kind::Bar => {
+                    let steps = [
+                        (scroll_steps(&mut s.scroll, vertical), ["scroll_up", "scroll_down"]),
+                        (scroll_steps(&mut s.sideways, horizontal), ["scroll_left", "scroll_right"]),
+                    ];
+                    for (steps, names) in steps {
+                        for _ in 0..steps.unsigned_abs().min(5) {
+                            self.gesture(event, names[usize::from(steps > 0)]);
+                        }
                     }
                 }
                 PointerEventKind::Press {

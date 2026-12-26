@@ -70,6 +70,7 @@ impl Shell {
     /// Looks again, on the shell's slow clock.
     pub fn poll_privacy(&mut self) {
         let shown = bar::shows(&self.settings, &["privacy"])
+            || bar::hears(&self.settings)
             || self.settings.osd_texts[KINDS.len() - 1] && self.settings.osd.enabled;
         if !shown {
             return;

@@ -190,6 +190,18 @@ pub struct Gpu {
     pub vram: Option<(u64, u64)>,
 }
 
+type Counts = std::collections::BTreeMap<String, (u64, u64)>;
+type Speeds = std::collections::BTreeMap<String, (f64, f64)>;
+
+/// The readings that are only taken while something shows them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Wanted {
+    pub gpu: bool,
+    pub clock: bool,
+    /// A path on each disk.
+    pub disks: std::collections::BTreeSet<String>,
+}
+
 #[derive(Default)]
 pub struct Status {
     pub direct: bool,
@@ -209,6 +221,10 @@ pub struct Status {
     pub memory_used: Option<u64>,
     pub swap: Option<u64>,
     pub cpu_temp: Option<f64>,
+    /// MHz now, averaged over the cores, and at most.
+    pub cpu_clock: Option<(f64, f64)>,
+    /// Bytes in total and free, by path.
+    pub disks: std::collections::BTreeMap<String, (f64, f64)>,
     /// MiB in total: memory, then swap used and available.
     pub memory_total: u64,
     pub swap_used: (u64, u64),
@@ -217,7 +233,9 @@ pub struct Status {
     pub samples: std::collections::VecDeque<Sample>,
     /// Bytes per second, down and up.
     pub network: Option<(f64, f64)>,
-    traffic: Option<(u64, u64, Instant)>,
+    /// The same for each interface.
+    pub interfaces: Speeds,
+    traffic: Option<(Counts, Instant)>,
     pub media: Option<Track>,
     pub unread: usize,
     pub battery: Option<u64>,
@@ -292,6 +310,42 @@ fn cpu_temp() -> Option<f64> {
         })
 }
 
+fn cpu_clock() -> Option<(f64, f64)> {
+    let (mut now, mut most, mut count) = (0., 0_f64, 0.);
+    for policy in fs::read_dir("/sys/devices/system/cpu/cpufreq")
+        .ok()?
+        .flatten()
+    {
+        let read = |name: &str| {
+            let text = fs::read_to_string(policy.path().join(name)).ok()?;
+            text.trim().parse::<f64>().ok()
+        };
+        if let Some(khz) = read("scaling_cur_freq") {
+            now += khz / 1000.;
+            most = most.max(read("cpuinfo_max_freq").unwrap_or(0.) / 1000.);
+            count += 1.;
+        }
+    }
+    (count > 0.).then(|| (now / count, most))
+}
+
+/// Bytes in total and free on the disk that holds `path`.
+// shortcut: runs on the drawing thread, so a network share that hangs stalls the bar; move it to a thread if someone watches one
+pub fn space(path: &str) -> Option<(f64, f64)> {
+    let name = std::ffi::CString::new(path).ok()?;
+    // SAFETY: statvfs fills the struct it is given.
+    let info = unsafe {
+        let mut info: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(name.as_ptr(), &mut info) != 0 {
+            return None;
+        }
+        info
+    };
+    let block = info.f_frsize as f64;
+    let (all, free) = (info.f_blocks as f64 * block, info.f_bavail as f64 * block);
+    (all > 0.).then_some((all, free))
+}
+
 fn gpu() -> Gpu {
     let number =
         |path: std::path::PathBuf| fs::read_to_string(path).ok()?.trim().parse::<u64>().ok();
@@ -318,11 +372,11 @@ fn gpu() -> Gpu {
 }
 
 /// Bytes received and sent on every interface but loopback.
-fn traffic(text: &str) -> (u64, u64) {
+fn traffic(text: &str) -> Counts {
     text.lines()
         .filter_map(|line| line.split_once(':'))
         .filter(|(name, _)| name.trim() != "lo")
-        .map(|(_, counts)| {
+        .map(|(name, counts)| {
             let n = |i| {
                 counts
                     .split_whitespace()
@@ -330,9 +384,9 @@ fn traffic(text: &str) -> (u64, u64) {
                     .and_then(|v| v.parse::<u64>().ok())
                     .unwrap_or(0)
             };
-            (n(0), n(8))
+            (name.trim().into(), (n(0), n(8)))
         })
-        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+        .collect()
 }
 
 /// Percent, and what it is doing.
@@ -482,8 +536,7 @@ impl Status {
         self.previous = now;
     }
 
-    /// `cards` also reads the graphics card.
-    pub fn sample(&mut self, enabled: bool, cards: bool) {
+    pub fn sample(&mut self, enabled: bool, wanted: &Wanted) {
         if enabled {
             self.sample_cpu(
                 fs::read_to_string("/proc/stat")
@@ -507,20 +560,38 @@ impl Status {
                 .take(3)
                 .collect::<Vec<_>>()
                 .join(" / ");
-            // Reading a card keeps it awake, so only while its graph shows.
-            self.gpu = if cards { gpu() } else { Gpu::default() };
+            // Reading a card keeps it awake, so only while something shows it.
+            self.gpu = if wanted.gpu { gpu() } else { Gpu::default() };
+            self.cpu_clock = wanted.clock.then(cpu_clock).flatten();
+            self.disks = wanted
+                .disks
+                .iter()
+                .filter_map(|path| Some((path.clone(), space(path)?)))
+                .collect();
             self.swap = field(&info, "SwapTotal:")
                 .zip(field(&info, "SwapFree:"))
                 .and_then(|(t, f)| used(t, f));
             self.cpu_temp = cpu_temp();
-            let (down, up) = traffic(&fs::read_to_string("/proc/net/dev").unwrap_or_default());
+            let counts = traffic(&fs::read_to_string("/proc/net/dev").unwrap_or_default());
             let now = Instant::now();
-            self.network = self.traffic.replace((down, up, now)).map(|(d, u, then)| {
-                let seconds = (now - then).as_secs_f64().max(0.001);
-                (
-                    down.saturating_sub(d) as f64 / seconds,
-                    up.saturating_sub(u) as f64 / seconds,
-                )
+            let before = self.traffic.replace((counts.clone(), now));
+            self.interfaces = before
+                .iter()
+                .flat_map(|(old, then)| {
+                    let seconds = (now - *then).as_secs_f64().max(0.001);
+                    counts.iter().filter_map(move |(name, (down, up))| {
+                        // One that just appeared did not send all of it now.
+                        let (d, u) = old.get(name)?;
+                        let speed =
+                            |now: &u64, old: &u64| now.saturating_sub(*old) as f64 / seconds;
+                        Some((name.clone(), (speed(down, d), speed(up, u))))
+                    })
+                })
+                .collect();
+            self.network = before.map(|_| {
+                self.interfaces
+                    .values()
+                    .fold((0., 0.), |a, b| (a.0 + b.0, a.1 + b.1))
             });
             let (down, up) = self.network.unwrap_or_default();
             let sample = Sample {
@@ -559,6 +630,10 @@ impl Status {
                 self.traffic,
             ) = (None, None, None, None, None);
             self.uptime = None;
+            self.gpu = Gpu::default();
+            self.cpu_clock = None;
+            self.interfaces.clear();
+            self.disks.clear();
             self.samples.clear();
         }
         let battery = battery();
@@ -649,7 +724,7 @@ fn tracks_and_traffic_parse() {
         traffic(
             "Inter-| Receive\n face |bytes\n    lo: 5 0 0 0 0 0 0 0 5 0\n  eth0: 100 1 0 0 0 0 0 0 40 2\n wlan0: 1 1 0 0 0 0 0 0 2 2"
         ),
-        (101, 42)
+        [("eth0".into(), (100, 40)), ("wlan0".into(), (1, 2))].into()
     );
 }
 

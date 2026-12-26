@@ -70,6 +70,8 @@ pub struct Settings {
     pub bar: bool,
     pub daemon: bool,
     pub monitor: bool,
+    /// Percent at which the battery counts as low, or 0 for never.
+    pub battery_low: u64,
     pub osd_delay_ms: u64,
     pub osd_kinds: [bool; 4],
     /// The popups in `events::KINDS`.
@@ -410,6 +412,7 @@ impl Settings {
             center: super::center::Config::read(get("control_center"))?,
             themes: Default::default(),
             bar: show_bar,
+            battery_low: number("battery.warning_threshold", 10, 0, 100)? as u64,
             dock: show_dock,
             bars,
             docks,

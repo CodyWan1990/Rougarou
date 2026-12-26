@@ -26,7 +26,7 @@ Shell changes go to `$XDG_STATE_HOME/rougarou/settings.toml` (normally under `~/
 
 The compositor retains its existing configuration and drop-ins. The shell reads sorted TOML files under the shell config directory and applies state overrides last. It watches for edits and keeps the last working settings on parse failure.
 
-**Many settings are saved but have no effect yet.** Settings marks them "Not active yet". The **In-Panel Navigation** keys in Keyboard & Shortcuts have no effect yet either, but carry no mark. **Interface scale** applies to the Settings window only.
+**Many settings are saved but have no effect yet.** Settings marks them "Not active yet", also in the options of bar widgets. The **In-Panel Navigation** keys in Keyboard & Shortcuts have no effect yet either, but carry no mark. **Interface scale** applies to the Settings window only.
 
 ## Drop-in files
 

@@ -174,6 +174,8 @@ pub struct Row {
     pub note: String,
     pub control: Control,
     pub advanced: bool,
+    /// It is saved, but nothing uses it so far.
+    pub idle: bool,
     when: String,
     tags: String,
 }
@@ -415,16 +417,18 @@ fn row(line: &str, page: &str, section: &str, group: &str, root: &[String], name
     let cells: Vec<&str> = line.split('|').map(str::trim).collect();
     let cell = |i: usize| cells.get(i).copied().unwrap_or_default();
     let (title, note) = words(cell(1), name);
+    let path = if cell(0) == "-" {
+        vec![]
+    } else {
+        resolve(cell(0), root)
+    };
     Row {
         page: page.into(),
         section: section.into(),
         group: group.into(),
         root: root.to_vec(),
-        path: if cell(0) == "-" {
-            vec![]
-        } else {
-            resolve(cell(0), root)
-        },
+        idle: idle(&path),
+        path,
         title,
         note,
         control: control(cell(2), root),
@@ -728,6 +732,7 @@ fn made(
         section: section.into(),
         group: group.into(),
         root: vec![],
+        idle: idle(&path),
         path,
         title,
         note,
@@ -1240,7 +1245,25 @@ pub const IDLE: &str = "accessibility.high_contrast bar.concave_edge_corners bar
     shell.password_style shell.readline_shortcuts
     system.monitor.*_threshold system.monitor.*_seconds theme.pure_black_dark weather.effects";
 
-pub fn idle(path: &Path) -> bool {
+/// The same for the settings of bar widgets, by their kind; `*` stands for every kind.
+const WIDGET_IDLE: &str = "*.anchor *.scroll_repeat active_window.title_scroll audio_visualizer battery.device battery.label_content
+    bluetooth.hide_when_no_connected_device bluetooth.show_glyph bluetooth.show_label keyboard_layout.display
+    media.rotate_album_art media.show_progress media.title_scroll network.show_label network.show_vpn_label network.vpn_status sysmon.highlight_color
+    taskbar.empty_color taskbar.focused_color taskbar.focused_output_only taskbar.group_by_workspace taskbar.group_single_icon_per_app taskbar.hide_empty_workspaces
+    taskbar.minimal taskbar.occupied_color taskbar.pinned taskbar.pinned_opacity taskbar.show_running taskbar.show_window_title taskbar.show_workspace_label
+    taskbar.taskbar_max_width taskbar.urgent_color taskbar.window_title_max_width taskbar.workspace_group_capsule taskbar.workspace_group_content
+    taskbar.workspace_label_placement tray.detached_panel tray.drawer tray.drawer_columns tray.drawer_item_size tray.match_adjacent_spacing tray.pinned
+    volume.effects_profile_glyphs workspaces.label_source workspaces.max_label_chars workspaces.show_icons";
+
+/// Whether nothing uses this setting of a kind of widget, or with an empty key the kind itself.
+pub fn widget_idle(kind: &str, key: &str) -> bool {
+    WIDGET_IDLE.split_whitespace().any(|name| {
+        let (of, own) = name.split_once('.').unwrap_or((name, ""));
+        (of == kind || of == "*" && !key.is_empty()) && (own.is_empty() || own == key)
+    })
+}
+
+fn idle(path: &Path) -> bool {
     let mut path: Vec<&str> = path.iter().map(String::as_str).collect();
     if path.len() > 2 && path[0] == "bar" {
         path.remove(1);
@@ -1332,10 +1355,12 @@ pub fn widget_default(kind: &str, key: &str) -> Option<Value> {
 /// The settings of one bar widget.
 pub fn widget_rows(store: &Store, id: &str) -> Vec<Row> {
     let root = ["widget".to_string(), id.into()];
-    specs(&store.kind(id))
+    let kind = store.kind(id);
+    specs(&kind)
         .map(|(group, line)| {
             let (spec, _) = line.rsplit_once('|').unwrap_or((line, ""));
             let mut row = row(spec, "widget", "widget", group, &root, "");
+            row.idle = widget_idle(&kind, &row.path[2..].join("."));
             if let Control::Time(time) = &mut row.control {
                 *time = match row.path.last().map(String::as_str) {
                     Some("vertical_format") => Time::Vertical,
