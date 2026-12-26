@@ -164,6 +164,13 @@ impl Listener {
         ])
     }
 
+    /// Bluetooth devices connecting and leaving.
+    pub fn paired() -> Self {
+        Self::signals(Bus::system, &[
+            c"type='signal',sender='org.bluez',member='PropertiesChanged',arg0='org.bluez.Device1'",
+        ])
+    }
+
     /// Wi-Fi, Bluetooth and the power profile, and the services behind them coming and going.
     pub fn devices() -> Self {
         Self::signals(Bus::system, &[

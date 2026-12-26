@@ -839,6 +839,11 @@ fn unread_widget_settings_say_so() {
     });
     calm.media.as_mut().unwrap().art = Some(settings::asset("rougarou-default-bg.png"));
     calm.network = Some((1., 1.));
+    calm.online = Some(super::super::feed::Network {
+        ok: true,
+        vpns: vec![("Work".into(), "id".into(), true)],
+        ..Default::default()
+    });
     calm.drives = vec![Default::default()];
     let state = |focused: bool| {
         json!({"outputs":[{"name":"DP-1","active":0,"focused":focused,"layout":"dwindle","occupied":[true,false]}],

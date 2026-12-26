@@ -286,6 +286,9 @@ fn capsule(settings: &Settings, bar: &look::Bar, o: &Options, kind: &str) -> Opt
     })
 }
 
+/// The longest a network or a device is named.
+const NAME: f64 = 140.;
+
 enum Art<'a> {
     Glyph(char, u32),
     Text(Line, u32),
@@ -328,6 +331,47 @@ struct Widget<'a> {
     capsule: Option<Capsule>,
     ink: u32,
     dot: bool,
+    /// The capsule it shares with others.
+    group: Option<&'a look::Group>,
+}
+
+/// How long a widget is along the bar.
+fn extent(w: &Widget) -> f64 {
+    w.main + if w.capsule.is_some() { 2. * w.pad } else { 0. }
+}
+
+/// Swaps axes for bars on the left and right edges.
+fn turn(vertical: bool, body: Rect, main: f64, cross: f64, length: f64, depth: f64) -> Rect {
+    if vertical {
+        [body[0] + cross, main, depth, length]
+    } else {
+        [main, body[1] + cross, length, depth]
+    }
+}
+
+fn within([x, y, w, h]: Rect, pointer: Option<(f64, f64)>) -> bool {
+    pointer.is_some_and(|(px, py)| px >= x && px < x + w && py >= y && py < y + h)
+}
+
+/// Whatever is outside of `clip` cannot be clicked.
+fn trim(hits: Vec<Hit>, clip: Rect) -> impl Iterator<Item = Hit> {
+    hits.into_iter().filter_map(move |h| {
+        let (x, y) = (
+            h.x.max(clip[0].ceil() as i32),
+            h.y.max(clip[1].ceil() as i32),
+        );
+        let (r, b) = (
+            (h.x + h.w).min((clip[0] + clip[2]) as i32),
+            (h.y + h.h).min((clip[1] + clip[3]) as i32),
+        );
+        (r > x && b > y).then_some(Hit {
+            x,
+            y,
+            w: r - x,
+            h: b - y,
+            action: h.action,
+        })
+    })
 }
 
 pub struct Bar<'a> {
@@ -527,7 +571,12 @@ impl<'a> Bar<'a> {
         self.state["outputs"].as_array().into_iter().flatten()
     }
 
-    fn widget(&self, c: &Canvas, id: &'a str) -> Option<Widget<'a>> {
+    fn widget(
+        &self,
+        c: &Canvas,
+        id: &'a str,
+        group: Option<&'a look::Group>,
+    ) -> Option<Widget<'a>> {
         let (settings, status, cfg) = (self.settings, self.status, self.cfg());
         let (o, kind) = options(settings, id);
         if !o.on("enabled", true) {
@@ -536,7 +585,9 @@ impl<'a> Bar<'a> {
         let vertical = cfg.position.vertical();
         let scale = cfg.scale * o.num("scale").unwrap_or(1.).clamp(0.2, 2.5);
         let text_scale = scale * cfg.font_scale * o.num("font_scale").unwrap_or(1.).clamp(0.2, 2.5);
-        let capsule = capsule(settings, cfg, &o, kind);
+        // In a shared capsule it has none of its own.
+        let capsule = capsule(settings, cfg, &o, kind).filter(|_| group.is_none());
+        let shared = group.and_then(|g| settings.spec(&g.foreground));
         let foreground = settings
             .spec(o.str("color"))
             .or_else(|| {
@@ -545,10 +596,12 @@ impl<'a> Bar<'a> {
                     .or(settings.spec(&cfg.capsule_foreground))
                     .filter(|_| capsule.is_some())
             })
+            .or(shared)
             .or(settings.spec(&cfg.color));
         let ink = foreground.unwrap_or(settings.role("on_surface"));
         let icon_ink = settings
             .spec(o.str("icon_color"))
+            .or(shared.and(foreground))
             .or(settings.spec(&cfg.icon_color))
             .or(foreground)
             .unwrap_or_else(|| {
@@ -651,6 +704,7 @@ impl<'a> Bar<'a> {
                 capsule,
                 ink,
                 dot,
+                group,
             })
         };
         let (mut pieces, mut gap, mut limits, mut dot) = (vec![], SPACE_XS, (0., f64::MAX), false);
@@ -930,23 +984,60 @@ impl<'a> Bar<'a> {
                 },
                 icon_ink,
             )),
-            "network" => pieces.push(glyph(
-                if status.radios[0] == Some(false) {
-                    "wifi-off"
-                } else {
-                    "wifi"
-                },
-                icon_ink,
-            )),
+            "network" => {
+                let mode = o.str("vpn_status");
+                let named = o.on("show_label", true) && !vertical;
+                let vpn_named = o.on("show_vpn_label", false) && named;
+                let net = status.online.as_ref().filter(|n| n.ok);
+                let vpn = net
+                    .and_then(|n| n.vpns.iter().find(|v| v.2))
+                    .filter(|_| mode != "hidden");
+                let name = |text: &str| label(text, ink, Some(NAME * text_scale));
+                if vpn.is_none() || mode == "both" {
+                    let art = match status.radios[0] {
+                        _ if net.is_some_and(feed::Network::wired) => "network",
+                        Some(false) => "wifi-off",
+                        _ => "wifi",
+                    };
+                    pieces.push(glyph(art, icon_ink));
+                    pieces.extend(net.filter(|_| named).map(|n| name(n.label())));
+                }
+                if let Some((title, ..)) = vpn {
+                    pieces.push(glyph("shield-check", icon_ink));
+                    if vpn_named {
+                        pieces.push(name(title));
+                    } else if mode != "both" {
+                        pieces.extend(net.filter(|_| named).map(|n| name(n.label())));
+                    }
+                }
+            }
             "bluetooth" => {
                 let off = status.radios[1] == Some(false);
-                if off && o.on("hide_when_adapter_off", false) {
+                let on = |d: &&feed::Device| d.connected;
+                let device = status
+                    .paired
+                    .as_ref()
+                    .and_then(|b| b.devices.iter().find(on));
+                let (alone, pictured, named) = (
+                    o.on("hide_when_no_connected_device", false),
+                    o.on("show_glyph", true),
+                    o.on("show_label", false),
+                );
+                let text = device.filter(|_| named && !vertical);
+                if off && o.on("hide_when_adapter_off", false) || alone && device.is_none() {
                     return None;
                 }
-                pieces.push(glyph(
-                    if off { "bluetooth-off" } else { "bluetooth" },
-                    icon_ink,
-                ));
+                if pictured || text.is_none() {
+                    pieces.push(glyph(
+                        match device {
+                            _ if off => "bluetooth-off",
+                            Some(_) => "bluetooth-connected",
+                            None => "bluetooth",
+                        },
+                        icon_ink,
+                    ));
+                }
+                pieces.extend(text.map(|d| label(&d.name, ink, Some(NAME * text_scale))));
             }
             "notifications" => {
                 if status.unread == 0 && o.on("hide_when_no_unread", false) {
@@ -1275,32 +1366,90 @@ impl<'a> Bar<'a> {
         );
 
         let vertical = cfg.position.vertical();
-        let lanes = cfg.lanes().map(|ids| {
-            ids.iter()
-                .filter_map(|id| self.widget(c, id))
+        let mut lanes = cfg.capsules().map(|ids| {
+            ids.filter_map(|(id, group)| self.widget(c, id, group))
                 .collect::<Vec<_>>()
         });
-        let extent = |w: &Widget| w.main + if w.capsule.is_some() { 2. * w.pad } else { 0. };
-        // Spacers are the gap: nothing is added around them.
-        let gap = |pair: &[Widget]| {
-            if pair.iter().any(|w| w.kind == "spacer") {
-                0.
-            } else {
-                cfg.widget_spacing * cfg.scale
+        let same = |a: &Widget, b: &Widget| match (a.group, b.group) {
+            (Some(a), Some(b)) => std::ptr::eq(a, b),
+            _ => false,
+        };
+        // Whether the first widget is the last one along the bar.
+        let backwards = |g: &look::Group| g.accordion && g.accordion_direction == "start";
+        for run in lanes.iter_mut().flat_map(|lane| lane.chunk_by_mut(same)) {
+            if run[0].group.is_some_and(backwards) {
+                run.rotate_left(1);
             }
+        }
+        let gap = |a: &Widget, b: &Widget| match a.group.filter(|_| same(a, b)) {
+            // Spacers are the gap: nothing is added around them.
+            _ if a.kind == "spacer" || b.kind == "spacer" => 0.,
+            Some(g) => g.widget_spacing.unwrap_or(cfg.widget_spacing) * cfg.scale,
+            None => cfg.widget_spacing * cfg.scale,
         };
-        let length = |lane: &[Widget]| {
-            lane.iter().map(extent).sum::<f64>() + lane.windows(2).map(gap).sum::<f64>()
+        let natural = |run: &[Widget]| {
+            run.iter().map(extent).sum::<f64>()
+                + run.windows(2).map(|w| gap(&w[0], &w[1])).sum::<f64>()
         };
-        let [start, center, end] = lanes.each_ref().map(|lane| length(lane));
+        let padding = |run: &[Widget]| run[0].group.map_or(0., |g| g.padding * cfg.scale);
+        // How long the widgets of a capsule are, as far as it is `open`.
+        let shown = |run: &[Widget], open: f64| {
+            let lone = match run[0].group {
+                Some(g) if backwards(g) => extent(&run[run.len() - 1]),
+                _ => extent(&run[0]),
+            };
+            lone + (natural(run) - lone) * open
+        };
+        // Where every capsule or widget goes, from the start of its lane, and how long the lane is.
+        let arrange = |lane: &[Widget], open: &dyn Fn(&look::Group) -> f64| {
+            let (mut at, mut spots, mut last) = (0., vec![], None::<&Widget>);
+            for run in lane.chunk_by(same) {
+                at += last.map_or(0., |w| gap(w, &run[0]));
+                let length = shown(run, run[0].group.map_or(1., open)) + 2. * padding(run);
+                spots.push((at, length));
+                at += length;
+                last = run.last();
+            }
+            (spots, at)
+        };
         let (from, total) = if vertical {
             (body[1], body[3])
         } else {
             (body[0], body[2])
         };
-        let middle = from + ((total - center) / 2.).round();
-        let last = from + total - cfg.padding - end;
         let first = from + cfg.padding;
+        let starts = |[_, center, end]: [f64; 3]| {
+            [
+                first,
+                from + ((total - center) / 2.).round(),
+                from + total - cfg.padding - end,
+            ]
+        };
+        let key = |g: &look::Group| format!("group/{}/open", g.id);
+        let now = |motion: &Motion, g: &look::Group| match g.accordion {
+            true => motion.at(&key(g)).unwrap_or(0.),
+            false => 1.,
+        };
+        // Capsules open under the pointer, which is where they were until now.
+        let placed = lanes
+            .each_ref()
+            .map(|lane| arrange(lane, &|g| now(motion, g)));
+        let origins = starts(placed.each_ref().map(|p| p.1));
+        for ((lane, (spots, _)), origin) in lanes.iter().zip(&placed).zip(origins) {
+            for (run, (at, length)) in lane.chunk_by(same).zip(spots) {
+                if let Some(g) = run[0].group.filter(|g| g.accordion) {
+                    let area = turn(vertical, body, origin + at, 0., *length, cfg.thickness);
+                    let on = within(area, self.pointer);
+                    motion.ease(&key(g), f64::from(u8::from(on)), style::ANIM_NORMAL);
+                }
+            }
+        }
+        let placed = lanes
+            .each_ref()
+            .map(|lane| arrange(lane, &|g| now(motion, g)));
+        let lengths = placed.each_ref().map(|p| p.1);
+        let origins = starts(lengths);
+        let ([_, middle, last], center) = (origins, lengths[1]);
         let (low, high) = if cfg.margin_ends == 0. {
             (from, from + total)
         } else {
@@ -1313,8 +1462,6 @@ impl<'a> Bar<'a> {
             let split = last.clamp(low, high);
             [(low, split), (from, from), (split, high)]
         };
-        let starts = [first, middle, last];
-        let ends = [first + start, middle + center, last + end];
         for (i, lane) in lanes.iter().enumerate() {
             let (lo, hi) = bounds[i];
             if lane.is_empty() || hi <= lo {
@@ -1327,41 +1474,62 @@ impl<'a> Bar<'a> {
             };
             let mut targets = vec![];
             c.clip(clip, [0.; 4], || {
-                let mut at = starts[i];
-                for (n, w) in lane.iter().enumerate() {
-                    self.item(
-                        c,
-                        w,
-                        at,
-                        body,
-                        motion,
-                        &mut targets,
-                        (
-                            at <= first && i == 0,
-                            i == 2 && at + extent(w) >= ends[2] - 0.5,
-                        ),
-                    );
-                    at += extent(w) + lane.get(n..n + 2).map_or(0., gap);
+                let count = placed[i].0.len();
+                for (n, (run, (at, length))) in lane.chunk_by(same).zip(&placed[i].0).enumerate() {
+                    let (at, pad) = (origins[i] + at, padding(run));
+                    let ends = (i == 0 && n == 0, i == 2 && n + 1 == count);
+                    let Some(group) = run[0].group else {
+                        self.item(c, &run[0], at, body, motion, &mut targets, ends);
+                        continue;
+                    };
+                    self.shell(c, group, at, *length, body);
+                    let (room, all) = (length - 2. * pad, natural(run));
+                    let folded = all - room > 0.5;
+                    let closed = folded && now(motion, group) == 0.;
+                    let mut inner = vec![];
+                    let mut row = |run: &[Widget], mut at: f64| {
+                        for (n, w) in run.iter().enumerate() {
+                            let ends = (ends.0 && n == 0, ends.1 && n + 1 == run.len());
+                            self.item(c, w, at, body, motion, &mut inner, ends);
+                            at += extent(w) + run.get(n + 1).map_or(0., |next| gap(w, next));
+                        }
+                    };
+                    let back = backwards(group);
+                    if closed {
+                        let lone = if back { run.len() - 1 } else { 0 };
+                        row(&run[lone..=lone], at + pad);
+                    } else if folded {
+                        // The others come out from behind the first one.
+                        let area = turn(vertical, body, at + pad, 0., room, cfg.thickness);
+                        let from = if back { at + pad + room - all } else { at + pad };
+                        c.clip(area, [0.; 4], || row(run, from));
+                        inner = trim(inner, area).collect();
+                    } else {
+                        row(run, at + pad);
+                    }
+                    targets.append(&mut inner);
                 }
             });
             // Whatever the neighbouring lane covers cannot be clicked.
-            hits.extend(targets.into_iter().filter_map(|h: Hit| {
-                let (x, y) = (
-                    h.x.max(clip[0].ceil() as i32),
-                    h.y.max(clip[1].ceil() as i32),
-                );
-                let (r, b) = (
-                    (h.x + h.w).min((clip[0] + clip[2]) as i32),
-                    (h.y + h.h).min((clip[1] + clip[3]) as i32),
-                );
-                (r > x && b > y).then_some(Hit {
-                    x,
-                    y,
-                    w: r - x,
-                    h: b - y,
-                    action: h.action,
-                })
-            }));
+            hits.extend(trim(targets, clip));
+        }
+    }
+
+    /// Draws the capsule some widgets share.
+    fn shell(&self, c: &Canvas, group: &look::Group, at: f64, length: f64, body: Rect) {
+        let (settings, cfg) = (self.settings, self.cfg());
+        let depth = (cfg.thickness * cfg.capsule_thickness).round().max(1.);
+        let inset = ((cfg.thickness - depth) / 2.).floor();
+        let rect = turn(cfg.position.vertical(), body, at, inset, length, depth);
+        let half = rect[2].min(rect[3]) / 2.;
+        let radius = group
+            .radius
+            .or(cfg.capsule_radius)
+            .map_or(half, |r| (r * cfg.scale).clamp(0., half));
+        let fill = settings.spec(&group.fill).unwrap_or(0);
+        c.fill(rect, [radius; 4], style::alpha(fill, group.opacity));
+        if let Some(color) = settings.spec(&group.border) {
+            c.border(rect, [radius; 4], group.border_width * cfg.scale, color);
         }
     }
 
@@ -1378,14 +1546,7 @@ impl<'a> Bar<'a> {
     ) {
         let (settings, cfg) = (self.settings, self.cfg());
         let vertical = cfg.position.vertical();
-        // Swaps axes for bars on the left and right edges.
-        let rect = |main: f64, cross: f64, length: f64, depth: f64| -> Rect {
-            if vertical {
-                [body[0] + cross, main, depth, length]
-            } else {
-                [main, body[1] + cross, length, depth]
-            }
-        };
+        let rect = |main, cross, length, depth| turn(vertical, body, main, cross, length, depth);
         if w.kind == "spacer" {
             if options(settings, w.id).0.on("interactive", false) {
                 hits.push(hit(rect(at, 0., w.main, cfg.thickness), Action::Widget(w.id.into())));
@@ -1420,10 +1581,7 @@ impl<'a> Bar<'a> {
             }
         }
         let zone = rect(from, 0., to - from, cfg.thickness);
-        let inside = |r: Rect| {
-            self.pointer
-                .is_some_and(|(x, y)| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3])
-        };
+        let inside = |r: Rect| within(r, self.pointer);
 
         if let Some(style) = &w.capsule {
             c.fill(shell, [radius(shell); 4], style.fill);
@@ -1818,6 +1976,16 @@ pub fn tooltip(
                 .as_str()?
                 .into(),
         ),
+        "network" => Tip::Text(status.online.as_ref().filter(|n| n.ok)?.label().into()),
+        "bluetooth" => {
+            let devices = &status.paired.as_ref()?.devices;
+            let names: Vec<_> = devices
+                .iter()
+                .filter(|d| d.connected)
+                .map(|d| d.name.as_str())
+                .collect();
+            Tip::Text(Some(names.join("\n")).filter(|n| !n.is_empty())?)
+        }
         "keyboard_layout" if !o.on("show_label", true) => {
             Tip::Text(state["keyboard"]["layout"].as_str()?.into())
         }
@@ -1856,15 +2024,25 @@ pub fn hears(settings: &Settings) -> bool {
 pub fn shows(settings: &Settings, kinds: &[&str]) -> bool {
     settings
         .bars
-        .base
-        .lanes()
-        .into_iter()
+        .all()
+        .flat_map(look::Bar::lanes)
         .flatten()
         .any(|id| kinds.contains(&options(settings, id).1))
 }
 
 #[cfg(test)]
 pub(super) fn paint(toml: &str, state: &Value, status: &Status, width: i32) -> (Vec<Hit>, Vec<u8>) {
+    paint_at(toml, state, status, width, None)
+}
+
+#[cfg(test)]
+fn paint_at(
+    toml: &str,
+    state: &Value,
+    status: &Status,
+    width: i32,
+    pointer: Option<(f64, f64)>,
+) -> (Vec<Hit>, Vec<u8>) {
     let settings = Settings::read(toml);
     let place = place(settings.bars.get("DP-1"), &settings.shadow, true, false);
     // `width` is how long the bar is, also on the sides.
@@ -1882,11 +2060,95 @@ pub(super) fn paint(toml: &str, state: &Value, status: &Status, width: i32) -> (
             status,
             tray: &super::tray::Tray::idle(),
             weather: None,
-            pointer: None,
+            pointer,
         }
         .draw(c, &place, &mut Motion::default(), &mut hits);
     });
     (hits, data)
+}
+
+#[test]
+fn a_shared_capsule_holds_its_widgets_and_folds() {
+    let show = |look: &str, edge: &str, pointer| {
+        let text = |id: &str| format!("[widget.{id}]\ntype='text'\ntext='{id}{id}{id}'\n");
+        let toml = format!(
+            "[bar.main]\nposition='{edge}'\nstart=['a','group:g']\ncenter=[]\nend=['d']\nwidget_spacing=6\n[[bar.main.capsule_group]]\nid='g'\nmembers=['b','c']\n{look}\n{}{}{}{}",
+            text("a"), text("b"), text("c"), text("d")
+        );
+        let (hits, data) = paint_at(&toml, &json!({}), &Status::default(), 600, pointer);
+        let ids: Vec<_> = hits
+            .iter()
+            .filter_map(|h| match &h.action {
+                Action::Widget(id) => Some((id.clone(), h.x, h.y)),
+                _ => None,
+            })
+            .collect();
+        (ids, data)
+    };
+    let names = |look: &str, pointer| -> String {
+        show(look, "top", pointer).0.iter().map(|h| h.0.as_str()).collect()
+    };
+    let at = |look: &str, id: &str| show(look, "top", None).0.iter().find(|h| h.0 == id).unwrap().1;
+    let plain = show("", "top", None).1;
+    for look in [
+        "fill='primary'", "foreground='primary'", "border='primary'", "radius=1", "opacity=0.3",
+        "padding=20", "widget_spacing=30", "accordion=true", "enabled=false",
+    ] {
+        assert_ne!(show(look, "top", None).1, plain, "{look}");
+    }
+    let border = |more: &str| show(&format!("border='primary'\n{more}"), "top", None).1;
+    assert_ne!(border("border_width=4"), border(""));
+    // The room inside moves the widgets.
+    assert_eq!(at("padding=20", "b") - at("padding=0", "b"), 20);
+    assert_eq!(at("widget_spacing=30", "c") - at("widget_spacing=0", "c"), 30);
+    // Folded, only the first one is there; the pointer on it brings the other.
+    let over = Some((f64::from(at("", "b")) + 12., 10.));
+    assert_eq!((names("", None), names("accordion=true", None)), ("abcd".into(), "abd".into()));
+    assert_eq!(names("accordion=true", over), "abcd");
+    let start = "accordion=true\naccordion_direction='start'";
+    assert_eq!((names(start, None), names(start, over)), ("abd".into(), "acbd".into()));
+    // On the side of the screen they are below each other.
+    let side = show("", "left", None).0;
+    assert!(side.windows(2).all(|w| w[0].2 < w[1].2));
+}
+
+#[test]
+fn network_and_bluetooth_say_what_they_are_connected_to() {
+    let mut status = Status::default();
+    let width = |status: &Status, kind: &str, options: &str| {
+        let text = format!("[bar.main]\nstart=['probe']\ncenter=[]\nend=[]\n[widget.probe]\ntype='{kind}'\n{options}");
+        paint(&text, &json!({}), status, 600).0.first().map_or(0, |h| h.w)
+    };
+    let bare = width(&status, "network", "");
+    status.online = Some(feed::Network {
+        ok: true,
+        title: "Home".into(),
+        ..Default::default()
+    });
+    let named = width(&status, "network", "");
+    assert!(named > bare);
+    assert_eq!(width(&status, "network", "show_label=false"), bare);
+    // A VPN takes the place of the icon, stands beside it or stays out of sight.
+    let vpn = ("A very long company name".to_string(), "id".to_string(), true);
+    status.online.as_mut().unwrap().vpns.push(vpn);
+    let net = |options: &str| width(&status, "network", options);
+    assert_eq!((net(""), net("vpn_status='hidden'")), (named, named));
+    assert!(net("vpn_status='both'") > named);
+    assert!(net("show_vpn_label=true") > named);
+    assert!(net("vpn_status='both'\nshow_vpn_label=true") > net("show_vpn_label=true"));
+
+    let alone = "hide_when_no_connected_device=true";
+    let bare = width(&status, "bluetooth", "show_label=true");
+    assert_eq!(width(&status, "bluetooth", alone), 0);
+    status.paired = Some(feed::Bluetooth {
+        devices: vec![feed::Device { name: "Buds".into(), connected: true, ..Default::default() }],
+        ..Default::default()
+    });
+    let blue = |options: &str| width(&status, "bluetooth", options);
+    assert_eq!((blue(""), blue(alone)), (bare, bare));
+    assert!(blue("show_label=true") > blue("show_label=true\nshow_glyph=false"));
+    let tip = |id: &str| tooltip(&Settings::read(&format!("[widget.{id}]\ntype='{id}'")), &status, &json!({}), "DP-1", id);
+    assert_eq!((tip("network"), tip("bluetooth")), (Some(Tip::Text("Home".into())), Some(Tip::Text("Buds".into()))));
 }
 
 #[test]

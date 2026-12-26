@@ -258,7 +258,10 @@ impl Modem {
             self.state = modem[MODEM]["State"]["data"].as_i64().unwrap_or(0);
             self.signal = modem[MODEM]["SignalQuality"]["data"][0].as_i64();
             let gsm = &modem["org.freedesktop.ModemManager1.Modem.Modem3gpp"];
-            self.operator = gsm["OperatorName"]["data"].as_str().unwrap_or_default().into();
+            self.operator = gsm["OperatorName"]["data"]
+                .as_str()
+                .unwrap_or_default()
+                .into();
         }
         self
     }
@@ -279,6 +282,17 @@ fn fields(line: &str) -> Vec<String> {
 }
 
 impl Network {
+    pub fn wired(&self) -> bool {
+        self.active.is_some()
+            && !self.aps.iter().any(|a| a.active)
+            && !self.modem.as_ref().is_some_and(|m| m.on)
+    }
+
+    /// The name to show for it: a cable has only that of its device.
+    pub fn label(&self) -> &str {
+        if self.wired() { "Wired" } else { &self.title }
+    }
+
     /// Whether Wi-Fi is on, after switching it if asked to.
     pub fn radio(set: Option<bool>) -> Result<bool> {
         const MANAGER: &str = "org.freedesktop.NetworkManager";
@@ -831,6 +845,8 @@ pub struct Feed {
     tx: mpsc::Sender<Update>,
     rx: mpsc::Receiver<Update>,
     reading: Vec<Kind>,
+    /// What to read once more, because it changed in the meantime.
+    owed: Vec<Kind>,
     /// Changes under way.
     pub busy: usize,
     pub audio: Option<Audio>,
@@ -850,6 +866,7 @@ impl Default for Feed {
             tx,
             rx,
             reading: vec![],
+            owed: vec![],
             busy: 0,
             audio: None,
             network: None,
@@ -887,6 +904,15 @@ impl Feed {
             let _ = tx.send(read(kind));
             super::listen::wake();
         });
+    }
+
+    /// Reads again now, or as soon as what is under way has finished.
+    pub fn renew(&mut self, kind: Kind) {
+        if self.busy == 0 && !self.loading(kind) {
+            self.request(kind);
+        } else if !self.owed.contains(&kind) {
+            self.owed.push(kind);
+        }
     }
 
     /// Makes changes one after another, then reads the result back.
@@ -988,6 +1014,9 @@ impl Feed {
             self.reading.retain(|k| *k != kind);
             changed.push(kind);
         }
+        for kind in std::mem::take(&mut self.owed) {
+            self.renew(kind);
+        }
         (changed, failed)
     }
 }
@@ -1021,6 +1050,11 @@ fn network_lines_become_a_connection_and_grouped_networks() {
         ("Cafe: 5G", "10.0.0.4  •  72%  •  5 GHz")
     );
     assert_eq!(n.active.as_deref(), Some("u1"));
+    assert_eq!(n.label(), "Cafe: 5G");
+    let cable = Network::parse("enp5s0:ethernet:connected:Wired 1:u1", "", "", true, |_| {
+        String::new()
+    });
+    assert_eq!((cable.title.as_str(), cable.label()), ("enp5s0", "Wired"));
     assert_eq!(n.aps.len(), 2);
     assert!(n.aps[0].active && n.aps[0].secure && n.aps[0].saved.as_deref() == Some("u1"));
     assert!(!n.aps[1].secure && n.aps[1].saved.is_none());
@@ -1033,7 +1067,13 @@ fn network_lines_become_a_connection_and_grouped_networks() {
 
 #[test]
 fn a_modem_tells_its_operator_and_signal() {
-    let n = Network::parse("cdc-wdm0:gsm:disconnected::", "Mobile data:u1:gsm:no", "", true, |_| unreachable!());
+    let n = Network::parse(
+        "cdc-wdm0:gsm:disconnected::",
+        "Mobile data:u1:gsm:no",
+        "",
+        true,
+        |_| unreachable!(),
+    );
     let modem = n.modem.unwrap().asked(&serde_json::json!({"/org/freedesktop/ModemManager1/Modem/0":{
         "org.freedesktop.ModemManager1.Modem":{"State":{"data":8},"SignalQuality":{"data":[61,true]}},
         "org.freedesktop.ModemManager1.Modem.Modem3gpp":{"OperatorName":{"data":"Telia"}}}}));

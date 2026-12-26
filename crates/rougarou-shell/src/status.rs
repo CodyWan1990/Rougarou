@@ -250,6 +250,9 @@ pub struct Status {
     pub dnd: bool,
     pub radios: [Option<bool>; 2],
     pub switching: [bool; 2],
+    /// What the bar names, while a widget on it is about them.
+    pub online: Option<super::feed::Network>,
+    pub paired: Option<super::feed::Bluetooth>,
     pub drives: Vec<super::drives::Drive>,
     /// Whether they were asked for at all.
     pub drives_known: bool,

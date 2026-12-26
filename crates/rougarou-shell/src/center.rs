@@ -1772,7 +1772,11 @@ impl Shell {
         if let Some(error) = failed {
             self.notify("Control Center".into(), error);
         }
-        if changed.contains(&Source::Weather) {
+        let mut news = changed.contains(&Source::Weather);
+        for kind in [Source::Network, Source::Bluetooth] {
+            news |= changed.contains(&kind) && self.name(kind);
+        }
+        if news {
             for s in self.surfaces.iter_mut().filter(|s| s.kind == Kind::Bar) {
                 s.dirty = true;
             }

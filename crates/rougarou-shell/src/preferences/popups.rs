@@ -1711,8 +1711,6 @@ fn groups() -> Vec<Row> {
             "settings.entities.widget.group.{label}-description"
         ))
         .into();
-        // The widgets show, but without a capsule around them.
-        row.idle = true;
         row
     })
     .collect()
@@ -1736,7 +1734,7 @@ pub fn blank(control: &Control) -> toml::Table {
 
 /// The look a new capsule starts with.
 pub fn capsule(id: &str, members: &[String]) -> toml::Table {
-    let mut table: toml::Table = toml::from_str("enabled=true\nfill='surface_variant'\nopacity=1.0\npadding=6.0\naccordion=false\naccordion_direction='end'").expect("a new capsule");
+    let mut table: toml::Table = toml::from_str("enabled=true\nfill='surface_variant'\nborder_width=1.0\nopacity=1.0\npadding=6.0\naccordion=false\naccordion_direction='end'").expect("a new capsule");
     table.insert("id".into(), id.into());
     table.insert("members".into(), members.to_vec().into());
     table

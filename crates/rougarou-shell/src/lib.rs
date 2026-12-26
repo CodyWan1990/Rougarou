@@ -246,6 +246,7 @@ struct Shell {
     sound: Option<listen::Listener>,
     players: Option<listen::Listener>,
     machine: Option<listen::Listener>,
+    paired: Option<listen::Listener>,
     drive_news: Option<listen::Listener>,
     recorders: Option<listen::Listener>,
     /// Who captured the screen when that was last looked at.
@@ -374,6 +375,7 @@ fn run() -> Result<()> {
         sound: None,
         players: None,
         machine: None,
+        paired: None,
         drive_news: None,
         recorders: None,
         captures: vec![],
@@ -740,6 +742,58 @@ impl Shell {
         {
             self.refresh_radios();
             self.request_device(devices::Panel::Power, "", None);
+            for kind in [feed::Kind::Network, feed::Kind::Bluetooth] {
+                if self.names(kind) {
+                    self.center.feed.renew(kind);
+                }
+            }
+        }
+        if self.names(feed::Kind::Bluetooth)
+            && self
+                .paired
+                .get_or_insert_with(listen::Listener::paired)
+                .due(false)
+        {
+            self.center.feed.renew(feed::Kind::Bluetooth);
+        }
+        // A widget that was just added has nothing to show yet, one that is gone needs nothing.
+        for (kind, known) in [
+            (feed::Kind::Network, self.status.online.is_some()),
+            (feed::Kind::Bluetooth, self.status.paired.is_some()),
+        ] {
+            match (self.names(kind), known) {
+                (true, false) if !self.center.feed.loading(kind) => self.center.feed.request(kind),
+                (false, true) => {
+                    self.name(kind);
+                }
+                _ => (),
+            }
+        }
+    }
+
+    /// Whether a bar has the widget for this.
+    fn names(&self, kind: feed::Kind) -> bool {
+        let widget = match kind {
+            feed::Kind::Network => "network",
+            _ => "bluetooth",
+        };
+        bar::shows(&self.settings, &[widget])
+    }
+
+    /// Hands the bar what was read, if it has a widget for it. Returns whether that is news.
+    fn name(&mut self, kind: feed::Kind) -> bool {
+        let shown = self.names(kind);
+        let feed = &self.center.feed;
+        if kind == feed::Kind::Network {
+            let new = feed.network.clone().filter(|_| shown);
+            let news = self.status.online != new;
+            self.status.online = new;
+            news
+        } else {
+            let new = feed.bluetooth.clone().filter(|_| shown);
+            let news = self.status.paired != new;
+            self.status.paired = new;
+            news
         }
     }
 

@@ -57,10 +57,44 @@ impl Shadow {
 
 /// Widgets that share a capsule.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-struct Group {
-    id: String,
-    #[serde(default)]
+#[serde(default)]
+pub struct Group {
+    pub id: String,
+    pub enabled: bool,
     members: Vec<String>,
+    pub fill: String,
+    pub foreground: String,
+    pub border: String,
+    pub border_width: f64,
+    /// Without these two it follows the bar.
+    pub radius: Option<f64>,
+    pub widget_spacing: Option<f64>,
+    pub opacity: f64,
+    pub padding: f64,
+    /// Whether it shows only the first widget until the pointer is on it.
+    pub accordion: bool,
+    /// The side of the first widget the others come out at.
+    pub accordion_direction: String,
+}
+
+impl Default for Group {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            enabled: true,
+            members: vec![],
+            fill: "surface_variant".into(),
+            foreground: String::new(),
+            border: String::new(),
+            border_width: 1.,
+            radius: None,
+            widget_spacing: None,
+            opacity: 1.,
+            padding: 6.,
+            accordion: false,
+            accordion_direction: "end".into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -95,6 +129,9 @@ pub struct Bar {
     pub end: Vec<String>,
     #[serde(default)]
     capsule_group: Vec<Group>,
+    /// Which group each widget of the lanes came from.
+    #[serde(skip)]
+    grouped: [Vec<Option<usize>>; 3],
     pub capsule: bool,
     pub capsule_fill: String,
     #[serde(default)]
@@ -158,6 +195,17 @@ impl Bar {
     pub fn lanes(&self) -> [&Vec<String>; 3] {
         [&self.start, &self.center, &self.end]
     }
+    /// The widgets of each lane, with the capsule they share.
+    pub fn capsules(&self) -> [impl Iterator<Item = (&String, Option<&Group>)>; 3] {
+        let mut groups = self.grouped.iter();
+        self.lanes().map(|lane| {
+            let of = groups.next().into_iter().flatten();
+            lane.iter().zip(of.map(|g| {
+                g.and_then(|g| self.capsule_group.get(g))
+                    .filter(|g| g.enabled)
+            }))
+        })
+    }
     pub fn radii(&self) -> [f64; 4] {
         let base = finite_clamp(self.radius, 0., 80., 0.);
         [
@@ -169,21 +217,29 @@ impl Bar {
         .map(|r| finite_clamp(r.unwrap_or(base), 0., 80., base))
     }
     /// Puts the widgets of a group in its place.
-    // shortcut: their shared capsule is not drawn, do that along with its settings
     fn ungroup(&mut self) {
-        for lane in [&mut self.start, &mut self.center, &mut self.end] {
-            *lane = std::mem::take(lane)
-                .into_iter()
-                .flat_map(|id| match id.strip_prefix("group:") {
-                    Some(name) => self
-                        .capsule_group
-                        .iter()
-                        .find(|g| g.id == name)
-                        .map(|g| g.members.clone())
-                        .unwrap_or_default(),
-                    None => vec![id],
-                })
-                .collect();
+        let lanes = [&mut self.start, &mut self.center, &mut self.end];
+        for (lane, grouped) in lanes.into_iter().zip(&mut self.grouped) {
+            for id in std::mem::take(lane) {
+                let Some(name) = id.strip_prefix("group:") else {
+                    lane.push(id);
+                    grouped.push(None);
+                    continue;
+                };
+                if let Some(at) = self.capsule_group.iter().position(|g| g.id == name) {
+                    let members = &self.capsule_group[at].members;
+                    lane.extend_from_slice(members);
+                    grouped.extend(members.iter().map(|_| Some(at)));
+                }
+            }
+        }
+        for group in &mut self.capsule_group {
+            group.border_width = finite_clamp(group.border_width, 0., 8., 1.);
+            group.opacity = finite_clamp(group.opacity, 0., 1., 1.);
+            group.padding = finite_clamp(group.padding, 0., 40., 6.);
+            for n in [&mut group.radius, &mut group.widget_spacing] {
+                *n = n.map(|n| finite_clamp(n, 0., 80., 0.));
+            }
         }
     }
     fn clamp(&mut self) {

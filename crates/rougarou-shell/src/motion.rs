@@ -30,6 +30,11 @@ impl Motion {
         self.last = self.moving.then(Instant::now);
     }
 
+    /// Where a value is now.
+    pub fn at(&self, key: &str) -> Option<f64> {
+        self.tracks.get(key).map(|t| t.value)
+    }
+
     /// Eases towards `to` over `ms`. The first call for a key starts at the target.
     pub fn ease(&mut self, key: &str, to: f64, ms: u64) -> f64 {
         let now = Instant::now();
