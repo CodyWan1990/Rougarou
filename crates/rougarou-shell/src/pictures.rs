@@ -140,6 +140,7 @@ impl Shell {
         if self.pictures.poll() {
             self.picker.repaint();
             self.panel_dirty();
+            self.desk_dirty();
         }
     }
 }

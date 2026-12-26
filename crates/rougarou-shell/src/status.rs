@@ -152,15 +152,18 @@ impl Track {
 }
 
 /// A notification that was shown.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
 pub struct Note {
     pub key: u64,
     /// The id its sender knows it by, while it can still be acted on.
+    #[serde(skip)]
     pub id: Option<u32>,
     pub app: String,
     pub icon: String,
     pub title: String,
     pub body: String,
+    #[serde(skip)]
     pub buttons: Vec<String>,
     /// Seconds since 1970.
     pub at: i64,
@@ -196,6 +199,8 @@ pub struct Status {
     pub alerts: std::collections::BTreeSet<usize>,
     pub history: std::collections::VecDeque<Note>,
     pub noted: u64,
+    /// The newest one and how many there were when they were last saved.
+    kept: (u64, usize),
     pub browser: Vec<super::appearance::Choice>,
     previous: Option<(u64, u64)>,
     pub cpu: Option<u64>,
@@ -227,6 +232,13 @@ pub struct Status {
     pub dnd: bool,
     pub radios: [Option<bool>; 2],
     pub switching: [bool; 2],
+    pub drives: Vec<super::drives::Drive>,
+    /// Whether they were asked for at all.
+    pub drives_known: bool,
+    /// Who uses the microphone, the camera and the screen.
+    pub privacy: [Vec<String>; 3],
+    pub recording: Option<super::record::Recording>,
+    pub external: Vec<super::external::Monitor>,
 }
 
 fn cpu_ticks(line: &str) -> Option<(u64, u64)> {
@@ -345,7 +357,52 @@ pub fn battery() -> Option<(u64, String)> {
         })
 }
 
+fn notes_file() -> std::io::Result<std::path::PathBuf> {
+    Ok(super::settings::root("STATE", ".local/state")?.join("notifications.json"))
+}
+
+/// The notifications an earlier shell kept in a file.
+fn read_notes(text: &str) -> std::collections::VecDeque<Note> {
+    serde_json::from_str(text).unwrap_or_else(|error| {
+        tracing::warn!(%error, "the saved notifications cannot be read");
+        Default::default()
+    })
+}
+
 impl Status {
+    /// Brings the notifications of the last session back, or forgets them for good.
+    pub fn load_notes(&mut self, keep: bool) {
+        let Ok(path) = notes_file() else { return };
+        if !keep {
+            let _ = std::fs::remove_file(path);
+            return;
+        }
+        if let Ok(text) = std::fs::read_to_string(path) {
+            self.history = read_notes(&text);
+            self.noted = self.history.iter().map(|n| n.key).max().unwrap_or(0);
+            self.kept = self.keys();
+        }
+    }
+
+    fn keys(&self) -> (u64, usize) {
+        (self.noted, self.history.len())
+    }
+
+    /// Saves them when some came or went. Only the user can read the file.
+    pub fn save_notes(&mut self, keep: bool) {
+        if !keep || self.keys() == self.kept {
+            return;
+        }
+        self.kept = self.keys();
+        let saved = notes_file().and_then(|path| {
+            std::fs::create_dir_all(path.parent().unwrap_or(&path))?;
+            crate::config::editor::write(&path, &serde_json::to_string(&self.history)?)
+        });
+        if let Err(error) = saved {
+            tracing::warn!(%error, "could not save the notifications");
+        }
+    }
+
     pub fn remember(&mut self, title: &str, body: &str) {
         self.noted += 1;
         self.history.push_front(Note {
@@ -594,4 +651,16 @@ fn tracks_and_traffic_parse() {
         ),
         (101, 42)
     );
+}
+
+#[test]
+fn kept_notifications_lose_what_only_their_sender_could_act_on() {
+    let mut status = Status::default();
+    status.remember("Title", "Text");
+    status.history[0].id = Some(4);
+    status.history[0].buttons = vec!["Open".into()];
+    let back = read_notes(&serde_json::to_string(&status.history).unwrap());
+    assert_eq!((back[0].key, back[0].title.as_str()), (1, "Title"));
+    assert!(back[0].id.is_none() && back[0].buttons.is_empty());
+    assert!(read_notes("[{").is_empty());
 }

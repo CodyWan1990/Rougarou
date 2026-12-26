@@ -210,8 +210,13 @@ control_center.hidden_tabs | panels.control-center-tabs | tabs |  |  | tabs sect
 control_center.shortcuts | panels.home-shortcuts | list shortcuts 6 |  |  | quick settings shortcuts toggles wifi bluetooth caffeine night light dnd power media weather clipboard
 control_center.show_shortcut_labels | panels.home-shortcuts-show-labels | toggle |  |  | shortcuts labels text hide show titles
 control_center.show_session_button | panels.home-session-button | toggle |  |  | session button show hide
+# desktop icons
+desktop_icons.enabled | desktop.icons | toggle |  |  | desktop icons files folder
+desktop_icons.size | desktop.icons-size | slider 32 128 4 int px |  | desktop_icons.enabled | desktop icons size
 # desktop widgets
 desktop_widgets.enabled | desktop.widgets | toggle |  |  | desktop
+desktop_widgets.show | desktop.widgets-show | multi settings.options.desktop-widgets clock weather events |  | desktop_widgets.enabled | desktop widgets clock weather calendar events
+desktop_widgets.corner | desktop.widgets-corner | select settings.options.corner top_left top_right bottom_left bottom_right |  | desktop_widgets.enabled | desktop widgets position corner
 # desktop screen-corners
 shell.screen_corners.enabled | desktop.screen-corners-enabled | toggle |  |  | screen corners rounded
 shell.screen_corners.size | desktop.screen-corners-size | slider 1 100 1 int |  |  | screen corners radius
@@ -226,6 +231,9 @@ hot_corners.bottom_left.action | desktop.hot-corners-bottom-left | select settin
 hot_corners.bottom_left.command | desktop.hot-corners-bottom-left-command | text Run command... |  | hot_corners.enabled&hot_corners.bottom_left.action=command | hot corners command execute bottom_left
 hot_corners.bottom_right.action | desktop.hot-corners-bottom-right | select settings.options.hot-corners none launcher control_center window_switcher command |  | hot_corners.enabled | hot corners bottom_right
 hot_corners.bottom_right.command | desktop.hot-corners-bottom-right-command | text Run command... |  | hot_corners.enabled&hot_corners.bottom_right.action=command | hot corners command execute bottom_right
+# desktop drives
+drives.notify | desktop.drives-notify | toggle |  |  | usb stick drive memory card plug popup notification eject
+drives.mount_automatically | desktop.drives-mount | toggle |  |  | usb stick drive memory card automount mount
 # security network
 shell.offline_mode | shell.offline-mode | toggle |  |  | network http fetch download
 shell.external_ip_enabled | shell.external-ip | toggle |  |  | wan external ip public address network resolve
@@ -259,9 +267,14 @@ shell.screenshot.show_cursor | shell.screenshot-show-cursor | toggle |  |  | scr
 # screenshot screenshot-output
 shell.screenshot.ask_name | shell.screenshot-ask-name | toggle |  |  | screenshot capture ask prompt save file name
 shell.screenshot.directory | shell.screenshot-directory | folder @settings.schema.shell.screenshot-directory.placeholder |  |  | screenshot capture directory folder save location
-shell.screenshot.filename_pattern | shell.screenshot-filename-pattern | text %B-%d-%Y-%I-%M-%S-%p | adv |  | screenshot capture filename pattern strftime
+shell.screenshot.filename_pattern | shell.screenshot-filename-pattern | file-name | adv |  | screenshot capture filename pattern strftime
 shell.screenshot.pipe_to_command | shell.screenshot-pipe-to-command | toggle |  |  | screenshot capture run pipe command stdin
 shell.screenshot.pipe_command | shell.screenshot-pipe-command | command @settings.schema.shell.screenshot-pipe-command.placeholder |  | shell.screenshot.pipe_to_command | screenshot capture run pipe command stdin png
+# screenshot recording
+shell.recording.audio | shell.recording-audio | seg settings.options none=settings.schema.shell.recording-audio.none system=settings.schema.shell.recording-audio.system microphone=settings.schema.shell.recording-audio.microphone |  |  | screen recording video sound audio microphone
+shell.recording.frames_per_second | shell.recording-fps | slider 10 60 5 int |  |  | screen recording video fps frame rate smooth
+shell.recording.show_cursor | shell.recording-cursor | toggle |  |  | screen recording video cursor pointer mouse
+shell.recording.directory | shell.recording-directory | folder @settings.schema.shell.recording-directory.placeholder |  |  | screen recording video folder save location
 # osd osd
 osd.enabled | shell.osd-enabled | toggle |  |  | hud overlay master enable disable all
 osd.orientation | shell.osd-orientation | seg settings.options.orientation horizontal vertical |  | osd.enabled | hud overlay volume brightness vertical
@@ -293,23 +306,37 @@ osd.kinds.keyboard_layout | shell.osd-kinds-keyboard-layout | toggle |  | osd.en
 osd.kinds.media | shell.osd-kinds-media | toggle |  | osd.enabled | hud overlay mpris audio music
 osd.kinds.privacy | shell.osd-kinds-privacy | toggle |  | osd.enabled | hud overlay microphone camera screen share recording
 osd.kinds.keyboard_backlight | shell.osd-kinds-keyboard-backlight | toggle |  | osd.enabled | hud overlay keyboard backlight kbd
-# system profile
-shell.avatar_path | shell.avatar-path | file @settings.schema.shell.avatar-path.placeholder |  |  | image picture
+# system machine-time
+- | machine.timezone | button @settings.schema.machine.words.change world machine:timezone |  |  | time zone clock region city
+- | machine.ntp | button @settings.schema.machine.words.switch clock machine:ntp |  |  | time automatic ntp internet server
+- | machine.clock | button @settings.schema.machine.words.set clock-edit machine:clock |  |  | date time set clock hand
 # system formats
 shell.time_format | shell.time-format | time {:%H:%M} |  |  | clock time format strftime chrono
 shell.date_format | shell.date-format | date %A, %x |  |  | calendar date format strftime chrono
 shell.keyboard_layout.custom_labels | shell.keyboard-layout-custom-labels | map @settings.widgets.map-placeholders.layout-name @settings.widgets.map-placeholders.value |  |  | keyboard layout nickname alias label
-# system screen-time
+# system machine-account
+shell.avatar_path | shell.avatar-path | file @settings.schema.shell.avatar-path.placeholder |  |  | image picture
+- | machine.name | button @settings.schema.machine.words.change user machine:name |  |  | user account full name
+- | machine.password | button @settings.schema.machine.words.change key machine:password |  |  | password login account passwd
+- | machine.add-user | button @settings.schema.machine.words.add user-plus machine:add-user |  |  | user account add create
+- | machine.remove-user | button @settings.schema.machine.words.remove user-minus machine:remove-user |  |  | user account delete
+# system machine-printers
+- | machine.printer | button @settings.schema.machine.words.manage printer machine:printer |  |  | printer default paper test page remove cups print
+- | machine.queue | button @settings.schema.machine.words.show list machine:queue |  |  | print jobs queue cancel
+- | machine.printers | button @settings.schema.machine.words.add plus machine:printers |  |  | printer add new cups driver
+# system machine-updates
+- | machine.update | button @settings.schema.machine.words.show download machine:update |  |  | software update upgrade packages flatpak dnf pacman apt
+# monitoring screen-time
 shell.screen_time_enabled | shell.screen-time-enabled | toggle |  |  | screen time usage tracking control center
-# system monitor
+# monitoring monitor
 system.monitor.enabled | services.system-monitor | toggle |  |  | system monitor cpu ram memory
-# system monitor-polling
+# monitoring monitor-polling
 system.monitor.cpu_poll_seconds | services.system-monitor.cpu-poll | slider 0 120 1 int s | adv | system.monitor.enabled | system monitor
 system.monitor.gpu_poll_seconds | services.system-monitor.gpu-poll | slider 0 120 1 int s | adv | system.monitor.enabled | system monitor
 system.monitor.memory_poll_seconds | services.system-monitor.memory-poll | slider 0 120 1 int s | adv | system.monitor.enabled | system monitor
 system.monitor.network_poll_seconds | services.system-monitor.network-poll | slider 0 120 1 int s | adv | system.monitor.enabled | system monitor
 system.monitor.disk_poll_seconds | services.system-monitor.disk-poll | slider 0 120 1 int s | adv | system.monitor.enabled | system monitor
-# system monitor-thresholds
+# monitoring monitor-thresholds
 system.monitor.cpu_usage_activity_threshold | =settings.schema.services.system-monitor.stats.cpu-usage+services.system-monitor.threshold | range 0 100 1 system.monitor.cpu_usage_critical_threshold % | adv | system.monitor.enabled | system monitor threshold activity critical
 system.monitor.cpu_temp_activity_threshold | =settings.schema.services.system-monitor.stats.cpu-temp+services.system-monitor.threshold | range 0 100 1 system.monitor.cpu_temp_critical_threshold °C | adv | system.monitor.enabled | system monitor threshold activity critical
 system.monitor.cpu_freq_activity_threshold | =settings.schema.services.system-monitor.stats.cpu-freq+services.system-monitor.threshold | range 0 8 0.1 system.monitor.cpu_freq_critical_threshold GHz | adv | system.monitor.enabled | system monitor threshold activity critical
@@ -330,8 +357,8 @@ location.address | services.location-address | text @settings.schema.services.lo
 location.latitude | services.latitude | number -90 90 52.5200 | adv | !location.auto_locate&!location.address | coordinate location sunrise sunset
 location.longitude | services.longitude | number -180 180 13.4050 | adv | !location.auto_locate&!location.address | coordinate location sunrise sunset
 location.custom_schedule | services.custom-schedule | toggle |  |  | schedule custom time sunrise sunset
-location.sunset | services.sunset | text 20:30 |  |  | time schedule sunset
-location.sunrise | services.sunrise | text 07:30 |  |  | time schedule sunrise
+location.sunset | services.sunset | daytime |  |  | time schedule sunset
+location.sunrise | services.sunrise | daytime |  |  | time schedule sunrise
 # location weather
 weather.enabled | services.weather | toggle |  |  | forecast
 shell.show_location | shell.show-location | toggle |  | weather.enabled | weather
@@ -339,19 +366,14 @@ weather.unit | services.weather-unit | seg settings.options.weather.unit metric 
 weather.effects | services.weather-effects | toggle |  | weather.enabled | forecast visuals
 weather.refresh_minutes | services.weather-refresh-interval | slider 5 240 5 int |  | weather.enabled | forecast
 # calendar general
-calendar.enabled | services.calendar | toggle |  |  | calendar events caldav
-calendar.event_date_format | services.calendar-event-date-format | text %A %e %B |  | calendar.enabled | calendar date format strftime chrono
-calendar.event_time_format | services.calendar-event-time-format | text %H:%M |  | calendar.enabled | calendar time format strftime chrono
-calendar.dedupe_events | services.calendar-dedupe-events | toggle |  | calendar.enabled | calendar events duplicate merge
-calendar.dedupe_ignore_patterns | services.calendar-dedupe-ignore-patterns | list |  | calendar.enabled&calendar.dedupe_events | calendar events duplicate merge regex title
+calendar.enabled | services.calendar | toggle |  |  | calendar events
+calendar.event_date_format | services.calendar-event-date-format | event-date |  | calendar.enabled | calendar date format strftime chrono
+calendar.event_time_format | services.calendar-event-time-format | event-time |  | calendar.enabled | calendar time format strftime chrono
 control_center.calendar.show_week_numbers | services.calendar-week-numbers | toggle |  |  | calendar week numbers iso
 # calendar calendar-reminders
 calendar.reminders.enabled | services.calendar-reminders | toggle |  | calendar.enabled | calendar reminder notification alarm upcoming
-calendar.reminders.use_event_reminders | services.calendar-reminder-use-event | toggle |  | calendar.enabled&calendar.reminders.enabled | calendar reminder valarm override event
 calendar.reminders.default_lead_minutes | services.calendar-reminder-lead | slider 0 1440 5 int |  | calendar.enabled&calendar.reminders.enabled | calendar reminder lead minutes before default
-calendar.reminders.all_day_digest_time | services.calendar-digest-time | text 09:00 |  | calendar.enabled&calendar.reminders.enabled | calendar all day digest time morning
-# calendar calendar-accounts
-calendar.refresh_minutes | services.calendar-refresh-interval | slider 5 240 5 int |  | calendar.enabled | calendar sync
+calendar.reminders.all_day_digest_time | services.calendar-digest-time | daytime |  | calendar.enabled&calendar.reminders.enabled | calendar all day digest time morning
 # services audio
 audio.enable_overdrive | services.audio-overdrive | toggle |  |  | volume
 audio.enable_sounds | services.shell-sounds | toggle |  |  | sound
@@ -397,6 +419,7 @@ notification.follow_focused_output | notifications.follow-focused-output | toggl
 notification.monitors | notifications.monitors | list outputs |  | !notification.follow_focused_output | monitor output display screen
 # notifications history
 notification.keep_dismissed_in_history | notifications.keep-dismissed-in-history | toggle |  |  | history dismissed toast remove keep
+notification.save_history | notifications.save-history | toggle |  |  | history restart login keep disk privacy
 notification.history_retention_hours | notifications.history-retention-hours | step 0 8760 1 h |  |  | history retention hours clear
 # notifications filtering
 notification.filter | notifications.filters | filters |  |  | filter blacklist suppress toast history sound dnd bypass do not disturb app name desktop entry category  urgency
@@ -484,9 +507,15 @@ rougarou.layout.monocle.gaps | rougarou.layout.monocle.gaps | toggle |  |  |
 # rougarou rougarou-overview
 rougarou.overview.zoom | rougarou.overview.zoom | slider 0.2 0.75 0.05 |  |  | 
 rougarou.overview.scratchpad_position | rougarou.overview.scratchpad-position | select settings.schema.rougarou.overview.scratchpad-position.options centered top bottom left right |  |  | 
+# rougarou rougarou-rules
+rougarou.window_rules | rougarou.window-rules | map @settings.schema.rougarou.window-rules.app @settings.schema.rougarou.window-rules.words |  |  | window rule workspace monitor floating assign app
+rougarou.session.restore_apps | rougarou.session.restore-apps | toggle |  |  | reopen restore apps login session startup
 # rougarou rougarou-input
 rougarou.input.focus_follows_mouse | rougarou.input.focus-follows-mouse | toggle |  |  | 
 rougarou.input.middle_click_paste | rougarou.input.middle-click-paste | toggle |  |  | 
+rougarou.input.touchpad_gestures | rougarou.input.touchpad-gestures | toggle |  |  | touchpad swipe fingers laptop
+rougarou.input.touch_monitor | rougarou.input.touch-monitor | text |  |  | touchscreen
+rougarou.input.tablet_monitor | rougarou.input.tablet-monitor | text |  |  | drawing tablet pen stylus
 # rougarou window-switcher
 shell.window_switcher.style | shell.window-switcher-style | select settings.options.shell.window-switcher-style carousel compact |  |  | window switcher alt tab style carousel compact
 shell.window_switcher.mru | shell.window-switcher-mru | toggle |  |  | window switcher alt tab mru most recently used

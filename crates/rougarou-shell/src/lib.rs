@@ -1,14 +1,19 @@
 mod appearance;
 mod apps;
+mod auth;
 mod bar;
 mod bus;
+mod calendar;
 mod capture;
 mod clipboard;
 mod completions;
 mod defaults;
+mod desk;
 mod devices;
 mod dock;
+mod drives;
 mod events;
+mod external;
 mod feed;
 mod frame;
 mod generate;
@@ -20,17 +25,21 @@ mod light;
 mod listen;
 mod lock;
 mod look;
+mod machine;
 mod menu;
 mod motion;
 mod notifications;
 mod pads;
 mod pages;
+mod pairing;
 mod picker;
 mod pictures;
 mod popup;
 mod popups;
 mod preferences;
+mod privacy;
 mod rates;
+mod record;
 mod screen_time;
 mod session;
 mod shelf;
@@ -41,7 +50,7 @@ mod switcher;
 pub(crate) use rougarou_config::{
     config, dirs,
     process::{
-        LOCKED, children, push_child, reap_children, restrict_process_memory,
+        LOCKED, RESTORE, children, push_child, reap_children, restrict_process_memory,
         restrict_process_memory_strict,
     },
 };
@@ -64,6 +73,7 @@ mod status;
 use status::{Device, Level, Shown, Status};
 mod ui;
 mod wayland;
+mod work;
 
 use apps::App;
 use control::Control;
@@ -166,6 +176,8 @@ pub fn cli(args: Vec<OsString>, host: Host) -> Result<()> {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
     Background,
+    /// Files and widgets on the wallpaper.
+    Desk,
     Bar,
     Dock,
     Panel,
@@ -232,12 +244,24 @@ struct Shell {
     sound: Option<listen::Listener>,
     players: Option<listen::Listener>,
     machine: Option<listen::Listener>,
+    drive_news: Option<listen::Listener>,
+    recorders: Option<listen::Listener>,
+    /// Who captured the screen when that was last looked at.
+    captures: Vec<String>,
+    /// The monitors that were asked for their brightness, and those busy changing it.
+    external_for: Vec<String>,
+    external_busy: std::collections::HashSet<u8>,
+    work: work::Work,
+    machine_now: machine::Reading,
+    desk: desk::Desk,
+    pairing: Option<pairing::Agent>,
     notifications: Option<notifications::Service>,
     /// The last key or button press, for popups that need one.
     serial: Option<u32>,
     history: history::History,
     clip: clipboard::Panel,
     session: session::Panel,
+    auth: auth::Auth,
     locks: smithay_client_toolkit::session_lock::SessionLockState,
     lock: Option<lock::Lock>,
     guard: lock::Guard,
@@ -328,6 +352,7 @@ fn run() -> Result<()> {
     let mut last_probe = Instant::now();
     let mut last_second = i64::MIN;
     let mut bar_clocks = String::new();
+    let work = work::Work::default();
     let mut state = Shell {
         revision,
         capture: capture::Capture::new(&globals, &qh),
@@ -347,11 +372,21 @@ fn run() -> Result<()> {
         sound: None,
         players: None,
         machine: None,
+        drive_news: None,
+        recorders: None,
+        captures: vec![],
+        external_for: vec![],
+        external_busy: Default::default(),
+        pairing: pairing::Agent::start(status.direct, work.tx.clone()),
+        work,
+        machine_now: Default::default(),
+        desk: Default::default(),
         notifications: notifications::Service::start(settings.daemon),
         serial: None,
         history: history::History::new(&globals, &qh),
         clip: clipboard::Panel::default(),
         session: Default::default(),
+        auth: Default::default(),
         locks: smithay_client_toolkit::session_lock::SessionLockState::new(&globals, &qh),
         lock: None,
         guard: if status.direct {
@@ -431,7 +466,11 @@ fn run() -> Result<()> {
     if std::env::var_os(crate::LOCKED).is_some() {
         state.begin_lock()?;
     }
+    state
+        .status
+        .load_notes(state.settings.notification.save_history);
     state.hook("started", &[]);
+    state.restore_apps();
     loop {
         let wait = state.patience();
         event_loop.dispatch(wait, &mut state)?;
@@ -502,6 +541,9 @@ fn run() -> Result<()> {
                 }
             }
         }
+        state.poll_work();
+        state.poll_auth();
+        state.poll_drives();
         state.poll_capture();
         state.poll_notifications();
         state.poll_tray();
@@ -543,7 +585,10 @@ fn run() -> Result<()> {
                 .center
                 .screen
                 .update(state.settings.shell.screen_time_enabled, focused);
-            state.status.levels[Device::Brightness as usize] = services::backlight();
+            state.poll_privacy();
+            state.poll_external();
+            state.status.levels[Device::Brightness as usize] = services::backlight()
+                .or_else(|| state.status.external.first().map(|m| Level { percent: m.percent, muted: false }));
             if let Some(panel) = state.panel.clone().filter(|p| center::tab(p).is_some()) {
                 state.probe_center(&panel);
             }
@@ -558,6 +603,12 @@ fn run() -> Result<()> {
         let check_tick = last_check.elapsed() >= Duration::from_millis(900);
         if check_tick {
             last_check = Instant::now();
+            state.poll_calendar();
+            state.poll_machine();
+            state.poll_desk();
+            state
+                .status
+                .save_notes(state.settings.notification.save_history);
             if let Ok(next) = settings::revision()
                 && state.revision.as_ref() != Some(&next)
             {
@@ -742,6 +793,7 @@ impl Shell {
             .and_then(|panel| {
                 let size = match panel {
                     "clipboard" => clipboard::SIZE,
+                    auth::PANEL => auth::SIZE,
                     "session" => session::size(&self.settings),
                     "launcher" | "dmenu" | "bar" | "keyboard" => {
                         launcher::size(&self.settings, panel)
@@ -767,6 +819,8 @@ impl Shell {
         };
         let (level, anchor, w, h, zone) = match kind {
             Kind::Background => (Layer::Background, Anchor::all(), 0, 0, -1),
+            // Beside the bars.
+            Kind::Desk => (Layer::Bottom, Anchor::all(), 0, 0, 0),
             Kind::Bar | Kind::Dock => {
                 let (place, _, level) = self.place(kind, &output);
                 (level, place.anchor, place.size.0, place.size.1, place.zone)
@@ -819,6 +873,7 @@ impl Shell {
         let surface = self.compositor.create_surface(&self.qh);
         let namespace = match kind {
             Kind::Background => "rougarou-wallpaper".into(),
+            Kind::Desk => "rougarou-desktop".into(),
             Kind::Bar => format!(
                 "rougarou-bar-{}",
                 self.settings.bar_id.trim_start_matches("bar.")
@@ -840,7 +895,7 @@ impl Shell {
             placed.is_some()
                 || !matches!(
                     kind,
-                    Kind::Panel | Kind::Background | Kind::Fade | Kind::Corner(_) | Kind::Hot(_)
+                    Kind::Panel | Kind::Background | Kind::Desk | Kind::Fade | Kind::Corner(_) | Kind::Hot(_)
                 ),
             &self.qh,
         );
@@ -895,6 +950,13 @@ impl Shell {
             .any(|s| s.kind == Kind::Background && s.output == output)
         {
             self.add(output.clone(), Kind::Background);
+        }
+        let desk = self
+            .surfaces
+            .iter()
+            .any(|s| s.kind == Kind::Desk && s.output == output);
+        if self.has_desk() && !desk {
+            self.add(output.clone(), Kind::Desk);
         }
         let name = output_name(&self.outputs, &output);
         if self.settings.bar && self.settings.bars.get(&name).enabled {
@@ -972,7 +1034,7 @@ impl Shell {
     }
     fn redraw_surfaces(&mut self) {
         for s in &mut self.surfaces {
-            if s.kind != Kind::Background {
+            if !matches!(s.kind, Kind::Background | Kind::Desk) {
                 s.dirty = true;
             }
         }
@@ -1206,7 +1268,7 @@ impl Shell {
                 (device(s.size.1) as i32).max(1),
             );
             // Wallpapers are large and rarely drawn, so their memory goes back at once, or after the last frame of a fade.
-            let pool = if s.kind == Kind::Background {
+            let pool = if matches!(s.kind, Kind::Background | Kind::Desk) {
                 match &mut self.backdrop {
                     Some(pool) => pool,
                     slot => slot.insert(SlotPool::new(4096, &self.shm)?),
@@ -1230,7 +1292,6 @@ impl Shell {
                             state: &self.center,
                             apps: &self.apps,
                             background: &self.background,
-                            query: &self.query,
                             displays: &displays,
                             edge,
                         };
@@ -1251,6 +1312,7 @@ impl Shell {
                             hits: &mut hits,
                         };
                         match panel {
+                            auth::PANEL => self.auth.draw(v, place.body),
                             "session" => self.session.draw(v, place.body, card),
                             "launcher" | "dmenu" | "bar" | "keyboard" => launcher::View {
                                 panel,
@@ -1410,6 +1472,21 @@ impl Shell {
                 }
                 if let Kind::Corner(i) = s.kind {
                     return c.corner(i, s.size.0.into());
+                }
+                if s.kind == Kind::Desk {
+                    let v = &view::View {
+                        c,
+                        settings: &self.settings,
+                        pointer: None,
+                        hits: &mut hits,
+                    };
+                    return desk::Look {
+                        desk: &self.desk,
+                        settings: &self.settings,
+                        center: &self.center,
+                        pictures: &self.pictures,
+                    }
+                    .draw(v, [s.size.0, s.size.1].map(f64::from));
                 }
                 if s.kind == Kind::Background {
                     // Off leaves the screen to another program's wallpaper.
@@ -1710,6 +1787,57 @@ impl Shell {
         );
     }
 
+    /// Starts what was open when the last session ended.
+    fn restore_apps(&mut self) {
+        let list = std::env::var(crate::RESTORE).unwrap_or_default();
+        for id in list.lines() {
+            match App::for_window(&self.apps, id).and_then(|i| self.apps.get(i)) {
+                Some(app) if !app.is_shell() => {
+                    app.launch(&self.settings.shell);
+                }
+                _ => tracing::info!(id, "no application to start again"),
+            }
+        }
+    }
+
+    /// Opens a file or folder in its application.
+    fn open_file(&mut self, path: &std::path::Path) {
+        match std::process::Command::new("xdg-open")
+            .arg(path)
+            .stdin(std::process::Stdio::null())
+            .spawn()
+        {
+            Ok(child) => crate::push_child(child),
+            Err(error) => self.notify("Could not open this".into(), format!("xdg-open: {error}")),
+        }
+    }
+
+    /// Commands about drives, recordings, monitors with a cable and pairing.
+    fn desk_command(&mut self, words: &[&str], line: &str) -> Option<String> {
+        if let Some(path) = line.trim_start().strip_prefix("open-file ") {
+            self.open_file(std::path::Path::new(path));
+            return Some("ok\n".into());
+        }
+        match words {
+            ["pairing-accept"] => self.pairing(Some(String::new())),
+            ["pairing-reject"] => self.pairing(None),
+            [name @ ("brightness-up" | "brightness-down" | "brightness-set"), rest @ ..]
+                if rest.len() <= 1 && !self.status.external.is_empty() =>
+            {
+                let percent = match rest {
+                    [text] => services::percent(text)?,
+                    _ if *name == "brightness-set" => return None,
+                    _ => 5,
+                };
+                if !self.external_command(name, percent) {
+                    return None;
+                }
+            }
+            _ => return self.drive_command(words).or_else(|| self.record_command(words)),
+        }
+        Some("ok\n".into())
+    }
+
     fn launch(&mut self, index: usize) -> bool {
         let Some(app) = self.apps.get(index) else {
             return false;
@@ -1824,7 +1952,7 @@ impl Shell {
                 self.hide_osd();
                 self.status.sample(self.settings.monitor, self.panel.as_deref() == Some("system"));
                 self.close_popups(0);
-                self.surfaces.retain(|s| !matches!(s.kind, Kind::Bar | Kind::Dock));
+                self.surfaces.retain(|s| !matches!(s.kind, Kind::Bar | Kind::Dock | Kind::Desk));
                 self.corner = None;
                 for s in self.surfaces.iter_mut().filter(|s| s.kind == Kind::Background) { s.dirty = true; }
                 for o in self.outputs.outputs().collect::<Vec<_>>(){self.desktop(o)}
@@ -1938,7 +2066,7 @@ impl Shell {
             ["rougarou-overview"|"overview-toggle"]=>self.control.action(json!({"cmd":"toggle-overview"})),
             ["rougarou-layout","next"]=>self.control.action(json!({"cmd":"set-layout"})),
             ["rougarou-layout",layout] if self.snapshot["layouts"].as_array().is_some_and(|l|l.iter().any(|v|v==*layout))=>self.control.action(json!({"cmd":"set-layout","layout":layout})),
-            _=>return services::start(&words, &mut self.jobs),
+            _ => match self.desk_command(&words, line) { Some(reply) => return reply, None => return services::start(&words, &mut self.jobs) },
         }
         if let Some(w) = &mut self.preferences {
             w.changed(words.first().copied().unwrap_or(""));

@@ -9,6 +9,7 @@ Rougarou grew out of paw2 and paw2-shell, its parent project, and is now develop
 - [Commands to try](#commands-to-try)
 - [How it runs](#how-it-runs)
 - [Packages](#packages)
+- [Releasing](#releasing)
 
 ## Building
 
@@ -78,16 +79,35 @@ The display-only `volume-osd 50%` example leaves the actual volume unchanged. So
 
 ## Packages
 
-The [README](../README.md#install-on-fedora) has the short version for Fedora. The commands below also cover Arch.
-
-The two recipes use the same local source archive. From the root of the repository run the following to prepare it.
+Most people on Fedora [install it from COPR](../README.md#install-on-fedora). To build a package from what is in your folder, run these from the root of the repository. The first command needs `cargo` and the internet, to download every crate.
 
 ```sh
-tar --transform='s,^,rougarou-0.1.0/,' -czf packaging/arch/rougarou-0.1.0.tar.gz \
-  Cargo.toml Cargo.lock crates src tests assets LICENSE LICENSES THIRD_PARTY_LICENSES.html \
-  README.md EXAMPLE.toml docs packaging
+sudo dnf install cargo rpm-build dnf5-plugins
+sh packaging/fedora/srpm.sh ~/rpmbuild/SRPMS
+sudo dnf builddep packaging/fedora/rougarou.spec
+rpmbuild --rebuild ~/rpmbuild/SRPMS/rougarou-*.src.rpm
 ```
 
-For Arch run `(cd packaging/arch && makepkg -s)`. For Fedora run `rpmbuild -bb --define "_sourcedir $PWD/packaging/arch" packaging/fedora/rougarou.spec` with the listed build requirements installed. Both require Cargo dependency access or a populated cache.
+For Arch:
+
+```sh
+git ls-files -co --exclude-standard -z | tar --null -T - \
+  --transform='s,^,rougarou-0.2.0alpha1/,S' -czf packaging/arch/rougarou-0.2.0alpha1.tar.gz
+(cd packaging/arch && makepkg -s)
+```
 
 The package adds **Rougarou** to the session list of the login screen, which starts `rougarou --session`. Without that option `rougarou` opens in a window when it is run inside another desktop. The current desktop can stay installed.
+
+## Releasing
+
+A tag on GitHub makes COPR build the package, run the tests and publish it. If either fails, nothing is published.
+
+1. Raise the version in three places: `0.2.0-alpha.2` in `Cargo.toml`, `0.2.0~alpha2` in the Fedora recipe and `0.2.0alpha2` in the Arch one (also in the commands above). Run `cargo check` to bring `Cargo.lock` along. `rpm` sorts alpha, beta and the finished `0.2.0` in that order.
+2. Run `cargo test --locked` and `sh packaging/fedora/srpm.sh /tmp/srpm`, which stops when the versions differ.
+3. Commit, then `git tag v0.2.0-alpha.2` and push the commit and the tag.
+4. When COPR is done, attach its packages to a release on GitHub. COPR deletes old versions after 14 days, and these are how people go back. Do it once for each version of Fedora:
+
+```sh
+dnf download rougarou --refresh --arch=x86_64 --releasever=45 --destdir=release
+gh release create v0.2.0-alpha.2 release/*.rpm --prerelease --notes "What is new"
+```

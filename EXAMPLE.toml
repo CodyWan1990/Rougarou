@@ -175,6 +175,14 @@ middle_click_paste = true
 # keeps its own copy, which outlives the app it came from. Needs
 # middle_click_paste. Default: false.
 copy_on_select = false
+# Swipe with three fingers: left and right walk the windows, up and down the
+# workspaces. Four fingers up open the overview, down close it. Off passes the
+# swipes to apps instead. Default: true.
+touchpad_gestures = true
+# Which monitor a touchscreen or drawing tablet belongs to, by connector.
+# Unset: the built-in panel for touch, the focused monitor for a tablet.
+# touch_monitor = "eDP-1"
+# tablet_monitor = "DP-1"
 
 # Desktop theme values are optional. Cursor, GTK and icon changes apply live;
 # Qt style, Qt platform theme and font changes apply at startup. The cursor
@@ -225,6 +233,10 @@ direct_scanout = true
 # always to leave it on, never to disable it. Unlisted monitors are
 # automatic.
 #vrr = "automatic"
+# Shows the same picture as the monitor on another connector.
+#mirror = "DP-2"
+# An ICC profile, corrected by the graphics card.
+#color_profile = "/home/me/.local/share/icc/monitor.icc"
 
 [security]
 # Programs installed by your package manager (owned by root, in a directory
@@ -249,6 +261,21 @@ direct_scanout = true
 # cliphist. Changing this list needs a Rougarou restart.
 clipboard_clients = []
 #clipboard_clients = ["/usr/bin/wl-paste"]
+
+[session]
+# Start the apps that were open when you last logged out, restarted or shut
+# down, each on the workspace it was on. Apps started below are left to
+# [autostart]. Default: false.
+restore_apps = false
+
+# Where the windows of an app open, by app id (`rougarou msg status` and the
+# window switcher show it). Any of: a workspace from 1 to 9, a monitor,
+# floating or tiled, maximized, fullscreen. A * at the end matches any ending.
+#[window_rules]
+#firefox = "2"
+#mpv = "DP-2 fullscreen"
+#"org.gnome.Calculator" = "floating"
+#"steam_app_*" = "5 fullscreen"
 
 [autostart]
 # Commands are argv arrays and run once when Rougarou starts.

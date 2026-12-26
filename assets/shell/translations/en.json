@@ -74,6 +74,7 @@
       "action-both": "Both",
       "action-copy": "Copy",
       "action-save": "Save",
+      "record-tip": "Record this area to a video",
       "annotate-export-failed": "Failed to build the annotated image",
       "choose-display": "Choose display",
       "confirm-region":
@@ -255,7 +256,9 @@
       "inherit": "Inherit",
       "inherit-value": "Inherit ({value})",
       "off": "Off",
-      "on": "On"
+      "on": "On",
+      "system": "Same as System",
+      "unset": "Not Set"
     }
   },
   "control-center": {
@@ -1294,7 +1297,7 @@
         "rename": "Could not rename bar."
       },
       "batch-write": "Some settings could not be saved.",
-      "custom-schedule-times": "A custom schedule needs both a sunrise and a sunset time in HH:MM form.",
+      "custom-schedule-times": "A custom schedule needs both a sunrise and a sunset time.",
       "export-config": "Failed to save config export.",
       "export-wallpaper-palette": "Could not save the wallpaper palette as a custom palette.",
       "monitor-override": {
@@ -1376,7 +1379,8 @@
         "shell-keys-session": "Session & Power",
         "shell-keys-system": "Notifications & System",
         "shell-keys-themes": "Themes & Wallpapers",
-        "rougarou-input": "Mouse & Pointer",
+        "rougarou-rules": "Opening Windows",
+        "rougarou-input": "Mouse, Touch & Pen",
         "panel-surfaces": "Panels",
         "rougarou-overview": "Overview",
         "rougarou-scratchpad": "{name}",
@@ -1441,6 +1445,12 @@
         "pinned-apps": "Pinned Apps",
         "power": "Power",
         "privacy": "Privacy",
+        "drives": "USB Drives",
+        "recording": "Screen Recording",
+        "machine-time": "Date & Time",
+        "machine-printers": "Printers",
+        "machine-account": "Users",
+        "machine-updates": "Software Updates",
         "profile": "Profile",
         "providers": "Providers",
         "screen-corners": "Screen Corners",
@@ -1456,9 +1466,11 @@
         "weather": "Weather",
         "widget-list": "Widget List",
         "widgets": "Widgets",
+        "icons": "Icons",
         "window-switcher": "Window Switcher"
       },
       "sections": {
+        "monitoring": "Monitoring & Hooks",
         "appearance": "Themes & Wallpaper",
         "apps": "Default Apps",
         "bar": "Bar",
@@ -1517,6 +1529,17 @@
       }
     },
     "options": {
+      "desktop-widgets": {
+        "clock": "Clock",
+        "weather": "Weather",
+        "events": "Events"
+      },
+      "corner": {
+        "top-left": "Top Left",
+        "top-right": "Top Right",
+        "bottom-left": "Bottom Left",
+        "bottom-right": "Bottom Right"
+      },
       "accordion-direction": {
         "end": "After first widget",
         "start": "Before first widget"
@@ -1727,6 +1750,55 @@
       "title": "Palette Inspector"
     },
     "schema": {
+      "machine": {
+        "timezone": {
+          "label": "Time zone"
+        },
+        "ntp": {
+          "label": "Set the time from the internet"
+        },
+        "clock": {
+          "label": "Set the clock by hand",
+          "description": "Turns the time from the internet off."
+        },
+        "printer": {
+          "label": "Your printers"
+        },
+        "queue": {
+          "label": "Waiting documents"
+        },
+        "printers": {
+          "label": "Add a printer",
+          "description": "Finds printers on the network and plugged in."
+        },
+        "name": {
+          "label": "Your name"
+        },
+        "password": {
+          "label": "Your password",
+          "description": "The one you log in with."
+        },
+        "add-user": {
+          "label": "Add someone",
+          "description": "Makes an account with a home folder and a password of its own."
+        },
+        "remove-user": {
+          "label": "Remove someone"
+        },
+        "update": {
+          "label": "Software updates",
+          "description": "Looks for updates of your packages and Flatpak apps."
+        },
+        "words": {
+          "change": "Change",
+          "switch": "Turn On or Off",
+          "set": "Set",
+          "add": "Add",
+          "remove": "Remove",
+          "manage": "Manage",
+          "show": "Show"
+        }
+      },
       "rougarou": {
         "arrangement": {
           "title": "Display Arrangement",
@@ -1939,6 +2011,16 @@
             "label": "Focus at startup",
             "description":
                 "Start the session with the keyboard focus on this monitor. Only one monitor can. Rougarou applies it the next time it starts."
+          },
+          "mirror": {
+            "label": "Mirror",
+            "description": "Shows the same picture as another monitor, as large as it fits.",
+            "none": "Off"
+          },
+          "color-profile": {
+            "label": "Color profile",
+            "description": "An ICC profile made for this monitor. Its colors are corrected by the graphics card.",
+            "placeholder": "None"
           }
         },
         "theme-colors": {
@@ -2212,6 +2294,18 @@
             "button": "Reset"
           }
         },
+        "session": {
+          "restore-apps": {
+            "label": "Reopen apps after login",
+            "description": "Starts the apps that were open when you logged out, each on its workspace."
+          }
+        },
+        "window-rules": {
+          "label": "Window rules",
+          "description": "Where an app opens: a workspace from 1 to 9, a monitor, floating, tiled, maximized or fullscreen, such as 3 floating.",
+          "app": "App ID, such as firefox",
+          "words": "3 floating"
+        },
         "input": {
           "focus-follows-mouse": {
             "label": "Focus follows mouse",
@@ -2220,6 +2314,18 @@
           "middle-click-paste": {
             "label": "Middle-click paste",
             "description": "Paste the primary selection with the middle button. Some apps notice only after a restart."
+          },
+          "touchpad-gestures": {
+            "label": "Touchpad gestures",
+            "description": "Three fingers move between windows and workspaces, four open the overview."
+          },
+          "touch-monitor": {
+            "label": "Touchscreen monitor",
+            "description": "The connector a touchscreen belongs to, such as eDP-1. Empty picks the built-in panel."
+          },
+          "tablet-monitor": {
+            "label": "Drawing tablet monitor",
+            "description": "The connector a drawing tablet covers. Empty follows the focused monitor."
           }
         },
         "theme": {
@@ -2551,6 +2657,14 @@
         }
       },
       "desktop": {
+        "drives-notify": {
+          "description": "Offer to open or eject USB sticks and memory cards when they are plugged in",
+          "label": "Ask When Plugged In"
+        },
+        "drives-mount": {
+          "description": "Make their files available right away",
+          "label": "Mount Automatically"
+        },
         "hot-corners-bottom-left": {
           "description": "Action when the pointer hits the bottom left corner",
           "label": "Bottom Left Corner"
@@ -2602,6 +2716,22 @@
         "widgets": {
           "description": "Show widgets on the desktop",
           "label": "Desktop Widgets"
+        },
+        "widgets-show": {
+          "description": "Events come from your calendar, and the weather needs a location.",
+          "label": "Widgets"
+        },
+        "widgets-corner": {
+          "description": "Where on the screen they are. Icons take the other side.",
+          "label": "Corner"
+        },
+        "icons": {
+          "description": "Show the files of your desktop folder on the wallpaper. Open one with a double click; a right click shows more.",
+          "label": "Desktop Icons"
+        },
+        "icons-size": {
+          "description": "How large the icons are.",
+          "label": "Icon Size"
         },
         "widgets-editor": {
           "button": "Toggle Editor",
@@ -3002,6 +3132,10 @@
           "description": "Keep notifications in history after their toasts are dismissed",
           "label": "Keep Dismissed Notifications"
         },
+        "save-history": {
+          "description": "Keep the history in a file, so it is still there after a restart",
+          "label": "Remember After Restart"
+        },
         "layer": {
           "description": "Use Overlay to show notification toasts above fullscreen apps",
           "label": "Stacking Level"
@@ -3342,7 +3476,7 @@
           "label": "Audio Overdrive"
         },
         "calendar": {
-          "description": "Show events from your online calendar accounts",
+          "description": "Keep your own events, with reminders",
           "label": "Calendar"
         },
         "calendar-add": {
@@ -3371,7 +3505,7 @@
           "label": "Ignore in Title When Merging"
         },
         "calendar-digest-time": {
-          "description": "Time of day for a single notification listing all-day events. Leave empty to disable.",
+          "description": "Time of day for a single notification listing all-day events. There is none without a time.",
           "label": "All-Day Digest Time"
         },
         "calendar-edit": {
@@ -3379,11 +3513,11 @@
           "description": "Update this calendar account"
         },
         "calendar-event-date-format": {
-          "description": "The date format shown above the event list in calendar views",
+          "description": "How the date is shown in reminders of events that are more than 90 minutes away",
           "label": "Event Date Format"
         },
         "calendar-event-time-format": {
-          "description": "The time format shown for calendar events in calendar views",
+          "description": "How the times of events are shown",
           "label": "Event Time Format"
         },
         "calendar-refresh-interval": {
@@ -3391,8 +3525,8 @@
           "label": "Refresh Interval"
         },
         "calendar-reminder-lead": {
-          "description": "How far ahead to notify for events that set no reminder of their own.",
-          "label": "Default Reminder Lead"
+          "description": "How long before an event you are reminded of it.",
+          "label": "Reminder Lead"
         },
         "calendar-reminder-use-event": {
           "description": "Honor the reminder set on each event. When off, every event uses the default lead time.",
@@ -3505,11 +3639,11 @@
           "label": "Sound Volume"
         },
         "sunrise": {
-          "description": "Manual sunrise time in HH:MM, used when no location is set",
+          "description": "When the sun rises, for the custom schedule",
           "label": "Sunrise"
         },
         "sunset": {
-          "description": "Manual sunset time in HH:MM, used when no location is set",
+          "description": "When the sun sets, for the custom schedule",
           "label": "Sunset"
         },
         "sync-monitor-brightness": {
@@ -3881,14 +4015,34 @@
           "description": "Before saving, show a name field beside the selection. Without it, files are named after the date and time. Copying never asks",
           "label": "Ask for a Name"
         },
+        "recording-audio": {
+          "description": "What to record along with the picture",
+          "label": "Sound",
+          "none": "None",
+          "system": "Speakers",
+          "microphone": "Microphone"
+        },
+        "recording-fps": {
+          "description": "Pictures per second. More is smoother and takes a faster computer",
+          "label": "Frame Rate"
+        },
+        "recording-cursor": {
+          "description": "Show the mouse pointer in recordings",
+          "label": "Show Cursor"
+        },
+        "recording-directory": {
+          "description": "Folder for finished videos; leave empty for Videos/Recordings",
+          "label": "Output Directory",
+          "placeholder": "~/Videos/Recordings"
+        },
         "screenshot-directory": {
           "description": "Folder for saved PNG files; leave empty to use the standard XDG Pictures directory",
           "label": "Output Directory",
           "placeholder": "XDG Pictures directory"
         },
         "screenshot-filename-pattern": {
-          "description": "strftime pattern without extension (.png is added); use %s for unix epoch",
-          "label": "Filename Pattern"
+          "description": "What screenshots and recordings are called. The ending is added.",
+          "label": "File Name"
         },
         "screenshot-pipe-command": {
           "description":
@@ -5332,6 +5486,7 @@
         "notifications": "Notifications",
         "power-profile": "Power Profile",
         "privacy": "Privacy Indicator",
+        "drives": "USB Drives",
         "screenshot": "Screenshot",
         "scripted": "Scripted",
         "session": "Session",

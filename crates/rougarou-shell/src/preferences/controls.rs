@@ -84,7 +84,13 @@ impl Page {
                 pad
             })
         .max(0.);
-        let shown = focus.map_or(value, |f| &f.text);
+        let dots = |text: &str| "•".repeat(text.chars().count());
+        let secret = id.starts_with(popups::SECRET);
+        let mut shown = focus.map_or(value, |f| &f.text).to_owned();
+        let mut before = focus.map_or("", |f| &f.text[..f.cursor]).to_owned();
+        if secret {
+            (shown, before) = (dots(&shown), dots(&before));
+        }
         if shown.is_empty() {
             v.text(
                 hint,
@@ -103,8 +109,8 @@ impl Page {
             }
         } else {
             let ink = settings.role("on_surface");
-            let line = v.c.line(v.font(size, 400), shown, None);
-            let caret = focus.map(|f| v.c.line(v.font(size, 400), &f.text[..f.cursor], None).w);
+            let line = v.c.line(v.font(size, 400), &shown, None);
+            let caret = focus.map(|_| v.c.line(v.font(size, 400), &before, None).w);
             // The part around the caret stays in view.
             let from = left - caret.map_or(0., |at| (at - room + 2.).max(0.));
             v.c.clip([left, y, room, h], [0.; 4], || {
@@ -799,7 +805,7 @@ impl Page {
                 let (time, now) = (*time, value.as_ref().map(text).unwrap_or_default());
                 let mut items: Vec<_> = catalog::formats(time)
                     .iter()
-                    .map(|f| popups::Item::new(f, &catalog::sample(time, f)))
+                    .map(|f| popups::Item::new(f, &catalog::sample(time, f, &settings.shell.time_format)))
                     .collect();
                 items.push(popups::Item::new("custom", tr("common.states.custom")));
                 let preset = self.preset(row, time);
@@ -836,7 +842,10 @@ impl Page {
             } => {
                 let run = match name.as_str() {
                     "launcher-reset" => Act::ResetUsage,
-                    _ => Act::Inspect,
+                    name => match name.strip_prefix("machine:") {
+                        Some(name) => Act::Machine(name.into()),
+                        None => Act::Inspect,
+                    },
                 };
                 v.wide_button(rect, glyph, label, Variant::Default, act(run));
             }

@@ -212,11 +212,11 @@ fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
         }
     }
     let mut commands: Vec<(String, Vec<String>)> = raw.commands.into_iter().collect();
-    let exe = env::current_exe()?;
+    let exe = crate::process::own_path()?;
     for (group, entries) in SHELL {
         for &(name, msg) in *entries {
             let message = if msg.is_empty() { name } else { msg };
-            let mut argv = vec![exe.to_string_lossy().into_owned(), "msg".to_string()];
+            let mut argv = vec![exe.clone(), "msg".to_string()];
             argv.extend(message.split_whitespace().map(String::from));
             let mut keys = vec![];
             commands.retain(|(chord, cmd)| {

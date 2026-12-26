@@ -68,6 +68,7 @@ pub enum Ask {
         pick: Pick,
     },
     Sheet(Sheet),
+    Form(Form),
     /// What a key on the keyboard map should do. The map draws it below its keys, so it covers nothing.
     Key {
         chord: String,
@@ -76,6 +77,43 @@ pub enum Ask {
         chosen: String,
         pick: Pick,
     },
+}
+
+/// Something to fill in. What was typed goes to the shell with the name in `act`.
+#[derive(Clone, Default)]
+pub struct Form {
+    pub title: String,
+    pub note: String,
+    pub blanks: Vec<Blank>,
+    pub act: String,
+    /// What was wrong with it the last time.
+    pub error: String,
+}
+
+#[derive(Clone, Default)]
+pub struct Blank {
+    pub label: &'static str,
+    pub value: String,
+    pub secret: bool,
+}
+
+impl Form {
+    pub fn new(act: &str, title: &str, note: &str, blanks: &[(&'static str, &str, bool)]) -> Self {
+        Self {
+            title: title.into(),
+            note: note.into(),
+            act: act.into(),
+            blanks: blanks
+                .iter()
+                .map(|&(label, value, secret)| Blank {
+                    label,
+                    value: value.into(),
+                    secret,
+                })
+                .collect(),
+            error: String::new(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -292,7 +330,7 @@ impl Open {
             | Ask::Key { pick, .. } => pick(value),
             // What was typed last counts, although the button was drawn before.
             Ask::Color { pick, hsv } => pick(&hex(rgb(*hsv))),
-            Ask::Sheet(_) => Act::Nothing,
+            Ask::Sheet(_) | Ask::Form(_) => Act::Nothing,
         }
     }
 
@@ -357,6 +395,13 @@ pub fn rgb([h, s, v]: [f64; 3]) -> u32 {
     [5., 3., 1.]
         .iter()
         .fold(255, |all, n| all << 8 | (part(*n) * 255.).round() as u32)
+}
+
+/// Marks what must not be shown while it is typed.
+pub const SECRET: &str = "form-secret-";
+
+fn field_id(i: usize, secret: bool) -> String {
+    format!("{}{i}", if secret { SECRET } else { "form-" })
 }
 
 impl Page {
@@ -672,6 +717,7 @@ impl Page {
                 );
             }
             Ask::Key { .. } => return,
+            Ask::Form(form) => card = self.fill_in(v, form, (w, h), &frame),
             Ask::Sheet(sheet) => card = self.sheet(v, sheet, open, w, h, &frame),
         }
         v.hits.push(super::super::bar::hit(card, act(Act::Nothing)));
@@ -682,6 +728,75 @@ impl Page {
     /// Where to type what to look for. It has the keyboard while its popup is open.
     pub fn query_box(&self, v: &View, rect: Rect, query: &str, hint: &str) {
         v.field(rect, query, hint, 1., true);
+    }
+
+    fn fill_in(
+        &self,
+        v: &mut View,
+        form: &Form,
+        (w, h): (f64, f64),
+        frame: &dyn Fn(&View, Rect),
+    ) -> Rect {
+        let settings = v.settings;
+        let (caption, soft) = (v.height(FONT_CAPTION), settings.role("on_surface_variant"));
+        let wide = 420f64.min(w - 32.);
+        let room = wide - 2. * SPACE_MD;
+        let (said, ink) = if form.error.is_empty() {
+            (&form.note, soft)
+        } else {
+            (&form.error, settings.role("error"))
+        };
+        let note = v.c.block(v.font(FONT_CAPTION, 400), said, room, 5);
+        let over = if said.is_empty() { 0. } else { note.h + SPACE_MD };
+        let each = caption + SPACE_XS + TALL + SPACE_SM;
+        let tall = 2. * SPACE_MD
+            + SMALL
+            + SPACE_MD
+            + over
+            + form.blanks.len() as f64 * each
+            + SPACE_SM
+            + TALL;
+        let card = [(w - wide) / 2., ((h - tall) / 2.).max(0.), wide, tall];
+        v.c.fill([0., 0., w, h], [0.; 4], style::alpha(settings.role("shadow"), 0.38));
+        frame(v, card);
+        let left = card[0] + SPACE_MD;
+        let mut y = self.heading(v, [left, card[1] + SPACE_MD, room], &form.title);
+        if over > 0. {
+            v.c.write(&note, left, y, ink);
+            y += over;
+        }
+        for (i, blank) in form.blanks.iter().enumerate() {
+            v.text(blank.label, (FONT_CAPTION, 400), left, y + caption / 2., room, soft);
+            self.input(
+                v,
+                &field_id(i, blank.secret),
+                [left, y + caption + SPACE_XS, room, TALL],
+                &blank.value,
+                "",
+                FONT_BODY,
+                Rc::new(move |text| Act::Blank(i, text.into())),
+            );
+            y += each;
+        }
+        self.answers(v, left + room, y + SPACE_SM, Some(Act::Submit));
+        card
+    }
+
+    /// Moves the keyboard to a field of the open form.
+    pub fn fill(&mut self, i: usize) {
+        let Some(Open { ask: Ask::Form(form), .. }) = self.asks.last() else {
+            return;
+        };
+        let Some(blank) = form.blanks.get(i) else {
+            return;
+        };
+        self.focus = Some(super::Field {
+            id: field_id(i, blank.secret),
+            text: blank.value.clone(),
+            cursor: blank.value.len(),
+            start: blank.value.clone(),
+            commit: Rc::new(move |text| Act::Blank(i, text.into())),
+        });
     }
 
     /// The title of a dialog. Returns where its contents start.

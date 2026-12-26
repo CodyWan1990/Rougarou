@@ -17,7 +17,7 @@
 Rougarou is a whole desktop in one Rust program: the part that manages your windows, plus the bar, dock, launcher, settings and lock screen around them.
 
 > [!WARNING]
-> **Rougarou is pre-alpha.** Expect bugs, missing pieces and changes that break your settings. Keep another desktop installed, and see [what doesn't work yet](#before-you-howl).
+> **Rougarou is alpha software.** Expect bugs, missing pieces and changes that break your settings. Keep another desktop installed, and see [what doesn't work yet](#before-you-howl).
 
 > [!NOTE]
 > **Most of the code was written by AI**: OpenAI's Codex, Anthropic's Claude and Google's Antigravity. A human, CodyWan, decided what to build, directed the work and tested it. Keep that in mind before you trust it with something important.
@@ -58,48 +58,36 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 
 ## Install on Fedora
 
-There is no ready-made download yet, so you build the package yourself. The commands are the same in bash and fish.
-
-**1. Get the tools and the source**
+Rougarou comes from [COPR](https://copr.fedorainfracloud.org), where Fedora users share packages. The commands are the same in bash and fish.
 
 ```sh
-sudo dnf install git rpm-build dnf5-plugins
-git clone https://github.com/CodyWan1990/Rougarou.git
-cd Rougarou
+sudo dnf copr enable codywankenobi/rougarou
+sudo dnf install rougarou kitty
 ```
 
-**2. Install what it needs to build**
+**Then log out, choose Rougarou on the login screen and log in.** Your current desktop stays installed, and you can go back to it the same way.
+
+**Updates** come with the rest of your system, from **Settings → System → Software updates** or with `sudo dnf upgrade`. Log out and back in after one to use it.
+
+**If an update breaks something,** go back to an older version. If you can't get into the desktop, **Ctrl + Alt + F3** opens a text login. Take the package for your Fedora version from the [releases](https://github.com/CodyWan1990/Rougarou/releases), then:
 
 ```sh
-sudo dnf builddep packaging/fedora/rougarou.spec
+sudo dnf downgrade ./rougarou-*.rpm
 ```
 
-**3. Build the package.** This compiles everything and runs the tests, so it takes a few minutes.
-
-```sh
-mkdir -p ~/rpmbuild/SOURCES
-git archive --prefix=rougarou-0.1.0/ -o ~/rpmbuild/SOURCES/rougarou-0.1.0.tar.gz HEAD
-rpmbuild -bb packaging/fedora/rougarou.spec
-```
-
-**4. Install it**
-
-```sh
-sudo dnf install ~/rpmbuild/RPMS/x86_64/rougarou-0.1.0-*.rpm kitty
-```
-
-**5. Log out, choose Rougarou on the login screen and log in.** Your current desktop stays installed, and you can go back to it the same way.
+Until a fixed version is out, update the rest with `sudo dnf upgrade --exclude=rougarou`. The button in Settings would bring the broken one back.
 
 **To remove it,** first put back the settings of apps that Rougarou colored, such as Kitty or GTK. Uninstalling can't do that for you.
 
 ```sh
 rougarou theme --restore
 sudo dnf remove rougarou
+sudo dnf copr remove codywankenobi/rougarou
 ```
 
 Your Rougarou settings stay in `~/.config/rougarou` and `~/.local/state/rougarou`.
 
-On Arch, or just want to try it in a window first? See [Development](docs/DEVELOPMENT.md).
+On Arch, want to build it yourself, or just try it in a window first? See [Development](docs/DEVELOPMENT.md).
 
 ## First night out
 
@@ -125,10 +113,10 @@ Change any of them in **Settings → Keyboard & Shortcuts**. The lock screen has
 
 ## Before you howl
 
-This is a pre-alpha, so some of it is still missing:
+This is an alpha, so some of it is still missing:
 
 - Some settings are saved but do nothing yet. The Settings window marks most of them "Not active yet".
-- Fingerprint login, calendar accounts and desktop widgets are not there yet.
+- Fingerprint login and HDR are not there yet.
 - [What works](docs/STATUS.md) has the long list.
 
 ### Found a bug?
@@ -149,6 +137,7 @@ Where the wolf is headed next, in no particular order:
 
 - **More distros.** Fedora is the main one today, and Arch has a basic package recipe. Others come next.
 - **A Nix flake**, for NixOS and anyone using Nix.
+- **A fuller calendar.** The built-in one keeps your own events on this computer and reminds you of them. Online accounts (Google, iCloud, Outlook, CalDAV), syncing, invitations and several calendars come later.
 - **Refining what's here.** Fixing bugs, smoothing rough edges and finishing the settings that do nothing yet.
 - **NVIDIA testing.** Rougarou has not been tested on NVIDIA graphics cards, because I don't own one. It may work, or it may not start at all. If you have one and try it, please [tell me how it went](https://github.com/CodyWan1990/Rougarou/issues), good or bad.
 

@@ -36,19 +36,9 @@ impl Light {
     }
 }
 
+/// The minute of the day that `19:30` or `7:30pm` is.
 pub fn minute(text: &str) -> Option<i32> {
-    let (hour, minute) = text.split_once(':')?;
-    if hour.len() != 2
-        || minute.len() != 2
-        || !hour
-            .bytes()
-            .chain(minute.bytes())
-            .all(|n| n.is_ascii_digit())
-    {
-        return None;
-    }
-    let (h, m) = (hour.parse::<i32>().ok()?, minute.parse::<i32>().ok()?);
-    (h < 24 && m < 60).then_some(h * 60 + m)
+    super::calendar::read_clock(text).map(|(at, _)| at as i32)
 }
 
 fn scheduled(now: i32, rise: i32, set: i32, [day, night]: [u16; 2]) -> u16 {
@@ -298,6 +288,7 @@ impl Dispatch<Control, ()> for Shell {
 #[test]
 fn night_light_transitions_and_monotonic_channels() {
     assert_eq!(minute("23:59"), Some(1439));
+    assert_eq!(minute("8:30pm"), Some(1230));
     assert_eq!(minute("24:00"), None);
     assert_eq!(minute("10:60"), None);
     for (time, want) in [(0, 4000), (420, 5250), (650, 6500), (1220, 4000)] {

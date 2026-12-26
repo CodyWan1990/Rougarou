@@ -187,6 +187,8 @@ struct Snapshot<'a> {
     layouts: &'a [&'static str],
     keyboard: &'a KeyboardState,
     overview: &'a Option<OverviewState>,
+    /// The programs that are capturing a monitor or window.
+    captures: &'a [String],
 }
 
 #[derive(Serialize)]
@@ -546,6 +548,8 @@ enum Command {
     OverviewFocus {
         shelf: bool,
     },
+    /// The computer is about to be turned off.
+    SaveSession,
     CloseOverview,
     ToggleScratchpadOverview,
     ToggleOverview,
@@ -575,10 +579,13 @@ fn run(state: &mut Rougarou, line: &str, privileged: bool, client: u64) {
             return;
         }
     };
-    // The two commands that are not just steering. Everything else moves focus
+    // The commands that are not just steering. Everything else moves focus
     // or a scratchpad around and reads nothing back, so it stays open to any
     // peer; ending the session or typing into a window does not.
-    if matches!(command, Command::Quit | Command::Paste { .. }) && !privileged {
+    if matches!(
+        command,
+        Command::Quit | Command::Paste { .. } | Command::SaveSession
+    ) && !privileged {
         tracing::warn!("refused a command from an unprivileged control client");
         return;
     }
@@ -627,6 +634,7 @@ fn run(state: &mut Rougarou, line: &str, privileged: bool, client: u64) {
         }
         Command::OverviewMatches { windows, selected } => state.match_overview(windows, selected),
         Command::OverviewFocus { shelf } => state.focus_shelf(shelf),
+        Command::SaveSession => state.save_session(),
         Command::CloseOverview => state.close_overview(),
         Command::ToggleScratchpadOverview => state.toggle_scratchpad_overview(),
         Command::ToggleOverview => state.run_action(Action::ToggleOverview),
@@ -681,6 +689,7 @@ pub fn flush(state: &mut Rougarou) {
     }
     let keyboard = state.keyboard_ipc_state();
     let overview = state.overview_ipc_state();
+    let captures = state.captures();
     let layouts: Vec<&'static str> = state
         .config
         .layout
@@ -702,6 +711,7 @@ pub fn flush(state: &mut Rougarou) {
             windows,
             scratchpads,
             overview: &overview,
+            captures: &captures,
             layouts: &layouts,
             keyboard: &keyboard,
         })

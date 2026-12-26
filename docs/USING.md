@@ -38,7 +38,7 @@ The default bar shows selected readings. The bar hides readings when space is li
 
 **Settings → Bar → Presets** saves the bar under a name: its place, size and widgets, with their settings and what single monitors have of their own. **Use** switches to a saved bar, **Update** replaces it with the bar as it is now, and typing over its name renames it. Pressing **Use** asks again if the bar there is now isn't saved. Presets are kept as `[bar_presets.NAME]` in the shell's settings, so **Export config** includes them. A preset holds only the bar. To keep it with colors and wallpaper, save a look with **Include the bar**. `rougarou msg bar-switcher` [switches between them quickly](#switching-quickly).
 
-Select the clock for a monthly calendar. Use the wheel, arrow keys or Page Up and Page Down to change months. Home returns to today. This view has no event sync.
+Select the clock for a monthly calendar. Use the wheel, arrow keys or Page Up and Page Down to change months. Home returns to today. See [adding events](#calendar-desktop-icons-and-drives) below.
 
 ## Control Center
 
@@ -69,6 +69,10 @@ The toolbar beside the selection has move (**V**), pen (**P**), arrow (**A**), r
 `screenshot-window` opens the tool with the focused window selected, `screenshot-fullscreen` with the monitor under the pointer, and `screenshot-annotate` with that monitor and the pen. New installs have **Shift+Print** for the window and **Super+Print** for the monitor. Change them, or add them to an older config, in Settings › Keyboard & Shortcuts.
 
 Use `rougarou msg annotate` for a transparent drawing overlay. Press **F** to freeze the screens and copy or save the result. Every program in the session can capture whole screens, so only run applications you trust.
+
+### Recording the screen
+
+The screenshot tool has a record button, and `rougarou msg record-toggle` starts and stops too, so you can put it on a shortcut. A red dot with the time shows in the bar while it runs. Recordings need `ffmpeg` and go to your Videos folder. Settings › Screenshots has the sound, the frame rate and the folder.
 
 ## Overview and scratchpads
 
@@ -173,13 +177,25 @@ The focus ring, titlebars and overview backdrop follow the theme. For a focus ri
 
 Pictures come from the folder in `[wallpaper]`: `directory_light` or `directory_dark` for the mode you're in, or else `directory`, the folder of the current picture, or `~/Pictures`. Which formats work besides PNG depends on the GdkPixbuf loaders you have installed.
 
+## Calendar, desktop icons and drives
+
+**Calendar.** Open the calendar, choose a day and press the button with the plus. Give the event a title and, if you like, a time such as `14:00-15:30` or `2pm-3pm`. Without a time it takes the whole day. It can repeat every day, week, month or year. Select an event to change or delete it; for a repeating event that counts for every time.
+
+You are reminded 10 minutes before an event, and at 09:00 of what takes the whole day. Change both in Settings › Calendar & Location. Times look like those of your clock unless you choose another format there. Events are saved in `~/.local/state/rougarou/events.json` on this computer only, and are not synced with online calendars yet.
+
+**On the desktop.** Settings › Desktop turns on icons for your desktop folder, and a clock, the weather and today's events. Both start turned off. A downloaded `.desktop` file does not run until you make it executable.
+
+**Drives.** A USB stick shows a message with Open and Eject. The drive button in the bar lists them. If you changed your bar before, add the `drives` and `privacy` widgets to it yourself.
+
+**Who is watching.** The privacy widget appears in the bar while an app uses the microphone, the camera or the screen.
+
 ## Settings window
 
 ![Keyboard & Shortcuts, with every bound key lit up on a keyboard](images/keybinds.webp)
 
 Use the gear in the bar or Control Center or run `rougarou msg settings-open` inside the desktop. Settings opens as an ordinary managed window, so a scrolling or tiling layout places it like any other. Drag its header to move it when it floats.
 
-The sidebar lists the pages: Themes & Wallpaper, Effects, the bar, Dock, Desktop, Launcher, Panels, Windows & Workspaces, Scratchpads, Displays, Keyboard & Shortcuts, Notifications, Power & Session, Lock & Privacy, Screenshots, Calendar & Location and System. Type anywhere to search all of them. **Advanced** shows the less common settings and **Overridden** only those you changed. A changed setting has an **Override** badge and a **Reset** button. Escape closes a popup or clears the search before it closes the window. Hardware changes can outlast the session.
+The sidebar lists the pages: Themes & Wallpaper, Effects, the bar, Dock, Desktop, Launcher, Panels, Windows & Workspaces, Scratchpads, Displays, Keyboard & Shortcuts, Notifications, Power & Session, Lock & Privacy, Screenshots, Calendar & Location, Audio & Media, System and Monitoring & Hooks. Type anywhere to search all of them. **Advanced** shows the less common settings and **Overridden** only those you changed. A changed setting has an **Override** badge and a **Reset** button. Escape closes a popup or clears the search before it closes the window. Hardware changes can outlast the session.
 
 **Settings are cards, a tab for each group.** Point at one, or move to it with Tab, to read what it does. `rougarou msg settings-open "dock shape"` opens a page at a group.
 
@@ -204,6 +220,13 @@ Drag a window to a side, a corner or the top of the screen to snap it, or use th
 The choices in Settings › Default Apps are kept in `mimeapps.list` and `xdg-terminals.list`, which other programs read too. `rougarou msg launch-default terminal` starts one, for a shortcut; `browser`, `files`, `mail` and the others work the same way.
 
 The **Text editor** picker also finds Vim, Vi, Neovim, Nano, Helix and Micro on your PATH. Choosing a terminal editor without a desktop entry registers it for plain text in your account. Run `rougarou msg launch-default text` to open it in your chosen terminal.
+
+### System
+
+Settings › System has the clock, printers, users and updates, all in the window itself. Whatever needs an administrator asks for the password in a window of Rougarou's own. Other programs that use polkit get the same window. Turn it off with `[shell] polkit_agent = false` if you run another agent.
+
+- **Printers** are found on the network and by USB, or added by address. Those that need a driver let you choose one. Paper, color and quality are under **Manage**.
+- **Updates** cover packages and Flatpak apps. They go on in the background, and shutting down from Rougarou waits until they are done. What they said is in `~/.local/state/rougarou/update.log`.
 
 ## Notifications
 

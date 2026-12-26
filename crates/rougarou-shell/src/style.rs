@@ -253,12 +253,15 @@ pub fn parse_hex(text: &str) -> Option<u32> {
     }
 }
 
-/// `std::format` chrono patterns from the original's config, e.g. `{:%H:%M}`.
+/// `std::format` chrono patterns from the original's config, e.g. `{:%H:%M}`; one without braces is for `strftime`.
 pub fn time(pattern: &str) -> String {
     time_at(pattern, now())
 }
 
 pub fn time_at(pattern: &str, at: i64) -> String {
+    if !pattern.contains("{:") {
+        return date(pattern, at);
+    }
     let mut out = String::new();
     let mut rest = pattern;
     while let Some(start) = rest.find("{:") {
@@ -270,6 +273,11 @@ pub fn time_at(pattern: &str, at: i64) -> String {
         rest = &rest[start + end + 1..];
     }
     out + rest
+}
+
+/// A minute of the day as a clock with that pattern shows it.
+pub fn of_day(pattern: &str, minute: i32) -> String {
+    time_at(pattern, noon(2026, 8, 3) + i64::from(minute - 720) * 60)
 }
 
 /// Seconds since 1970.

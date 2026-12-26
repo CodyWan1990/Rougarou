@@ -214,6 +214,54 @@ pub struct Network {
     pub idle: Option<String>,
     pub aps: Vec<Ap>,
     pub vpns: Vec<(String, String, bool)>,
+    pub modem: Option<Modem>,
+}
+
+/// A modem for mobile data.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Modem {
+    pub device: String,
+    pub on: bool,
+    /// There is a profile to connect with.
+    pub saved: bool,
+    pub operator: String,
+    pub signal: Option<i64>,
+    /// ModemManager's number for what it is doing.
+    pub state: i64,
+}
+
+impl Modem {
+    pub fn detail(&self) -> String {
+        let state = match self.state {
+            -1 => "The SIM card is missing or not accepted",
+            2 => "The SIM card is locked",
+            7 => "Searching…",
+            9 | 10 => "Connecting…",
+            _ if self.on => "Connected",
+            _ => "Not connected",
+        };
+        let signal = self.signal.map(|s| format!("{s}%")).unwrap_or_default();
+        [state, &self.operator, &signal]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("  •  ")
+    }
+
+    /// Adds what ModemManager knows. The first modem is as many as this follows.
+    fn asked(mut self, objects: &Value) -> Self {
+        const MODEM: &str = "org.freedesktop.ModemManager1.Modem";
+        let modem = objects
+            .as_object()
+            .and_then(|all| all.values().find(|o| !o[MODEM].is_null()));
+        if let Some(modem) = modem {
+            self.state = modem[MODEM]["State"]["data"].as_i64().unwrap_or(0);
+            self.signal = modem[MODEM]["SignalQuality"]["data"][0].as_i64();
+            let gsm = &modem["org.freedesktop.ModemManager1.Modem.Modem3gpp"];
+            self.operator = gsm["OperatorName"]["data"].as_str().unwrap_or_default().into();
+        }
+        self
+    }
 }
 
 /// Splits a line of `nmcli --terse`, where `\` protects a separator.
@@ -302,6 +350,12 @@ impl Network {
                 .iter()
                 .find(|f| f[1] == "ethernet" && f[2] == "disconnected")
                 .map(|f| f[0].clone()),
+            modem: devices.iter().find(|f| f[1] == "gsm").map(|f| Modem {
+                device: f[0].clone(),
+                on: f[2].starts_with("connected"),
+                saved: saved.iter().any(|s| s[2] == "gsm"),
+                ..Modem::default()
+            }),
             ..Self::default()
         };
         if let Some(f) = devices
@@ -370,14 +424,27 @@ impl Network {
         ])
         .unwrap_or_default();
         let wifi = Self::radio(None).unwrap_or(false);
-        Self::parse(&devices, &connections, &aps, wifi, |device| {
+        let mut out = Self::parse(&devices, &connections, &aps, wifi, |device| {
             let text =
                 run(&["nmcli", "-g", "IP4.ADDRESS", "device", "show", device]).unwrap_or_default();
             text.split(['/', ' ', '|'])
                 .next()
                 .unwrap_or_default()
                 .to_owned()
-        })
+        });
+        out.modem = out.modem.map(|modem| {
+            let objects = json(&[
+                "busctl",
+                "--json=short",
+                "call",
+                "org.freedesktop.ModemManager1",
+                "/org/freedesktop/ModemManager1",
+                "org.freedesktop.DBus.ObjectManager",
+                "GetManagedObjects",
+            ]);
+            modem.asked(&objects.map_or(Value::Null, |v| v["data"][0].clone()))
+        });
+        out
     }
 }
 
@@ -962,6 +1029,16 @@ fn network_lines_become_a_connection_and_grouped_networks() {
         Network::parse("", "", "", false, |_| unreachable!()).detail,
         "Wi-Fi is off"
     );
+}
+
+#[test]
+fn a_modem_tells_its_operator_and_signal() {
+    let n = Network::parse("cdc-wdm0:gsm:disconnected::", "Mobile data:u1:gsm:no", "", true, |_| unreachable!());
+    let modem = n.modem.unwrap().asked(&serde_json::json!({"/org/freedesktop/ModemManager1/Modem/0":{
+        "org.freedesktop.ModemManager1.Modem":{"State":{"data":8},"SignalQuality":{"data":[61,true]}},
+        "org.freedesktop.ModemManager1.Modem.Modem3gpp":{"OperatorName":{"data":"Telia"}}}}));
+    assert!(modem.saved && !modem.on);
+    assert_eq!(modem.detail(), "Not connected  •  Telia  •  61%");
 }
 
 #[test]

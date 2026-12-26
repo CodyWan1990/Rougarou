@@ -65,7 +65,17 @@ impl Listener {
 
     /// Volume, mute and the choice of device.
     pub fn sound() -> Self {
-        Self::start(|changed| {
+        Self::pulse(about_levels)
+    }
+
+    /// Applications starting and stopping to record.
+    pub fn recorders() -> Self {
+        Self::pulse(|line| line.contains("on source-output #"))
+    }
+
+    /// Lines of the sound server that are `wanted`.
+    fn pulse(wanted: fn(&str) -> bool) -> Self {
+        Self::start(move |changed| {
             let mut command = Command::new("pactl");
             command
                 .arg("subscribe")
@@ -87,7 +97,7 @@ impl Listener {
             if let Some(out) = child.stdout.take() {
                 changed();
                 for line in BufReader::new(out).lines().map_while(Result::ok) {
-                    if about_levels(&line) {
+                    if wanted(&line) {
                         changed();
                     }
                 }
@@ -142,6 +152,16 @@ impl Listener {
     /// Players coming, going and changing tracks.
     pub fn players() -> Self {
         Self::signals(Bus::user, &[c"type='signal',path='/org/mpris/MediaPlayer2'", c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'"])
+    }
+
+    /// Drives coming, going and being mounted.
+    pub fn drives() -> Self {
+        Self::signals(Bus::system, &[
+            c"type='signal',sender='org.freedesktop.UDisks2',member='InterfacesAdded'",
+            c"type='signal',sender='org.freedesktop.UDisks2',member='InterfacesRemoved'",
+            c"type='signal',sender='org.freedesktop.UDisks2',member='PropertiesChanged',arg0='org.freedesktop.UDisks2.Filesystem'",
+            c"type='signal',sender='org.freedesktop.UDisks2',member='PropertiesChanged',arg0='org.freedesktop.UDisks2.Encrypted'",
+        ])
     }
 
     /// Wi-Fi, Bluetooth and the power profile, and the services behind them coming and going.

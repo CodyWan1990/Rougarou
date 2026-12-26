@@ -1,6 +1,7 @@
 #[cfg(feature = "nested")]
 mod backend;
 mod clipboard;
+mod color;
 mod cursor;
 mod decoration;
 mod drm;
@@ -13,11 +14,12 @@ mod render;
 mod screencopy;
 mod session;
 mod state;
+mod touch;
 mod workspace;
 mod xwayland;
 
 pub(crate) use rougarou_config::process::{
-    LOCKED, children, reap_children, restrict_process_memory,
+    LOCKED, RESTORE, children, reap_children, restrict_process_memory,
 };
 pub(crate) use rougarou_config::{config, dirs};
 pub(crate) use rougarou_shell as shell;
@@ -716,7 +718,13 @@ fn supervise_shell(
     if let Some(theme) = &state.config.theme.icon_theme {
         command.env("ROUGAROU_ICON_THEME", theme);
     }
+    // Only for the first one: a shell that comes back must not open everything again.
+    let restore = state.restore_session();
+    if !restore.is_empty() {
+        command.env(RESTORE, restore.join("\n"));
+    }
     let mut child = command.spawn()?;
+    command.env_remove(RESTORE);
     state.shell = Some(child.id());
     let mut started = Instant::now();
     let mut retries = 0;

@@ -469,6 +469,7 @@ fn names_from_outside_open_their_page() {
         "rougarou-displays",
         "scratchpads",
         "media",
+        "machine",
         "keyboard",
         "power",
         "launcher",

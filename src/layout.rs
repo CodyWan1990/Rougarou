@@ -1,7 +1,8 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    path::PathBuf,
+    io,
+    path::{Path, PathBuf},
     time::Duration,
 };
 
@@ -45,6 +46,7 @@ mod drag;
 mod geometry;
 mod minimize;
 mod overview;
+mod rules;
 mod scratchpad;
 use animation::*;
 use geometry::*;
@@ -1771,6 +1773,7 @@ pub struct Scrollers {
     /// Windows promised to a scratchpad the config does not have yet.
     scratchpad_promises: HashMap<String, usize>,
     focused_scratchpad: Option<String>,
+    rules: rules::Rules,
 }
 
 fn scratchpad_state_path() -> Option<PathBuf> {
@@ -2168,6 +2171,7 @@ impl Rougarou {
         }
         self.relayout(true);
         self.sync_focus();
+        self.place_window(&window);
     }
 
     /// Re-decide whether `window` floats, now that a hint behind that decision
@@ -2280,6 +2284,7 @@ impl Rougarou {
         self.scroller.animations.remove(&id);
         self.scroller.manual_floating.remove(&id);
         self.scroller.unsized_windows.remove(&id);
+        self.scroller.rules.forget(id);
         self.scroller
             .scratchpad_promises
             .retain(|_, promised| *promised != id);

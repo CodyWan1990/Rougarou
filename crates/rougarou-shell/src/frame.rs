@@ -14,6 +14,7 @@ pub fn spot<'a>(panel: &str, settings: &'a Settings) -> (bool, &'a str) {
     let (placement, position) = match panel {
         "launcher" => (&look.launcher_placement, &look.launcher_position),
         "clipboard" => (&look.clipboard_placement, &look.clipboard_position),
+        super::auth::PANEL => (&look.polkit_placement, &look.polkit_position),
         "session" => (&look.session_placement, &look.session_position),
         _ if center::tab(panel).is_some() => (
             &look.control_center_placement,

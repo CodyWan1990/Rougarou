@@ -1,6 +1,7 @@
 //! Control Center: its place against the bar, sidebar, header, tab changes, Home tab and input.
 use super::*;
 use draw::Rect;
+use calendar::{Event, REPEATS, written};
 use feed::{Args, Feed, Kind as Source, Weather, args};
 use look::Edge;
 use std::{cell::Cell, collections::HashSet, sync::OnceLock};
@@ -160,6 +161,8 @@ pub enum Key {
     Input,
     Stream(u64),
     Brightness,
+    /// A monitor with a cable, by its bus.
+    External(u8),
     Seek,
 }
 
@@ -183,7 +186,11 @@ pub enum Act {
     Expand(String),
     Forget(u64),
     Filter(usize),
-    Join(String),
+    Ask(Ask),
+    /// Types in another field of the form.
+    Blank(usize),
+    /// Takes an event away.
+    Drop(usize),
     Reveal,
     Submit,
     Cancel,
@@ -206,9 +213,130 @@ struct Drag {
     sent: f64,
     held: bool,
 }
+
+/// What a form is for.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Ask {
+    Wifi(String),
+    /// A network that wants a name and a password of its own for everyone.
+    Company(String),
+    /// The modem's device.
+    Mobile(String),
+    /// A new event, or one there is.
+    Event(Option<usize>),
+}
+
+pub struct Blank {
+    pub label: &'static str,
+    pub value: String,
+    pub secret: bool,
+    pub needed: bool,
+    /// What it can be, when it is not typed.
+    pub choices: &'static [&'static str],
+}
+
+impl Blank {
+    /// Takes the choice after this one, or before it.
+    fn step(&mut self, back: bool) {
+        let count = self.choices.len();
+        let at = self.choices.iter().position(|c| *c == self.value).unwrap_or(0);
+        if count > 0 {
+            self.value = self.choices[(at + if back { count - 1 } else { 1 }) % count].into();
+        }
+    }
+}
+
+/// A form in a card.
 pub struct Prompt {
-    pub ssid: String,
+    pub ask: Ask,
+    pub blanks: Vec<Blank>,
+    /// The one being typed in.
+    pub at: usize,
     pub reveal: bool,
+}
+
+impl Prompt {
+    pub fn new(ask: Ask) -> Self {
+        let blank = |label, secret, needed| Blank {
+            label,
+            value: String::new(),
+            secret,
+            needed,
+            choices: &[],
+        };
+        let blanks = match ask {
+            Ask::Wifi(_) => vec![blank("Password", true, true)],
+            Ask::Company(_) => vec![
+                blank("Username", false, true),
+                blank("Password", true, true),
+                blank("Server name (optional)", false, false),
+                blank("CA certificate file (optional)", false, false),
+            ],
+            Ask::Mobile(_) => vec![
+                blank("Access point (APN)", false, true),
+                blank("SIM PIN (optional)", true, false),
+            ],
+            Ask::Event(_) => vec![
+                blank("Title", false, true),
+                blank("Date, like 2026-12-31", false, true),
+                blank("Time, like 2pm-3pm", false, false),
+                Blank {
+                    value: REPEATS[0].into(),
+                    choices: &REPEATS,
+                    ..blank("Repeat", false, true)
+                },
+            ],
+        };
+        Self {
+            ask,
+            blanks,
+            at: 0,
+            reveal: false,
+        }
+    }
+
+    pub fn title(&self) -> String {
+        match &self.ask {
+            Ask::Wifi(ssid) => format!("Enter password for {ssid}"),
+            Ask::Company(ssid) => format!("Sign in to {ssid}"),
+            Ask::Mobile(_) => "Set up mobile data".into(),
+            Ask::Event(None) => "New event".into(),
+            Ask::Event(_) => "Edit event".into(),
+        }
+    }
+
+    /// What someone should know before filling it in.
+    pub fn note(&self) -> &'static str {
+        match &self.ask {
+            Ask::Company(_) if self.blanks[2].value.trim().is_empty() => {
+                "Ask your company for the server name. Without it, a network that pretends to be this one could get your password."
+            }
+            Ask::Mobile(_) => "Your provider's website lists its access point.",
+            Ask::Event(Some(_)) if self.blanks[3].value != REPEATS[0] => {
+                "Changes count for every time it repeats. Without a time it takes the whole day."
+            }
+            Ask::Event(_) => "Pick the day in the calendar or type it. Without a time it takes the whole day.",
+            _ => "",
+        }
+    }
+
+    pub fn ready(&self) -> bool {
+        self.blanks
+            .iter()
+            .all(|b| !b.needed || !b.value.trim().is_empty())
+    }
+}
+
+/// Makes a network profile and connects with it, or leaves nothing behind. The words are what to add; `$1` is the id
+/// of the new profile. Secrets come on standard input, where the process list does not show them.
+fn connect_new(words: &[&str]) -> Args {
+    const SCRIPT: &str = r#"id=$1; shift
+nmcli connection add connection.uuid "$id" "$@" >/dev/null || exit
+nmcli --wait 40 connection up uuid "$id" passwd-file /dev/stdin >/dev/null && exit
+nmcli connection delete uuid "$id" >/dev/null 2>&1
+exit 1"#;
+    let id = std::fs::read_to_string("/proc/sys/kernel/random/uuid").unwrap_or_default();
+    args(&[&["sh", "-c", SCRIPT, "sh", id.trim()], words].concat())
 }
 
 pub struct Center {
@@ -224,6 +352,7 @@ pub struct Center {
     scroll: f64,
     limit: Cell<f64>,
     pub prompt: Option<Prompt>,
+    pub calendar: super::calendar::Calendar,
     pub expanded: HashSet<String>,
     pub filter: usize,
     pub month: i32,
@@ -249,6 +378,7 @@ impl Default for Center {
             scroll: 0.,
             limit: Cell::new(0.),
             prompt: None,
+            calendar: Default::default(),
             expanded: HashSet::new(),
             filter: 0,
             month: 0,
@@ -561,7 +691,6 @@ pub struct Page<'a> {
     pub state: &'a Center,
     pub apps: &'a [App],
     pub background: &'a wallpaper::Background,
-    pub query: &'a str,
     /// Name and mode of each display.
     pub displays: &'a [(String, String)],
     /// The bar this panel grows from, and how opaque it is.
@@ -582,7 +711,6 @@ fn a_short_control_center_can_scroll_to_volume() {
                 state: &state,
                 apps: &[],
                 background: &Default::default(),
-                query: "",
                 displays: &[],
                 edge: None,
             }
@@ -691,7 +819,7 @@ impl Page<'_> {
             }
             "calendar" => {
                 let on = settings.center.calendar.show_events_card;
-                vec![(
+                let mut list = vec![(
                     if on { "calendar-event" } else { "calendar-off" },
                     if on {
                         Variant::Primary
@@ -699,7 +827,18 @@ impl Page<'_> {
                         Variant::Default
                     },
                     Action::Center(Act::Events),
-                )]
+                )];
+                if self.state.prompt.is_none() {
+                    list.insert(
+                        0,
+                        (
+                            "calendar-plus",
+                            Variant::Default,
+                            Action::Center(Act::Ask(Ask::Event(None))),
+                        ),
+                    );
+                }
+                list
             }
             _ => vec![],
         };
@@ -1658,7 +1797,10 @@ impl Shell {
                 .center
                 .drag
                 .as_mut()
-                .filter(|d| d.key != Key::Seek && d.key != Key::Brightness && d.sent != d.value)
+                .filter(|d| {
+                    !matches!(d.key, Key::Seek | Key::Brightness | Key::External(_))
+                        && d.sent != d.value
+                })
         {
             d.sent = d.value;
             let (key, value) = (d.key, d.value);
@@ -1711,6 +1853,10 @@ impl Shell {
                     self.notify("Brightness".into(), reply);
                 }
                 return;
+            }
+            Key::External(bus) => {
+                let least = self.settings.minimum_brightness;
+                return self.set_external(bus, ((least + value * (1. - least)) * 100.).round() as i32);
             }
             Key::Seek => {
                 let Some(track) = &mut self.status.media else {
@@ -1790,7 +1936,7 @@ impl Shell {
                                 sent: now,
                                 held: true,
                             });
-                            if key == Key::Brightness {
+                            if matches!(key, Key::Brightness | Key::External(_)) {
                                 self.release_to(key);
                             }
                         }
@@ -1875,6 +2021,13 @@ impl Shell {
                     ((f64::from(l.percent) / 100. - least) / (1. - least).max(0.01)).clamp(0., 1.)
                 });
             }
+            Key::External(bus) => {
+                let least = self.settings.minimum_brightness;
+                let m = self.status.external.iter().find(|m| m.bus == bus);
+                return m.map_or(0., |m| {
+                    ((f64::from(m.percent) / 100. - least) / (1. - least).max(0.01)).clamp(0., 1.)
+                });
+            }
             Key::Seek => {
                 return self
                     .status
@@ -1895,7 +2048,7 @@ impl Shell {
         d.held = true;
         let key = d.key;
         // The others are sent as they move.
-        if matches!(key, Key::Seek | Key::Brightness) {
+        if matches!(key, Key::Seek | Key::Brightness | Key::External(_)) {
             self.release_to(key);
         }
     }
@@ -2022,13 +2175,34 @@ impl Shell {
             }
             Act::Forget(key) => self.status.history.retain(|n| n.key != key),
             Act::Filter(i) => (c.filter, c.scroll) = (i, 0.),
-            Act::Join(ssid) => {
-                c.prompt = Some(Prompt {
-                    ssid,
-                    reveal: false,
-                });
-                c.scroll = 0.;
-                self.query.clear();
+            Act::Ask(ask) => {
+                let mut prompt = Prompt::new(ask);
+                if let Ask::Event(at) = prompt.ask {
+                    // The form takes the place of the events.
+                    self.settings.center.calendar.show_events_card = true;
+                    let known = at.and_then(|i| c.calendar.events.as_ref()?.get(i));
+                    match known {
+                        Some(event) => {
+                            for (blank, value) in prompt.blanks.iter_mut().zip(event.fields()) {
+                                blank.value = value;
+                            }
+                        }
+                        None => prompt.blanks[1].value = written(c.date.unwrap_or_else(style::now)),
+                    }
+                }
+                (c.prompt, c.scroll) = (Some(prompt), 0.);
+            }
+            Act::Blank(i) => {
+                if let Some(p) = &mut c.prompt {
+                    p.at = i;
+                    p.blanks[i].step(false);
+                }
+            }
+            Act::Drop(i) => {
+                c.prompt = None;
+                if let Err(error) = self.change_event(Some(i), None) {
+                    self.notify("Calendar".into(), error);
+                }
             }
             Act::Reveal => {
                 if let Some(p) = &mut c.prompt {
@@ -2037,25 +2211,62 @@ impl Shell {
             }
             Act::Cancel => {
                 c.prompt = None;
-                self.query.clear();
             }
             Act::Submit => {
-                if let Some(p) = c.prompt.take() {
-                    // Asked for on standard input, so the password never shows in the process list.
-                    let password = std::mem::take(&mut self.query) + "\n";
-                    c.feed.run(
-                        vec![args(&[
-                            "nmcli", "--ask", "device", "wifi", "connect", &p.ssid,
-                        ])],
-                        Some(password),
-                        Source::Network,
-                    );
+                if let Some(p) = c.prompt.take_if(|p| p.ready()) {
+                    let value = |i: usize| p.blanks[i].value.trim();
+                    let (steps, input) = match &p.ask {
+                        // Asked for on standard input, so the password never shows in the process list.
+                        Ask::Wifi(ssid) => (
+                            args(&["nmcli", "--ask", "device", "wifi", "connect", ssid]),
+                            format!("{}\n", p.blanks[0].value),
+                        ),
+                        Ask::Company(ssid) => {
+                            let mut words = vec![
+                                "type", "wifi", "con-name", ssid, "ssid", ssid,
+                                "wifi-sec.key-mgmt", "wpa-eap", "802-1x.eap", "peap,ttls",
+                                "802-1x.phase2-auth", "mschapv2", "802-1x.identity", value(0),
+                            ];
+                            if !value(2).is_empty() {
+                                words.extend(["802-1x.domain-suffix-match", value(2)]);
+                            }
+                            // The server always has to prove who it is.
+                            if value(3).is_empty() {
+                                words.extend(["802-1x.system-ca-certs", "yes"]);
+                            } else {
+                                words.extend(["802-1x.ca-cert", value(3)]);
+                            }
+                            (connect_new(&words), format!("802-1x.password:{}\n", p.blanks[1].value))
+                        }
+                        Ask::Mobile(device) => (
+                            connect_new(&[
+                                "type", "gsm", "con-name", "Mobile data", "ifname", device, "apn", value(0),
+                            ]),
+                            match value(1) {
+                                "" => String::new(),
+                                pin => format!("gsm.pin:{pin}\n"),
+                            },
+                        ),
+                        Ask::Event(at) => {
+                            let saved = Event::new([value(0), value(1), value(2), value(3)])
+                                .and_then(|event| self.change_event(*at, Some(event)));
+                            if let Err(error) = saved {
+                                self.center.prompt = Some(p);
+                                self.notify("Calendar".into(), error);
+                            }
+                            return self.redraw();
+                        }
+                    };
+                    c.feed.run(vec![steps], Some(input), Source::Network);
                 }
             }
             Act::Date(step, day) => {
                 c.month = (c.month + step).clamp(-1200, 1200);
-                if day.is_some() {
-                    c.date = day;
+                if let Some(day) = day {
+                    (c.date, c.filter) = (Some(day), 0);
+                    if let Some(p) = c.prompt.as_mut().filter(|p| matches!(p.ask, Ask::Event(_))) {
+                        p.blanks[1].value = written(day);
+                    }
                 }
                 if step == 0 && day.is_none() {
                     (c.month, c.date) = (0, None);
@@ -2079,20 +2290,37 @@ impl Shell {
 
     pub fn center_key(&mut self, key: xkb::Keysym, text: String) {
         use xkb::Keysym as K;
-        if self.center.prompt.is_some() {
+        if let Some(p) = &mut self.center.prompt {
+            let control = self
+                .keys
+                .as_ref()
+                .is_some_and(|k| k.mod_name_is_active(xkb::MOD_NAME_CTRL, xkb::STATE_MODS_EFFECTIVE));
+            let pasted = (control && matches!(key, K::v | K::V))
+                .then(|| self.history.text())
+                .flatten();
+            let count = p.blanks.len();
+            let ready = p.ready();
+            let blank = &mut p.blanks[p.at];
             match key {
                 K::Escape => return self.center_act(Act::Cancel),
-                K::Return | K::KP_Enter => return self.center_act(Act::Submit),
+                K::Return | K::KP_Enter if ready => return self.center_act(Act::Submit),
+                K::Return | K::KP_Enter | K::Tab | K::Down => p.at = (p.at + 1) % count,
+                K::ISO_Left_Tab | K::Up => p.at = (p.at + count - 1) % count,
+                K::Left | K::Right | K::space if !blank.choices.is_empty() => {
+                    blank.step(key == K::Left);
+                }
+                _ if !blank.choices.is_empty() => (),
                 K::BackSpace => {
-                    self.query.pop();
+                    blank.value.pop();
                 }
-                _ if !text.is_empty()
-                    && !text.chars().any(char::is_control)
-                    && self.query.len() < 256 =>
-                {
-                    self.query.push_str(&text)
+                _ => {
+                    let typed = pasted.unwrap_or(if control { String::new() } else { text });
+                    // An address is copied with the line's end now and then.
+                    blank.value.extend(typed.trim_matches(['\r', '\n']).chars().filter(|c| !c.is_control()));
+                    if blank.value.len() > 2048 {
+                        blank.value.clear();
+                    }
                 }
-                _ => (),
             }
             return self.panel_dirty();
         }

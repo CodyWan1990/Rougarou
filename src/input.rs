@@ -32,7 +32,7 @@ use crate::{
     state::Rougarou,
 };
 
-const BTN_LEFT: u32 = 0x110;
+pub(crate) const BTN_LEFT: u32 = 0x110;
 
 fn config_modifiers(modifiers: &ModifiersState) -> crate::config::ModifiersState {
     crate::config::ModifiersState {
@@ -340,7 +340,7 @@ impl Rougarou {
     /// background window can never suppress a binding. Deliberately not keyed on
     /// `KeyboardHandle::is_grabbed`, which is also true for ordinary popup menu
     /// grabs - those must keep bindings working.
-    fn keyboard_inhibited(&self) -> bool {
+    pub(crate) fn keyboard_inhibited(&self) -> bool {
         if self
             .xwayland_keyboard_grab
             .as_ref()
@@ -364,7 +364,7 @@ impl Rougarou {
     }
 
     /// Send one motion event and close the frame.
-    fn send_motion(
+    pub(crate) fn send_motion(
         &mut self,
         pointer: &smithay::input::pointer::PointerHandle<Self>,
         location: Point<f64, Logical>,
@@ -408,19 +408,21 @@ impl Rougarou {
     }
 
     /// Pass a button press or release on to the client and close the frame.
-    fn forward_button<I: InputBackend>(
+    fn forward_button(
         &mut self,
         pointer: &smithay::input::pointer::PointerHandle<Self>,
-        event: &I::PointerButtonEvent,
+        button: u32,
+        state: ButtonState,
         serial: smithay::utils::Serial,
+        time: InputTime,
     ) {
         pointer.button(
             self,
             &ButtonEvent {
-                button: event.button_code(),
-                state: event.state(),
+                button,
+                state,
                 serial,
-                time: event.time(),
+                time,
             },
         );
         pointer.frame(self);
@@ -504,6 +506,109 @@ impl Rougarou {
                 FilterResult::Forward
             });
         }
+    }
+
+    /// Puts the pointer somewhere, as an absolute device does.
+    pub(crate) fn pointer_to(&mut self, location: Point<f64, Logical>, time: InputTime) {
+        let pointer = self.pointer();
+        if self.overview_active() {
+            let under = if self.overview_motion(location) {
+                None
+            } else {
+                self.shelf_surface_under(location)
+            };
+            self.send_motion(&pointer, location, under, time);
+            return;
+        }
+        self.focus_output_at(location);
+        let under = self.surface_under(location);
+
+        self.deliver_motion(&pointer, location, under, time);
+    }
+
+    /// Focuses what a press landed on.
+    pub(crate) fn focus_at(
+        &mut self,
+        location: Point<f64, Logical>,
+        serial: smithay::utils::Serial,
+    ) {
+        self.focus_output_at(location);
+        if let Some(window) = self.window_under(location) {
+            self.focus_window(&window);
+        } else if let Some(surface) = self.keyboard_layer_under(location) {
+            self.keyboard()
+                .set_focus(self, Some(KeyboardFocus::Surface(surface)), serial);
+        }
+    }
+
+    /// A button going down or up, from a mouse or from a touch or pen standing in for one.
+    pub(crate) fn pointer_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
+        let pointer = self.pointer();
+        let serial = SERIAL_COUNTER.next_serial();
+        let location = pointer.current_location();
+
+        if self.overview_active() {
+            let pressed = state == ButtonState::Pressed;
+            if self.overview_button(location, button == BTN_LEFT, pressed) {
+                self.forward_button(&pointer, button, state, serial, time);
+            }
+            return;
+        }
+
+        if state == ButtonState::Pressed && !pointer.is_grabbed() {
+            let modifiers = self.keyboard().modifier_state();
+            let title_bar = self.title_bar_at(location);
+            let window_at_pointer = || {
+                title_bar
+                    .as_ref()
+                    .map(|(window, _)| window.clone())
+                    .or_else(|| self.window_under(location))
+            };
+
+            if self
+                .config
+                .tab_group_drag(&config_modifiers(&modifiers), button)
+                && let Some(window) = window_at_pointer()
+            {
+                self.focus_output_at(location);
+                self.focus_window(&window);
+                if let Some(operation) = self.begin_tab_group_drag(window, location) {
+                    self.start_mouse_grab(&pointer, operation, None, button, location, serial);
+                    self.forward_button(&pointer, button, state, serial, time);
+                    return;
+                }
+            }
+
+            if button == BTN_LEFT
+                && let Some((window, part)) = title_bar
+            {
+                self.focus_output_at(location);
+                self.focus_window(&window);
+                if let Some(operation) = self.press_title_bar(window, part, time.millis()) {
+                    self.start_mouse_grab(&pointer, operation, None, BTN_LEFT, location, serial);
+                    self.forward_button(&pointer, button, state, serial, time);
+                }
+                return;
+            }
+
+            if button == BTN_LEFT
+                && modifiers.logo
+                && let Some(window) = self.window_under(location)
+            {
+                self.focus_output_at(location);
+                self.focus_window(&window);
+                if let Some(operation) = self.begin_mouse_operation(window, location) {
+                    let focus = self.surface_under(location);
+                    self.start_mouse_grab(&pointer, operation, focus, BTN_LEFT, location, serial);
+                    self.forward_button(&pointer, button, state, serial, time);
+                    return;
+                }
+            }
+
+            self.focus_at(location, serial);
+        }
+
+        self.forward_button(&pointer, button, state, serial, time);
     }
 
     pub fn process_input<I: InputBackend>(&mut self, event: InputEvent<I>) {
@@ -695,104 +800,10 @@ impl Rougarou {
                     return;
                 };
                 let location = event.position_transformed(geometry.size) + geometry.loc.to_f64();
-                let pointer = self.pointer();
-                if self.overview_active() {
-                    let under = if self.overview_motion(location) {
-                        None
-                    } else {
-                        self.shelf_surface_under(location)
-                    };
-                    self.send_motion(&pointer, location, under, event.time());
-                    return;
-                }
-                self.focus_output_at(location);
-                let under = self.surface_under(location);
-
-                self.deliver_motion(&pointer, location, under, event.time());
+                self.pointer_to(location, event.time());
             }
             InputEvent::PointerButton { event, .. } => {
-                let pointer = self.pointer();
-                let serial = SERIAL_COUNTER.next_serial();
-                let location = pointer.current_location();
-
-                if self.overview_active() {
-                    let pressed = event.state() == ButtonState::Pressed;
-                    if self.overview_button(location, event.button_code() == BTN_LEFT, pressed) {
-                        self.forward_button::<I>(&pointer, &event, serial);
-                    }
-                    return;
-                }
-
-                if event.state() == ButtonState::Pressed && !pointer.is_grabbed() {
-                    let modifiers = self.keyboard().modifier_state();
-                    let button = event.button_code();
-                    let title_bar = self.title_bar_at(location);
-                    let window_at_pointer = || {
-                        title_bar
-                            .as_ref()
-                            .map(|(window, _)| window.clone())
-                            .or_else(|| self.window_under(location))
-                    };
-
-                    if self.config.tab_group_drag(&config_modifiers(&modifiers), button)
-                        && let Some(window) = window_at_pointer()
-                    {
-                        self.focus_output_at(location);
-                        self.focus_window(&window);
-                        if let Some(operation) = self.begin_tab_group_drag(window, location) {
-                            self.start_mouse_grab(
-                                &pointer, operation, None, button, location, serial,
-                            );
-                            self.forward_button::<I>(&pointer, &event, serial);
-                            return;
-                        }
-                    }
-
-                    if button == BTN_LEFT
-                        && let Some((window, part)) = title_bar
-                    {
-                        self.focus_output_at(location);
-                        self.focus_window(&window);
-                        if let Some(operation) =
-                            self.press_title_bar(window, part, event.time().millis())
-                        {
-                            self.start_mouse_grab(
-                                &pointer, operation, None, BTN_LEFT, location, serial,
-                            );
-                            self.forward_button::<I>(&pointer, &event, serial);
-                        }
-                        return;
-                    }
-
-                    if button == BTN_LEFT
-                        && modifiers.logo
-                        && let Some(window) = self.window_under(location)
-                    {
-                        self.focus_output_at(location);
-                        self.focus_window(&window);
-                        if let Some(operation) = self.begin_mouse_operation(window, location) {
-                            let focus = self.surface_under(location);
-                            self.start_mouse_grab(
-                                &pointer, operation, focus, BTN_LEFT, location, serial,
-                            );
-                            self.forward_button::<I>(&pointer, &event, serial);
-                            return;
-                        }
-                    }
-
-                    self.focus_output_at(location);
-                    if let Some(window) = self.window_under(location) {
-                        self.focus_window(&window);
-                    } else if let Some(surface) = self.keyboard_layer_under(location) {
-                        self.keyboard().set_focus(
-                            self,
-                            Some(KeyboardFocus::Surface(surface)),
-                            serial,
-                        );
-                    }
-                }
-
-                self.forward_button::<I>(&pointer, &event, serial);
+                self.pointer_button(event.button_code(), event.state(), event.time());
             }
             InputEvent::PointerAxis { event, .. } => {
                 let source = event.source();
@@ -820,8 +831,9 @@ impl Rougarou {
                         ScrollDirection::Down
                     };
                     let modifiers = self.keyboard().modifier_state();
-                    if let Some(action) =
-                        self.config.wheel_action(&config_modifiers(&modifiers), direction)
+                    if let Some(action) = self
+                        .config
+                        .wheel_action(&config_modifiers(&modifiers), direction)
                     {
                         if self.pending_wheel_action != Some(action) {
                             self.wheel_v120_remainder = 0.0;
@@ -856,7 +868,7 @@ impl Rougarou {
                 pointer.axis(self, frame);
                 pointer.frame(self);
             }
-            _ => {}
+            event => self.process_touch(event),
         }
     }
 }

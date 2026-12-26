@@ -444,8 +444,12 @@ pub struct Shell {
     pub avatar_path: String,
     pub show_location: bool,
     pub screen_time_enabled: bool,
+    /// Whether the shell asks for passwords when polkit wants one.
+    pub polkit_agent: bool,
     pub panel: Panel,
     pub screenshot: super::capture::Config,
+    pub recording: super::record::Config,
+    pub privacy: super::privacy::Config,
     pub session: super::session::Config,
     pub window_switcher: super::switcher::Config,
     pub screen_corners: ScreenCorners,
@@ -473,11 +477,13 @@ pub struct Panel {
     pub clipboard_placement: String,
     pub control_center_placement: String,
     pub session_placement: String,
+    pub polkit_placement: String,
     /// Where a floating panel goes; `auto` is next to the bar.
     pub launcher_position: String,
     pub clipboard_position: String,
     pub control_center_position: String,
     pub session_position: String,
+    pub polkit_position: String,
     /// Whether a click on the bar opens the panel there rather than at the middle of the bar.
     pub open_near_click_launcher: bool,
     pub open_near_click_clipboard: bool,
@@ -551,6 +557,8 @@ pub struct Notification {
     /// Whether cards move up when one before them goes.
     pub collapse_on_dismiss: bool,
     pub keep_dismissed_in_history: bool,
+    /// Whether they are still there after a restart.
+    pub save_history: bool,
     /// 0 keeps them for as long as there is room.
     pub history_retention_hours: i64,
     #[serde(default)]
@@ -676,7 +684,7 @@ fn defaults_and_monitor_overrides_match_the_original() {
         from_toml.show_on_workspace_switch
     );
     assert_eq!(bar.thickness, from_toml.thickness);
-    assert_eq!(bar.end.len(), 10);
+    assert_eq!(bar.end.len(), 12);
     let doc: Value = toml::from_str(
         "radius=4\nicon_size=40\nmonitor.DP-2={position='left',pinned=['kitty'],radius_top_left=9}",
     )

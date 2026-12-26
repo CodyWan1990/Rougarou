@@ -519,17 +519,22 @@ impl App {
         Ok((outer, Some(id)))
     }
 
+    /// The command that runs another in this terminal.
+    pub fn around(&self, mut line: Vec<String>) -> super::Result<Vec<String>> {
+        let mut outer = command(&self.key(c"Exec").unwrap_or_default())?;
+        outer.push(self.key(c"X-TerminalArgExec").unwrap_or("-e".into()));
+        outer.retain(|word| !word.is_empty());
+        outer.append(&mut line);
+        Ok(outer)
+    }
+
     /// Runs a command of the application the way the settings say, in the chosen terminal if it needs one. GIO only knows a few of them.
     fn start(&self, exec: &str, how: &super::look::Shell) -> bool {
         let run = || -> super::Result<()> {
             let mut line = wrap(&how.launch_apps_custom_command, command(exec)?)?;
             if self.key(c"Terminal").as_deref() == Some("true") {
                 let terminal = super::defaults::terminal().ok_or("No terminal is installed.")?;
-                let mut outer = command(&terminal.key(c"Exec").unwrap_or_default())?;
-                outer.push(terminal.key(c"X-TerminalArgExec").unwrap_or("-e".into()));
-                outer.retain(|word| !word.is_empty());
-                outer.append(&mut line);
-                line = outer;
+                line = terminal.around(line)?;
             }
             let dir = self.key(c"Path").filter(|d| !d.is_empty());
             if line.is_empty() {

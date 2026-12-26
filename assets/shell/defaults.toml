@@ -34,7 +34,7 @@ compositor_blur = true
 concave_edge_corners = false
 contact_shadow = false
 enabled = true
-end = [ "media", "volume", "spacer", "wallpaper", "clipboard", "notifications", "spacer", "tray", "spacer", "session" ]
+end = [ "media", "volume", "spacer", "wallpaper", "clipboard", "notifications", "spacer", "drives", "privacy", "tray", "spacer", "session" ]
 font_scale = 1.0
 font_weight = 500
 hover_highlight = true
@@ -72,18 +72,14 @@ minimum_brightness = 0.0
 sync_all_monitors = false
 
 [calendar]
-dedupe_events = false
-dedupe_ignore_patterns = []
-enabled = false
-event_date_format = "%A %e %B"
-event_time_format = "%H:%M"
-refresh_minutes = 15
+enabled = true
+event_date_format = ""
+event_time_format = ""
 
 [calendar.reminders]
 all_day_digest_time = "09:00"
 default_lead_minutes = 10
 enabled = true
-use_event_reminders = true
 
 [control_center]
 hidden_tabs = []
@@ -115,9 +111,15 @@ type = "notification"
 [[control_center.shortcuts]]
 type = "power_profile"
 
+[desktop_icons]
+enabled = false
+size = 56
+
 [desktop_widgets]
+corner = "top_right"
 enabled = false
 schema_version = 2
+show = ["clock", "weather", "events"]
 
 [desktop_widgets.grid]
 cell_size = 16
@@ -291,6 +293,7 @@ enable_daemon = true
 follow_focused_output = false
 history_retention_hours = 0
 keep_dismissed_in_history = true
+save_history = true
 layer = "top"
 max_visible = 0
 monitors = []
@@ -301,6 +304,10 @@ scale = 1.0
 show_actions = true
 show_app_name = true
 width = 360
+
+[drives]
+mount_automatically = false
+notify = true
 
 [osd]
 background_opacity = 0.97
@@ -435,6 +442,12 @@ cam_filter_regex = ""
 mic_filter_regex = ""
 screen_filter_regex = ""
 
+[shell.recording]
+audio = "none"
+directory = ""
+frames_per_second = 30
+show_cursor = true
+
 [shell.screen_corners]
 enabled = false
 size = 32
@@ -442,7 +455,7 @@ size = 32
 [shell.screenshot]
 ask_name = false
 directory = ""
-filename_pattern = ""
+filename_pattern = "%B-%d-%Y-%I-%M-%S-%p"
 pipe_command = ""
 pipe_to_command = false
 remember_last_region = false
@@ -666,6 +679,9 @@ type = "volume"
 [widget.rougarou_layout]
 style = "capsule"
 type = "rougarou_layout"
+
+[widget.privacy]
+hide_inactive = true
 
 [widget.ram]
 stat = "ram_used"

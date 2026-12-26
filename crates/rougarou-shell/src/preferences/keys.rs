@@ -235,8 +235,7 @@ pub fn same(a: &str, b: &str) -> bool {
 
 /// The command that starts an app.
 pub fn launch(id: &str) -> String {
-    let exe =
-        std::env::current_exe().map_or("rougarou".into(), |p| p.to_string_lossy().into_owned());
+    let exe = rougarou_config::process::own_path().unwrap_or_else(|_| "rougarou".into());
     store::join(&[exe, "msg".into(), "launch-app".into(), id.into()])
 }
 
@@ -382,7 +381,6 @@ pub fn emblem(group: &str) -> Option<&'static str> {
         "location" => Some("map-pin"),
         "weather" => Some("cloud"),
         "calendar-reminders" => Some("bell"),
-        "calendar-accounts" => Some("users"),
         "audio" => Some("volume"),
         "media" => Some("music"),
         "session-panel" | "power" => Some("power"),
@@ -398,6 +396,14 @@ pub fn emblem(group: &str) -> Option<&'static str> {
         "rougarou-tiling-monocle" => Some("square"),
         "rougarou-overview" => Some("grid-dots"),
         "rougarou-input" => Some("mouse"),
+        "rougarou-rules" => Some("app-window"),
+        "drives" => Some("device-usb"),
+        "machine-time" => Some("clock"),
+        "icons" => Some("folder"),
+        "machine-printers" => Some("printer"),
+        "machine-account" => Some("user"),
+        "machine-updates" => Some("download"),
+        "recording" => Some("video"),
         "window-switcher" => Some("switch-horizontal"),
         "rougarou-scratchpads" | "rougarou-scratchpad" => Some("notes"),
         _ => None,

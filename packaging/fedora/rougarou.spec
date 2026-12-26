@@ -1,12 +1,14 @@
 %global debug_package %{nil}
 
 Name:           rougarou
-Version:        0.1.0
-Release:        20%{?dist}
+Version:        0.2.0~alpha1
+Release:        1%{?dist}
 Summary:        Rougarou Wayland desktop
 License:        MIT AND Apache-2.0 AND BSD-3-Clause AND ISC AND OFL-1.1 AND Zlib
 URL:            https://github.com/CodyWan1990/Rougarou
 Source0:        %{name}-%{version}.tar.gz
+# Both come from srpm.sh.
+Source1:        %{name}-%{version}-vendor.tar.xz
 
 BuildRequires:  cargo
 BuildRequires:  gcc
@@ -33,6 +35,8 @@ BuildRequires:  harfbuzz-devel
 BuildRequires:  glib2-devel
 # The lock screen asks the "login" PAM service, which util-linux owns.
 Requires:       util-linux
+# Asks for passwords through polkit's own helper.
+Requires:       polkit
 Requires:       gnome-keyring
 Requires:       gnome-keyring-pam
 Requires:       xdg-desktop-portal
@@ -48,6 +52,11 @@ Recommends:     /usr/bin/pw-record
 Recommends:     /usr/bin/pw-play
 Recommends:     sound-theme-freedesktop
 Recommends:     /usr/bin/curl
+Recommends:     /usr/bin/ffmpeg
+Recommends:     udisks2
+Suggests:       ddcutil
+Suggests:       ModemManager
+Suggests:       cups-client
 Suggests:       upower
 Suggests:       kitty
 
@@ -55,13 +64,13 @@ Suggests:       kitty
 A Wayland compositor and desktop shell in one program, with a login session.
 
 %prep
-%autosetup
+%autosetup -a 1
 
 %build
-cargo build --release --locked
+cargo build --release --locked --offline
 
 %check
-cargo test --release --locked
+cargo test --release --locked --offline
 
 %install
 sh packaging/install.sh "%{buildroot}"

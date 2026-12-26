@@ -25,6 +25,7 @@ The screenshot tool is a port of the selector in [Revenant](https://github.com/C
 | --- | --- | --- |
 | Icons | [Tabler Icons](https://tabler.io/icons) | MIT, [text](../LICENSES/Tabler.txt) |
 | Font | [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) | OFL-1.1, [text](../LICENSES/NotoSans.txt) |
+| Wolf wallpaper and icon | Made by CodyWan with OpenAI's Codex | MIT, like Rougarou |
 | Compositor library | [Smithay](https://github.com/Smithay/smithay) | MIT, [text](../LICENSES/Smithay.txt) |
 | Other Rust libraries | [Full list](../THIRD_PARTY_LICENSES.html) | MIT, Apache-2.0, BSD-3-Clause, ISC and Zlib |
 

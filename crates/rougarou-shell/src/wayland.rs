@@ -391,7 +391,9 @@ impl Dispatch<WlKeyboard, ()> for Shell {
                 if state.lock.is_some() {
                     return state.lock_key(key, text);
                 }
-                if state.menu_open() {
+                if state.replying() {
+                    state.reply_key(key, &text);
+                } else if state.menu_open() {
                     state.popup_key(key);
                 } else if state.preferences.as_ref().is_some_and(|w| w.focused) {
                     state.preference_key(key, text, code);
@@ -454,7 +456,7 @@ impl Shell {
     /// Pointer events on panels that draw their own controls.
     fn sheet_pointer(&mut self, event: &PointerEvent) -> bool {
         let Some(
-            panel @ ("clipboard" | "session" | "windows" | "launcher" | "dmenu" | "bar"
+            panel @ ("clipboard" | auth::PANEL | "session" | "windows" | "launcher" | "dmenu" | "bar"
             | "keyboard" | "looks" | "bars"),
         ) = self.panel.as_deref()
         else {
@@ -565,7 +567,7 @@ impl PointerHandler for Shell {
                 }
                 continue;
             }
-            if self.shelf_pointer(event) || self.sheet_pointer(event) || self.center_pointer(event)
+            if self.desk_pointer(event) || self.shelf_pointer(event) || self.sheet_pointer(event) || self.center_pointer(event)
             {
                 if let (PointerEventKind::Enter { .. }, Some(p)) = (&event.kind, &self.pointer) {
                     let _ = p.set_cursor(conn, CursorIcon::Default);

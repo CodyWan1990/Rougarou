@@ -61,6 +61,11 @@ pub enum Kind {
 pub enum Time {
     Time,
     Date,
+    EventTime,
+    EventDate,
+    /// A time of the day itself, not a pattern for one.
+    Day,
+    File,
     Clock,
     Vertical,
     Tooltip,
@@ -332,6 +337,10 @@ fn control(spec: &str, root: &[String]) -> Control {
         },
         "time" => Control::Time(Time::Time),
         "date" => Control::Time(Time::Date),
+        "event-time" => Control::Time(Time::EventTime),
+        "event-date" => Control::Time(Time::EventDate),
+        "daytime" => Control::Time(Time::Day),
+        "file-name" => Control::Time(Time::File),
         "clock" => Control::Time(Time::Clock),
         "keys" => Control::Keys,
         "widths" => Control::Widths,
@@ -433,7 +442,7 @@ fn host(section: &str) -> &str {
         "shell-shortcuts" => "rougarou-shortcuts",
         "osd" => "notifications",
         "location" => "calendar",
-        "services" | "hooks" => "system",
+        "hooks" => "monitoring",
         other => other,
     }
 }
@@ -486,11 +495,13 @@ pub fn navigation(store: &Store) -> Vec<Nav> {
             &[
                 ("apps", "apps"),
                 ("notifications", "bell"),
+                ("services", "volume"),
                 ("power", "bolt"),
                 ("security", "shield-lock"),
                 ("screenshot", "screenshot"),
                 ("calendar", "calendar"),
-                ("system", "activity-heartbeat"),
+                ("system", "tools"),
+                ("monitoring", "activity-heartbeat"),
             ],
         ),
     ] {
@@ -637,7 +648,7 @@ pub fn rows(store: &Store, outputs: &[Output], keys: Option<&shortcuts::Editor>)
                     shortcut_rows(keys, &mut rows);
                 }
                 if *section == "rougarou-displays" && !std::mem::replace(&mut displays, true) {
-                    display_rows(outputs, &mut rows);
+                    display_rows(store, outputs, &mut rows);
                 }
                 rows.extend(
                     lines
@@ -957,8 +968,27 @@ fn displays_go_by_the_name_they_advertise() {
     assert_eq!(of(""), ("DP-2".into(), String::new()));
 }
 
-fn display_rows(outputs: &[Output], rows: &mut Vec<Row>) {
-    for output in outputs {
+fn display_rows(store: &Store, outputs: &[Output], rows: &mut Vec<Row>) {
+    // One that copies another is not a monitor of its own to programs, this one included.
+    let copies = store
+        .paw
+        .as_ref()
+        .and_then(|paw| paw.document.get("monitors")?.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|m| m.get("mirror").and_then(Value::as_str).is_some_and(|s| !s.is_empty()))
+        .filter_map(|m| m.get("connector")?.as_str())
+        .filter(|name| outputs.iter().all(|o| o.name != *name))
+        .map(|name| Output {
+            name: name.into(),
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+    for (output, own) in outputs
+        .iter()
+        .map(|o| (o, true))
+        .chain(copies.iter().map(|o| (o, false)))
+    {
         let group = format!("rougarou-output:{}", output.name);
         let mut modes = vec![(
             Value::from("auto"),
@@ -1036,7 +1066,36 @@ fn display_rows(outputs: &[Output], rows: &mut Vec<Row>) {
                 true,
             ),
             ("focus-at-startup", Control::Toggle, true),
+            (
+                "mirror",
+                Control::Pick {
+                    options: std::iter::once((
+                        Value::from(""),
+                        tr("settings.schema.rougarou.monitor.mirror.none").into(),
+                    ))
+                    .chain(
+                        outputs
+                            .iter()
+                            .filter(|o| o.name != output.name)
+                            .map(|o| (o.name.as_str().into(), o.title().to_string())),
+                    )
+                    .collect(),
+                    joined: false,
+                },
+                false,
+            ),
+            (
+                "color-profile",
+                Control::Text {
+                    hint: tr("settings.schema.rougarou.monitor.color-profile.placeholder").into(),
+                    kind: Kind::File,
+                },
+                false,
+            ),
         ] {
+            if !own && key != "mirror" {
+                continue;
+            }
             let at = vec![
                 "rougarou".into(),
                 "monitors".into(),
@@ -1150,7 +1209,6 @@ pub fn heading(row: &Row, nav: &[Nav]) -> (String, &'static str) {
         ("shell-shortcuts", "command"),
         ("osd", "message-circle"),
         ("location", "map-pin"),
-        ("services", "volume"),
         ("hooks", "link"),
     ]
     .into_iter()
@@ -1175,11 +1233,11 @@ pub fn heading(row: &Row, nav: &[Nav]) -> (String, &'static str) {
 }
 
 /// Settings that are saved but that nothing uses so far. A name also stands for what is below it.
-pub const IDLE: &str = "accessibility.high_contrast bar.concave_edge_corners bar.contact_shadow brightness.enable_ddcutil brightness.sync_all_monitors calendar desktop_widgets dock.concave_edge_corners dock.launcher_custom_image
+pub const IDLE: &str = "accessibility.high_contrast bar.concave_edge_corners bar.contact_shadow dock.concave_edge_corners dock.launcher_custom_image
     dock.launcher_custom_image_colorize lockscreen.blurred_desktop lockscreen.edge_smoothness lockscreen.fingerprint lockscreen.grace_period_seconds lockscreen.transition lockscreen.transition_duration
-    lockscreen_widgets.enabled osd.kinds.privacy shell.app_icon_color shell.app_icon_colorize shell.external_ip_enabled shell.input_borders shell.keyboard_layout shell.lang
-    shell.mpris shell.panel.border_color shell.panel.polkit_placement shell.panel.polkit_position shell.panel_anchor_bar
-    shell.password_style shell.polkit_agent shell.privacy shell.readline_shortcuts
+    lockscreen_widgets.enabled  shell.app_icon_color shell.app_icon_colorize shell.external_ip_enabled shell.input_borders shell.keyboard_layout shell.lang
+    shell.mpris shell.panel.border_color shell.panel_anchor_bar
+    shell.password_style shell.readline_shortcuts
     system.monitor.*_threshold system.monitor.*_seconds theme.pure_black_dark weather.effects";
 
 pub fn idle(path: &Path) -> bool {
@@ -1356,31 +1414,65 @@ pub fn widget(store: &Store, id: &str) -> (String, String) {
     )
 }
 
+/// An event can also follow the clock, with an empty one.
+const TIMES: &[&str] = &[
+    "",
+    "{:%H:%M}",
+    "{:%H:%M:%S}",
+    "{:%-I:%M %p}",
+    "{:%I:%M %p}",
+    "{:%-I:%M:%S %p}",
+    "{:%X}",
+];
+
+const DATES: &[&str] = &[
+    "",
+    "%A, %x",
+    "%x",
+    "%Y-%m-%d",
+    "%m/%d/%Y",
+    "%d/%m/%Y",
+    "%d.%m.%Y",
+    "%b %-d, %Y",
+    "%B %-d, %Y",
+    "%a, %b %-d",
+    "%A, %B %-d",
+    "%A, %B %-d, %Y",
+    "%d %b %Y",
+];
+
+#[rustfmt::skip]
+const DAYTIMES: &[&str] = &[
+    "",
+    "00:00", "00:30", "01:00", "01:30", "02:00", "02:30", "03:00", "03:30",
+    "04:00", "04:30", "05:00", "05:30", "06:00", "06:30", "07:00", "07:30",
+    "08:00", "08:30", "09:00", "09:30", "10:00", "10:30", "11:00", "11:30",
+    "12:00", "12:30", "13:00", "13:30", "14:00", "14:30", "15:00", "15:30",
+    "16:00", "16:30", "17:00", "17:30", "18:00", "18:30", "19:00", "19:30",
+    "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00", "23:30",
+];
+
+/// Names for files, without the `/` and `:` they cannot have.
+const FILES: &[&str] = &[
+    "%B-%d-%Y-%I-%M-%S-%p",
+    "%Y-%m-%d-%H-%M-%S",
+    "%m-%d-%Y-%I-%M-%S-%p",
+    "%d-%m-%Y-%H-%M-%S",
+    "%Y%m%d-%H%M%S",
+    "Screenshot %Y-%m-%d %H-%M-%S",
+    "Screenshot_%Y%m%d_%H%M%S",
+    "screenshot-%s",
+];
+
 /// Format patterns to pick from. An empty one follows the default.
 pub fn formats(time: Time) -> &'static [&'static str] {
     match time {
-        Time::Time => &[
-            "{:%H:%M}",
-            "{:%H:%M:%S}",
-            "{:%-I:%M %p}",
-            "{:%I:%M %p}",
-            "{:%-I:%M:%S %p}",
-            "{:%X}",
-        ],
-        Time::Date => &[
-            "%A, %x",
-            "%x",
-            "%Y-%m-%d",
-            "%m/%d/%Y",
-            "%d/%m/%Y",
-            "%d.%m.%Y",
-            "%b %-d, %Y",
-            "%B %-d, %Y",
-            "%a, %b %-d",
-            "%A, %B %-d",
-            "%A, %B %-d, %Y",
-            "%d %b %Y",
-        ],
+        Time::Time => &TIMES[1..],
+        Time::EventTime => TIMES,
+        Time::Date => &DATES[1..],
+        Time::EventDate => DATES,
+        Time::Day => DAYTIMES,
+        Time::File => FILES,
         Time::Clock => &[
             "{:%H:%M}",
             "{:%H:%M:%S}",
@@ -1433,23 +1525,23 @@ pub fn formats(time: Time) -> &'static [&'static str] {
     }
 }
 
-/// A pattern as it looks on an afternoon in September.
-pub fn sample(time: Time, pattern: &str) -> String {
-    use super::super::style;
+/// A pattern as it looks on an afternoon in September. A time of the day looks like the clock, whose pattern is `clock`.
+pub fn sample(time: Time, pattern: &str, clock: &str) -> String {
+    use super::super::{light, style};
+    if let Some(minute) = light::minute(pattern).filter(|_| time == Time::Day) {
+        return style::of_day(clock, minute);
+    }
     if pattern.is_empty() {
-        return tr(if time == Time::Tooltip {
-            "common.states.off"
-        } else {
-            "common.states.auto"
+        return tr(match time {
+            Time::Tooltip => "common.states.off",
+            Time::EventTime | Time::EventDate => "common.states.system",
+            Time::Day => "common.states.unset",
+            _ => "common.states.auto",
         })
         .into();
     }
     let at = style::noon(2026, 8, 3) + 2 * 3600 + 5 * 60 + 9;
-    let text = if time == Time::Date {
-        style::date(pattern, at)
-    } else {
-        style::time_at(&pattern.replace("\\n", "\n"), at)
-    };
+    let text = style::time_at(&pattern.replace("\\n", "\n"), at);
     let text = text.trim().replace('\n', " / ");
     if ["%x", "%X", "%c"].iter().any(|p| pattern.contains(p)) {
         format!("{text} (Locale)")
@@ -1762,6 +1854,14 @@ fn every_row_has_a_label_and_every_condition_a_value() {
     );
     assert_eq!(widget_default("clock", "style"), Some("".into()));
     assert_eq!(widget(&store, "cpu"), ("CPU".into(), "cpu-usage".into()));
-    assert_eq!(sample(Time::Time, "{:%-I:%M %p}").chars().next(), Some('2'));
+    assert_eq!(sample(Time::Time, "{:%-I:%M %p}", "").chars().next(), Some('2'));
+    assert_eq!(sample(Time::EventDate, "%Y-%m-%d", ""), "2026-09-03");
+    assert_eq!(sample(Time::EventTime, "", ""), "Same as System");
+    assert_eq!(sample(Time::Day, "19:30", "{:%-I.%M}"), "7.30");
+    assert_eq!(sample(Time::Day, "", "{:%-I.%M}"), "Not Set");
+    let names: Vec<_> = FILES.iter().map(|f| sample(Time::File, f, "")).collect();
+    assert_eq!(names[1], "2026-09-03-14-05-09");
+    assert!(names.iter().all(|n| !n.contains(['/', ':', '%'])));
+    assert!(!formats(Time::Time).contains(&"") && !formats(Time::Date).contains(&""));
     assert!(super::store::number(&store.key("dock.icon_size").unwrap()) == Some(32.));
 }

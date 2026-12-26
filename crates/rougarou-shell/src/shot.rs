@@ -46,6 +46,8 @@ pub enum Act {
     Ink(usize),
     Undo,
     Finish(Deliver),
+    /// Films the selection from here on.
+    Record,
     Named,
     Back,
     Freeze,
@@ -675,6 +677,7 @@ impl Shot {
                 "bar.screenshot.open-tip",
                 false,
             ));
+            items.push(button("video", Act::Record, "bar.screenshot.record-tip", false));
             items.push(Item::Rule);
         }
         items.push(button(
@@ -959,6 +962,17 @@ impl Shell {
                 }
                 shot.naming = Some(how);
                 self.query.clear();
+            }
+            Act::Record => {
+                if !shot.settle() {
+                    return;
+                }
+                let screen = shot.screen();
+                let area = shot.selection.and_then(|a| screen.pixels(a));
+                let output = screen.name.clone();
+                self.keep_region();
+                self.close();
+                return self.start_recording(Some(output), area);
             }
             Act::Named => {
                 if let Some(how) = shot.naming {

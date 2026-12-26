@@ -109,6 +109,9 @@
 # widget widget
 ~.hide_when_no_unread | =settings.widgets.settings.hide-when-no-unread.label+=settings.widgets.settings.hide-when-no-unread.description | toggle |  |  | false
 @ power_profile balanced
+@ drives device-usb
+# widget widget
+~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "device-usb"
 @ privacy shield-lock
 # widget widget
 ~.hide_inactive | =settings.widgets.settings.hide-inactive.label+=settings.widgets.settings.hide-inactive.description | toggle |  |  | false

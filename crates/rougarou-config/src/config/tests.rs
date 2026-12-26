@@ -1565,3 +1565,23 @@ fn settings_show_values_as_they_were_written() {
     assert_eq!(appearance["shadow_color"].as_str(), Some("#aB1234"));
     assert_eq!(appearance["titlebar_color"].as_str(), Some("#1f1f24"));
 }
+
+#[test]
+fn window_rules_read_words_and_prefer_exact_names() {
+    let config =
+        parse("[window_rules]\nFirefox = \"3\"\n\"steam*\" = \"DP-2 5 floating\"\nsteam_app_1 = \"fullscreen\"\n")
+            .unwrap();
+    assert_eq!(config.window_rule("firefox").unwrap().workspace, Some(2));
+    let steam = config.window_rule("Steam").unwrap();
+    assert_eq!(steam.monitor.as_deref(), Some("DP-2"));
+    assert_eq!((steam.workspace, steam.floating), (Some(4), Some(true)));
+    assert!(config.window_rule("steam_app_1").unwrap().fullscreen);
+    assert!(config.window_rule("kitty").is_none());
+    for wrong in ["10", "0", "flaoting"] {
+        assert!(
+            parse(&format!("[window_rules]\nfoot = \"{wrong}\"\n"))
+                .unwrap_err()
+                .contains("window_rules.foot")
+        );
+    }
+}

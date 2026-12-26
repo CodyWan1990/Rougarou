@@ -21,12 +21,14 @@ use smithay::{
         input::InputEvent,
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
-            Bind, BufferType, ExportMem, ImportDma, ImportEgl, ImportMemWl, Offscreen, buffer_type,
+            Bind, BufferType, ExportMem, ImportDma, ImportEgl, ImportMemWl, Offscreen, Renderer,
+            Texture, buffer_type,
             damage::OutputDamageTracker,
             element::{
-                Kind, RenderElement,
+                Id, Kind, RenderElement,
                 memory::MemoryRenderBufferRenderElement,
                 solid::{SolidColorBuffer, SolidColorRenderElement},
+                texture::TextureRenderElement,
                 utils::{CropRenderElement, Relocate, RelocateRenderElement},
             },
             gles::{GlesRenderer, GlesTarget, GlesTexture},
@@ -210,7 +212,11 @@ struct ActiveOutput {
     connector: connector::Handle,
     crtc: crtc::Handle,
     output: Output,
-    global: GlobalId,
+    /// Missing for one that copies another, which no program needs to know.
+    global: Option<GlobalId>,
+    /// The connector it copies, with the picture that is on it.
+    mirror: Option<Mirror>,
+    profile: Option<(PathBuf, crate::color::Profile)>,
     kms: KmsOutput,
     frame_pending: bool,
     repaint_scheduled: bool,
@@ -222,6 +228,21 @@ struct ActiveOutput {
     vrr_support: VrrSupport,
     vrr_requested: Option<bool>,
     vrr_active: bool,
+}
+
+impl ActiveOutput {
+    fn copy_again(&mut self) {
+        if let Some(mirror) = &mut self.mirror {
+            mirror.stale = true;
+        }
+    }
+}
+
+struct Mirror {
+    source: String,
+    texture: Option<GlesTexture>,
+    /// The other monitor changed while this one was busy.
+    stale: bool,
 }
 
 pub struct DirectBackend {
@@ -489,12 +510,14 @@ pub fn init(
                         output.kms.reset_buffers();
                         output.frame_pending = false;
                         output.repaint_scheduled = false;
+                        output.copy_again();
                     }
                     // Whoever held the VT may have loaded its own gamma ramp.
-                    for (name, ramp) in state.gamma.ramps() {
-                        if let Some(output) =
-                            backend.outputs.iter().find(|o| o.output.name() == name)
-                            && let Err(error) = backend.load_gamma(output.crtc, ramp)
+                    for output in &backend.outputs {
+                        let name = output.output.name();
+                        let ramp = state.gamma.ramps().find(|r| r.0 == name).map(|r| r.1);
+                        if (ramp.is_some() || output.profile.is_some())
+                            && let Err(error) = backend.load_colors(output.crtc, ramp)
                         {
                             warn!(%error, output = %name, "could not reload the gamma ramp");
                         }
@@ -658,20 +681,7 @@ pub fn set_gamma(
             .find(|active| active.output == *output)
             .map(|active| active.crtc)
             .ok_or_else(|| "the output is not driven by DRM".to_string())?;
-        match ramp {
-            Some(ramp) => backend.load_gamma(crtc, ramp),
-            None => backend
-                .manager
-                .device()
-                .get_crtc(crtc)
-                .map_err(|error| error.to_string())
-                .and_then(|info| {
-                    backend.load_gamma(
-                        crtc,
-                        &crate::gamma::linear_ramp(info.gamma_length() as usize),
-                    )
-                }),
-        }
+        backend.load_colors(crtc, ramp)
     })
     .unwrap_or_else(|| Err("no hardware gamma on this backend".to_string()))
 }
@@ -698,6 +708,7 @@ pub fn power_screens(state: &mut Rougarou, on: bool) {
             }
             // The frame it was showing went with it, and may never report back.
             active.frame_pending = false;
+            active.copy_again();
         }
         // For a lock that waits for its first frame.
         backend.render(state);
@@ -932,6 +943,32 @@ impl DirectBackend {
             info!(connector = %name, mode = ?active.output.current_mode(), ?scale, ?transform, "changed monitor configuration");
         }
 
+        for index in 0..self.outputs.len() {
+            let name = self.outputs[index].output.name();
+            let path = monitors
+                .iter()
+                .find(|monitor| monitor.connector == name)
+                .and_then(|monitor| monitor.color_profile.as_ref());
+            if let Err(error) = self.update_profile(state, index, path) {
+                errors.push(format!("{name}: could not use the colour profile: {error}"));
+            }
+        }
+
+        let copies = |monitors: &[MonitorConfig]| {
+            monitors
+                .iter()
+                .filter_map(|m| Some((m.connector.clone(), m.copies()?.to_owned())))
+                .collect::<Vec<_>>()
+        };
+        if copies(&state.config.monitors) != copies(monitors) {
+            let old = std::mem::replace(&mut state.config.monitors, monitors.to_vec());
+            if let Err(error) = self.rescan(state) {
+                errors.push(format!("could not change which monitors are copied: {error}"));
+            }
+            state.config.monitors = old;
+            geometry_changed = true;
+        }
+
         if geometry_changed {
             self.reflow_automatic_outputs(state, monitors);
         }
@@ -944,6 +981,7 @@ impl DirectBackend {
         let specifications = self
             .outputs
             .iter()
+            .filter(|active| active.mirror.is_none())
             .filter_map(|active| {
                 let mode = active.output.current_mode()?;
                 let name = active.output.name();
@@ -995,6 +1033,64 @@ impl DirectBackend {
             }
         }
 
+        // Those that copied a monitor that is gone, or should do something else now, start over.
+        for name in self.misplaced(state) {
+            self.disconnect(state, name, false);
+        }
+        let mut connected = self.connect_missing(state);
+        // What they copy may only have come up just now.
+        let misplaced = self.misplaced(state);
+        for name in &misplaced {
+            self.disconnect(state, *name, false);
+        }
+        if !misplaced.is_empty() {
+            connected |= self.connect_missing(state);
+        }
+        // `connect` places each output against the ones before it, so an
+        // automatic monitor listed first takes the spot a later one is
+        // configured for. Placing them all again, configured first, gives the
+        // same layout a config reload would.
+        if connected {
+            let monitors = state.config.monitors.clone();
+            self.reflow_automatic_outputs(state, &monitors);
+        }
+        Ok(())
+    }
+
+    /// The monitor that `name` is configured to copy, if it is there and shows something of its own.
+    fn source_for(&self, state: &Rougarou, name: &str) -> Option<String> {
+        let source = state
+            .config
+            .monitors
+            .iter()
+            .find(|monitor| monitor.connector == name)?
+            .copies()?;
+        self.outputs
+            .iter()
+            .any(|o| o.output.name() == source && o.mirror.is_none())
+            .then(|| source.to_owned())
+    }
+
+    /// Outputs that copy the wrong monitor, or should copy one and do not.
+    fn misplaced(&self, state: &Rougarou) -> Vec<connector::Handle> {
+        self.outputs
+            .iter()
+            .filter(|o| {
+                let now = o.mirror.as_ref().map(|m| m.source.clone());
+                let name = o.output.name();
+                // One that others copy keeps its own picture, whatever its own entry says.
+                let copied = self
+                    .outputs
+                    .iter()
+                    .any(|other| other.mirror.as_ref().is_some_and(|m| m.source == name));
+                !copied && now != self.source_for(state, &name)
+            })
+            .map(|o| o.connector)
+            .collect()
+    }
+
+    /// Turns on every connected monitor that is not on yet. Returns whether there were any.
+    fn connect_missing(&mut self, state: &mut Rougarou) -> bool {
         let legacy = state.config.backend.connector.as_deref();
         let mut candidates = self
             .scanner
@@ -1031,15 +1127,7 @@ impl DirectBackend {
                 warn!(?error, "failed to enable connector");
             }
         }
-        // `connect` places each output against the ones before it, so an
-        // automatic monitor listed first takes the spot a later one is
-        // configured for. Placing them all again, configured first, gives the
-        // same layout a config reload would.
-        if connected {
-            let monitors = state.config.monitors.clone();
-            self.reflow_automatic_outputs(state, &monitors);
-        }
-        Ok(())
+        connected
     }
 
     fn connect(
@@ -1131,13 +1219,24 @@ impl DirectBackend {
                 warn!(connector = %name, ?error, "failed to query VRR support");
                 VrrSupport::NotSupported
             });
-        let global = output.create_global::<Rougarou>(&state.display_handle);
-        state.output_added(&output, position);
+        let mirror = self.source_for(state, &name);
+        let global = mirror.is_none().then(|| {
+            let global = output.create_global::<Rougarou>(&state.display_handle);
+            state.output_added(&output, position);
+            global
+        });
+        let copied = mirror.clone();
         self.outputs.push(ActiveOutput {
             connector: connector.handle(),
             crtc,
             output,
             global,
+            mirror: mirror.map(|source| Mirror {
+                source,
+                texture: None,
+                stale: true,
+            }),
+            profile: None,
             kms,
             frame_pending: false,
             repaint_scheduled: false,
@@ -1148,8 +1247,66 @@ impl DirectBackend {
             vrr_requested: None,
             vrr_active: false,
         });
-        info!(connector = %name, size = ?mode.size, refresh = mode.refresh, ?position, ?scale, ?transform, ?vrr_policy, ?vrr_support, "enabled output");
+        info!(connector = %name, size = ?mode.size, refresh = mode.refresh, ?position, ?scale, ?transform, ?vrr_policy, ?vrr_support, ?copied, "enabled output");
+        let path = config.and_then(|config| config.color_profile);
+        let index = self.outputs.len() - 1;
+        if let Err(error) = self.update_profile(state, index, path.as_ref()) {
+            warn!(connector = %name, %error, "could not use the colour profile");
+        }
         Ok(())
+    }
+
+    /// Loads the monitor's colour profile and `ramp`, a night light's, into its colour tables.
+    fn load_colors(&self, crtc: crtc::Handle, ramp: Option<&[u16]>) -> Result<(), String> {
+        let profile = self
+            .outputs
+            .iter()
+            .find(|active| active.crtc == crtc)
+            .and_then(|active| active.profile.as_ref())
+            .map(|(_, profile)| profile);
+        let device = self.manager.device();
+        let size = || {
+            let info = device.get_crtc(crtc).map_err(|error| error.to_string())?;
+            Ok::<_, String>(info.gamma_length() as usize)
+        };
+        match (profile, ramp) {
+            (Some(profile), ramp) if profile.has_shape() => {
+                crate::color::apply(device, crtc, profile, ramp).inspect_err(|_| {
+                    // Half a profile would look worse than none.
+                    let _ = size().and_then(|size| {
+                        self.load_gamma(crtc, &crate::gamma::linear_ramp(size))
+                    });
+                })
+            }
+            (Some(profile), ramp) => self.load_gamma(crtc, &profile.table(ramp, size()?)),
+            (None, Some(ramp)) => self.load_gamma(crtc, ramp),
+            (None, None) => self.load_gamma(crtc, &crate::gamma::linear_ramp(size()?)),
+        }
+    }
+
+    /// Reads the profile a monitor is configured to use, if that is another than now.
+    fn update_profile(
+        &mut self,
+        state: &Rougarou,
+        index: usize,
+        path: Option<&PathBuf>,
+    ) -> Result<(), String> {
+        let path = path.filter(|path| !path.as_os_str().is_empty());
+        let active = &mut self.outputs[index];
+        if active.profile.as_ref().map(|p| &p.0) == path {
+            return Ok(());
+        }
+        let loaded = path.map(|path| crate::color::Profile::load(path).map(|p| (path.clone(), p)));
+        let (profile, result) = match loaded.transpose() {
+            Ok(profile) => (profile, Ok(())),
+            Err(error) => (None, Err(error)),
+        };
+        active.profile = profile;
+        let (name, crtc) = (active.output.name(), active.crtc);
+        let ramp = state.gamma.ramps().find(|r| r.0 == name).map(|r| r.1);
+        self.load_colors(crtc, ramp)?;
+        info!(connector = %name, ?path, "changed the colour profile");
+        result
     }
 
     /// The legacy gamma ioctl: atomic drivers implement it with their own
@@ -1177,7 +1334,11 @@ impl DirectBackend {
         else {
             return;
         };
-        let active = self.outputs.remove(index);
+        let mut active = self.outputs.remove(index);
+        let Some(global) = active.global.take() else {
+            info!(connector = %active.output.name(), "stopped copying a monitor");
+            return;
+        };
         state.screencopy_state.fail_output(&active.output);
         state.gamma_output_removed(&active.output);
         state.session_output_removed(&active.output);
@@ -1196,7 +1357,7 @@ impl DirectBackend {
         }
         state
             .display_handle
-            .remove_global::<Rougarou>(active.global);
+            .remove_global::<Rougarou>(global);
         info!(connector = %name, "disabled output");
     }
 
@@ -1226,6 +1387,12 @@ impl DirectBackend {
 
     fn render_output_at(&mut self, state: &mut Rougarou, index: usize) {
         if self.outputs[index].frame_pending || self.outputs[index].repaint_scheduled {
+            return;
+        }
+        if self.outputs[index].mirror.is_some() {
+            if let Err(error) = self.render_mirror(state, index) {
+                warn!(%error, "failed to copy a monitor");
+            }
             return;
         }
         let crtc = self.outputs[index].crtc;
@@ -1317,6 +1484,7 @@ impl DirectBackend {
         }
         if queued {
             state.send_frames(&active.output);
+            self.source_changed(state, &output);
         } else if !active.frame_callbacks_deferred {
             active.frame_callbacks_deferred =
                 defer_frame_callbacks(&self.handle, crtc, frame_duration(&active.output));
@@ -1338,6 +1506,97 @@ impl DirectBackend {
             let crtc = active.crtc;
             active.repaint_scheduled = schedule_repaint(&self.handle, crtc, delay);
         }
+    }
+
+    /// Draws the monitors that copy `source` again, or has them do so once they can.
+    fn source_changed(&mut self, state: &mut Rougarou, source: &Output) {
+        let name = source.name();
+        for index in 0..self.outputs.len() {
+            if let Some(mirror) = &mut self.outputs[index].mirror
+                && mirror.source == name
+            {
+                mirror.stale = true;
+                self.render_output_at(state, index);
+            }
+        }
+    }
+
+    /// Shows a picture of another monitor, as large as it fits.
+    fn render_mirror(&mut self, state: &mut Rougarou, index: usize) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(mirror) = self.outputs[index].mirror.as_ref().filter(|m| m.stale) else {
+            return Ok(());
+        };
+        if self.screens_off {
+            return Ok(());
+        }
+        let source = self
+            .outputs
+            .iter()
+            .find(|o| o.output.name() == mirror.source)
+            .map(|o| o.output.clone())
+            .ok_or("the copied monitor is gone")?;
+        let scene = self.capture_scene(state, &CaptureTarget::Output(source.downgrade()), true)?;
+        let size: Size<i32, smithay::utils::Buffer> = (scene.size.w, scene.size.h).into();
+        let kept = self.outputs[index].mirror.as_mut().and_then(|m| m.texture.take());
+        let mut texture = match kept.filter(|t| t.size() == size) {
+            Some(texture) => texture,
+            None => Offscreen::<GlesTexture>::create_buffer(&mut self.renderer, Fourcc::Abgr8888, size)?,
+        };
+        {
+            let mut framebuffer = self.renderer.bind(&mut texture)?;
+            render_capture_frame(
+                &mut self.renderer,
+                &mut framebuffer,
+                scene.size,
+                scene.scale,
+                &scene.elements,
+                scene.clear,
+            )?;
+        }
+
+        let active = &mut self.outputs[index];
+        let mode = active.output.current_mode().ok_or("no mode")?;
+        let screen = active.output.current_transform().transform_size(mode.size);
+        let scale = active.output.current_scale().fractional_scale();
+        let (at, fitted) = fit(scene.size, screen);
+        let elements = [TextureRenderElement::from_static_texture(
+            // New each time, as all of it may have changed.
+            Id::new(),
+            self.renderer.context_id(),
+            at.to_f64(),
+            texture.clone(),
+            1,
+            Transform::Normal,
+            None,
+            None,
+            Some(fitted.to_f64().to_logical(scale).to_i32_round()),
+            None,
+            Kind::Unspecified,
+        )];
+        if let Some(mirror) = &mut active.mirror {
+            mirror.texture = Some(texture);
+            mirror.stale = false;
+        }
+        let frame = active.kms.render_frame(
+            &mut self.renderer,
+            &elements,
+            [0., 0., 0., 1.],
+            FrameFlags::empty(),
+        )?;
+        if frame.is_empty {
+            return Ok(());
+        }
+        if frame.needs_sync()
+            && let PrimaryPlaneElement::Swapchain(element) = &frame.primary_element
+            && !(0..SYNC_WAIT_ATTEMPTS).any(|_| element.sync.wait().is_ok())
+        {
+            return Err("the render fence never signalled".into());
+        }
+        active
+            .kms
+            .queue_frame(OutputPresentationFeedback::new(&active.output))?;
+        active.frame_pending = true;
+        Ok(())
     }
 
     fn capture_output(&mut self, state: &mut Rougarou, output: &Output) {
@@ -1599,6 +1858,20 @@ impl DirectBackend {
     }
 }
 
+/// Where a picture goes on a screen, and how large, to be seen whole.
+fn fit(
+    picture: Size<i32, Physical>,
+    screen: Size<i32, Physical>,
+) -> (Point<i32, Physical>, Size<i32, Physical>) {
+    let factor = (f64::from(screen.w) / f64::from(picture.w.max(1)))
+        .min(f64::from(screen.h) / f64::from(picture.h.max(1)));
+    let size: Size<i32, Physical> = picture.to_f64().upscale(factor).to_i32_round();
+    (
+        ((screen.w - size.w) / 2, (screen.h - size.h) / 2).into(),
+        size,
+    )
+}
+
 fn frame_flags(fullscreen: bool, direct_scanout: bool) -> FrameFlags {
     if !direct_scanout {
         FrameFlags::empty()
@@ -1829,6 +2102,17 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_copied_monitor_is_seen_whole() {
+        let place = |a: (i32, i32), b: (i32, i32)| {
+            let (at, size) = fit(a.into(), b.into());
+            (at.x, at.y, size.w, size.h)
+        };
+        assert_eq!(place((3440, 1440), (1920, 1080)), (0, 138, 1920, 804));
+        assert_eq!(place((1280, 720), (2560, 1440)), (0, 0, 2560, 1440));
+        assert_eq!(place((1080, 1920), (1920, 1080)), (656, 0, 608, 1080));
+    }
 
     #[test]
     fn selects_closest_monitor_mode() {

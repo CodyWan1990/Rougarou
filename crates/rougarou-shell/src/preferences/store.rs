@@ -460,6 +460,7 @@ impl Store {
                             "transform" => "normal".into(),
                             "vrr" => "automatic".into(),
                             "focus_at_startup" => false.into(),
+                            "mirror" => "".into(),
                             _ => return None,
                         })
                     }),

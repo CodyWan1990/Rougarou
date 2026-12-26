@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn percent(input: &str) -> Option<i32> {
+pub fn percent(input: &str) -> Option<i32> {
     let number = input
         .strip_suffix('%')
         .unwrap_or(input)

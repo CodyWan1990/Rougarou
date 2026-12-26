@@ -1,17 +1,18 @@
 pkgname=rougarou
-pkgver=0.1.0
+pkgver=0.2.0alpha1
 pkgrel=1
 pkgdesc='Rougarou Wayland desktop'
 arch=('x86_64' 'aarch64')
 license=('MIT AND Apache-2.0 AND BSD-3-Clause AND ISC AND OFL-1.1 AND Zlib')
 depends=('cairo' 'librsvg' 'gdk-pixbuf2' 'pango' 'harfbuzz' 'glib2' 'libdisplay-info' 'libglvnd' 'libinput' 'libxkbcommon'
-         'pam' 'util-linux' 'gnome-keyring' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr'
+         'pam' 'polkit' 'util-linux' 'gnome-keyring' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr'
          'mesa' 'seatd' 'systemd-libs' 'wayland' 'xorg-xwayland')
 makedepends=('cargo' 'pkgconf')
 optdepends=('wireplumber: volume' 'libpulse: audio devices and application volumes' 'pipewire: audio visualizer'
             'brightnessctl: backlight' 'curl: weather' 'upower: battery'
             'networkmanager: network controls' 'bluez-utils: Bluetooth controls'
-            'power-profiles-daemon: power profiles' 'kitty: default terminal')
+            'power-profiles-daemon: power profiles' 'ffmpeg: screen recording' 'udisks2: USB drives'
+            'ddcutil: brightness of external monitors' 'modemmanager: mobile data' 'cups: printers' 'kitty: default terminal')
 source=("$pkgname-$pkgver.tar.gz")
 sha256sums=('SKIP')
 

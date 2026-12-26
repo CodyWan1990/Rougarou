@@ -877,7 +877,7 @@ impl Page {
                 0.12 + 0.5 * self.num("lockscreen.tint_intensity", 0.3),
             ),
         );
-        let clock = clock_now();
+        let clock = style::time(&v.settings.shell.time_format);
         let clock = v.c.line(v.font((h * 0.2).max(14.), 700), &clock, None);
         v.c.write(
             &clock,
@@ -989,7 +989,7 @@ impl Page {
         c.fill([px - 9., py - 9., 18., 18.], [9.; 4], ink);
         for (glyph, minute, edge) in [("sunrise", rise, 0.14), ("sunset", set, 0.86)] {
             let words = if known.is_some() {
-                format!("{:02}:{:02}", minute as i32 / 60, minute as i32 % 60)
+                style::of_day(&settings.shell.time_format, minute as i32)
             } else {
                 "–".into()
             };

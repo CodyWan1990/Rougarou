@@ -260,7 +260,7 @@ impl Rougarou {
     }
 
     /// The monitor and workspace window `id` is on.
-    fn home_of(&self, id: usize) -> Option<(String, usize)> {
+    pub(super) fn home_of(&self, id: usize) -> Option<(String, usize)> {
         self.scroller.monitors.iter().find_map(|monitor| {
             let workspace = monitor
                 .workspaces
@@ -442,7 +442,7 @@ impl Rougarou {
             .map(|(workspace, _)| workspace)
     }
 
-    fn move_window_to(&mut self, id: usize, output: &str, workspace: usize) {
+    pub(super) fn move_window_to(&mut self, id: usize, output: &str, workspace: usize) {
         let Some((from, old)) = self
             .home_of(id)
             .filter(|home| (home.0.as_str(), home.1) != (output, workspace))

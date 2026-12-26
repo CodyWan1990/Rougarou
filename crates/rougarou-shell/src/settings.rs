@@ -19,12 +19,20 @@ pub struct Settings {
     pub lockscreen: super::lock::Config,
     pub login_boxes: Vec<super::lock::Place>,
     pub weather: super::look::Weather,
+    pub calendar: super::calendar::Config,
+    pub desktop_icons: super::desk::Icons,
+    pub desktop_widgets: super::desk::Widgets,
     pub idle: super::idle::Config,
     pub osd: super::look::Osd,
     pub notification: super::look::Notification,
     pub auto_locate: bool,
     pub address: String,
     pub minimum_brightness: f64,
+    /// Whether `ddcutil` sets the brightness of monitors with a cable.
+    pub ddcutil: bool,
+    pub sync_monitors: bool,
+    pub ignore_mmids: Vec<String>,
+    pub drives: super::drives::Config,
     pub overdrive: bool,
     pub font_family: String,
     pub animation_speed: f64,
@@ -402,6 +410,9 @@ impl Settings {
             lockscreen: section(get("lockscreen"), "lockscreen")?,
             login_boxes: super::lock::places(get("lockscreen_widgets.widget")),
             weather: section(get("weather"), "weather")?,
+            calendar: section(get("calendar"), "calendar")?,
+            desktop_icons: section(get("desktop_icons"), "desktop_icons")?,
+            desktop_widgets: section(get("desktop_widgets"), "desktop_widgets")?,
             idle: plain(get("idle"))?,
             osd: section(get("osd"), "osd")?,
             notification: section(get("notification"), "notification")?,
@@ -416,6 +427,10 @@ impl Settings {
                 .filter(|f| f.is_finite())
                 .unwrap_or(0.)
                 .clamp(0., 1.),
+            ddcutil: flag("brightness.enable_ddcutil", false)?,
+            sync_monitors: flag("brightness.sync_all_monitors", false)?,
+            ignore_mmids: plain(get("brightness.ignore_mmids"))?,
+            drives: section(get("drives"), "drives")?,
             overdrive: flag("audio.enable_overdrive", false)?,
             shadow: section(get("shell.shadow"), "shell.shadow")?,
             font_family: get("shell.font_family")
@@ -516,6 +531,16 @@ impl Settings {
                 })
                 .collect(),
         };
+        // Events look like the clock unless they have a format of their own.
+        let (events, shell) = (&mut settings.calendar, &settings.shell);
+        for (own, system) in [
+            (&mut events.event_time_format, &shell.time_format),
+            (&mut events.event_date_format, &shell.date_format),
+        ] {
+            if own.trim().is_empty() {
+                own.clone_from(system);
+            }
+        }
         settings.walls = settings
             .wall
             .outputs

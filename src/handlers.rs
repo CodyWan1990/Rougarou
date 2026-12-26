@@ -425,6 +425,7 @@ impl XdgShellHandler for Rougarou {
         if let Some(window) = self.window_for_surface(surface.wl_surface()).cloned() {
             self.capture_window_metadata_changed(&window);
             self.refresh_scratchpad_membership(&window);
+            self.place_window(&window);
         }
     }
 
@@ -715,6 +716,16 @@ impl SeatHandler for Rougarou {
 
 impl TabletSeatHandler for Rougarou {
     type ToolFocus = WlSurface;
+
+    /// The pen moves the pointer along, so its picture is the pointer's.
+    fn tablet_tool_image(
+        &mut self,
+        _tool: &smithay::backend::input::TabletToolDescriptor,
+        image: smithay::input::pointer::CursorImageStatus,
+    ) {
+        let seat = self.seat.clone();
+        self.cursor_image(&seat, image);
+    }
 }
 
 impl PointerConstraintsHandler for Rougarou {
@@ -915,7 +926,16 @@ impl WaylandDndGrabHandler for Rougarou {
                 let grab = DnDGrab::new_pointer(&self.display_handle, start_data, source, seat);
                 pointer.set_grab(self, grab, serial, Focus::Keep);
             }
-            GrabType::Touch => source.cancel(),
+            GrabType::Touch => {
+                let Some(touch) = self.seat.get_touch() else {
+                    return source.cancel();
+                };
+                let Some(start_data) = touch.grab_start_data() else {
+                    return source.cancel();
+                };
+                let grab = DnDGrab::new_touch(&self.display_handle, start_data, source, seat);
+                touch.set_grab(self, grab, serial);
+            }
         }
     }
 }

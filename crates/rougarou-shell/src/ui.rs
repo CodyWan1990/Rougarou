@@ -27,6 +27,7 @@ pub enum Action {
     /// An application to pin to, or take from, the dock of an output.
     Pin(String, String),
     Session(usize),
+    Auth(auth::Act),
     Window(u64),
     Lock(lock::Act),
     Copy(String),
@@ -42,6 +43,9 @@ pub enum Action {
     Command(Value),
     Message(&'static str),
     Dismiss(u64),
+    /// Sends what was typed under a notification.
+    Answer(u64),
+    Desk(desk::Act),
 }
 pub struct Hit {
     pub(super) x: i32,
@@ -279,6 +283,7 @@ impl Shell {
                 self.close();
                 self.save_pins(&output, pins);
             }
+            Action::Auth(act) => self.auth_act(act),
             Action::Session(i) => self.session_act(i),
             Action::Shot(act) => self.shot_act(act),
             Action::Shelf(act) => self.shelf_act(act),
@@ -365,6 +370,8 @@ impl Shell {
                 self.invoke_notice(key, index);
             }
             Action::Dismiss(key) => self.dismiss_toast(key, 2),
+            Action::Answer(key) => self.answer(key),
+            Action::Desk(act) => self.desk_act(act),
         }
     }
     fn clamp_selected(&mut self) {
@@ -392,6 +399,9 @@ impl Shell {
         }
         if panel == "clipboard" {
             return self.clip_key(key, text);
+        }
+        if panel == auth::PANEL {
+            return self.auth_key(key, &text);
         }
         if panel == "session" {
             return self.session_key(key);

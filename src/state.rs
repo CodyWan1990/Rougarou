@@ -43,6 +43,7 @@ use smithay::{
         keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState,
         output::OutputManagerState,
         pointer_constraints::PointerConstraintsState,
+        pointer_gestures::PointerGesturesState,
         presentation::PresentationState,
         relative_pointer::RelativePointerManagerState,
         security_context::SecurityContextState,
@@ -58,6 +59,7 @@ use smithay::{
         shm::ShmState,
         single_pixel_buffer::SinglePixelBufferState,
         socket::ListeningSocketSource,
+        tablet_manager::TabletManagerState,
         viewporter::ViewporterState,
         xwayland_keyboard_grab::XWaylandKeyboardGrabState,
         xwayland_shell::XWaylandShellState,
@@ -118,6 +120,8 @@ pub struct Rougarou {
     pub keyboard_layout: smithay::input::keyboard::Layout,
     pub wheel_v120_remainder: f64,
     pub pending_wheel_action: Option<Action>,
+    /// Fingers, pens and touchpad swipes in progress.
+    pub touch: crate::touch::TouchState,
     pub workspace_state: WorkspaceState,
     pub screencopy_state: ScreencopyState,
     pub ipc: IpcState,
@@ -188,6 +192,8 @@ impl Rougarou {
         CursorShapeManagerState::new::<Self>(&display_handle);
         RelativePointerManagerState::new::<Self>(&display_handle);
         PointerConstraintsState::new::<Self>(&display_handle);
+        PointerGesturesState::new::<Self>(&display_handle);
+        TabletManagerState::new::<Self>(&display_handle);
         let data_device_state = DataDeviceState::new::<Self>(&display_handle);
         let middle_click_paste = config.input.middle_click_paste;
         // Shared rather than captured by value: the filter runs on every bind,
@@ -277,6 +283,7 @@ impl Rougarou {
             keyboard_layout: Default::default(),
             wheel_v120_remainder: 0.0,
             pending_wheel_action: None,
+            touch: Default::default(),
             workspace_state,
             screencopy_state,
             ipc: IpcState::default(),
@@ -363,6 +370,7 @@ impl Rougarou {
     /// Every exit path goes through here so shutdown behaves the same whether it
     /// was a keybinding, a lost device, or a closed nested window.
     pub fn begin_shutdown(&mut self) {
+        self.save_session();
         start_shutdown();
         self.loop_signal.stop();
     }

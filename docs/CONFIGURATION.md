@@ -26,7 +26,7 @@ Shell changes go to `$XDG_STATE_HOME/rougarou/settings.toml` (normally under `~/
 
 The compositor retains its existing configuration and drop-ins. The shell reads sorted TOML files under the shell config directory and applies state overrides last. It watches for edits and keeps the last working settings on parse failure.
 
-**Many settings are saved but have no effect yet.** Settings marks them "Not active yet". The largest groups are online calendars and reminders, system monitor thresholds and poll intervals, and desktop widgets. The **In-Panel Navigation** keys in Keyboard & Shortcuts have no effect yet either, but carry no mark. **Interface scale** applies to the Settings window only.
+**Many settings are saved but have no effect yet.** Settings marks them "Not active yet". The **In-Panel Navigation** keys in Keyboard & Shortcuts have no effect yet either, but carry no mark. **Interface scale** applies to the Settings window only.
 
 ## Drop-in files
 
@@ -55,9 +55,16 @@ position = [0, 0]
 scale = 1.0
 transform = "normal"
 vrr = "automatic"
+# Shows what another monitor shows, with black bars where the shapes differ.
+# mirror = "DP-2"
+# color_profile = "/home/me/.local/share/icc/monitor.icc"
 ```
 
 Each connector may appear once, only one monitor may take the startup focus, and the scale must be positive. `EXAMPLE.toml` lists the values for `transform` and `vrr`. Position, VRR and startup focus need a restart of the session.
+
+## Window rules
+
+`[window_rules]` says where the windows of an app open: `firefox = "2"`, `mpv = "DP-2 fullscreen"`. `EXAMPLE.toml` lists every word. `[session] restore_apps = true` starts the apps of the last session again.
 
 ## Shortcuts file
 
@@ -65,7 +72,7 @@ Saving validates the configuration and rewrites the bindings section in `$XDG_CO
 
 ## Settings pages by name
 
-Pages open by name: `appearance` (also `themes`, and `wallpaper` or `templates` for those tabs of it), `effects`, `bar`, `dock`, `desktop`, `launcher`, `panels`, `rougarou`, `scratchpads`, `rougarou-displays`, `rougarou-shortcuts` (also `shortcuts`), `notifications`, `power`, `security`, `screenshot`, `calendar` and `system`. Names of sections such as `control-center`, `osd`, `location`, `services` and `hooks` open the page they are on. `settings-open-widget [bar] <widget>` opens the settings of one bar widget, for example `settings-open-widget clock`. The commands `settings-toggle` and `settings-close` apply to this window. The `status` response reports its presence in `settings` and the active quick panel in `panel`.
+Pages open by name: `appearance` (also `themes`, and `wallpaper` or `templates` for those tabs of it), `effects`, `bar`, `dock`, `desktop`, `launcher`, `panels`, `rougarou`, `scratchpads`, `rougarou-displays`, `rougarou-shortcuts` (also `shortcuts`), `notifications`, `power`, `security`, `screenshot`, `calendar`, `services` (audio and media), `system` (the clock, formats, users, printers and updates) and `monitoring`. Names of sections such as `control-center`, `osd`, `location` and `hooks` open the page they are on. `settings-open-widget [bar] <widget>` opens the settings of one bar widget, for example `settings-open-widget clock`. The commands `settings-toggle` and `settings-close` apply to this window. The `status` response reports its presence in `settings` and the active quick panel in `panel`.
 
 ## Themes and looks
 
@@ -92,7 +99,7 @@ Kitty, Starship and WezTerm get a config of Rougarou's own: `kitty/`, `starship.
 
 ## Hooks
 
-Hooks (Settings › System) run your commands when something happens, each for at most 10 seconds. What happened is in variables: `ROUGAROU_WALLPAPER_PATH` and `ROUGAROU_WALLPAPER_CONNECTOR`, `ROUGAROU_THEME_MODE`, `ROUGAROU_POWER_PROFILE` (both also with `_PREVIOUS`), `ROUGAROU_BATTERY_STATE` and `ROUGAROU_BATTERY_PERCENT`.
+Hooks (Settings › Monitoring & Hooks) run your commands when something happens, each for at most 10 seconds. What happened is in variables: `ROUGAROU_WALLPAPER_PATH` and `ROUGAROU_WALLPAPER_CONNECTOR`, `ROUGAROU_THEME_MODE`, `ROUGAROU_POWER_PROFILE` (both also with `_PREVIOUS`), `ROUGAROU_BATTERY_STATE` and `ROUGAROU_BATTERY_PERCENT`.
 
 ## Clipboard access
 
@@ -102,7 +109,7 @@ Clipboard history works without setup: the compositor gives the shell process it
 
 Use `rougarou config validate [PATH]` for TOML syntax and the supported subset of settings. Unknown legacy keys remain untouched. Use `rougarou config export merged` for combined values or `full` to include supported defaults. Generate completions with `rougarou completions bash`, `fish` or `zsh`.
 
-Settings › System supports manual sunrise and sunset or a local calculation from coordinates for night light and automatic color mode. Gamma control depends on backend support.
+Night light is in Settings › Displays. Settings › Calendar & Location takes sunrise and sunset by hand, or calculates them from coordinates, for night light and automatic color mode. Gamma control depends on backend support.
 
 ## Coming from paw2
 

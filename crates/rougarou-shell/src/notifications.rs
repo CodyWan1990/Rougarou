@@ -24,6 +24,8 @@ struct Notice {
     image: Option<wallpaper::Image>,
     category: String,
     entry: String,
+    /// What the field for an answer says while it is empty.
+    prompt: String,
 }
 
 enum Incoming {
@@ -33,7 +35,11 @@ enum Incoming {
 enum Reply {
     Closed(u32, u32),
     Invoke(u32, CString),
+    Text(u32, CString),
 }
+
+/// The button that asks for an answer, as KDE and the apps that follow it name it.
+pub const REPLY: &CStr = c"inline-reply";
 
 fn timeout(ms: i32) -> Option<Duration> {
     match ms {
@@ -210,6 +216,7 @@ fn read_notice(msg: Ptr, next: &mut u32) -> Option<Notice> {
             title: title.to_string_lossy().chars().take(256).collect(),
             category: hint("category"),
             entry: hint("desktop-entry"),
+            prompt: hint("x-kde-reply-placeholder-text"),
             body: plain(&body_str),
             action,
             buttons,
@@ -241,15 +248,17 @@ fn receive(msg: Ptr, next: &mut u32, tx: &mpsc::SyncSender<Incoming>) {
 <method name='CloseNotification'><arg type='u'/></method>
 <signal name='NotificationClosed'><arg type='u'/><arg type='u'/></signal>
 <signal name='ActionInvoked'><arg type='u'/><arg type='s'/></signal>
+<signal name='NotificationReplied'><arg type='u'/><arg type='s'/></signal>
 </interface></node>";
             sd_bus_reply_method_return(msg, c"s".as_ptr(), xml.as_ptr());
         } else if called(c"GetCapabilities") {
             sd_bus_reply_method_return(
                 msg,
                 c"as".as_ptr(),
-                2i32,
+                3i32,
                 c"body".as_ptr(),
                 c"actions".as_ptr(),
+                REPLY.as_ptr(),
             );
         } else if called(c"GetServerInformation") {
             sd_bus_reply_method_return(
@@ -328,6 +337,15 @@ fn serve(tx: mpsc::SyncSender<Incoming>, rx: Inbox<Reply>) {
                             id,
                             key.as_ptr(),
                         ),
+                        Reply::Text(id, text) => sd_bus_emit_signal(
+                            bus.0,
+                            PATH.as_ptr(),
+                            NAME.as_ptr(),
+                            c"NotificationReplied".as_ptr(),
+                            c"us".as_ptr(),
+                            id,
+                            text.as_ptr(),
+                        ),
                     };
                 },
                 Err(mpsc::TryRecvError::Disconnected) => return,
@@ -376,6 +394,9 @@ impl Service {
     pub fn invoke(&self, id: u32, key: CString) {
         self.tx.send(Reply::Invoke(id, key));
     }
+    pub fn answer(&self, id: u32, text: CString) {
+        self.tx.send(Reply::Text(id, text));
+    }
 }
 
 impl Shell {
@@ -401,6 +422,7 @@ impl Shell {
                         urgency: n.urgency,
                         category: n.category,
                         entry: n.entry,
+                        prompt: n.prompt,
                         ..Default::default()
                     });
                 }

@@ -5,6 +5,8 @@ use std::{
 
 /// Tells a restarted shell that the session is still locked.
 pub const LOCKED: &str = "ROUGAROU_LOCKED";
+/// Set for the first shell of a session: the app ids to start again, one per line.
+pub const RESTORE: &str = "ROUGAROU_RESTORE";
 
 /// Live children, so logging out does not leave them behind holding the login
 /// session open.
@@ -65,4 +67,21 @@ pub fn restrict_process_memory() {
         return;
     }
     restrict_process_memory_strict();
+}
+
+/// The path of this program, to write into a shortcut. The system adds a word to it once an update replaced the file.
+pub fn own_path() -> std::io::Result<String> {
+    let path = std::env::current_exe()?.to_string_lossy().into_owned();
+    Ok(installed(&path).unwrap_or(&path).into())
+}
+
+/// Where the new program is, if the link of a running one says that it was replaced.
+pub fn installed(link: &str) -> Option<&str> {
+    link.strip_suffix(" (deleted)")
+}
+
+#[test]
+fn a_replaced_program_is_still_found() {
+    assert_eq!(installed("/usr/bin/rougarou (deleted)"), Some("/usr/bin/rougarou"));
+    assert_eq!(installed("/usr/bin/rougarou"), None);
 }

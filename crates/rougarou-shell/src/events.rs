@@ -7,7 +7,7 @@ use std::{
 };
 
 /// The popups without a level, as they are called under `osd.kinds`.
-pub const KINDS: [&str; 9] = [
+pub const KINDS: [&str; 10] = [
     "wifi",
     "bluetooth",
     "power_profile",
@@ -17,6 +17,7 @@ pub const KINDS: [&str; 9] = [
     "media",
     "lock_keys",
     "keyboard_layout",
+    "privacy",
 ];
 
 /// Everything that something may happen to.

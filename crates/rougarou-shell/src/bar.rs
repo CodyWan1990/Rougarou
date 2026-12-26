@@ -656,6 +656,35 @@ impl<'a> Bar<'a> {
                 },
                 icon_ink,
             )),
+            "privacy" => {
+                gap = o.num("icon_spacing").unwrap_or(SPACE_XS) * scale;
+                let active = settings
+                    .spec(o.str("active_color"))
+                    .unwrap_or(settings.role("primary"));
+                let idle = settings
+                    .spec(o.str("inactive_color"))
+                    .unwrap_or(settings.role("outline"));
+                if let Some(r) = &status.recording {
+                    let mut dot = glyph("player-record-filled", settings.role("error"));
+                    dot.action = Some(Action::Message("record-stop"));
+                    pieces.push(dot);
+                    if !vertical {
+                        let n = r.since.elapsed().as_secs();
+                        pieces.push(label(&format!("{}:{:02}", n / 60, n % 60), ink, None));
+                    }
+                }
+                for (users, (_, name, _)) in status.privacy.iter().zip(super::privacy::SENSES) {
+                    if !users.is_empty() || !o.on("hide_inactive", false) {
+                        pieces.push(glyph(name, if users.is_empty() { idle } else { active }));
+                    }
+                }
+            }
+            "drives" => {
+                if status.drives.is_empty() {
+                    return None;
+                }
+                pieces.push(button("device-usb"));
+            }
             "power_profile" => pieces.push(glyph(
                 match status.devices[devices::Panel::Power as usize].as_str() {
                     "performance" => "performance",
@@ -1293,6 +1322,8 @@ pub fn gesture(settings: &Settings, output: &str, id: &str, gesture: &str) -> Op
             ("launcher", "left") => "panel-toggle launcher",
             ("network", "left") => "panel-toggle control-center network",
             ("network", "right") => "wifi-toggle",
+            ("drives", "left") => "drive-show",
+            ("privacy", "left") => "panel-toggle control-center audio",
             ("caffeine", "left") => "caffeine-toggle",
             ("keyboard_layout", "left") => "keyboard-layout-cycle",
             ("rougarou_layout", "left" | "scroll_down") => "rougarou-layout next",
@@ -1380,6 +1411,27 @@ pub fn tooltip(
                 format!("{}%", level.percent),
             )])
         }
+        "privacy" => {
+            let rows: Vec<_> = super::privacy::SENSES
+                .iter()
+                .zip(&status.privacy)
+                .filter(|(_, users)| !users.is_empty())
+                .map(|(sense, users)| (sense.0, users.join(", ")))
+                .collect();
+            match () {
+                _ if status.recording.is_some() => Tip::Text("Recording. Click the dot to stop".into()),
+                _ if rows.is_empty() => Tip::Text("Nothing listens or watches".into()),
+                _ => Tip::Table(rows),
+            }
+        }
+        "drives" => Tip::Text(
+            status
+                .drives
+                .iter()
+                .map(|d| format!("{}  {}", d.name, super::drives::size(d.size)))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
         "brightness" => Tip::Table(vec![(
             "Brightness",
             format!("{}%", status.levels[2]?.percent),

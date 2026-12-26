@@ -163,24 +163,27 @@ pub fn account() -> Option<(CString, CString)> {
 }
 
 /// What was typed, wiped from memory when it is no longer needed.
-struct Secret(String);
+pub(super) struct Secret(String);
 
 impl Secret {
     // Never grows, so no copies are left behind.
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self(String::with_capacity(LONGEST))
     }
-    fn cut(&mut self, at: usize) {
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+    pub fn cut(&mut self, at: usize) {
         // SAFETY: zeros are valid UTF-8, and `at` is a character boundary.
         zeroize_bytes(unsafe { &mut self.0.as_mut_vec()[at..] });
         self.0.truncate(at);
     }
-    fn push(&mut self, text: &str) {
+    pub fn push(&mut self, text: &str) {
         if self.0.len() + text.len() <= LONGEST && !text.chars().any(char::is_control) {
             self.0.push_str(text);
         }
     }
-    fn pop(&mut self) {
+    pub fn pop(&mut self) {
         if let Some((at, _)) = self.0.char_indices().next_back() {
             self.cut(at);
         }

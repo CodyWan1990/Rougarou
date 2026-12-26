@@ -126,6 +126,14 @@ pub struct Toast {
     pub category: String,
     /// The app's desktop entry.
     pub entry: String,
+    /// The answer being typed, and what its field says while it is empty.
+    pub reply: Option<String>,
+    pub prompt: String,
+    /// The answer is a password.
+    pub secret: bool,
+    /// Set on the shell's own questions: a newer one takes the place of an older with the same tag.
+    /// Their buttons are shell commands.
+    pub tag: String,
     /// Shown in spite of Do Not Disturb.
     pub through: bool,
     pub(super) height: f64,
@@ -136,6 +144,13 @@ pub struct Toast {
     pub(super) spent: Duration,
     pub(super) since: Option<Instant>,
     pub(super) leaving: Option<Instant>,
+}
+
+/// Buttons for `Toast::buttons`: what they do, then their label.
+pub fn choices(list: &[(&str, &str)]) -> Vec<(CString, String)> {
+    list.iter()
+        .filter_map(|(command, label)| Some((CString::new(*command).ok()?, (*label).into())))
+        .collect()
 }
 
 impl Toast {
@@ -280,7 +295,34 @@ impl Toast {
         if !self.body.trim().is_empty() {
             write(&self.body, FONT_BODY, 400, room, 3, soft);
         }
-        if cfg.show_actions && !self.buttons.is_empty() {
+        if let Some(text) = &self.reply {
+            at += SPACE_SM;
+            if paint {
+                let send = [left + room - ACTION, at, ACTION, ACTION];
+                let prompt = if self.prompt.is_empty() {
+                    "Reply"
+                } else {
+                    &self.prompt
+                };
+                let dots = "•".repeat(text.chars().count());
+                v.field(
+                    [left, at, room - ACTION - SPACE_XS, ACTION],
+                    if self.secret { &dots } else { text },
+                    prompt,
+                    1.,
+                    true,
+                );
+                v.tool(
+                    send,
+                    "send",
+                    FONT_BODY,
+                    "",
+                    Variant::Default,
+                    Some(Action::Answer(self.key)),
+                );
+            }
+            at += ACTION + SPACE_SM + SPACE_XS;
+        } else if (cfg.show_actions || !self.tag.is_empty()) && !self.buttons.is_empty() {
             at += SPACE_SM;
             let mut from = left;
             for (i, (_, label)) in self.buttons.iter().enumerate() {
@@ -844,6 +886,33 @@ impl Shell {
         });
     }
 
+    /// Asks something with buttons or a field, in place of the last question about the same thing.
+    pub fn ask(&mut self, toast: Toast) {
+        self.unask(&toast.tag);
+        let typing = toast.reply.is_some();
+        self.push_toast(Toast {
+            app: "Rougarou".into(),
+            urgency: 1,
+            ..toast
+        });
+        if typing {
+            self.write_reply(Some(self.status.noted));
+        }
+    }
+
+    /// Takes a question back that nobody has to answer any more.
+    pub fn unask(&mut self, tag: &str) {
+        for key in self
+            .toasts
+            .iter()
+            .filter(|t| t.tag == tag)
+            .map(|t| t.key)
+            .collect::<Vec<_>>()
+        {
+            self.dismiss_toast(key, 3);
+        }
+    }
+
     /// Adds a notification to the history and, unless they are silenced, to the screen.
     pub fn push_toast(&mut self, mut toast: Toast) {
         let rule = filter_for(&self.settings.notification, &toast)
@@ -854,7 +923,9 @@ impl Shell {
         } else {
             (false, false)
         };
-        toast.through = rule.bypass_dnd;
+        // What the shell asks was asked for by the user, just now.
+        let show = show || !toast.tag.is_empty();
+        toast.through = rule.bypass_dnd || !toast.tag.is_empty();
         if let Some(ms) = rule.override_duration {
             toast.timeout = u64::try_from(ms)
                 .ok()
@@ -865,13 +936,15 @@ impl Shell {
             toast.timeout.get_or_insert(Duration::from_secs(6));
         }
         let show = show && (!self.status.dnd || toast.through);
-        if save {
+        if save && toast.tag.is_empty() {
             self.status.remember(&toast.title, &toast.body);
         } else {
             self.status.noted += 1;
         }
         toast.key = self.status.noted;
-        if save && let Some(note) = self.status.history.front_mut() {
+        if save
+            && toast.tag.is_empty()
+            && let Some(note) = self.status.history.front_mut() {
             if !toast.app.is_empty() {
                 note.app.clone_from(&toast.app);
             }
@@ -888,9 +961,15 @@ impl Shell {
         if rule.play_sound {
             self.play("message-new-instant");
         }
-        let settings = &self.settings;
+        toast.height = self.toast_height(&toast);
+        self.toasts.push(toast);
+        self.arrange_toasts();
+    }
+
+    fn toast_height(&self, toast: &Toast) -> f64 {
+        let (settings, mut height) = (&self.settings, 0.);
         Canvas::paint(&mut [0; 4], 1, 1, 1, |c| {
-            toast.height = toast.draw(
+            height = toast.draw(
                 &mut View {
                     c,
                     settings,
@@ -902,8 +981,90 @@ impl Shell {
                 false,
             );
         });
-        self.toasts.push(toast);
+        height
+    }
+
+    /// Opens the field for an answer on one card, or closes it on all of them.
+    fn write_reply(&mut self, key: Option<u64>) {
+        for i in 0..self.toasts.len() {
+            let open = Some(self.toasts[i].key) == key;
+            if open != self.toasts[i].reply.is_some() {
+                self.toasts[i].reply = open.then(String::new);
+                self.toasts[i].height = self.toast_height(&self.toasts[i]);
+            }
+        }
+        // One surface gets the keyboard: the one under the pointer.
+        let at = self
+            .surfaces
+            .iter()
+            .position(|s| s.kind == Kind::Toast && s.pointer.is_some())
+            .or_else(|| self.surfaces.iter().position(|s| s.kind == Kind::Toast));
+        for (i, s) in self.surfaces.iter().enumerate() {
+            if s.kind == Kind::Toast {
+                s.layer
+                    .set_keyboard_interactivity(if key.is_some() && Some(i) == at {
+                        KeyboardInteractivity::Exclusive
+                    } else {
+                        KeyboardInteractivity::None
+                    });
+                s.layer.commit();
+            }
+        }
         self.arrange_toasts();
+    }
+
+    pub fn replying(&self) -> bool {
+        self.toasts
+            .iter()
+            .any(|t| t.reply.is_some() && t.leaving.is_none())
+    }
+
+    pub fn reply_key(&mut self, key: xkb::Keysym, text: &str) {
+        let Some(t) = self.toasts.iter_mut().find(|t| t.reply.is_some()) else {
+            return;
+        };
+        let id = t.key;
+        let reply = t.reply.get_or_insert_default();
+        match key {
+            // A question without buttons goes with its field.
+            xkb::Keysym::Escape if !t.tag.is_empty() => return self.dismiss_toast(id, 2),
+            xkb::Keysym::Escape => return self.write_reply(None),
+            xkb::Keysym::Return | xkb::Keysym::KP_Enter => return self.answer(id),
+            xkb::Keysym::BackSpace => {
+                reply.pop();
+            }
+            _ if !text.chars().any(char::is_control) && reply.len() < 4096 => reply.push_str(text),
+            _ => return,
+        }
+        self.arrange_toasts();
+    }
+
+    /// Sends the answer that was typed.
+    pub fn answer(&mut self, key: u64) {
+        let Some(t) = self.toasts.iter().find(|t| t.key == key) else {
+            return;
+        };
+        let text = t.reply.as_deref().unwrap_or_default();
+        if !t.tag.is_empty() {
+            let (tag, text) = (t.tag.clone(), text.to_owned());
+            if text.is_empty() {
+                return;
+            }
+            if tag == pairing::TAG {
+                self.pairing(Some(text));
+            } else {
+                self.unlock_drive(&tag, text);
+            }
+            return self.dismiss_toast(key, 2);
+        }
+        let text = text.trim();
+        if let (Some(id), Ok(text), Some(service)) = (t.id, CString::new(text), &self.notifications)
+            && !text.is_empty()
+        {
+            service.answer(id, text);
+            self.write_reply(None);
+            self.dismiss_toast(key, 2);
+        }
     }
 
     fn toast_closed(&mut self, id: Option<u32>, reason: u32) {
@@ -978,7 +1139,14 @@ impl Shell {
         };
         t.rest(true);
         t.leaving = Some(Instant::now());
-        let id = t.id.take();
+        let (id, tag) = (t.id.take(), t.tag.clone());
+        if t.reply.is_some() {
+            self.write_reply(None);
+        }
+        // Does nothing once it was answered.
+        if tag == pairing::TAG && reason != 3 {
+            self.pairing(None);
+        }
         self.toast_closed(id, reason);
         if reason == 2 && !self.settings.notification.keep_dismissed_in_history {
             self.status.history.retain(|n| n.key != key);
@@ -1018,9 +1186,21 @@ impl Shell {
             None => t.action.as_ref(),
             Some(i) => t.buttons.get(i).map(|b| &b.0),
         };
+        if !t.tag.is_empty() {
+            let Some(line) = name.and_then(|n| n.to_str().ok()).map(str::to_owned) else {
+                return false;
+            };
+            self.command(&line, None);
+            self.dismiss_toast(key, 2);
+            return true;
+        }
         let (Some(id), Some(name), Some(service)) = (t.id, name, &self.notifications) else {
             return false;
         };
+        if name.as_c_str() == notifications::REPLY {
+            self.write_reply(Some(key));
+            return true;
+        }
         service.invoke(id, name.clone());
         self.dismiss_toast(key, 2);
         true
@@ -1072,7 +1252,7 @@ impl Shell {
             })
             .collect();
         for t in &mut self.toasts {
-            t.rest(over.contains(&t.key));
+            t.rest(t.reply.is_some() || over.contains(&t.key));
         }
         for key in self
             .toasts

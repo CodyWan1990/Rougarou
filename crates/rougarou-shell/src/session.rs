@@ -314,6 +314,9 @@ impl Shell {
 
     pub fn leave(&mut self, entry: &Entry) -> Result<()> {
         let custom = entry.command.trim();
+        if self.machine_now.updating && matches!(entry.action.as_str(), "reboot" | "shutdown") {
+            return Err("Updates are being installed. Try again when they are done.".into());
+        }
         let end = match entry.action.as_str() {
             "logout" => Some("logging_out"),
             "reboot" => Some("rebooting"),
@@ -322,6 +325,9 @@ impl Shell {
         };
         if let Some(end) = end.filter(|e| self.status.direct || *e == "logging_out") {
             self.last_hook(end);
+        }
+        if matches!(entry.action.as_str(), "reboot" | "shutdown") {
+            self.control.action(json!({"cmd":"save-session"}));
         }
         if entry.action == "logout" && (custom.is_empty() || !self.status.direct) {
             if self.status.direct {

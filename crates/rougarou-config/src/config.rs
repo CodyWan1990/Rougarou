@@ -3,7 +3,6 @@ pub mod shortcuts;
 
 use std::{
     collections::BTreeMap,
-    env,
     fs::{self, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
@@ -105,6 +104,7 @@ move = [
 [input]
 focus_follows_mouse = false
 middle_click_paste = true
+touchpad_gestures = true
 
 [backend]
 direct_scanout = true
@@ -653,13 +653,20 @@ impl AnimationConfig {
     }
 }
 
-#[derive(serde::Serialize, Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct InputConfig {
     pub focus_follows_mouse: bool,
     pub middle_click_paste: bool,
     /// Highlighted text goes on the clipboard as well as the primary selection.
     pub copy_on_select: bool,
+    /// Swipes with three or four fingers move around the desktop instead of
+    /// going to the app under the pointer.
+    pub touchpad_gestures: bool,
+    /// The monitor a touchscreen belongs to. Unset picks the built-in panel.
+    pub touch_monitor: Option<String>,
+    /// The monitor a drawing tablet covers. Unset follows the focused one.
+    pub tablet_monitor: Option<String>,
 }
 
 impl Default for InputConfig {
@@ -672,6 +679,9 @@ impl Default for InputConfig {
             // defaults that are not decoration.
             middle_click_paste: true,
             copy_on_select: false,
+            touchpad_gestures: true,
+            touch_monitor: None,
+            tablet_monitor: None,
         }
     }
 }
@@ -689,6 +699,50 @@ pub struct SecurityConfig {
     pub clipboard_clients: Vec<String>,
 }
 
+/// What happens at the start and the end of a session.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct SessionConfig {
+    /// Starts the apps that were open at the last logout, each where it was.
+    pub restore_apps: bool,
+}
+
+/// Where the windows of one app open, written as words: `"3 floating"`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WindowRule {
+    /// Counted from zero.
+    pub workspace: Option<usize>,
+    pub monitor: Option<String>,
+    pub floating: Option<bool>,
+    pub fullscreen: bool,
+    pub maximized: bool,
+}
+
+impl WindowRule {
+    fn parse(text: &str) -> Result<Self, String> {
+        let mut rule = Self::default();
+        for word in text.split_whitespace() {
+            match word {
+                "floating" => rule.floating = Some(true),
+                "tiled" => rule.floating = Some(false),
+                "fullscreen" => rule.fullscreen = true,
+                "maximized" => rule.maximized = true,
+                // Every connector has a dash in it, such as DP-1.
+                _ if word.contains('-') => rule.monitor = Some(word.into()),
+                _ => match word.parse() {
+                    Ok(number @ 1..=9) => rule.workspace = Some(number - 1),
+                    _ => {
+                        return Err(format!(
+                            "`{word}` is not a workspace from 1 to 9, a monitor, floating, tiled, fullscreen or maximized"
+                        ));
+                    }
+                },
+            }
+        }
+        Ok(rule)
+    }
+}
+
 #[derive(Debug)]
 pub struct Config {
     pub layout: LayoutConfig,
@@ -701,6 +755,9 @@ pub struct Config {
     pub security: SecurityConfig,
     pub monitors: Vec<MonitorConfig>,
     pub autostart: Vec<Vec<String>>,
+    pub session: SessionConfig,
+    /// By app id.
+    pub window_rules: Vec<(String, WindowRule)>,
     pub scratchpads: Vec<ScratchpadConfig>,
     pub binding_commands: Vec<Vec<String>>,
     bindings: Vec<(Binding, Action)>,
@@ -762,6 +819,21 @@ pub struct MonitorConfig {
     pub transform: Transform,
     #[serde(default)]
     pub vrr: VrrPolicy,
+    /// Shows what the monitor on this connector shows, instead of being one of its own.
+    #[serde(default)]
+    pub mirror: Option<String>,
+    /// An ICC profile.
+    #[serde(default)]
+    pub color_profile: Option<PathBuf>,
+}
+
+impl MonitorConfig {
+    /// The connector to copy. A monitor cannot copy itself, and an empty name means none.
+    pub fn copies(&self) -> Option<&str> {
+        self.mirror
+            .as_deref()
+            .filter(|name| !name.is_empty() && *name != self.connector)
+    }
 }
 
 fn transform<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Transform, D::Error> {
@@ -789,6 +861,18 @@ impl VrrPolicy {
 }
 
 impl Config {
+    /// The rule for an app. A `*` at the end of its name stands for anything.
+    pub fn window_rule(&self, app_id: &str) -> Option<&WindowRule> {
+        let app_id = app_id.to_lowercase();
+        self.window_rules
+            .iter()
+            .find(|(name, _)| match name.strip_suffix('*') {
+                Some(start) => app_id.starts_with(start),
+                None => app_id == *name,
+            })
+            .map(|(_, rule)| rule)
+    }
+
     pub fn startup_monitor(&self) -> Option<&str> {
         self.monitors
             .iter()
@@ -840,6 +924,8 @@ impl Config {
         apply_live_monitor_fields(&mut self.monitors, &updated.monitors);
         self.binding_commands = updated.binding_commands;
         self.scratchpads = updated.scratchpads;
+        self.session = updated.session;
+        self.window_rules = updated.window_rules;
         self.bindings = updated.bindings;
         restart_required
     }
@@ -905,6 +991,8 @@ fn apply_live_monitor_fields(current: &mut Vec<MonitorConfig>, updated: &[Monito
             monitor.position = updated.position;
             monitor.scale = updated.scale;
             monitor.transform = updated.transform;
+            monitor.mirror.clone_from(&updated.mirror);
+            monitor.color_profile.clone_from(&updated.color_profile);
             true
         } else {
             monitor.resolution = None;
@@ -912,6 +1000,8 @@ fn apply_live_monitor_fields(current: &mut Vec<MonitorConfig>, updated: &[Monito
             monitor.position = None;
             monitor.scale = 1.0;
             monitor.transform = Transform::Normal;
+            monitor.mirror = None;
+            monitor.color_profile = None;
             monitor_restart_fields(Some(monitor)) != monitor_restart_fields(None)
         }
     });
@@ -931,6 +1021,8 @@ fn apply_live_monitor_fields(current: &mut Vec<MonitorConfig>, updated: &[Monito
             scale: monitor.scale,
             transform: monitor.transform,
             vrr: VrrPolicy::Automatic,
+            mirror: monitor.mirror.clone(),
+            color_profile: monitor.color_profile.clone(),
         });
     }
 }
@@ -1287,6 +1379,10 @@ struct RawConfig {
     monitors: Vec<MonitorConfig>,
     #[serde(default)]
     autostart: RawAutostart,
+    #[serde(default)]
+    session: SessionConfig,
+    #[serde(default)]
+    window_rules: BTreeMap<String, String>,
     #[serde(default)]
     animations: AnimationConfig,
     #[serde(default)]
@@ -1816,6 +1912,8 @@ fn parse_value(mut document: toml::Value) -> Result<Config, String> {
         ("theme.font", &raw.theme.font),
         ("theme.titlebar_font", &raw.theme.titlebar_font),
         ("backend.connector", &raw.backend.connector),
+        ("input.touch_monitor", &raw.input.touch_monitor),
+        ("input.tablet_monitor", &raw.input.tablet_monitor),
     ] {
         if value.as_ref().is_some_and(|v| v.trim().is_empty()) {
             return Err(format!("{name} cannot be empty"));
@@ -1843,6 +1941,17 @@ fn parse_value(mut document: toml::Value) -> Result<Config, String> {
     if raw.backend.connector.is_some() && !raw.monitors.is_empty() {
         return Err("backend.connector cannot be used with [[monitors]]".into());
     }
+
+    let mut window_rules = Vec::new();
+    for (name, rule) in &raw.window_rules {
+        if name.trim().is_empty() {
+            return Err("window_rules names cannot be empty".into());
+        }
+        let rule = WindowRule::parse(rule).map_err(|e| format!("window_rules.{name}: {e}"))?;
+        window_rules.push((name.to_lowercase(), rule));
+    }
+    // A full name goes before one with a `*`, and a longer one before a shorter.
+    window_rules.sort_by_key(|(name, _)| (name.ends_with('*'), std::cmp::Reverse(name.len())));
 
     let mut monitors = Vec::new();
     for monitor in raw.monitors {
@@ -2039,6 +2148,8 @@ fn parse_value(mut document: toml::Value) -> Result<Config, String> {
         security: raw.security,
         monitors,
         autostart: raw.autostart.commands,
+        session: raw.session,
+        window_rules,
         scratchpads,
         binding_commands,
         bindings,

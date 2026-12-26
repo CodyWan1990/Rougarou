@@ -562,6 +562,111 @@ impl Page<'_> {
         );
     }
 
+    /// A form in a card. Returns its height.
+    fn prompt(&self, v: &mut View, prompt: &center::Prompt, [x, y, w]: [f64; 3]) -> f64 {
+        let title = height(v, FONT_TITLE);
+        let (left, right, inner) = (x + SPACE_MD, x + w - SPACE_MD, w - 2. * SPACE_MD);
+        let note = prompt.note();
+        let block = v.c.block(v.font(FONT_CAPTION, 400), note, inner, 6);
+        let said = if note.is_empty() { 0. } else { block.h + SPACE_SM };
+        let fields = prompt.blanks.len() as f64 * (ROW + SPACE_SM);
+        let card = title + SPACE_SM + said + fields + BUTTON + 2. * SPACE_MD;
+        v.card([x, y, w, card], self.card());
+        let mut at = y + SPACE_MD;
+        self.heading(v, &prompt.title(), left, at + title / 2., inner - BUTTON);
+        at += title + SPACE_SM;
+        if !note.is_empty() {
+            v.c.write(&block, left, at, self.role("on_surface_variant"));
+            at += said;
+        }
+        v.c.private.set(prompt.reveal);
+        for (i, blank) in prompt.blanks.iter().enumerate() {
+            let text = if blank.secret && !prompt.reveal {
+                "•".repeat(blank.value.chars().count())
+            } else {
+                blank.value.clone()
+            };
+            let eye = if blank.secret { ROW + SPACE_SM } else { 0. };
+            let rect = [left, at, inner - eye, ROW];
+            if !blank.choices.is_empty() {
+                self.row(v, rect);
+                if i == prompt.at {
+                    v.c.border(rect, [self.settings.radius(6.); 4], 1.5, self.role("primary"));
+                }
+                let middle = at + ROW / 2.;
+                v.text(&text, (FONT_BODY, 400), left + SPACE_MD + 3., middle, rect[2] - 2. * SPACE_MD - 24., self.role("on_surface"));
+                v.c.glyph(style::glyph("selector"), FONT_BODY, right - SPACE_MD - 8., middle, self.role("on_surface_variant"));
+                v.hits.push(bar::hit(rect, act(Act::Blank(i))));
+            } else if i == prompt.at {
+                v.field(rect, &text, blank.label, 1., self.state.cursor);
+            } else {
+                self.row(v, rect);
+                let (text, role) = if text.is_empty() {
+                    (blank.label, "on_surface_variant")
+                } else {
+                    (text.as_str(), "on_surface")
+                };
+                v.text(
+                    text,
+                    (FONT_BODY, 400),
+                    left + SPACE_MD + 3.,
+                    at + ROW / 2.,
+                    rect[2] - 2. * SPACE_MD - 3.,
+                    self.role(role),
+                );
+                v.hits.push(bar::hit(rect, act(Act::Blank(i))));
+            }
+            if blank.secret {
+                v.tool(
+                    [right - ROW, at, ROW, ROW],
+                    if prompt.reveal { "eye-off" } else { "eye" },
+                    FONT_TITLE,
+                    "",
+                    Variant::Ghost,
+                    Some(act(Act::Reveal)),
+                );
+            }
+            at += ROW + SPACE_SM;
+        }
+        let label = match prompt.ask {
+            center::Ask::Event(None) => "Add",
+            center::Ask::Event(_) => "Save",
+            _ => "Connect",
+        };
+        let join = v.button_width("", label);
+        v.tool(
+            [left, at, join, BUTTON],
+            "",
+            FONT_BODY,
+            label,
+            Variant::Primary,
+            prompt.ready().then(|| act(Act::Submit)),
+        );
+        v.button(
+            [
+                left + join + SPACE_SM,
+                at,
+                v.button_width("", "Cancel"),
+                BUTTON,
+            ],
+            "",
+            "Cancel",
+            Variant::Ghost,
+            act(Act::Cancel),
+        );
+        if let center::Ask::Event(Some(i)) = prompt.ask {
+            v.tool(
+                [right - BUTTON, y + SPACE_MD + (title - BUTTON) / 2., BUTTON, BUTTON],
+                "trash",
+                FONT_TITLE,
+                "",
+                Variant::Destructive,
+                Some(act(Act::Drop(i))),
+            );
+        }
+        card
+    }
+
     // ---- Network ----
 
     pub fn network(&self, v: &mut View, [x, mut y, w, _]: Rect) -> f64 {
@@ -647,60 +752,49 @@ impl Page<'_> {
         }
 
         if let Some(prompt) = &self.state.prompt {
-            let card = title + 2. * SPACE_SM + ROW + BUTTON + 2. * SPACE_MD;
-            v.card([x, y, w, card], self.card());
-            self.heading(
-                v,
-                &format!("Enter password for {}", prompt.ssid),
-                left,
-                y + SPACE_MD + title / 2.,
-                inner,
+            y += self.prompt(v, prompt, [x, y, w]) + SPACE_MD;
+        }
+
+        if let Some(modem) = &net.modem {
+            const TALL: f64 = 44.;
+            v.card([x, y, w, TALL + 2. * SPACE_MD], self.card());
+            let middle = y + SPACE_MD + TALL / 2.;
+            v.badge(
+                [left, y + SPACE_MD, TALL],
+                match modem.signal {
+                    Some(1..=33) => "antenna-bars-2",
+                    Some(34..=66) => "antenna-bars-4",
+                    Some(67..) => "antenna-bars-5",
+                    _ => "antenna-bars-off",
+                },
+                self.role(if modem.on { "primary" } else { "on_surface_variant" }),
+                modem.on,
             );
-            let at = y + SPACE_MD + title + SPACE_SM;
-            v.c.private.set(prompt.reveal);
-            let text = if prompt.reveal {
-                self.query.to_owned()
-            } else {
-                "•".repeat(self.query.chars().count())
-            };
-            v.field(
-                [left, at, inner - ROW - SPACE_SM, ROW],
-                &text,
-                "Password",
-                1.,
-                self.state.cursor,
-            );
+            let from = left + TALL + SPACE_MD;
+            let room = inner - TALL - BUTTON - 2. * SPACE_MD;
+            self.heading(v, "Mobile data", from, middle - small / 2. - 1., room);
+            v.text(&modem.detail(), (FONT_CAPTION, 400), from, middle + title / 2. + 1., room, soft);
             v.tool(
-                [right - ROW, at, ROW, ROW],
-                if prompt.reveal { "eye-off" } else { "eye" },
+                [right - BUTTON, middle - BUTTON / 2., BUTTON, BUTTON],
+                if modem.on { "plug-off" } else { "plug" },
                 FONT_TITLE,
                 "",
-                Variant::Ghost,
-                Some(act(Act::Reveal)),
+                if modem.on { Variant::Destructive } else { Variant::Default },
+                Some(if modem.on {
+                    run(&[&["nmcli", "device", "disconnect", &modem.device]], Source::Network)
+                } else if modem.saved {
+                    run(
+                        &[
+                            &["nmcli", "radio", "wwan", "on"],
+                            &["nmcli", "--wait", "40", "device", "connect", &modem.device],
+                        ],
+                        Source::Network,
+                    )
+                } else {
+                    act(Act::Ask(center::Ask::Mobile(modem.device.clone())))
+                }),
             );
-            let at = at + ROW + SPACE_SM;
-            let join = v.button_width("", "Connect");
-            v.tool(
-                [left, at, join, BUTTON],
-                "",
-                FONT_BODY,
-                "Connect",
-                Variant::Primary,
-                (!self.query.is_empty()).then(|| act(Act::Submit)),
-            );
-            v.button(
-                [
-                    left + join + SPACE_SM,
-                    at,
-                    v.button_width("", "Cancel"),
-                    BUTTON,
-                ],
-                "",
-                "Cancel",
-                Variant::Ghost,
-                act(Act::Cancel),
-            );
-            y += card + SPACE_MD;
+            y += TALL + 3. * SPACE_MD;
         }
 
         if !net.vpns.is_empty() {
@@ -915,9 +1009,10 @@ impl Page<'_> {
                 let action = match &ap.saved {
                     _ if ap.active => None,
                     Some(id) => Some(run(&[&["nmcli", "connection", "up", "uuid", id]], Source::Network)),
-                    // shortcut: no form for company sign-ins, add one when someone needs 802.1X here
-                    None if ap.enterprise => Some(act(Act::Say("notification-show {\"summary\":\"Wi-Fi\",\"body\":\"Set up this company network with nmtui first.\"}".into()))),
-                    None if ap.secure => Some(act(Act::Join(ap.ssid.clone()))),
+                    None if ap.enterprise => {
+                        Some(act(Act::Ask(center::Ask::Company(ap.ssid.clone()))))
+                    }
+                    None if ap.secure => Some(act(Act::Ask(center::Ask::Wifi(ap.ssid.clone())))),
                     None => Some(run(&[&["nmcli", "device", "wifi", "connect", &ap.ssid]], Source::Network)),
                 };
                 if let Some(action) = action {
@@ -1099,25 +1194,25 @@ impl Page<'_> {
                 let (glyph, variant, action) = match (d.connected, d.paired) {
                     (true, _) => ("plug-off", Variant::Destructive, call("Disconnect")),
                     (_, true) => ("plug", Variant::Default, call("Connect")),
-                    // shortcut: pairs without a code prompt, add an agent for devices that show or ask for one
-                    _ => (
-                        "bluetooth",
-                        Variant::Default,
-                        run(
-                            &[
-                                &[
-                                    "bluetoothctl",
-                                    "--agent",
-                                    "NoInputNoOutput",
-                                    "pair",
-                                    &d.address,
+                    _ => {
+                        let device = |rest: &[&str]| {
+                            feed::args(&[&["busctl", rest[0], "org.bluez", &d.path], &rest[1..]].concat())
+                        };
+                        let own = "org.bluez.Device1";
+                        (
+                            "bluetooth",
+                            Variant::Default,
+                            // Codes are asked for by `pairing`.
+                            Action::Center(Act::Run(
+                                vec![
+                                    device(&["call", own, "Pair"]),
+                                    device(&["set-property", own, "Trusted", "b", "true"]),
+                                    device(&["call", own, "Connect"]),
                                 ],
-                                &["bluetoothctl", "trust", &d.address],
-                                &["bluetoothctl", "connect", &d.address],
-                            ],
-                            Source::Bluetooth,
-                        ),
-                    ),
+                                Source::Bluetooth,
+                            )),
+                        )
+                    }
                 };
                 v.tool(
                     [end - TOOL, middle - TOOL / 2., TOOL, TOOL],
@@ -1253,15 +1348,19 @@ impl Page<'_> {
                 soft,
             );
             let middle = y + card - SPACE_MD - ROW / 2.;
-            // shortcut: only a laptop's own panel has a backlight here, add DDC/CI for desktop monitors through ddcutil
-            let own = ["eDP", "LVDS", "DSI"]
-                .iter()
-                .any(|kind| name.contains(kind));
+            // Without ddcutil only a laptop's own panel can be set.
+            let own = external::is_panel(name);
+            let connector = name.rsplit(' ').next().unwrap_or_default();
+            let cable = self.status.external.iter().find(|m| m.output == connector);
+            let key = cable.map_or(Key::Brightness, |m| Key::External(m.bus));
             let least = self.settings.minimum_brightness;
-            let level = self.status.levels[2].filter(|_| own).map(|l| {
+            let percent = cable
+                .map(|m| m.percent)
+                .or_else(|| self.status.levels[2].filter(|_| own).map(|l| l.percent));
+            let level = percent.map(|percent| {
                 self.state.value(
-                    Key::Brightness,
-                    (f64::from(l.percent) / 100. - least) / (1. - least).max(0.01),
+                    key,
+                    (f64::from(percent) / 100. - least) / (1. - least).max(0.01),
                 )
             });
             let text = level.map_or("Disabled".into(), |n| {
@@ -1293,7 +1392,7 @@ impl Page<'_> {
                 ],
                 (8., 18.),
                 level,
-                act(Act::Slide(Key::Brightness)),
+                act(Act::Slide(key)),
             );
             y += card + SPACE_MD;
         }
@@ -1826,6 +1925,17 @@ impl Page<'_> {
             if same(noon, now) && !on {
                 v.c.border(rect, round, 1.5, self.role("primary"));
             }
+            // A dot for each event, up to three.
+            let dots = self.state.calendar.on(noon).len().min(3);
+            let from = cx - (dots as f64 * 6. - 2.) / 2.;
+            for i in 0..dots {
+                let ink = self.role(if on { "on_primary" } else { "primary" });
+                v.c.fill(
+                    [from + i as f64 * 6., rect[1] + button - 6., 4., 4.],
+                    [2.; 4],
+                    if outside { style::alpha(ink, 0.45) } else { ink },
+                );
+            }
             let ink = match () {
                 _ if on => self.role("on_primary"),
                 _ if outside => style::alpha(self.role("on_surface_variant"), 0.45),
@@ -1866,6 +1976,10 @@ impl Page<'_> {
             return;
         }
         let (left, wide) = (x + card + SPACE_MD, w - card - SPACE_MD);
+        if let Some(prompt) = &self.state.prompt {
+            self.prompt(v, prompt, [left, y, wide]);
+            return;
+        }
         v.card([left, y, wide, h], self.card());
         // The chosen day like the leaf of a wall calendar.
         let number =
@@ -1908,13 +2022,72 @@ impl Page<'_> {
             v.c.write(line, left + (wide - line.w) / 2., at, self.role(role));
             at += line.h;
         }
-        // shortcut: no events yet, they come with calendar accounts, which are outside this port
-        v.blank(
-            [left, y + leaf, wide, h - leaf],
-            "calendar-event",
-            "No events",
-            "This day is free.",
-        );
+        let area = [left, y + leaf, wide, h - leaf];
+        let found = self.state.calendar.on(chosen);
+        if found.is_empty() {
+            return v.blank(area, "calendar-event", "No events", "Add one with the plus button above.");
+        }
+        self.events(v, area, &found, chosen);
+    }
+
+    /// A day's events, as many as fit; the line below them goes on to the next ones.
+    fn events(&self, v: &mut View, [x, y, w, h]: Rect, list: &[super::calendar::Occurrence], day: i64) {
+        let (body, small) = (height(v, FONT_BODY), height(v, FONT_CAPTION));
+        let tall = body + small + 2. * SPACE_SM;
+        let room = h - 2. * SPACE_MD;
+        let fits = ((room + SPACE_XS) / (tall + SPACE_XS)) as usize;
+        let (first, shown) = if list.len() > fits {
+            let shown = (((room - small) / (tall + SPACE_XS)) as usize).max(1);
+            (self.state.filter / shown * shown % list.len(), shown)
+        } else {
+            (0, list.len())
+        };
+        let mut at = y + SPACE_MD;
+        let (from, to) = super::calendar::day_of(day);
+        for e in list.iter().skip(first).take(shown) {
+            let rect = [x + SPACE_MD, at, w - 2. * SPACE_MD, tall];
+            self.row(v, rect);
+            v.c.fill(
+                [rect[0] + SPACE_SM, at + SPACE_SM, 3., tall - 2. * SPACE_SM],
+                [1.5; 4],
+                self.role("primary"),
+            );
+            v.hits.push(bar::hit(rect, act(Act::Ask(center::Ask::Event(Some(e.event))))));
+            let (left, wide) = (rect[0] + 2. * SPACE_SM + 3., rect[2] - 3. * SPACE_SM - 3.);
+            let past = e.end <= style::now();
+            let ink = self.role(if past { "on_surface_variant" } else { "on_surface" });
+            v.text(e.title, (FONT_BODY, 600), left, at + SPACE_SM + body / 2., wide, ink);
+            let time = |at: i64| style::time_at(&self.settings.calendar.event_time_format, at);
+            // Only the times of this day, for what goes on over several.
+            let when = match (e.start >= from, e.end <= to) {
+                _ if e.all_day => "All day".into(),
+                (false, false) => "All day".into(),
+                (true, true) if e.end > e.start => format!("{} – {}", time(e.start), time(e.end)),
+                (true, true) => time(e.start),
+                (true, _) => format!("From {}", time(e.start)),
+                (false, true) => format!("Until {}", time(e.end)),
+            };
+            v.text(
+                &when,
+                (FONT_CAPTION, 400),
+                left,
+                at + tall - SPACE_SM - small / 2.,
+                wide,
+                self.role("on_surface_variant"),
+            );
+            at += tall + SPACE_XS;
+        }
+        if shown < list.len() {
+            let next = if first + shown < list.len() { first + shown } else { 0 };
+            let rect = [x + SPACE_MD, at, w - 2. * SPACE_MD, small];
+            let ink = self.role(if v.over(rect) { "primary" } else { "on_surface_variant" });
+            let text = match next {
+                0 => "Back to the first".into(),
+                next => format!("+{} more", list.len() - next),
+            };
+            v.text(&text, (FONT_CAPTION, 400), rect[0], at + small / 2., rect[2], ink);
+            v.hits.push(bar::hit(rect, act(Act::Filter(next))));
+        }
     }
 
     // ---- System ----
@@ -3149,6 +3322,10 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
         detail: name("10.0.0.2"),
         active: Some(name("a")),
         idle: None,
+        modem: Some(feed::Modem {
+            device: name("cdc-wdm0"),
+            ..Default::default()
+        }),
         vpns: vec![
             (name("Work"), name("v"), true),
             (name("Lab"), name("w"), false),
@@ -3207,6 +3384,16 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
         degraded: name("lap"),
     });
     state.expanded.insert(name("/org/bluez/hci0/d0"));
+    let today = super::calendar::written(style::now());
+    state.calendar.events = Some(
+        (0..14)
+            .map(|i| {
+                let title = format!("Meeting number {i} with everyone");
+                let time = if i == 0 { String::new() } else { format!("{i}:00-{i}:30") };
+                super::calendar::Event::new([&title, &today, &time, "Every week"]).unwrap()
+            })
+            .collect(),
+    );
     let mut status = Status::default();
     for i in 0..5 {
         status.remember(
@@ -3260,11 +3447,13 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
             "power",
             "screen-time",
         ] {
-            for prompt in [false, tab == "network"] {
-                state.prompt = prompt.then(|| center::Prompt {
-                    ssid: name("Network 4"),
-                    reveal: false,
-                });
+            let ask = match tab {
+                "network" => Some(center::Ask::Company(name("Network 4"))),
+                "calendar" => Some(center::Ask::Event(Some(0))),
+                _ => None,
+            };
+            for ask in [None, ask] {
+                state.prompt = ask.map(center::Prompt::new);
                 let place = frame::place(
                     &settings,
                     "DP-1",
@@ -3283,7 +3472,6 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
                         state: &state,
                         apps: &[],
                         background: &Default::default(),
-                        query: "secret",
                         displays: &displays,
                         edge,
                     }
@@ -3317,7 +3505,7 @@ fn full_tabs_keep_every_control_inside_the_panel_and_apart() {
                         .flat_map(|p| [p[2], p[1], p[0]])
                         .collect();
                     std::fs::write(
-                        std::path::Path::new(&dir).join(format!("{tab}-{light}-{prompt}.ppm")),
+                        std::path::Path::new(&dir).join(format!("{tab}-{light}-{}.ppm", state.prompt.is_some())),
                         [format!("P6 {w} {h} 255\n").into_bytes(), rgb].concat(),
                     )
                     .unwrap();

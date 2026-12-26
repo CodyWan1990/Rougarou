@@ -12,13 +12,14 @@ pub mod pads;
 mod page;
 mod popups;
 mod stage;
-mod store;
+pub mod store;
 
 use super::*;
 use crate::config::shortcuts::Job;
 use catalog::{Control, Output, Row, tr};
 use lanes::{Layout, Spot};
-use popups::{Ask, Open, Sheet};
+pub use popups::{Ask, Form, Item};
+use popups::{Open, Sheet};
 use smithay_client_toolkit::{
     reexports::protocols::{
         wp::keyboard_shortcuts_inhibit::zv1::client::{
@@ -273,6 +274,14 @@ pub enum Act {
     MapMove(Record),
     MapTo(String, Option<usize>),
     PadKeys(String, Vec<String>),
+    /// Something about the computer.
+    Machine(String),
+    /// A printer to add, by address, name and model, or with the driver that was chosen.
+    Printer(String, String, String),
+    Driver(String, String, String),
+    /// What was typed into a field of the open form, and that it is done.
+    Blank(usize, String),
+    Submit,
     Command(Option<String>, String, String),
     Unbind(String),
     Release,
@@ -317,6 +326,9 @@ enum Effect {
     Record(Record),
     Control(Value),
     ClearUsage,
+    Machine(String),
+    Form(String, Vec<String>),
+    Printer([String; 3], String),
     Close,
 }
 
@@ -332,6 +344,7 @@ pub struct Page {
     apps: Vec<Option<App>>,
     /// A small copy of the wallpaper, for the pictures.
     pub wallpaper: Option<Rc<super::wallpaper::Image>>,
+    machine: super::machine::Machine,
     /// The keyboard layouts in use.
     layouts: Vec<String>,
     page: String,
@@ -405,9 +418,9 @@ fn target(context: &str, bar: &str) -> Option<(String, Option<&'static str>)> {
         "control-center" => ("panels".into(), Some("control-center|layout")),
         "osd" => ("notifications".into(), Some("osd|osd")),
         "location" => ("calendar".into(), Some("location|location")),
-        "services" => ("system".into(), Some("services|audio")),
-        "hooks" => ("system".into(), Some("hooks|lifecycle")),
-        "media" => ("system".into(), None),
+        "machine" => ("system".into(), None),
+        "hooks" => ("monitoring".into(), Some("hooks|lifecycle")),
+        "media" => ("services".into(), Some("services|media")),
         "keyboard" => ("rougarou".into(), None),
         other => (other.into(), None),
     })
@@ -438,6 +451,14 @@ impl Page {
 
     fn rebuild(&mut self) {
         self.rows = catalog::rows(&self.store, &self.outputs, self.keys.as_ref());
+        for row in &mut self.rows {
+            if let Control::Button { act, .. } = &row.control
+                && let Some(act) = act.strip_prefix("machine:")
+                && let Some(note) = self.machine.note(act)
+            {
+                row.note = note;
+            }
+        }
         self.nav = catalog::navigation(&self.store);
         for item in self.nav.iter_mut().filter(|n| n.level == 2) {
             if let Some((_, name)) = item.page.split_once('/') {
@@ -474,6 +495,7 @@ impl Page {
     fn ask(&mut self, ask: Ask) {
         self.asks.push(Open::new(ask));
         self.ring = None;
+        self.fill(0);
     }
 
     /// Saves changes, if they are any, and tells the shell when its own settings are among them.
@@ -723,6 +745,26 @@ impl Page {
                     .bind(|e| e.assign(&chord, |k| keys::same(k, &chord), row.map(Job::Row)));
             }
             Act::Unbind(key) => return self.bind(|e| e.bind(Some(&key), None)),
+            Act::Machine(act) => return Some(Effect::Machine(act)),
+            Act::Printer(uri, name, model) => {
+                return Some(Effect::Printer([uri, name, model], String::new()));
+            }
+            Act::Driver(uri, name, driver) => {
+                return Some(Effect::Printer([uri, name, String::new()], driver));
+            }
+            Act::Blank(i, text) => {
+                if let Some(Open { ask: Ask::Form(form), .. }) = self.asks.last_mut()
+                    && let Some(blank) = form.blanks.get_mut(i)
+                {
+                    blank.value = text;
+                }
+            }
+            Act::Submit => {
+                if let Some(Open { ask: Ask::Form(form), .. }) = self.asks.last() {
+                    let values = form.blanks.iter().map(|b| b.value.clone()).collect();
+                    return Some(Effect::Form(form.act.clone(), values));
+                }
+            }
             Act::OpenFolder => {
                 let folder = self.keys.as_ref()?.folder();
                 return Some(Effect::Run(format!(
@@ -1340,6 +1382,30 @@ impl Preferences {
         self.dirty |= self.page.poll();
     }
 
+    pub fn is_on(&self, page: &str) -> bool {
+        self.page.page == page
+    }
+
+    /// Asks something on the page about the computer, unless it was left meanwhile.
+    pub fn ask_machine(&mut self, ask: Ask) {
+        if self.is_on("system") {
+            (self.page.notice, self.dirty) = (None, true);
+            self.page.ask(ask);
+        }
+    }
+
+    /// Says something above the page, or no longer does.
+    pub fn say(&mut self, text: &str) {
+        self.page.notice = (!text.is_empty()).then(|| (true, text.into()));
+        self.dirty = true;
+    }
+
+    pub fn show_machine(&mut self, now: &super::machine::Machine) {
+        self.page.machine = now.clone();
+        self.page.rebuild();
+        self.dirty = true;
+    }
+
     pub fn paint(&mut self, pool: &mut SlotPool, settings: &Settings) -> Result<()> {
         if !self.dirty || !self.configured {
             return Ok(());
@@ -1680,6 +1746,31 @@ impl Shell {
                 self.command(&line, None);
                 None
             }
+            Some(Effect::Machine(act)) => {
+                self.machine_act(&act);
+                None
+            }
+            Some(Effect::Printer([uri, name, model], driver)) => {
+                self.add_printer(uri, name, model, &driver);
+                None
+            }
+            Some(Effect::Form(act, values)) => {
+                let result = self.machine_form(&act, &values);
+                if let Some(w) = &mut self.preferences {
+                    match result {
+                        Ok(()) => {
+                            w.page.asks.pop();
+                        }
+                        Err(text) => {
+                            if let Some(Open { ask: Ask::Form(form), .. }) = w.page.asks.last_mut() {
+                                form.error = text;
+                            }
+                            w.page.fill(0);
+                        }
+                    }
+                }
+                None
+            }
             Some(Effect::Control(command)) => {
                 self.control.action(command);
                 None
@@ -1733,12 +1824,32 @@ impl Shell {
             }
             return;
         }
+        // Which field of a form is being filled in.
+        let form = w.page.asks.last().and_then(|open| match &open.ask {
+            Ask::Form(form) => Some(form.blanks.len()),
+            _ => None,
+        });
+        let blank = form.and_then(|count| {
+            let id = &w.page.focus.as_ref()?.id;
+            let at = id.rsplit('-').next()?.parse::<usize>().ok()?;
+            Some((at, count))
+        });
         if w.page.focus.is_some() {
+            let control = self.keys.as_ref().is_some_and(|k| {
+                k.mod_name_is_active(xkb::MOD_NAME_CTRL, xkb::STATE_MODS_EFFECTIVE)
+            });
+            let text = match self.history.text().filter(|_| control && matches!(key, K::v | K::V)) {
+                Some(pasted) => pasted.trim_matches(['\r', '\n']).to_owned(),
+                None => text.clone(),
+            };
             if w.page.edit(key, &text) {
                 return;
             }
             if key == K::Escape {
                 w.page.focus = None;
+                if form.is_some() {
+                    self.preference_act(Act::Dismiss);
+                }
                 return;
             }
             if enter || matches!(key, K::Tab | K::ISO_Left_Tab) {
@@ -1746,6 +1857,16 @@ impl Shell {
                 let saving = enter && w.page.focus.as_ref().is_some_and(|f| f.id == bars::NAME);
                 let effect = w.page.commit();
                 self.preference_effect(effect);
+                if let (Some((at, count)), Some(w)) = (blank, &mut self.preferences) {
+                    if enter && at + 1 == count {
+                        self.preference_act(Act::Submit);
+                    } else if key == K::ISO_Left_Tab {
+                        w.page.fill((at + count - 1) % count);
+                    } else {
+                        w.page.fill((at + 1) % count);
+                    }
+                    return;
+                }
                 if saving {
                     self.preference_act(Act::KeepBar(None));
                 }

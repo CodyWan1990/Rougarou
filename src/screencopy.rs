@@ -183,6 +183,21 @@ impl Rougarou {
         });
     }
 
+    /// The names of the programs that capture something, each once.
+    pub(crate) fn captures(&self) -> Vec<String> {
+        let mut names: Vec<_> = self
+            .screencopy_state
+            .sessions
+            .iter()
+            .filter_map(|s| s.as_ref().client()?.get_credentials(&self.display_handle).ok())
+            .filter_map(|c| std::fs::read_to_string(format!("/proc/{}/comm", c.pid)).ok())
+            .map(|name| name.trim().to_owned())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
     /// The window behind a foreign-toplevel id, if it is still mapped.
     pub(crate) fn toplevel_window(&self, id: usize) -> Option<Window> {
         self.screencopy_state
@@ -338,6 +353,7 @@ impl ImageCopyCaptureHandler for Rougarou {
         if let Some(constraints) = self.capture_constraints(&session.source()) {
             session.update_constraints(constraints);
             self.screencopy_state.sessions.push(session);
+            self.ipc.touch();
         }
     }
 
@@ -363,6 +379,7 @@ impl ImageCopyCaptureHandler for Rougarou {
     }
 
     fn session_destroyed(&mut self, session: SessionRef) {
+        self.ipc.touch();
         self.screencopy_state
             .sessions
             .retain(|owned| owned.as_ref() != session);
