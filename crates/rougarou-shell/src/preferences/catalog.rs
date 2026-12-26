@@ -1238,17 +1238,17 @@ pub fn heading(row: &Row, nav: &[Nav]) -> (String, &'static str) {
 }
 
 /// Settings that are saved but that nothing uses so far. A name also stands for what is below it.
-pub const IDLE: &str = "accessibility.high_contrast bar.concave_edge_corners bar.contact_shadow dock.concave_edge_corners dock.launcher_custom_image
+pub const IDLE: &str = "bar.concave_edge_corners bar.contact_shadow dock.concave_edge_corners dock.launcher_custom_image
     dock.launcher_custom_image_colorize lockscreen.blurred_desktop lockscreen.edge_smoothness lockscreen.fingerprint lockscreen.grace_period_seconds lockscreen.transition lockscreen.transition_duration
     lockscreen_widgets.enabled  shell.app_icon_color shell.app_icon_colorize shell.external_ip_enabled shell.input_borders shell.keyboard_layout shell.lang
-    shell.mpris shell.panel.border_color shell.panel_anchor_bar
+    shell.panel_anchor_bar
     shell.password_style shell.readline_shortcuts
-    system.monitor.*_threshold system.monitor.*_seconds theme.pure_black_dark weather.effects";
+    system.monitor.*_seconds weather.effects";
 
 /// The same for the settings of bar widgets, by their kind; `*` stands for every kind.
 const WIDGET_IDLE: &str = "*.anchor *.scroll_repeat active_window.title_scroll audio_visualizer battery.device battery.label_content
     bluetooth.hide_when_no_connected_device bluetooth.show_glyph bluetooth.show_label keyboard_layout.display
-    media.rotate_album_art media.show_progress media.title_scroll network.show_label network.show_vpn_label network.vpn_status sysmon.highlight_color
+    media.rotate_album_art media.show_progress media.title_scroll network.show_label network.show_vpn_label network.vpn_status
     taskbar.empty_color taskbar.focused_color taskbar.focused_output_only taskbar.group_by_workspace taskbar.group_single_icon_per_app taskbar.hide_empty_workspaces
     taskbar.minimal taskbar.occupied_color taskbar.pinned taskbar.pinned_opacity taskbar.show_running taskbar.show_window_title taskbar.show_workspace_label
     taskbar.taskbar_max_width taskbar.urgent_color taskbar.window_title_max_width taskbar.workspace_group_capsule taskbar.workspace_group_content

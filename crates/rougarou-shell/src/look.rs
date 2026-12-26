@@ -495,6 +495,7 @@ impl Shell {
 pub struct Panel {
     pub transparency_mode: String,
     pub borders: bool,
+    pub border_color: String,
     pub border_width: f64,
     pub shadow: bool,
     pub list_item_background: bool,

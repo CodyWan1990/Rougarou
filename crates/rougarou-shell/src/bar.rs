@@ -386,6 +386,38 @@ pub fn wanted(settings: &Settings) -> status::Wanted {
     out
 }
 
+/// How far a stat is from where it starts to matter (0) to where it is critical (1).
+fn strain(settings: &Settings, status: &Status, stat: &str, o: &Options) -> f64 {
+    let vram = || status.gpu.vram.map(|(used, all)| used as f64 * 100. / all.max(1) as f64);
+    // For free space the thresholds are about how full the disk is, too.
+    let full = || status.disks.get(disk(o)).map(|(all, free)| (all - free) * 100. / all);
+    let traffic = |n: fn((f64, f64)) -> f64| {
+        let speeds = match o.str("interface") {
+            "" => status.network,
+            name => status.interfaces.get(name).copied(),
+        };
+        speeds.map(|s| n(s) / 1e6)
+    };
+    let (key, now) = match stat {
+        "cpu_temp" => (stat, status.cpu_temp),
+        "cpu_freq" => (stat, status.cpu_clock.map(|c| c.0 / 1000.)),
+        "gpu_temp" => (stat, status.gpu.temp),
+        "gpu_usage" => (stat, status.gpu.busy),
+        "gpu_vram" | "gpu_vram_used" => ("gpu_vram", vram()),
+        "ram_pct" | "ram_used" => ("ram_pct", status.memory.map(|n| n as f64)),
+        "swap_pct" => (stat, status.swap.map(|n| n as f64)),
+        "net_rx" => (stat, traffic(|s| s.0)),
+        "net_tx" => (stat, traffic(|s| s.1)),
+        _ if stat.starts_with("disk_") => (stat, full()),
+        _ => ("cpu_usage", status.cpu.map(|n| n as f64)),
+    };
+    match (now, settings.limits.get(key)) {
+        (Some(now), Some(&(from, to))) if now >= to => f64::from(u8::from(to > 0. || from > 0.)),
+        (Some(now), Some(&(from, to))) => ((now - from) / (to - from).max(1e-9)).clamp(0., 1.),
+        _ => 0.,
+    }
+}
+
 /// A speed as a sysmon widget's options want it.
 fn speed(o: &Options, n: f64) -> String {
     let text = match o.str("network_speed_unit") {
@@ -1073,15 +1105,16 @@ impl<'a> Bar<'a> {
             }
             "sysmon" => {
                 gap = SPACE_XS * scale;
+                let stat = Some(o.str("stat")).filter(|s| !s.is_empty()).unwrap_or("cpu_usage");
                 let (name, text, level) = reading(
                     status,
-                    if o.str("stat").is_empty() {
-                        "cpu_usage"
-                    } else {
-                        o.str("stat")
-                    },
+                    stat,
                     &o,
                 );
+                let alarm = settings
+                    .spec(o.str("highlight_color"))
+                    .unwrap_or(settings.role("error"));
+                let ink = style::mix(ink, alarm, strain(settings, status, stat, &o));
                 let mut head = vec![];
                 if o.on("show_glyph", true) {
                     head.push(button(name));
@@ -1277,7 +1310,7 @@ impl<'a> Bar<'a> {
             // The outer lanes give way right at the centre one.
             [(low, middle), (from, from + total), (middle + center, high)]
         } else {
-            let split = high - end.min(high - low);
+            let split = last.clamp(low, high);
             [(low, split), (from, from), (split, high)]
         };
         let starts = [first, middle, last];
@@ -2024,6 +2057,16 @@ fn every_stat_shows_its_own_reading() {
         status.interfaces = [("eth0".into(), (1_200_000., 0.))].into();
         reading(&status, stat, &Options(Some(&table))).1
     };
+    let strained = |cpu, limits: &str| {
+        let mut status = Status::default();
+        status.cpu = Some(cpu);
+        strain(&Settings::read(limits), &status, "cpu_usage", &Options(None))
+    };
+    assert_eq!([40, 70, 90, 100].map(|n| strained(n, "")), [0., 0.5, 1., 1.]);
+    // Both on the same number switch right there, and at 0 they are off.
+    let set = |n| format!("[system.monitor]\ncpu_usage_activity_threshold={n}\ncpu_usage_critical_threshold={n}");
+    assert_eq!([59, 60].map(|n| strained(n, &set(60))), [0., 1.]);
+    assert_eq!(strained(100, &set(0)), 0.);
     assert_eq!(show("disk_used", "path='/home'"), "--");
     assert_eq!(show("net_rx", ""), "2.5 MB/s");
     assert_eq!(show("net_rx", "interface='eth0'"), "1.2 MB/s");
@@ -2157,6 +2200,15 @@ fn outer_lanes_stop_at_the_centre_and_the_end_lane_goes_first() {
     let crowded = clip("");
     // The start lane is cut where the end lane begins.
     assert!(edges(&crowded, "a").1 <= edges(&crowded, "b").0 + 1);
+    // One that has the room is not cut at all.
+    let (hits, _) = paint(
+        "[bar.main]\nstart=[]\ncenter=[]\nend=['b']\npadding=20\n[widget.b]\ntype='text'\ntext='right'",
+        &json!({}),
+        &Status::default(),
+        420,
+    );
+    let (from, to) = edges(&hits, "b");
+    assert!(from <= 400 - (to - 420).abs() - 20 && to == 420, "{from} {to}");
     let split = clip("'c'");
     assert!(edges(&split, "a").1 <= edges(&split, "c").0 + 8);
 }

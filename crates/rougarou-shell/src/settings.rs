@@ -72,6 +72,12 @@ pub struct Settings {
     pub monitor: bool,
     /// Percent at which the battery counts as low, or 0 for never.
     pub battery_low: u64,
+    /// Where a reading starts to change color, and where it has changed.
+    pub limits: std::collections::BTreeMap<String, (f64, f64)>,
+    /// Media players to leave alone.
+    pub ignored_players: Vec<String>,
+    pub pure_black: bool,
+    pub high_contrast: bool,
     pub osd_delay_ms: u64,
     pub osd_kinds: [bool; 4],
     /// The popups in `events::KINDS`.
@@ -412,6 +418,10 @@ impl Settings {
             center: super::center::Config::read(get("control_center"))?,
             themes: Default::default(),
             bar: show_bar,
+            limits: limits(&section(get("system.monitor"), "system.monitor")?),
+            ignored_players: plain(get("shell.mpris.blacklist"))?,
+            pure_black: flag("theme.pure_black_dark", false)?,
+            high_contrast: flag("accessibility.high_contrast", false)?,
             battery_low: number("battery.warning_threshold", 10, 0, 100)? as u64,
             dock: show_dock,
             bars,
@@ -566,10 +576,63 @@ impl Settings {
 
     pub fn color(&self, key: &str, fallback: u32) -> u32 {
         let Some(palette) = &self.palette else {
-            return fallback;
+            return self.strengthen(key, fallback);
         };
-        color(palette, self.light, key, fallback)
+        self.strengthen(key, color(palette, self.light, key, fallback))
     }
+
+    /// A palette's color with more contrast, or on true black, where that was asked for.
+    fn strengthen(&self, key: &str, color: u32) -> u32 {
+        use super::style::mix;
+        // The colors used without a palette are dark ones.
+        let light = self.light && self.palette.is_some();
+        let (back, front) = if light {
+            (0xffff_ffff, 0xff00_0000)
+        } else {
+            (0xff00_0000, 0xffff_ffff)
+        };
+        let apart = |color| match key {
+            _ if !self.high_contrast => color,
+            "mSurface" | "mSurfaceVariant" => mix(color, back, 0.6),
+            "mOnSurface" | "mOnSurfaceVariant" => mix(color, front, 0.6),
+            "mOutline" => mix(color, front, 0.4),
+            _ => color,
+        };
+        if !self.pure_black || light {
+            return apart(color);
+        }
+        match key {
+            "mSurface" => 0xff00_0000,
+            // Cards stay as far above the background as they were.
+            "mSurfaceVariant" => {
+                let under = match &self.palette {
+                    Some(palette) => self::color(palette, false, "mSurface", 0xff19_1c2b),
+                    None => 0xff19_1c2b,
+                };
+                let part = |at: u32| (color >> at & 255).saturating_sub(under >> at & 255) << at;
+                apart(0xff00_0000 | part(16) | part(8) | part(0))
+            }
+            _ => apart(color),
+        }
+    }
+}
+
+/// The two thresholds of every stat in `[system.monitor]`.
+fn limits(table: &toml::Table) -> std::collections::BTreeMap<String, (f64, f64)> {
+    let number = |key: String| {
+        let value = table.get(&key)?;
+        value
+            .as_float()
+            .or_else(|| value.as_integer().map(|n| n as f64))
+    };
+    table
+        .keys()
+        .filter_map(|key| {
+            let stat = key.strip_suffix("_critical_threshold")?;
+            let from = number(format!("{stat}_activity_threshold"))?;
+            Some((stat.into(), (from, number(key.clone())?)))
+        })
+        .collect()
 }
 
 pub fn color(palette: &serde_json::Value, light: bool, key: &str, fallback: u32) -> u32 {
@@ -578,6 +641,36 @@ pub fn color(palette: &serde_json::Value, light: bool, key: &str, fallback: u32)
         .as_str()
         .and_then(super::style::parse_hex)
         .unwrap_or(fallback)
+}
+
+#[test]
+fn black_and_contrast_move_only_what_they_should() {
+    let role = |options: &str, token: &str| {
+        Settings::read(&format!("{options}\ntheme.builtin='Nord'")).role(token)
+    };
+    let (black, contrast) = (
+        "theme.pure_black_dark=true",
+        "accessibility.high_contrast=true",
+    );
+    assert_eq!(role(black, "surface"), 0xff00_0000);
+    assert!(role(black, "surface_variant") > 0xff00_0000);
+    assert!(role(black, "surface_variant") < role("", "surface_variant"));
+    for token in ["primary", "on_surface", "outline"] {
+        assert_eq!(role(black, token), role("", token));
+    }
+    // Light looks stay light.
+    let light = |options: &str| role(&format!("{options}\ntheme.mode='light'"), "surface");
+    assert_eq!(light(black), light(""));
+    let apart = |options: &str| {
+        super::generate::contrast(
+            role(options, "on_surface_variant"),
+            role(options, "surface_variant"),
+        )
+    };
+    assert!(apart(contrast) > apart("") + 2.);
+    let bright = "theme.mode='light'";
+    assert!(apart(&format!("{contrast}\n{bright}")) > apart(bright) + 2.);
+    assert_eq!(role(contrast, "primary"), role("", "primary"));
 }
 
 #[test]

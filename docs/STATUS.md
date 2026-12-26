@@ -13,7 +13,7 @@ Rougarou is an alpha. "Works" below means it is built and in use, not that every
 | Control Center | Sound per app, Wi-Fi with passwords, VPN, Bluetooth, media, weather, charge limits, screen time, company Wi-Fi with a name and password, mobile data, Bluetooth codes, a calendar with your own events and reminders, brightness of external monitors with ddcutil | Company Wi-Fi with certificates (EAP-TLS), online calendar accounts and syncing |
 | Settings | Search, widget editor, monitor arrangement, per-monitor overrides, export, clock, printers, users and updates | Adding or deleting bars, the settings marked "Not active yet" |
 | Keyboard shortcuts | A keyboard and mouse to click on, recording, conflict checks, app and command shortcuts | |
-| Themes and wallpaper | A quick switcher for looks and bars, saved looks with a picture for each monitor, your own color themes, colors from a picture, app theming, slideshows, light and dark by time of day | Pure black backgrounds |
+| Themes and wallpaper | A quick switcher for looks and bars, saved looks with a picture for each monitor, your own color themes, colors from a picture, app theming, slideshows, light and dark by time of day | |
 | Notifications | Actions, pictures, Do Not Disturb, the last 50 messages, also after a restart, replying inline | |
 | Lock and session | Password login, locking before sleep and when idle, session menu, permission prompts (polkit) | Fingerprint login, a grace period, widgets on the lock screen |
 | Screenshots | Window, area or monitor; drawing on them; save or copy | Opening a picture file to draw on, several monitors in one shot |

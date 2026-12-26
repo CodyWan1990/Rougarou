@@ -241,7 +241,12 @@ pub fn chrome(
                     body,
                     round,
                     look.border_width,
-                    style::alpha(settings.role("outline"), opacity),
+                    style::alpha(
+                        settings
+                            .spec(&look.border_color)
+                            .unwrap_or(settings.role("outline")),
+                        opacity,
+                    ),
                 );
             }
             draw();

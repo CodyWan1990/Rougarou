@@ -165,6 +165,15 @@ pub fn alpha(color: u32, factor: f64) -> u32 {
     (a.round() as u32) << 24 | color & 0xff_ffff
 }
 
+/// One color on its way to another, from 0 to 1. Keeps the first one's alpha.
+pub fn mix(from: u32, to: u32, part: f64) -> u32 {
+    let part = part.clamp(0., 1.);
+    [0, 8, 16].into_iter().fold(from & 0xff00_0000, |all, at| {
+        let (a, b) = (f64::from(from >> at & 255), f64::from(to >> at & 255));
+        all | ((a + (b - a) * part).round() as u32) << at
+    })
+}
+
 impl Settings {
     /// A palette role by its config token, e.g. `on_surface_variant`.
     pub fn role(&self, token: &str) -> u32 {

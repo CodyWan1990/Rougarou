@@ -165,10 +165,19 @@ pub fn backlights() -> String {
     }
 }
 
+/// Whether a player is on the list. One that runs twice adds to its name, as in `firefox.instance_1`.
+fn leaves_out(ignored: &[String], player: &str) -> bool {
+    let name = player.split_once('.').map_or(player, |p| p.0);
+    ignored
+        .iter()
+        .any(|i| i.eq_ignore_ascii_case(name) || i.eq_ignore_ascii_case(player))
+}
+
 fn execute(
     panel: Panel,
     line: &str,
     player: &str,
+    ignored: &[String],
     run: impl Fn(&str, &[&str], Instant) -> Result<String>,
 ) -> Result<Reading> {
     let deadline = Instant::now() + Duration::from_secs(4);
@@ -266,7 +275,7 @@ fn execute(
                 .into_iter()
                 .flatten()
                 .filter_map(|n| n.as_str()?.strip_prefix(PLAYER)?.strip_prefix('.'))
-                .filter(|n| *n != "playerctld")
+                .filter(|n| *n != "playerctld" && !leaves_out(ignored, n))
                 .collect();
             let object = |player: &str| format!("{PLAYER}.{player}");
             let get = |player: &str, interface: &str| {
@@ -390,9 +399,10 @@ impl Shell {
             Err("device busy".to_owned())
         } else {
             let player = self.status.player.clone();
+            let ignored = self.settings.ignored_players.clone();
             let line = line.to_owned();
             thread::Builder::new()
-                .spawn(move || execute(panel, &line, &player, run))
+                .spawn(move || execute(panel, &line, &player, &ignored, run))
                 .map_err(|e| e.to_string())
         };
         match result {
@@ -531,13 +541,13 @@ fn power_cycle_reads_back_the_selected_profile() {
         }
     };
     assert!(
-        matches!(execute(Panel::Power, "", "", fake), Ok(Reading::Profile(s)) if s == "balanced")
+        matches!(execute(Panel::Power, "", "", &[], fake), Ok(Reading::Profile(s)) if s == "balanced")
     );
     assert!(
-        matches!(execute(Panel::Power, "power-cycle", "", fake), Ok(Reading::Profile(s)) if s == "performance")
+        matches!(execute(Panel::Power, "power-cycle", "", &[], fake), Ok(Reading::Profile(s)) if s == "performance")
     );
-    assert!(execute(Panel::Power, "power-set balanced", "", fake).is_err());
-    assert!(execute(Panel::Power, "power-set --help", "", fake).is_err());
+    assert!(execute(Panel::Power, "power-set balanced", "", &[], fake).is_err());
+    assert!(execute(Panel::Power, "power-set --help", "", &[], fake).is_err());
 }
 
 #[test]
@@ -553,7 +563,7 @@ fn media_uses_selected_player_and_rejects_unknown_commands() {
             ref other => { calls.borrow_mut().push(other[2..].join(" ")); String::new() }
         })
     };
-    let run = |line: &str, player: &str| execute(Panel::Media, line, player, fake);
+    let run = |line: &str, player: &str| execute(Panel::Media, line, player, &[], fake);
     assert!(
         matches!(run("media next-player", "music"), Ok(Reading::Media(player, t)) if player == "video" && t.playing && t.title == "A track" && t.player == "Video")
     );
@@ -561,6 +571,13 @@ fn media_uses_selected_player_and_rejects_unknown_commands() {
     assert!(
         matches!(run("", ""), Ok(Reading::Media(player, t)) if player == "video" && t.players.len() == 2)
     );
+    // One on the list is as good as closed, also when it plays.
+    let list = ["Video".to_string()];
+    assert!(
+        matches!(execute(Panel::Media, "", "video", &list, fake), Ok(Reading::Media(player, t)) if player == "music" && t.players.len() == 1)
+    );
+    assert!(leaves_out(&["firefox".into()], "firefox.instance_1_23"));
+    assert!(!leaves_out(&["fire".into()], "firefox"));
     for line in ["media toggle", "media repeat", "media seek 2.5"] {
         assert!(run(line, "video").is_ok());
     }
@@ -575,5 +592,5 @@ fn media_uses_selected_player_and_rejects_unknown_commands() {
     for line in ["media arbitrary", "media seek -1", "media select nobody"] {
         assert!(run(line, "").is_err());
     }
-    assert!(execute(Panel::Media, "", "", |_, _, _| Err("no bus".into())).is_err());
+    assert!(execute(Panel::Media, "", "", &[], |_, _, _| Err("no bus".into())).is_err());
 }
