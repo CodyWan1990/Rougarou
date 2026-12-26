@@ -77,6 +77,9 @@ fn run(words: &[&str]) -> Result<String> {
 }
 
 fn json(words: &[&str]) -> Option<Value> {
+    if words.first() == Some(&"busctl") {
+        return super::bus::busctl(&words[1..], 8).ok();
+    }
     serde_json::from_str(&run(words).ok()?).ok()
 }
 

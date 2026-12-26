@@ -171,17 +171,9 @@ impl Rougarou {
         let Some(path) = &self.scroller.scratchpad_state_path else {
             return;
         };
-        let Some(parent) = path.parent() else {
-            return;
-        };
-        let result = (|| -> std::io::Result<()> {
-            fs::create_dir_all(parent)?;
-            let temporary = path.with_extension("json.tmp");
-            let bytes = serde_json::to_vec_pretty(&self.scroller.scratchpad_geometry)
-                .map_err(std::io::Error::other)?;
-            fs::write(&temporary, bytes)?;
-            fs::rename(temporary, path)
-        })();
+        let result = serde_json::to_string_pretty(&self.scroller.scratchpad_geometry)
+            .map_err(std::io::Error::other)
+            .and_then(|text| crate::config::editor::write(path, &text));
         if let Err(error) = result {
             tracing::warn!(?error, ?path, "could not save scratchpad geometry");
         }

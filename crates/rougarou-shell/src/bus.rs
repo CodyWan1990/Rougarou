@@ -4,7 +4,7 @@ use std::{
     ffi::{CStr, CString, c_char, c_int, c_void},
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
     ptr,
-    sync::{Arc, mpsc},
+    sync::{Arc, Mutex, mpsc},
 };
 
 pub type Ptr = *mut c_void;
@@ -246,6 +246,60 @@ fn check(code: c_int) -> Result<c_int, String> {
     }
 }
 
+/// Returns the first string argument of a message, if present.
+pub fn first_string(msg: &Message) -> Option<String> {
+    let mut raw: Str = ptr::null();
+    // SAFETY: `raw` receives a borrowed pointer valid while `msg` lives.
+    if unsafe { sd_bus_message_read_basic(msg.0, b's' as c_char, (&raw mut raw).cast()) } > 0
+        && !raw.is_null()
+    {
+        Some(text(raw))
+    } else {
+        None
+    }
+}
+
+struct SharedBus(Bus);
+// SAFETY: access to `SharedBus` is strictly serialized behind a `Mutex`.
+unsafe impl Send for SharedBus {}
+
+static USER_BUS: Mutex<Option<SharedBus>> = Mutex::new(None);
+static SYSTEM_BUS: Mutex<Option<SharedBus>> = Mutex::new(None);
+
+fn with_shared_bus<R>(
+    user: bool,
+    f: impl Fn(&Bus) -> Result<R, (c_int, String)>,
+) -> Result<R, String> {
+    let slot = if user { &USER_BUS } else { &SYSTEM_BUS };
+    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+    for attempt in 0..2 {
+        if guard.is_none() {
+            let opened = if user { Bus::user() } else { Bus::system() }
+                .ok_or_else(|| "the message bus is not available".to_string())?;
+            *guard = Some(SharedBus(opened));
+        }
+        let bus = &guard.as_ref().unwrap().0;
+        match f(bus) {
+            Ok(value) => return Ok(value),
+            Err((code, msg)) => {
+                let err = -code;
+                let disconnected = matches!(
+                    err,
+                    libc::ECONNRESET | libc::EPIPE | libc::ENOTCONN | libc::ESHUTDOWN | libc::EBADF
+                );
+                if disconnected {
+                    *guard = None;
+                    if attempt == 0 {
+                        continue;
+                    }
+                }
+                return Err(msg);
+            }
+        }
+    }
+    Err("the message bus is not available".into())
+}
+
 /// What `busctl --json=short` does with these words, without starting it: `call` and
 /// `set-property` on the system bus, or with `--user` on the session's.
 pub fn busctl(words: &[&str], seconds: u64) -> Result<Json, String> {
@@ -264,87 +318,90 @@ pub fn busctl(words: &[&str], seconds: u64) -> Result<Json, String> {
         ),
         _ => return Err("unknown bus call".into()),
     };
-    let bus = if options.contains(&"--user") {
-        Bus::user()
-    } else {
-        Bus::system()
-    }
-    .ok_or("the message bus is not available")?;
+    let user = options.contains(&"--user");
     let c = |word: &str| CString::new(word).map_err(|err| err.to_string());
     let (name, path, interface, member) = (c(name)?, c(path)?, c(interface)?, c(member)?);
-    let mut raw = ptr::null_mut();
-    // SAFETY: the strings outlive every call, `raw` is only owned once it was created, and
-    // `append` passes storage of the type sd-bus documents for each kind.
-    unsafe {
-        check(sd_bus_message_new_method_call(
-            bus.0,
-            &mut raw,
-            name.as_ptr(),
-            path.as_ptr(),
-            interface.as_ptr(),
-            member.as_ptr(),
-        ))?;
-        let call = Message(raw);
-        check(sd_bus_message_set_allow_interactive_authorization(
-            call.0, 1,
-        ))?;
-        let append = |kind: u8, word: &str| -> Result<(), String> {
-            let bad = |_| format!("bad argument {word}");
-            let (text, flag, number);
-            let value: *const c_void = match kind {
-                b'b' => {
-                    flag = c_int::from(word.parse::<bool>().map_err(|_| bad(()))?);
-                    (&raw const flag).cast()
-                }
-                b'x' => {
-                    number = word.parse::<i64>().map_err(|_| bad(()))?;
-                    (&raw const number).cast()
-                }
-                b's' | b'o' => {
-                    text = c(word)?;
-                    text.as_ptr().cast()
-                }
-                _ => return Err(bad(())),
-            };
-            check(sd_bus_message_append_basic(call.0, kind as c_char, value)).map(drop)
-        };
-        let mut args = args.into_iter();
-        let kinds = args.next().unwrap_or_default();
-        let mut next = || args.next().ok_or("too few arguments");
-        for kind in kinds.bytes() {
-            if kind != b'v' {
-                append(kind, next()?)?;
-                continue;
-            }
-            let (inner, value) = (next()?, next()?);
-            let contents = c(inner)?;
-            check(sd_bus_message_open_container(
-                call.0,
-                b'v' as c_char,
-                contents.as_ptr(),
-            ))?;
-            append(inner.bytes().next().unwrap_or_default(), value)?;
-            check(sd_bus_message_close_container(call.0))?;
-        }
-        let mut failure = Failure {
-            name: ptr::null(),
-            message: ptr::null(),
-            free: 0,
-        };
+    with_shared_bus(user, |bus| {
         let mut raw = ptr::null_mut();
-        let code = sd_bus_call(
-            bus.0,
-            call.0,
-            seconds.max(1) * 1_000_000,
-            &mut failure,
-            &mut raw,
-        );
-        let said = text(failure.message);
-        sd_bus_error_free(&mut failure);
-        check(code).map_err(|err| if said.is_empty() { err } else { said })?;
-        let reply = Message(raw);
-        Ok(json!({"data": std::iter::from_fn(|| json(reply.0)).collect::<Vec<_>>()}))
-    }
+        // SAFETY: the strings outlive every call, `raw` is only owned once it was created, and
+        // `append` passes storage of the type sd-bus documents for each kind.
+        unsafe {
+            check(sd_bus_message_new_method_call(
+                bus.0,
+                &mut raw,
+                name.as_ptr(),
+                path.as_ptr(),
+                interface.as_ptr(),
+                member.as_ptr(),
+            ))
+            .map_err(|e| (0, e))?;
+            let call = Message(raw);
+            check(sd_bus_message_set_allow_interactive_authorization(
+                call.0, 1,
+            ))
+            .map_err(|e| (0, e))?;
+            let append = |kind: u8, word: &str| -> Result<(), String> {
+                let bad = |_| format!("bad argument {word}");
+                let (text, flag, number);
+                let value: *const c_void = match kind {
+                    b'b' => {
+                        flag = c_int::from(word.parse::<bool>().map_err(|_| bad(()))?);
+                        (&raw const flag).cast()
+                    }
+                    b'x' => {
+                        number = word.parse::<i64>().map_err(|_| bad(()))?;
+                        (&raw const number).cast()
+                    }
+                    b's' | b'o' => {
+                        text = c(word)?;
+                        text.as_ptr().cast()
+                    }
+                    _ => return Err(bad(())),
+                };
+                check(sd_bus_message_append_basic(call.0, kind as c_char, value)).map(drop)
+            };
+            let mut args = args.iter().copied();
+            let kinds = args.next().unwrap_or_default();
+            let mut next = || args.next().ok_or_else(|| "too few arguments".to_string());
+            for kind in kinds.bytes() {
+                if kind != b'v' {
+                    append(kind, next().map_err(|e| (0, e))?).map_err(|e| (0, e))?;
+                    continue;
+                }
+                let (inner, value) = (
+                    next().map_err(|e| (0, e))?,
+                    next().map_err(|e| (0, e))?,
+                );
+                let contents = c(inner).map_err(|e| (0, e))?;
+                check(sd_bus_message_open_container(
+                    call.0,
+                    b'v' as c_char,
+                    contents.as_ptr(),
+                ))
+                .map_err(|e| (0, e))?;
+                append(inner.bytes().next().unwrap_or_default(), value).map_err(|e| (0, e))?;
+                check(sd_bus_message_close_container(call.0)).map_err(|e| (0, e))?;
+            }
+            let mut failure = Failure {
+                name: ptr::null(),
+                message: ptr::null(),
+                free: 0,
+            };
+            let mut raw = ptr::null_mut();
+            let code = sd_bus_call(
+                bus.0,
+                call.0,
+                seconds.max(1) * 1_000_000,
+                &mut failure,
+                &mut raw,
+            );
+            let said = text(failure.message);
+            sd_bus_error_free(&mut failure);
+            check(code).map_err(|err| (code, if said.is_empty() { err } else { said }))?;
+            let reply = Message(raw);
+            Ok(json!({"data": std::iter::from_fn(|| json(reply.0)).collect::<Vec<_>>()}))
+        }
+    })
 }
 
 /// The next value as `busctl` prints it: dictionaries are objects, variants `{"data": …}`.

@@ -652,15 +652,7 @@ pub fn draw_toasts(
     let (scale, mut moving, mut seen) = (cfg.scale, false, vec![]);
     let tall = f64::from(s.size.1) / scale;
     let eased = |since: Instant| {
-        if settings.animations {
-            1. - (1.
-                - since.elapsed().as_secs_f64() * 1000. * settings.animation_speed
-                    / ANIM_NORMAL as f64)
-                .max(0.)
-                .powi(3)
-        } else {
-            1.
-        }
+        motion::ease_out(since, ANIM_NORMAL as f64, settings.animation_speed, settings.animations)
     };
     let mut inner = vec![];
     c.scaled(0., 0., scale, || {

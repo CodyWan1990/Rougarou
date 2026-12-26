@@ -75,6 +75,14 @@ fn run(program: &str, args: &[&str], deadline: Instant) -> Result<String> {
     )
 }
 
+/// Calls D-Bus directly via `sd-bus` and returns the raw JSON reply value.
+fn bus_call(args: &[&str], deadline: Instant) -> Result<Value> {
+    super::bus::busctl(
+        args,
+        deadline.saturating_duration_since(Instant::now()).as_secs(),
+    )
+}
+
 fn next<'a>(items: &[&'a str], current: &str, previous: bool) -> Result<&'a str> {
     let count = items.len();
     if count == 0 {
@@ -88,11 +96,9 @@ fn next<'a>(items: &[&'a str], current: &str, previous: bool) -> Result<&'a str>
     }])
 }
 
-/// The first value a `busctl --json` reply carries.
-fn reply(text: &str) -> Value {
-    serde_json::from_str::<Value>(text)
-        .map(|v| v["data"][0].clone())
-        .unwrap_or_default()
+/// The first value a D-Bus reply carries.
+fn first_data(value: Value) -> Value {
+    value["data"][0].clone()
 }
 
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
@@ -210,6 +216,7 @@ fn execute(
     player: &str,
     ignored: &[String],
     run: impl Fn(&str, &[&str], Instant) -> Result<String>,
+    bus_fn: impl Fn(&[&str], Instant) -> Result<Value>,
 ) -> Result<Reading> {
     let deadline = Instant::now() + Duration::from_secs(4);
     let words = line.split_whitespace().collect::<Vec<_>>();
@@ -253,13 +260,12 @@ fn execute(
         Panel::Power => {
             let (name, path) = super::feed::PROFILES;
             let bus = |args: &[&str]| {
-                run(
-                    "busctl",
+                bus_fn(
                     &[&["--json=short", "call", name, path, PROPERTIES], args].concat(),
                     deadline,
                 )
             };
-            let read = || -> Result<Value> { Ok(reply(&bus(&["GetAll", "s", name])?)) };
+            let read = || -> Result<Value> { Ok(first_data(bus(&["GetAll", "s", name])?)) };
             let active = |v: &Value| {
                 v["ActiveProfile"]["data"]
                     .as_str()
@@ -289,13 +295,12 @@ fn execute(
         }
         Panel::Media => {
             let bus = |args: &[&str]| {
-                run(
-                    "busctl",
+                bus_fn(
                     &[&["--user", "--json=short", "call"], args].concat(),
                     deadline,
                 )
             };
-            let list = reply(&bus(&[
+            let list = first_data(bus(&[
                 "org.freedesktop.DBus",
                 "/",
                 "org.freedesktop.DBus",
@@ -318,7 +323,7 @@ fn execute(
                     "s",
                     interface,
                 ])
-                .map(|t| reply(&t))
+                .map(first_data)
             };
             let playing =
                 |n: &&str| get(n, TRACK).is_ok_and(|p| p["PlaybackStatus"]["data"] == "Playing");
@@ -433,7 +438,7 @@ impl Shell {
             let ignored = self.settings.ignored_players.clone();
             let line = line.to_owned();
             thread::Builder::new()
-                .spawn(move || execute(panel, &line, &player, &ignored, run))
+                .spawn(move || execute(panel, &line, &player, &ignored, run, bus_call))
                 .map_err(|e| e.to_string())
         };
         match result {
@@ -561,40 +566,45 @@ fn keyboard_steps_are_raw_but_set_is_percentage() {
 #[test]
 fn power_cycle_reads_back_the_selected_profile() {
     let changed = std::cell::Cell::new(false);
-    let fake = |program: &str, args: &[&str], _: Instant| {
-        assert_eq!(program, "busctl");
-        match args[5..] {
-            ["GetAll", ..] => Ok(serde_json::json!({"data":[{"ActiveProfile":{"data": if changed.get() { "performance" } else { "balanced" }},
-                "Profiles":{"data":[{"Profile":{"data":"balanced"}},{"Profile":{"data":"performance"}}]}}]}).to_string()),
-            ["Set", .., "performance"] => { changed.set(true); Ok(String::new()) }
-            ["Set", ..] => Ok(String::new()),
-            _ => panic!("unexpected command {args:?}"),
+    let fake_run = |_: &str, _: &[&str], _: Instant| Ok(String::new());
+    let fake = |args: &[&str], _: Instant| match args[5..] {
+        ["GetAll", ..] => Ok(serde_json::json!({"data":[{"ActiveProfile":{"data": if changed.get() { "performance" } else { "balanced" }},
+            "Profiles":{"data":[{"Profile":{"data":"balanced"}},{"Profile":{"data":"performance"}}]}}]})),
+        ["Set", .., "performance"] => {
+            changed.set(true);
+            Ok(Value::Null)
         }
+        ["Set", ..] => Ok(Value::Null),
+        _ => panic!("unexpected command {args:?}"),
     };
     assert!(
-        matches!(execute(Panel::Power, "", "", &[], fake), Ok(Reading::Profile(s)) if s == "balanced")
+        matches!(execute(Panel::Power, "", "", &[], fake_run, fake), Ok(Reading::Profile(s)) if s == "balanced")
     );
     assert!(
-        matches!(execute(Panel::Power, "power-cycle", "", &[], fake), Ok(Reading::Profile(s)) if s == "performance")
+        matches!(execute(Panel::Power, "power-cycle", "", &[], fake_run, fake), Ok(Reading::Profile(s)) if s == "performance")
     );
-    assert!(execute(Panel::Power, "power-set balanced", "", &[], fake).is_err());
-    assert!(execute(Panel::Power, "power-set --help", "", &[], fake).is_err());
+    assert!(execute(Panel::Power, "power-set balanced", "", &[], fake_run, fake).is_err());
+    assert!(execute(Panel::Power, "power-set --help", "", &[], fake_run, fake).is_err());
 }
 
 #[test]
 fn media_uses_selected_player_and_rejects_unknown_commands() {
     let calls = std::cell::RefCell::new(vec![]);
-    let fake = |program: &str, args: &[&str], _: Instant| {
-        assert_eq!((program, args[0]), ("busctl", "--user"));
+    let fake_run = |_: &str, _: &[&str], _: Instant| Ok(String::new());
+    let fake = |args: &[&str], _: Instant| {
+        assert_eq!(args[0], "--user");
         Ok(match args[3..] {
-            ["org.freedesktop.DBus", ..] => serde_json::json!({"data":[[":1.4","org.mpris.MediaPlayer2.music","org.mpris.MediaPlayer2.video"]]}).to_string(),
-            [_, _, PROPERTIES, "GetAll", "s", PLAYER] => r#"{"data":[{"Identity":{"data":"Video"}}]}"#.into(),
+            ["org.freedesktop.DBus", ..] => serde_json::json!({"data":[[":1.4","org.mpris.MediaPlayer2.music","org.mpris.MediaPlayer2.video"]]}),
+            [_, _, PROPERTIES, "GetAll", "s", PLAYER] => serde_json::json!({"data":[{"Identity":{"data":"Video"}}]}),
             [name, _, PROPERTIES, "GetAll", ..] => serde_json::json!({"data":[{"PlaybackStatus":{"data": if name.ends_with("video") { "Playing" } else { "Paused" }},
-                "LoopStatus":{"data":"None"},"Metadata":{"data":{"xesam:title":{"data":"A track"},"mpris:trackid":{"data":"/t/1"}}}}]}).to_string(),
-            ref other => { calls.borrow_mut().push(other[2..].join(" ")); String::new() }
+                "LoopStatus":{"data":"None"},"Metadata":{"data":{"xesam:title":{"data":"A track"},"mpris:trackid":{"data":"/t/1"}}}}]}),
+            ref other => {
+                calls.borrow_mut().push(other[2..].join(" "));
+                Value::Null
+            }
         })
     };
-    let run = |line: &str, player: &str| execute(Panel::Media, line, player, &[], fake);
+    let run = |line: &str, player: &str| execute(Panel::Media, line, player, &[], fake_run, fake);
     assert!(
         matches!(run("media next-player", "music"), Ok(Reading::Media(player, t)) if player == "video" && t.playing && t.title == "A track" && t.player == "Video")
     );
@@ -605,7 +615,7 @@ fn media_uses_selected_player_and_rejects_unknown_commands() {
     // One on the list is as good as closed, also when it plays.
     let list = ["Video".to_string()];
     assert!(
-        matches!(execute(Panel::Media, "", "video", &list, fake), Ok(Reading::Media(player, t)) if player == "music" && t.players.len() == 1)
+        matches!(execute(Panel::Media, "", "video", &list, fake_run, fake), Ok(Reading::Media(player, t)) if player == "music" && t.players.len() == 1)
     );
     assert!(leaves_out(&["firefox".into()], "firefox.instance_1_23"));
     assert!(!leaves_out(&["fire".into()], "firefox"));
@@ -623,5 +633,15 @@ fn media_uses_selected_player_and_rejects_unknown_commands() {
     for line in ["media arbitrary", "media seek -1", "media select nobody"] {
         assert!(run(line, "").is_err());
     }
-    assert!(execute(Panel::Media, "", "", &[], |_, _, _| Err("no bus".into())).is_err());
+    assert!(
+        execute(
+            Panel::Media,
+            "",
+            "",
+            &[],
+            fake_run,
+            |_, _| Err("no bus".into())
+        )
+        .is_err()
+    );
 }

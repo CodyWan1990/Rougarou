@@ -13,10 +13,7 @@ use smithay::{
             MotionEvent, PointerGrab, PointerInnerHandle, RelativeMotionEvent,
         },
     },
-    reexports::{
-        calloop::timer::{TimeoutAction, Timer},
-        wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    },
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
     wayland::{
         keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat,
@@ -459,30 +456,29 @@ impl Rougarou {
     /// Presses paste keys once the panel that asked for it has given the
     /// keyboard back to a window. Gives up after a second.
     pub fn paste_soon(&mut self, keys: PasteKeys) {
-        const STEP: std::time::Duration = std::time::Duration::from_millis(50);
-        let mut left = 20;
-        let timer = Timer::from_duration(STEP);
-        let scheduled = self.loop_handle.insert_source(timer, move |_, _, state| {
-            left -= 1;
-            if left == 0 || state.session_locked() {
-                return TimeoutAction::Drop;
+        self.pending_paste = Some((keys, std::time::Instant::now() + std::time::Duration::from_secs(1)));
+        self.try_pending_paste();
+    }
+
+    /// Fires a queued paste immediately if keyboard focus is now on a window.
+    pub(crate) fn try_pending_paste(&mut self) {
+        let Some((_, deadline)) = self.pending_paste else {
+            return;
+        };
+        if self.session_locked() || std::time::Instant::now() >= deadline {
+            self.pending_paste = None;
+            return;
+        }
+        let window = match self.keyboard().current_focus() {
+            Some(KeyboardFocus::X11 { .. }) => true,
+            Some(KeyboardFocus::Surface(surface)) => {
+                smithay::wayland::compositor::get_role(&surface)
+                    == Some(smithay::wayland::shell::xdg::XDG_TOPLEVEL_ROLE)
             }
-            let window = match state.keyboard().current_focus() {
-                Some(KeyboardFocus::X11 { .. }) => true,
-                Some(KeyboardFocus::Surface(surface)) => {
-                    smithay::wayland::compositor::get_role(&surface)
-                        == Some(smithay::wayland::shell::xdg::XDG_TOPLEVEL_ROLE)
-                }
-                None => false,
-            };
-            if !window {
-                return TimeoutAction::ToDuration(STEP);
-            }
-            state.press_together(keys.syms());
-            TimeoutAction::Drop
-        });
-        if let Err(error) = scheduled {
-            tracing::warn!(%error, "could not schedule a paste");
+            None => false,
+        };
+        if window && let Some((keys, _)) = self.pending_paste.take() {
+            self.press_together(keys.syms());
         }
     }
 

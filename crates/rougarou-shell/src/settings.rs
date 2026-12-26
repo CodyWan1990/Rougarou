@@ -149,20 +149,7 @@ pub fn expand(text: &str) -> PathBuf {
         .unwrap_or_else(|| text.into())
 }
 
-pub(super) fn merge(base: &mut Value, other: Value) {
-    match (base, other) {
-        (Value::Table(a), Value::Table(b)) => {
-            for (k, v) in b {
-                if let Some(old) = a.get_mut(&k) {
-                    merge(old, v);
-                } else {
-                    a.insert(k, v);
-                }
-            }
-        }
-        (old, new) => *old = new,
-    }
-}
+pub(super) use crate::config::merge;
 
 fn files(path: Option<&Path>) -> io::Result<Vec<PathBuf>> {
     let dir = match path {

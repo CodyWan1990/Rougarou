@@ -1340,17 +1340,9 @@ impl Shell {
                 .clone()
                 .filter(|p| s.kind == Kind::Panel && center::tab(p).is_some());
             let eased = |ms: f64| {
-                if self.settings.animations {
-                    s.entered.map_or(1., |t| {
-                        1. - (1.
-                            - t.elapsed().as_secs_f64() * self.settings.animation_speed * 1000.
-                                / ms)
-                            .max(0.)
-                            .powi(3)
-                    })
-                } else {
-                    1.
-                }
+                s.entered.map_or(1., |t| {
+                    motion::ease_out(t, ms, self.settings.animation_speed, self.settings.animations)
+                })
             };
             let framed = s.kind == Kind::Panel && s.place.is_some();
             let switcher = s.kind == Kind::Panel && self.panel.as_deref() == Some("windows");

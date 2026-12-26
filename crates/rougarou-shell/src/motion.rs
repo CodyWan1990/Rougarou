@@ -4,6 +4,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Cubic ease-out progress in `0..=1` for an animation of `ms` milliseconds at `speed`.
+pub fn ease_out(since: Instant, ms: f64, speed: f64, enabled: bool) -> f64 {
+    if !enabled || ms <= 0. || speed <= 0. {
+        return 1.;
+    }
+    1. - (1. - since.elapsed().as_secs_f64() * 1000. * speed / ms)
+        .max(0.)
+        .powi(3)
+}
+
 struct Track {
     from: f64,
     to: f64,

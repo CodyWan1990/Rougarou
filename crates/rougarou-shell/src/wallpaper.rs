@@ -164,6 +164,41 @@ fn reduce(image: Image, room: (i32, i32)) -> Image {
     resize(&image, scale).unwrap_or(image)
 }
 
+impl Image {
+    /// Box-downsamples an ARGB `Image` by integer factor `by`, averaging all channels.
+    pub fn downsample(self, by: usize) -> Self {
+        if by <= 1 {
+            return self;
+        }
+        let (iw, ih) = (self.w.max(1) as usize, self.h.max(1) as usize);
+        let (w, h) = ((iw / by).max(1), (ih / by).max(1));
+        let block = (by * by) as u32;
+        let mut pixels = Vec::with_capacity(w * h);
+        for y in 0..h {
+            let y0 = y * by;
+            for x in 0..w {
+                let x0 = x * by;
+                let mut sum = [0u32; 4];
+                for dy in 0..by {
+                    let row = (y0 + dy) * iw + x0;
+                    for dx in 0..by {
+                        let b = self.pixels[row + dx].to_be_bytes();
+                        for i in 0..4 {
+                            sum[i] += u32::from(b[i]);
+                        }
+                    }
+                }
+                pixels.push(u32::from_be_bytes(sum.map(|s| (s / block) as u8)));
+            }
+        }
+        Self {
+            pixels,
+            w: w as i32,
+            h: h as i32,
+        }
+    }
+}
+
 /// The whole picture made small enough for a box, unless it is already.
 pub fn shrink(image: &Image, w: f64, h: f64) -> Option<Image> {
     resize(image, (w / f64::from(image.w)).min(h / f64::from(image.h)))

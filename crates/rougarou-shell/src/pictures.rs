@@ -30,39 +30,6 @@ pub struct Pictures {
 const MAX_KEPT: usize = 256;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 
-/// Box-downsamples an ARGB `Image` directly on `&[u32]` without an intermediate byte copy.
-fn downsample_image(image: Image, by: usize) -> Image {
-    if by <= 1 {
-        return image;
-    }
-    let (iw, ih) = (image.w.max(1) as usize, image.h.max(1) as usize);
-    let (w, h) = ((iw / by).max(1), (ih / by).max(1));
-    let count = (by * by) as u32;
-    let mut pixels = Vec::with_capacity(w * h);
-    for y in 0..h {
-        let y0 = y * by;
-        for x in 0..w {
-            let x0 = x * by;
-            let (mut r, mut g, mut b) = (0u32, 0u32, 0u32);
-            for dy in 0..by {
-                let row = (y0 + dy) * iw + x0;
-                for dx in 0..by {
-                    let p = image.pixels[row + dx];
-                    r += (p >> 16) & 0xff;
-                    g += (p >> 8) & 0xff;
-                    b += p & 0xff;
-                }
-            }
-            pixels.push(0xff00_0000 | ((r / count) << 16) | ((g / count) << 8) | (b / count));
-        }
-    }
-    Image {
-        pixels,
-        w: w as i32,
-        h: h as i32,
-    }
-}
-
 impl Pictures {
     /// Fills `rect` with the picture. `Some(false)` when there is none to show, `None` until it is ready.
     pub fn draw(&self, c: &Canvas, path: &Path, rect: Rect, round: Radii) -> Option<bool> {
@@ -131,7 +98,7 @@ impl Pictures {
                 std::thread::spawn(move || {
                     let image = Image::load(&path)?;
                     let by = (image.w / w.max(1)).min(image.h / h.max(1)).max(1) as usize;
-                    let out = downsample_image(image, by);
+                    let out = image.downsample(by);
                     super::listen::wake();
                     Some(out)
                 }),
@@ -192,7 +159,7 @@ fn downsample_image_averages_blocks_without_byte_copy() {
         w: 4,
         h: 4,
     };
-    let small = downsample_image(img, 2);
+    let small = img.downsample(2);
     assert_eq!(
         (small.w, small.h, small.pixels),
         (2, 2, vec![0xff204060; 4])

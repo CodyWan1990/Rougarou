@@ -1,5 +1,8 @@
 //! Waiting for changes instead of asking for them every few seconds.
-use super::bus::{Bus, Message, sd_bus_call_method, sd_bus_process, sd_bus_wait};
+use super::bus::{
+    Bus, Message, first_string, sd_bus_call_method, sd_bus_message_get_member,
+    sd_bus_message_get_path, sd_bus_process, sd_bus_wait, text,
+};
 use smithay_client_toolkit::reexports::calloop::ping::Ping;
 use std::{
     ffi::CStr,
@@ -179,32 +182,144 @@ impl Listener {
 
     /// Drives coming, going and being mounted.
     pub fn drives() -> Self {
-        Self::signals(Bus::system, &[
-            c"type='signal',sender='org.freedesktop.UDisks2',member='InterfacesAdded'",
-            c"type='signal',sender='org.freedesktop.UDisks2',member='InterfacesRemoved'",
-            c"type='signal',sender='org.freedesktop.UDisks2',member='PropertiesChanged',arg0='org.freedesktop.UDisks2.Filesystem'",
-            c"type='signal',sender='org.freedesktop.UDisks2',member='PropertiesChanged',arg0='org.freedesktop.UDisks2.Encrypted'",
-        ])
+        system_hub().drives.clone()
     }
 
     /// Bluetooth devices connecting and leaving.
     pub fn paired() -> Self {
-        Self::signals(Bus::system, &[
-            c"type='signal',sender='org.bluez',member='PropertiesChanged',arg0='org.bluez.Device1'",
-        ])
+        system_hub().paired.clone()
     }
 
     /// Wi-Fi, Bluetooth and the power profile, and the services behind them coming and going.
     pub fn devices() -> Self {
-        Self::signals(Bus::system, &[
-            c"type='signal',sender='org.freedesktop.NetworkManager',path='/org/freedesktop/NetworkManager',member='PropertiesChanged'",
-            c"type='signal',sender='org.bluez',member='PropertiesChanged',arg0='org.bluez.Adapter1'",
-            c"type='signal',path='/org/freedesktop/UPower/PowerProfiles',member='PropertiesChanged'",
-            c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.NetworkManager'",
-            c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'",
-            c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.UPower.PowerProfiles'",
-        ])
+        system_hub().devices.clone()
     }
+}
+
+struct SystemHub {
+    drives: Listener,
+    paired: Listener,
+    devices: Listener,
+}
+
+/// Shares one system D-Bus connection and thread across UDisks2, BlueZ,
+/// NetworkManager, and PowerProfiles signal listeners.
+fn system_hub() -> &'static SystemHub {
+    static HUB: OnceLock<SystemHub> = OnceLock::new();
+    HUB.get_or_init(|| {
+        let new = || Listener {
+            fresh: Arc::new(AtomicBool::new(true)),
+            live: Arc::default(),
+        };
+        let (drives, paired, devices) = (new(), new(), new());
+        let (dr, pa, dv) = (drives.clone(), paired.clone(), devices.clone());
+        std::thread::spawn(move || {
+            const RULES: &[&CStr] = &[
+                // UDisks2 (drives)
+                c"type='signal',sender='org.freedesktop.UDisks2',member='InterfacesAdded'",
+                c"type='signal',sender='org.freedesktop.UDisks2',member='InterfacesRemoved'",
+                c"type='signal',sender='org.freedesktop.UDisks2',member='PropertiesChanged',arg0='org.freedesktop.UDisks2.Filesystem'",
+                c"type='signal',sender='org.freedesktop.UDisks2',member='PropertiesChanged',arg0='org.freedesktop.UDisks2.Encrypted'",
+                // BlueZ Device1 (paired)
+                c"type='signal',sender='org.bluez',member='PropertiesChanged',arg0='org.bluez.Device1'",
+                // NetworkManager, BlueZ Adapter1, PowerProfiles (devices)
+                c"type='signal',sender='org.freedesktop.NetworkManager',path='/org/freedesktop/NetworkManager',member='PropertiesChanged'",
+                c"type='signal',sender='org.bluez',member='PropertiesChanged',arg0='org.bluez.Adapter1'",
+                c"type='signal',path='/org/freedesktop/UPower/PowerProfiles',member='PropertiesChanged'",
+                c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.NetworkManager'",
+                c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'",
+                c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.UPower.PowerProfiles'",
+            ];
+            let mark = |l: &Listener| {
+                l.live.store(true, Relaxed);
+                l.fresh.store(true, Relaxed);
+                wake();
+            };
+            let set_live = |on: bool| {
+                dr.live.store(on, Relaxed);
+                pa.live.store(on, Relaxed);
+                dv.live.store(on, Relaxed);
+            };
+            loop {
+                let Some(bus) = Bus::system() else {
+                    set_live(false);
+                    std::thread::sleep(Duration::from_secs(5));
+                    continue;
+                };
+                let mut ok = true;
+                for rule in RULES {
+                    // SAFETY: `rule` is a valid NUL-terminated string outliving the call.
+                    if unsafe {
+                        sd_bus_call_method(
+                            bus.0,
+                            c"org.freedesktop.DBus".as_ptr(),
+                            c"/org/freedesktop/DBus".as_ptr(),
+                            c"org.freedesktop.DBus".as_ptr(),
+                            c"AddMatch".as_ptr(),
+                            ptr::null_mut(),
+                            ptr::null_mut(),
+                            c"s".as_ptr(),
+                            rule.as_ptr(),
+                        )
+                    } < 0
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok {
+                    set_live(false);
+                    std::thread::sleep(Duration::from_secs(5));
+                    continue;
+                }
+                mark(&dr);
+                mark(&pa);
+                mark(&dv);
+                loop {
+                    let mut raw = ptr::null_mut();
+                    let progress = unsafe { sd_bus_process(bus.0, &mut raw) };
+                    if progress < 0 {
+                        break;
+                    }
+                    if !raw.is_null() {
+                        let msg = Message(raw);
+                        let path = text(unsafe { sd_bus_message_get_path(msg.0) });
+                        let member = text(unsafe { sd_bus_message_get_member(msg.0) });
+                        let arg0 = first_string(&msg).unwrap_or_default();
+                        if path.starts_with("/org/freedesktop/UDisks2")
+                            || arg0.starts_with("org.freedesktop.UDisks2.")
+                        {
+                            mark(&dr);
+                        } else if arg0 == "org.bluez.Device1" {
+                            mark(&pa);
+                        } else if path == "/org/freedesktop/NetworkManager"
+                            || path == "/org/freedesktop/UPower/PowerProfiles"
+                            || arg0 == "org.bluez.Adapter1"
+                            || (member == "NameOwnerChanged"
+                                && matches!(
+                                    arg0.as_str(),
+                                    "org.freedesktop.NetworkManager"
+                                        | "org.bluez"
+                                        | "org.freedesktop.UPower.PowerProfiles"
+                                ))
+                        {
+                            mark(&dv);
+                        }
+                    }
+                    if progress == 0 && unsafe { sd_bus_wait(bus.0, u64::MAX) } < 0 {
+                        break;
+                    }
+                }
+                set_live(false);
+                std::thread::sleep(Duration::from_secs(5));
+            }
+        });
+        SystemHub {
+            drives,
+            paired,
+            devices,
+        }
+    })
 }
 
 /// Applications starting and stopping to play are listed too, and change no level.

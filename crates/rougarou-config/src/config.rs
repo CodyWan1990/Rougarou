@@ -1052,7 +1052,7 @@ fn apply_live_monitor_fields(current: &mut Vec<MonitorConfig>, updated: &[Monito
 /// additions, and appending to them would produce configs nobody asked for.
 ///
 /// `config.d/` drop-ins do not come through here - see [`replace_sections`].
-fn merge(base: &mut toml::Value, overlay: toml::Value) {
+pub fn merge(base: &mut toml::Value, overlay: toml::Value) {
     match (base, overlay) {
         (toml::Value::Table(base), toml::Value::Table(overlay)) => {
             for (key, value) in overlay {

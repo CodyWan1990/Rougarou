@@ -312,28 +312,8 @@ fn soften(image: wallpaper::Image, intensity: f64) -> wallpaper::Image {
     if radius == 0 {
         return image;
     }
-    let (iw, w, h) = (
-        image.w as usize,
-        (image.w as usize / by).max(1),
-        (image.h as usize / by).max(1),
-    );
-    let mut pixels = vec![0u32; w * h];
-    let block = (by * by) as u32;
-    for y in 0..h {
-        for x in 0..w {
-            let mut sum = [0u32; 4];
-            for dy in 0..by {
-                let row = (y * by + dy) * iw + x * by;
-                for dx in 0..by {
-                    let b = image.pixels[row + dx].to_be_bytes();
-                    for i in 0..4 {
-                        sum[i] += u32::from(b[i]);
-                    }
-                }
-            }
-            pixels[y * w + x] = u32::from_be_bytes(sum.map(|s| (s / block) as u8));
-        }
-    }
+    let down = image.downsample(by);
+    let (w, h, mut pixels) = (down.w as usize, down.h as usize, down.pixels);
     let mut scratch = vec![0u32; w * h];
     for _ in 0..3 {
         // Horizontal sliding window

@@ -125,6 +125,8 @@ pub struct Rougarou {
     pub keyboard_layout: smithay::input::keyboard::Layout,
     pub wheel_v120_remainder: f64,
     pub pending_wheel_action: Option<Action>,
+    /// Deferred paste keys waiting for keyboard focus to return to a window.
+    pub pending_paste: Option<(crate::input::PasteKeys, Instant)>,
     /// Fingers, pens and touchpad swipes in progress.
     pub touch: crate::touch::TouchState,
     pub workspace_state: WorkspaceState,
@@ -290,6 +292,7 @@ impl Rougarou {
             keyboard_layout: Default::default(),
             wheel_v120_remainder: 0.0,
             pending_wheel_action: None,
+            pending_paste: None,
             touch: Default::default(),
             workspace_state,
             screencopy_state,

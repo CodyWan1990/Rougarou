@@ -43,13 +43,16 @@ use smithay::{
 
 mod animation;
 mod drag;
+mod frame;
 mod geometry;
 mod minimize;
 mod overview;
 mod rules;
 mod scratchpad;
+mod snap;
 use animation::*;
 use geometry::*;
+use snap::*;
 
 use crate::{
     config::{
@@ -60,14 +63,6 @@ use crate::{
     handlers::KeyboardFocus,
     state::Rougarou,
 };
-
-fn refresh_fractional_scale(surface: &WlSurface, states: &SurfaceData) {
-    if let Some(output) = surface_primary_scanout_output(surface, states) {
-        with_fractional_scale(states, |fractional_scale| {
-            fractional_scale.set_preferred_scale(output.current_scale().fractional_scale());
-        });
-    }
-}
 
 #[derive(Clone, Copy)]
 enum Direction {
@@ -272,152 +267,6 @@ struct ManualFloating {
     /// Fills the work area while it is tiled. One that floats is snapped to
     /// [`Snap::FULL`] instead.
     maximized: bool,
-}
-
-/// The part of the work area a window in the floating layout is snapped to: on
-/// each axis the first half, the second, or - `None` - all of it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Snap {
-    x: Option<FloatingEdge>,
-    y: Option<FloatingEdge>,
-}
-
-/// How near a screen edge a dragged window has to be to snap, and how near
-/// another window's edge to line up with it.
-const SNAP_ZONE: f64 = 24.0;
-const SNAP_PULL: i32 = 12;
-
-impl Snap {
-    const FULL: Self = Self { x: None, y: None };
-
-    fn rectangle(self, area: Rectangle<i32, Logical>, config: &Config) -> Rectangle<i32, Logical> {
-        let gap = tiled_gap(
-            usize::from(self == Self::FULL),
-            config.appearance.gaps,
-            config.appearance.smart_gaps,
-        );
-        let gap = effective_gap(gap, area.size.w, area.size);
-        let inner = inset_rectangle(area, gap);
-        let axis = |start: i32, length: i32, side| {
-            let half = ((length - gap) / 2).max(1);
-            match side {
-                None => (start, length),
-                Some(FloatingEdge::Start) => (start, half),
-                Some(FloatingEdge::End) => (start + length - half, half),
-            }
-        };
-        let (x, w) = axis(inner.loc.x, inner.size.w, self.x);
-        let (y, h) = axis(inner.loc.y, inner.size.h, self.y);
-        Rectangle::new((x, y).into(), (w, h).into())
-    }
-
-    /// Where a window dropped with the pointer here snaps: a side takes half
-    /// the screen, near a corner a quarter, and the top all of it. A bar on an
-    /// edge counts as part of that edge.
-    fn at(
-        output: Rectangle<i32, Logical>,
-        area: Rectangle<i32, Logical>,
-        pointer: Point<f64, Logical>,
-    ) -> Option<Self> {
-        let near = |position: f64, outer: (i32, i32), inner: (i32, i32)| {
-            let (start, end) = (f64::from(outer.0), f64::from(outer.0 + outer.1));
-            if position < (start + SNAP_ZONE).max(f64::from(inner.0)) {
-                Some(FloatingEdge::Start)
-            } else if position >= (end - SNAP_ZONE).min(f64::from(inner.0 + inner.1)) {
-                Some(FloatingEdge::End)
-            } else {
-                None
-            }
-        };
-        let x = near(
-            pointer.x,
-            (output.loc.x, output.size.w),
-            (area.loc.x, area.size.w),
-        );
-        if x.is_some() {
-            let down = (pointer.y - f64::from(area.loc.y)) / f64::from(area.size.h.max(1));
-            let y = match down {
-                _ if down < 0.25 => Some(FloatingEdge::Start),
-                _ if down > 0.75 => Some(FloatingEdge::End),
-                _ => None,
-            };
-            return Some(Self { x, y });
-        }
-        let y = near(
-            pointer.y,
-            (output.loc.y, output.size.h),
-            (area.loc.y, area.size.h),
-        );
-        (y == Some(FloatingEdge::Start)).then_some(Self::FULL)
-    }
-
-    /// Where a snapped window, or a free one, goes from the keyboard.
-    fn step(now: Option<Self>, horizontal: bool, delta: i32) -> Option<Self> {
-        use FloatingEdge::{End, Start};
-        if horizontal {
-            return Some(Self {
-                x: Some(if delta < 0 { Start } else { End }),
-                y: now.and_then(|snap| snap.y),
-            });
-        }
-        match (now, delta < 0) {
-            (None | Some(Self::FULL), true) => Some(Self::FULL),
-            (None | Some(Self::FULL), false) => None,
-            (Some(Self { x, y: None }), up) => Some(Self {
-                x,
-                y: Some(if up { Start } else { End }),
-            }),
-            (Some(Self { y: Some(Start), .. }), true) => Some(Self::FULL),
-            (Some(Self { y: Some(End), .. }), false) => None,
-            (Some(Self { x, .. }), _) => Some(Self { x, y: None }),
-        }
-    }
-}
-
-/// Pulls a dragged frame onto the nearest line within reach: `gap` away from
-/// the edges of `area` and from other windows, or flush with their edges.
-fn magnetic_location(
-    frame: Rectangle<i32, Logical>,
-    area: Rectangle<i32, Logical>,
-    others: &[Rectangle<i32, Logical>],
-    gap: i32,
-) -> Point<i32, Logical> {
-    let axis = |start: i32, length: i32, area: (i32, i32), others: &[(i32, i32)]| {
-        others
-            .iter()
-            .flat_map(|&(other, size)| {
-                [
-                    other + size + gap,
-                    other - gap - length,
-                    other,
-                    other + size - length,
-                ]
-            })
-            .chain([area.0 + gap, area.0 + area.1 - gap - length])
-            .min_by_key(|line| (line - start).abs())
-            .filter(|line| (line - start).abs() <= SNAP_PULL)
-            .unwrap_or(start)
-    };
-    let reach = gap + SNAP_PULL;
-    // Only windows it would sit next to, not ones across the screen.
-    let meets = |a: (i32, i32), b: (i32, i32)| a.0 < b.0 + b.1 + reach && b.0 < a.0 + a.1 + reach;
-    let across = |r: &Rectangle<i32, Logical>| (r.loc.x, r.size.w);
-    let down = |r: &Rectangle<i32, Logical>| (r.loc.y, r.size.h);
-    let beside: Vec<_> = others
-        .iter()
-        .filter(|o| meets(down(&frame), down(o)))
-        .map(across)
-        .collect();
-    let above: Vec<_> = others
-        .iter()
-        .filter(|o| meets(across(&frame), across(o)))
-        .map(down)
-        .collect();
-    (
-        axis(frame.loc.x, frame.size.w, across(&area), &beside),
-        axis(frame.loc.y, frame.size.h, down(&area), &above),
-    )
-        .into()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4134,169 +3983,6 @@ impl Rougarou {
         states
     }
 
-    fn unblock_surfaces(
-        &mut self,
-        output: &Output,
-        mut ready: impl FnMut(&WlSurface, &smithay::wayland::compositor::SurfaceData) -> bool,
-    ) {
-        let mut clients = Vec::<Client>::new();
-        let mut collect =
-            |surface: &WlSurface, states: &smithay::wayland::compositor::SurfaceData| {
-                if !ready(surface, states) {
-                    return;
-                }
-                if let Some(client) = surface.client()
-                    && !clients.iter().any(|known| known.id() == client.id())
-                {
-                    clients.push(client);
-                }
-            };
-        for window in self.windows_on(output) {
-            window.with_surfaces(&mut collect);
-        }
-        let layers = layer_map_for_output(output);
-        for layer in layers.layers() {
-            layer.with_surfaces(&mut collect);
-        }
-        drop(layers);
-
-        let display_handle = self.display_handle.clone();
-        for client in clients {
-            self.client_compositor_state(&client)
-                .blocker_cleared(self, &display_handle);
-        }
-    }
-
-    pub fn pre_repaint(&mut self, output: &Output, frame_target: Time<Monotonic>) {
-        self.unblock_surfaces(output, |_, states| {
-            let Some(commit_timer) = states.data_map.get::<CommitTimerBarrierStateUserData>()
-            else {
-                return false;
-            };
-            commit_timer
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .signal_until(frame_target);
-            true
-        });
-    }
-
-    pub fn send_frames(&mut self, output: &Output) {
-        let time = self.start_time.elapsed();
-        // A surface hears from the output it was last presented on, every
-        // frame. One that was not presented anywhere - a column scrolled off
-        // screen - still hears now and then, so it keeps running, but it can no
-        // longer spin its client at whatever rate this output is redrawn.
-        let throttle = Some(HIDDEN_SURFACE_FRAME_INTERVAL);
-        let mut clients = Vec::<Client>::new();
-        let mut unblock_fifo =
-            |surface: &WlSurface, states: &smithay::wayland::compositor::SurfaceData| {
-                if surface_primary_scanout_output(surface, states)
-                    .is_some_and(|primary| primary != *output)
-                {
-                    return;
-                }
-                let Some(barrier) = states
-                    .cached_state
-                    .get::<FifoBarrierCachedState>()
-                    .current()
-                    .barrier
-                    .take()
-                else {
-                    return;
-                };
-                barrier.signal();
-                if let Some(client) = surface.client()
-                    && !clients.iter().any(|known| known.id() == client.id())
-                {
-                    clients.push(client);
-                }
-            };
-        for window in self.windows_on(output) {
-            window.send_frame(output, time, throttle, surface_primary_scanout_output);
-            window.with_surfaces(&mut unblock_fifo);
-        }
-        let layers = layer_map_for_output(output);
-        for layer in layers.layers() {
-            layer.send_frame(output, time, throttle, surface_primary_scanout_output);
-            layer.with_surfaces(&mut unblock_fifo);
-        }
-        drop(layers);
-        self.send_lock_frames(output, time);
-
-        let display_handle = self.display_handle.clone();
-        for client in clients {
-            self.client_compositor_state(&client)
-                .blocker_cleared(self, &display_handle);
-        }
-    }
-
-    pub fn take_presentation_feedback(
-        &self,
-        output: &Output,
-        states: &RenderElementStates,
-    ) -> OutputPresentationFeedback {
-        let mut feedback = OutputPresentationFeedback::new(output);
-        let update = |surface: &WlSurface, data: &smithay::wayland::compositor::SurfaceData| {
-            update_surface_primary_scanout_output(
-                surface,
-                output,
-                data,
-                None,
-                states,
-                default_primary_scanout_output_compare,
-            );
-            refresh_fractional_scale(surface, data);
-        };
-        let flags = |surface: &WlSurface, _: &smithay::wayland::compositor::SurfaceData| {
-            surface_presentation_feedback_flags_from_states(surface, None, states)
-        };
-        for window in self.windows_on(output) {
-            window.with_surfaces(update);
-            window.take_presentation_feedback(&mut feedback, surface_primary_scanout_output, flags);
-        }
-        for layer in layer_map_for_output(output).layers() {
-            layer.with_surfaces(update);
-            layer.take_presentation_feedback(&mut feedback, surface_primary_scanout_output, flags);
-        }
-        // A window dragged to another monitor leaves this space, so the loops
-        // above never see it again and it keeps naming this output as its
-        // primary. The new monitor then loses the refresh-rate tie-break to
-        // the stale claim whenever it is the slower one, and the window gets
-        // only the hidden-surface trickle of frame callbacks. Drop the claim
-        // here so the monitor that shows it now can take it.
-        for monitor in &self.scroller.monitors {
-            if monitor.output == *output {
-                continue;
-            }
-            for window in monitor.space.elements() {
-                window.with_surfaces(|surface, data| {
-                    if surface_primary_scanout_output(surface, data).as_ref() == Some(output) {
-                        update_surface_primary_scanout_output(
-                            surface,
-                            output,
-                            data,
-                            None,
-                            states,
-                            default_primary_scanout_output_compare,
-                        );
-                    }
-                });
-            }
-        }
-        feedback
-    }
-
-    pub fn finish_frame(&mut self) {
-        for monitor in &mut self.scroller.monitors {
-            monitor.space.refresh();
-        }
-        self.popups.cleanup();
-        // Pruned here rather than while collecting elements: the fullscreen path
-        // returns before that, and a game can stay fullscreen for hours.
-        self.blur_surfaces.retain(Resource::is_alive);
-    }
-
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<&Window> {
         self.find_window(|window| window_surface(window).as_ref() == Some(surface))
     }
@@ -5141,6 +4827,7 @@ impl Rougarou {
         if inhibiting {
             self.retarget_shortcuts_inhibitors(previous.as_ref(), current.as_ref());
         }
+        self.try_pending_paste();
     }
 
     /// A shortcuts inhibitor only holds while its surface has keyboard focus, so

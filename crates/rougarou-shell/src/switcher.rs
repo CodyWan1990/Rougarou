@@ -276,16 +276,9 @@ impl Carousel {
 
     /// How far the cards are on their way, up to 1.
     pub fn part(&self, settings: &Settings) -> f64 {
-        match self.moved {
-            Some(m) if settings.animations => {
-                1. - (1.
-                    - m.elapsed().as_secs_f64() * 1000. * settings.animation_speed
-                        / ANIM_NORMAL as f64)
-                    .max(0.)
-                    .powi(3)
-            }
-            _ => 1.,
-        }
+        self.moved.map_or(1., |m| {
+            motion::ease_out(m, ANIM_NORMAL as f64, settings.animation_speed, settings.animations)
+        })
     }
 
     /// The cards where they are right now, those that leave included. The front one comes last.
