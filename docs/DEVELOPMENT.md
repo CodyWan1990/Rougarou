@@ -92,7 +92,7 @@ For Arch:
 
 ```sh
 git ls-files -co --exclude-standard -z | tar --null -T - \
-  --transform='s,^,rougarou-0.2.0alpha1.3/,S' -czf packaging/arch/rougarou-0.2.0alpha1.3.tar.gz
+  --transform='s,^,rougarou-0.2.0alpha2/,S' -czf packaging/arch/rougarou-0.2.0alpha2.tar.gz
 (cd packaging/arch && makepkg -s)
 ```
 

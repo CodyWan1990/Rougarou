@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           rougarou
-Version:        0.2.0~alpha1.3
+Version:        0.2.0~alpha2
 Release:        1%{?dist}
 Summary:        Rougarou Wayland desktop
 License:        MIT AND Apache-2.0 AND BSD-3-Clause AND ISC AND OFL-1.1 AND Zlib
