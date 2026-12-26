@@ -854,3 +854,82 @@ fn only_a_new_place_forgets_where_the_mouse_left_it() {
         }
     ));
 }
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) struct SavedScratchpadGeometry {
+    pub(super) location: [i32; 2],
+    pub(super) size: [i32; 2],
+}
+
+#[derive(Default)]
+pub(super) struct ScratchpadRuntime {
+    pub(super) window: Option<Window>,
+    pub(super) visible: bool,
+    pub(super) hiding: bool,
+    pub(super) show_on_map: bool,
+    pub(super) output: Option<String>,
+    pub(super) previous_focus: Option<usize>,
+    pub(super) launching: Option<Duration>,
+}
+
+
+pub(super) fn scratchpad_state_path() -> Option<PathBuf> {
+    crate::dirs::base(&["XDG_STATE_HOME"], ".local/state")
+        .map(|root| root.join("rougarou/scratchpads.json"))
+}
+
+pub(super) fn configured_scratchpad_rectangle(
+    config: &ScratchpadConfig,
+    area: Rectangle<i32, Logical>,
+) -> Rectangle<i32, Logical> {
+    scratchpad_rectangle_from_options(
+        config.size,
+        config.position,
+        config.edge,
+        config.margin,
+        area,
+    )
+}
+
+pub(crate) fn scratchpad_rectangle_from_options(
+    percent: [f64; 2],
+    position: Option<[f64; 2]>,
+    edge: ScratchpadEdge,
+    margin: i32,
+    area: Rectangle<i32, Logical>,
+) -> Rectangle<i32, Logical> {
+    let rect = rougarou_config::geometry::scratchpad_rectangle_from_options(
+        percent,
+        position,
+        edge,
+        margin,
+        rougarou_config::geometry::Rect::new(area.loc.x, area.loc.y, area.size.w, area.size.h),
+    );
+    Rectangle::new((rect.x, rect.y).into(), (rect.w, rect.h).into())
+}
+
+pub(super) fn numbered_scratchpad_name(index: usize) -> String {
+    format!("{NUMBERED_SCRATCHPAD_PREFIX}{index}")
+}
+
+pub(super) fn numbered_scratchpad_index(name: &str) -> Option<usize> {
+    name.strip_prefix(NUMBERED_SCRATCHPAD_PREFIX)?
+        .parse::<usize>()
+        .ok()
+        .filter(|index| *index < NUMBERED_SCRATCHPAD_COUNT)
+}
+
+pub(super) fn hidden_scratchpad_location(
+    edge: ScratchpadEdge,
+    area: Rectangle<i32, Logical>,
+    rectangle: Rectangle<i32, Logical>,
+) -> Point<i32, Logical> {
+    match edge {
+        ScratchpadEdge::Top => (rectangle.loc.x, area.loc.y - rectangle.size.h),
+        ScratchpadEdge::Bottom => (rectangle.loc.x, area.loc.y + area.size.h),
+        ScratchpadEdge::Left => (area.loc.x - rectangle.size.w, rectangle.loc.y),
+        ScratchpadEdge::Right => (area.loc.x + area.size.w, rectangle.loc.y),
+    }
+    .into()
+}
+

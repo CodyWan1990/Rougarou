@@ -1103,3 +1103,331 @@ impl Rougarou {
         true
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ColumnEdge {
+    Left,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FloatingEdge {
+    Start,
+    End,
+}
+
+pub(crate) enum MouseOperation {
+    /// A press on a titlebar: a click until the pointer travels, then a move.
+    PressTitle { window: Window },
+    MoveScratchpad {
+        name: String,
+        initial_location: Point<i32, Logical>,
+    },
+    ResizeScratchpad {
+        name: String,
+        initial_geometry: Rectangle<i32, Logical>,
+        x: Option<FloatingEdge>,
+        y: Option<FloatingEdge>,
+    },
+    MoveTiled {
+        window: Window,
+        tab_group: bool,
+        origin_output: String,
+        origin_workspace: usize,
+        origin_geometry: Rectangle<i32, Logical>,
+        preview_size: Size<i32, Logical>,
+        grab_offset: Point<f64, Logical>,
+    },
+    MoveFloating {
+        window: Window,
+        initial_location: Point<i32, Logical>,
+    },
+    ResizeFloating {
+        window: Window,
+        initial_geometry: Rectangle<i32, Logical>,
+        x: Option<FloatingEdge>,
+        y: Option<FloatingEdge>,
+    },
+    ResizeTiled {
+        window: Window,
+        x: Option<AxisResize>,
+        y: Option<AxisResize>,
+    },
+}
+
+pub(crate) enum AxisResize {
+    Column {
+        edge: ColumnEdge,
+        initial_width: f64,
+        initial_offset: i32,
+    },
+    Rows {
+        master: bool,
+        start: usize,
+        boundary: usize,
+        initial_heights: Vec<f64>,
+    },
+    Split {
+        target: LayoutResizeTarget,
+        initial_ratio: f64,
+        length: i32,
+        /// The pointer moving forward on its axis shrinks the first part.
+        reversed: bool,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum LayoutResizeTarget {
+    Master,
+    Dwindle(usize),
+}
+
+pub(super) fn column_edge(
+    pointer_x: f64,
+    geometry: Rectangle<i32, Logical>,
+    margin: i32,
+) -> Option<(ColumnEdge, f64)> {
+    let left = (pointer_x - f64::from(geometry.loc.x)).abs();
+    let right = (pointer_x - f64::from(geometry.loc.x + geometry.size.w)).abs();
+    if left.min(right) > f64::from(margin) {
+        None
+    } else if left <= right {
+        Some((ColumnEdge::Left, left))
+    } else {
+        Some((ColumnEdge::Right, right))
+    }
+}
+
+pub(super) fn row_boundary(
+    pointer_y: f64,
+    geometry: Rectangle<i32, Logical>,
+    row: usize,
+    rows: usize,
+    margin: i32,
+) -> Option<(usize, f64)> {
+    let top = (row > 0).then(|| (row - 1, (pointer_y - f64::from(geometry.loc.y)).abs()));
+    let bottom = (row + 1 < rows).then(|| {
+        (
+            row,
+            (pointer_y - f64::from(geometry.loc.y + geometry.size.h)).abs(),
+        )
+    });
+    [top, bottom]
+        .into_iter()
+        .flatten()
+        .filter(|(_, distance)| *distance <= f64::from(margin))
+        .min_by(|left, right| left.1.total_cmp(&right.1))
+}
+
+
+pub(super) fn resized_column(
+    initial_width: f64,
+    initial_offset: i32,
+    edge: ColumnEdge,
+    delta: f64,
+    output_width: i32,
+    gap: i32,
+) -> (f64, i32) {
+    let direction = if edge == ColumnEdge::Left { -1.0 } else { 1.0 };
+    let width = adjusted_column_width(
+        initial_width,
+        direction * delta / f64::from((output_width - gap).max(1)),
+    );
+    let offset = if edge == ColumnEdge::Left {
+        initial_offset + column_width(output_width, width, gap)
+            - column_width(output_width, initial_width, gap)
+    } else {
+        initial_offset
+    };
+    (width, offset)
+}
+
+pub(super) fn resized_row_weights(
+    initial_heights: &[f64],
+    boundary: usize,
+    delta: f64,
+    requested_minimum: i32,
+) -> Option<Vec<f64>> {
+    if boundary + 1 >= initial_heights.len() {
+        return None;
+    }
+    let available = initial_heights.iter().sum::<f64>();
+    let minimum = f64::from(requested_minimum).min(available / initial_heights.len() as f64);
+    let pair_height = initial_heights[boundary] + initial_heights[boundary + 1];
+    let upper = (initial_heights[boundary] + delta).clamp(minimum, pair_height - minimum);
+    let mut heights = initial_heights.to_vec();
+    heights[boundary] = upper;
+    heights[boundary + 1] = pair_height - upper;
+    Some(
+        heights
+            .into_iter()
+            .map(|height| (height - minimum).max(0.0))
+            .collect(),
+    )
+}
+
+
+impl Rougarou {
+    /// The window being dragged, when `monitor` shows it but another monitor's
+    /// workspace holds it, paired with that workspace. Its bar and frame
+    /// follow the workspace it belongs to.
+    pub(super) fn dragged_from_elsewhere<'a>(
+        &'a self,
+        monitor: &'a Scroller,
+    ) -> Option<(&'a Window, &'a Workspace)> {
+        let id = self.scroller.drag_preview?;
+        let window = monitor.space.elements().find(|window| window.id() == id)?;
+        if monitor.active().windows.contains(window) {
+            return None;
+        }
+        let home = self
+            .scroller
+            .monitors
+            .iter()
+            .map(Scroller::active)
+            .find(|workspace| workspace.windows.contains(window))?;
+        Some((window, home))
+    }
+
+}
+
+pub(super) fn drag_preview_size(size: Size<i32, Logical>) -> Size<i32, Logical> {
+    ((size.w * 3 / 4).max(1), (size.h * 3 / 4).max(1)).into()
+}
+
+
+pub(super) fn drag_grab_offset(
+    pointer: Point<f64, Logical>,
+    geometry: Rectangle<i32, Logical>,
+) -> Point<f64, Logical> {
+    let offset = pointer - geometry.loc.to_f64();
+    (offset.x * 0.75, offset.y * 0.75).into()
+}
+
+pub(super) fn floating_resize_edges(
+    pointer: Point<f64, Logical>,
+    geometry: Rectangle<i32, Logical>,
+    margin: i32,
+) -> (Option<FloatingEdge>, Option<FloatingEdge>) {
+    let edge = |position: f64, start: i32, length: i32| {
+        let start_distance = (position - f64::from(start)).abs();
+        let end_distance = (position - f64::from(start + length)).abs();
+        match (
+            start_distance <= f64::from(margin),
+            end_distance <= f64::from(margin),
+        ) {
+            (true, true) if start_distance <= end_distance => Some(FloatingEdge::Start),
+            (true, false) => Some(FloatingEdge::Start),
+            (_, true) => Some(FloatingEdge::End),
+            _ => None,
+        }
+    };
+    (
+        edge(pointer.x, geometry.loc.x, geometry.size.w),
+        edge(pointer.y, geometry.loc.y, geometry.size.h),
+    )
+}
+
+pub(super) fn resized_floating_rectangle(
+    initial: Rectangle<i32, Logical>,
+    x: Option<FloatingEdge>,
+    y: Option<FloatingEdge>,
+    delta: Point<f64, Logical>,
+    area: Rectangle<i32, Logical>,
+    requested_minimum: i32,
+) -> Rectangle<i32, Logical> {
+    let resize_axis = |start: i32,
+                       length: i32,
+                       area_start: i32,
+                       area_length: i32,
+                       edge: Option<FloatingEdge>,
+                       delta: f64| {
+        let maximum = area_length.max(1);
+        let minimum = requested_minimum.clamp(1, maximum);
+        let length = length.clamp(minimum, maximum);
+        let start = start.clamp(area_start, area_start + maximum - length);
+        let end = start + length;
+        match edge {
+            Some(FloatingEdge::Start) => {
+                let resized = (start + delta.round() as i32).clamp(area_start, end - minimum);
+                (resized, end - resized)
+            }
+            Some(FloatingEdge::End) => {
+                let resized =
+                    (end + delta.round() as i32).clamp(start + minimum, area_start + maximum);
+                (start, resized - start)
+            }
+            None => (start, length),
+        }
+    };
+    let (x, width) = resize_axis(
+        initial.loc.x,
+        initial.size.w,
+        area.loc.x,
+        area.size.w,
+        x,
+        delta.x,
+    );
+    let (y, height) = resize_axis(
+        initial.loc.y,
+        initial.size.h,
+        area.loc.y,
+        area.size.h,
+        y,
+        delta.y,
+    );
+    Rectangle::new((x, y).into(), (width, height).into())
+}
+
+pub(super) fn tiled_drop_target(
+    workspace: &Workspace,
+    space: &Space<Window>,
+    dragged: &Window,
+    pointer: Point<f64, Logical>,
+) -> Option<Window> {
+    let candidates = workspace
+        .columns
+        .iter()
+        .flat_map(|column| &column.windows)
+        .filter(|window| *window != dragged)
+        .filter_map(|window| {
+            space
+                .element_geometry(window)
+                .map(|geometry| (window, geometry))
+        })
+        .collect::<Vec<_>>();
+    candidates
+        .iter()
+        .find(|(_, geometry)| geometry.to_f64().contains(pointer))
+        .or_else(|| {
+            candidates.iter().min_by_key(|(_, geometry)| {
+                let target = center(*geometry).to_f64();
+                let delta = target - pointer;
+                (delta.x * delta.x + delta.y * delta.y) as i64
+            })
+        })
+        .map(|(window, _)| (*window).clone())
+}
+
+
+pub(super) fn column_insertion_at(workspace: &Workspace, space: &Space<Window>, x: f64) -> usize {
+    let centers = workspace
+        .columns
+        .iter()
+        .map(|column| {
+            space
+                .element_geometry(&column.windows[0])
+                .map(|geometry| geometry.loc.x + geometry.size.w / 2)
+                .unwrap_or(i32::MAX)
+        })
+        .collect::<Vec<_>>();
+    insertion_index(&centers, x)
+}
+
+pub(super) fn insertion_index(centers: &[i32], x: f64) -> usize {
+    centers
+        .iter()
+        .position(|center| x < f64::from(*center))
+        .unwrap_or(centers.len())
+}
+
