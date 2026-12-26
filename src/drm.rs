@@ -500,6 +500,7 @@ pub fn init(
             with_backend(state, |backend, state| match event {
                 SessionEvent::PauseSession => {
                     info!("session paused");
+                    state.suppressed_keys.clear();
                     libinput.suspend();
                     backend.manager.pause();
                 }
@@ -1370,6 +1371,7 @@ impl DirectBackend {
             layer.layer_surface().send_close();
         }
         let name = active.output.name();
+        self.effects.remove_output(&name);
         if !preserve_layout {
             let destination = state.nearest_output(&name);
             state.output_removed(&name, destination.as_deref());
@@ -1633,6 +1635,9 @@ impl DirectBackend {
             if let Err(error) = self.render_capture(state, capture) {
                 warn!(?error, "failed to capture image");
             }
+        }
+        if !state.screencopy_state.has_sessions() {
+            self.capture_texture = None;
         }
     }
 

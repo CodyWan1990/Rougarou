@@ -120,7 +120,7 @@ pub struct Rougarou {
     pub nested_redraw: Option<Box<dyn Fn()>>,
     pub config: Config,
     pub scroller: Scrollers,
-    pub suppressed_keys: Vec<smithay::input::keyboard::Keysym>,
+    pub suppressed_keys: Vec<smithay::input::keyboard::Keycode>,
     /// The keyboard layout panels were last told about; see `note_keyboard_layout`.
     pub keyboard_layout: smithay::input::keyboard::Layout,
     pub wheel_v120_remainder: f64,

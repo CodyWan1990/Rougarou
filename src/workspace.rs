@@ -94,6 +94,7 @@ impl WorkspaceState {
         manager: ExtWorkspaceManagerV1,
         outputs: &[(Output, usize)],
     ) {
+        self.prune();
         let mut instance = ManagerInstance {
             manager,
             outputs: Vec::new(),

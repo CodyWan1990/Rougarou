@@ -84,6 +84,25 @@ impl Drop for App {
     }
 }
 
+fn desktop_dirs_stamp() -> Vec<(std::path::PathBuf, Option<std::time::SystemTime>)> {
+    crate::dirs::data()
+        .into_iter()
+        .map(|d| {
+            let dir = d.join("applications");
+            let mtime = std::fs::metadata(&dir).and_then(|m| m.modified()).ok();
+            (dir, mtime)
+        })
+        .collect()
+}
+
+type ReloadStamp = (
+    Vec<(std::path::PathBuf, Option<std::time::SystemTime>)>,
+    String,
+);
+thread_local! {
+    static LAST_RELOAD: std::cell::RefCell<Option<ReloadStamp>> = const { std::cell::RefCell::new(None) };
+}
+
 impl App {
     pub fn icon(&self) -> Option<&Icon> {
         self.icon
@@ -203,12 +222,25 @@ impl App {
         }
     }
 
-    /// Reads the installed applications again. Icons that are loaded already are kept, they take most of the time.
-    /// shortcut: a new picture under the same icon name shows after a restart, compare file times if that bothers anyone
+    /// Reads the installed applications again when any `.desktop` directory or
+    /// the active icon theme changed. Loaded icons are preserved across reloads.
     pub fn reload(old: Vec<Self>) -> Vec<Self> {
-        thread_local! { static THEME: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) }; }
-        let (new, theme) = (Self::all(), icons::theme());
-        if THEME.replace(theme.clone()) != theme {
+        let stamp = desktop_dirs_stamp();
+        let theme = icons::theme();
+        let prev_theme = LAST_RELOAD.with_borrow(|last| {
+            last.as_ref().map(|(s, t)| (s == &stamp, t.clone()))
+        });
+        if !old.is_empty()
+            && let Some((same_dirs, prev)) = &prev_theme
+            && *same_dirs
+            && *prev == theme
+        {
+            return old;
+        }
+        let same_theme = prev_theme.as_ref().is_some_and(|(_, prev)| *prev == theme);
+        let new = Self::all();
+        LAST_RELOAD.with_borrow_mut(|last| *last = Some((stamp, theme)));
+        if !same_theme {
             return new;
         }
         let mut kept: std::collections::HashMap<_, _> = old
@@ -636,6 +668,11 @@ impl App {
         // SAFETY: both are valid C strings.
         keyed.sort_by(|a, b| unsafe { libc::strcoll(a.0.as_ptr(), b.0.as_ptr()) }.cmp(&0));
         let apps: Vec<_> = keyed.into_iter().map(|(_, a)| a).collect();
+        LAST_RELOAD.with_borrow_mut(|last| {
+            if last.is_none() {
+                *last = Some((desktop_dirs_stamp(), icons::theme()));
+            }
+        });
         apps
     }
 

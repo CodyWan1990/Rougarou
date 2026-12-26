@@ -202,7 +202,7 @@ impl CompositorHandler for Rougarou {
         {
             window.on_commit();
             if let Some(toplevel) = window.toplevel() {
-                self.refresh_wayland_floating(toplevel);
+                self.refresh_wayland_floating_window(window, toplevel);
             }
         }
 

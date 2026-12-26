@@ -352,15 +352,46 @@ fn serve(rx: &Inbox<(String, bool)>, tx: &work::Sender, direct: bool) -> Option<
     }
 }
 
-/// The login and full name of somebody.
+/// The login and full name of somebody, read directly from libc without spawning `getent`.
 fn person(uid: u32) -> (String, String) {
-    let line = feed::exec(&feed::args(&["getent", "passwd", &uid.to_string()]), None, 5)
-        .unwrap_or_default();
-    let field = |i: usize| line.split(':').nth(i).unwrap_or_default();
-    let full = field(4).split(',').next().unwrap_or_default();
-    let login = field(0).to_owned();
-    let shown = if full.is_empty() { login.clone() } else { full.into() };
-    (login, shown)
+    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut buf = vec![0u8; 1024];
+    let mut result = ptr::null_mut();
+    loop {
+        // SAFETY: `buf` is valid for its length and `pwd`/`result` are valid stack pointers.
+        let err = unsafe {
+            libc::getpwuid_r(
+                uid,
+                &mut pwd,
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                &mut result,
+            )
+        };
+        if err == libc::ERANGE && buf.len() < 64 * 1024 {
+            buf.resize(buf.len() * 2, 0);
+            continue;
+        }
+        if err != 0 || result.is_null() {
+            return (String::new(), String::new());
+        }
+        let read = |p: *const libc::c_char| {
+            if p.is_null() {
+                String::new()
+            } else {
+                unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+            }
+        };
+        let login = read(pwd.pw_name);
+        let gecos = read(pwd.pw_gecos);
+        let full = gecos.split(',').next().unwrap_or_default().trim();
+        let shown = if full.is_empty() {
+            login.clone()
+        } else {
+            full.to_owned()
+        };
+        return (login, shown);
+    }
 }
 
 impl Shell {

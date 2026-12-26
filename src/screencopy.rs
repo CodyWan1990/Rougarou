@@ -124,6 +124,10 @@ impl ScreencopyState {
             .collect()
     }
 
+    pub(crate) fn has_sessions(&self) -> bool {
+        !self.sessions.is_empty()
+    }
+
     pub(crate) fn fail_output(&mut self, output: &Output) {
         self.sweep_orphans();
         self.fail_matching(|capture| {

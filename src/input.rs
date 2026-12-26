@@ -620,9 +620,10 @@ impl Rougarou {
                 let key_state = event.state();
                 // While locked only `quit` runs, as under a shortcuts inhibitor.
                 let inhibited = self.keyboard_inhibited() || self.session_locked();
+                let keycode = event.key_code();
                 let action = self.keyboard().input::<Option<_>, _>(
                     self,
-                    event.key_code(),
+                    keycode,
                     key_state,
                     serial,
                     time,
@@ -637,7 +638,9 @@ impl Rougarou {
                             if state.direct.is_some()
                                 && let Some(vt) = console_key(modifiers, keysym)
                             {
-                                state.suppressed_keys.push(keysym);
+                                if !state.suppressed_keys.contains(&keycode) {
+                                    state.suppressed_keys.push(keycode);
+                                }
                                 return FilterResult::Intercept(Some(KeyAction::Console(vt)));
                             }
                             let locked = state.session_locked();
@@ -662,8 +665,8 @@ impl Rougarou {
                                 && action.is_none()
                                 && state.type_on_shelf(types(modifiers, keysym));
                             if overview && !shelf || action.is_some() {
-                                if !state.suppressed_keys.contains(&keysym) {
-                                    state.suppressed_keys.push(keysym);
+                                if !state.suppressed_keys.contains(&keycode) {
+                                    state.suppressed_keys.push(keycode);
                                 }
                                 FilterResult::Intercept(action)
                             } else {
@@ -672,7 +675,7 @@ impl Rougarou {
                         } else if let Some(index) = state
                             .suppressed_keys
                             .iter()
-                            .position(|item| *item == keysym)
+                            .position(|item| *item == keycode)
                         {
                             state.suppressed_keys.remove(index);
                             FilterResult::Intercept(None)

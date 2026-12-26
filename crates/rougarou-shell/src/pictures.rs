@@ -6,7 +6,7 @@ use super::{
 };
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
     thread::JoinHandle,
 };
@@ -19,13 +19,16 @@ const WORKERS: usize = 3;
 
 #[derive(Default)]
 pub struct Pictures {
-    kept: HashMap<Key, Option<Icon>>,
+    kept: HashMap<Key, (usize, Option<Icon>)>,
+    order: VecDeque<Key>,
+    bytes: usize,
     wanted: RefCell<Vec<Key>>,
     jobs: Vec<(Key, JoinHandle<Option<Image>>)>,
 }
 
-/// Maximum cached thumbnails before pruning oldest entries.
+/// Maximum cached thumbnails and total decoded pixel bytes before evicting oldest entries.
 const MAX_KEPT: usize = 256;
+const MAX_BYTES: usize = 32 * 1024 * 1024;
 
 /// Box-downsamples an ARGB `Image` directly on `&[u32]` without an intermediate byte copy.
 fn downsample_image(image: Image, by: usize) -> Image {
@@ -69,7 +72,7 @@ impl Pictures {
             (w * c.scale).ceil() as i32,
             (h * c.scale).ceil() as i32,
         );
-        let Some(found) = self.kept.get(&key) else {
+        let Some((_, found)) = self.kept.get(&key) else {
             let mut wanted = self.wanted.borrow_mut();
             if !wanted.contains(&key) {
                 wanted.push(key);
@@ -94,14 +97,25 @@ impl Pictures {
             self.jobs.drain(..).partition(|(_, job)| job.is_finished());
         self.jobs = busy;
         let new = !done.is_empty();
-        if self.kept.len() + done.len() > MAX_KEPT {
-            self.kept.clear();
-        }
         for (key, job) in done {
-            self.kept.insert(
-                key,
-                job.join().ok().flatten().and_then(|i| Icon::from_image(&i)),
-            );
+            let icon = job.join().ok().flatten().and_then(|i| Icon::from_image(&i));
+            let size = icon.as_ref().map_or(0, |i| {
+                let (w, h) = i.size();
+                (w.max(0) as usize) * (h.max(0) as usize) * 4
+            });
+            if let Some((old, _)) = self.kept.insert(key.clone(), (size, icon)) {
+                self.bytes = self.bytes.saturating_sub(old);
+            } else {
+                self.order.push_back(key);
+            }
+            self.bytes = self.bytes.saturating_add(size);
+            while self.kept.len() > 1 && (self.kept.len() > MAX_KEPT || self.bytes > MAX_BYTES) {
+                if let Some(evict) = self.order.pop_front()
+                    && let Some((dropped, _)) = self.kept.remove(&evict)
+                {
+                    self.bytes = self.bytes.saturating_sub(dropped);
+                }
+            }
         }
         // Each drawing asks again for what is still missing, so pictures scrolled past are dropped.
         for key in self.wanted.take() {

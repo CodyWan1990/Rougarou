@@ -235,23 +235,32 @@ pub fn theme() -> String {
     active(&bases())
 }
 
-type IconPlan = (String, Vec<Dirs>, Vec<PathBuf>);
+type IconPlan = (std::time::Instant, String, Vec<Dirs>, Vec<PathBuf>);
 
 pub fn load(name: &str, id: &str) -> Option<Icon> {
+    const THEME_TTL: std::time::Duration = std::time::Duration::from_secs(2);
     thread_local! { static PLAN: RefCell<Option<IconPlan>> = const { RefCell::new(None) }; }
     PLAN.with_borrow_mut(|kept| {
-        // shortcut: icons already loaded keep the old theme until the application list is read again, watch the setting if that bothers anyone
-        let bases = bases();
-        let theme = active(&bases);
-        if kept.as_ref().is_none_or(|(old, ..)| *old != theme) {
-            let themes = plan(&theme, &bases);
-            *kept = Some((
-                theme,
-                themes,
-                data_dirs().iter().map(|d| d.join("pixmaps")).collect(),
-            ));
+        let now = std::time::Instant::now();
+        let stale = kept
+            .as_ref()
+            .is_none_or(|(checked, ..)| now.saturating_duration_since(*checked) >= THEME_TTL);
+        if stale {
+            let bases = bases();
+            let theme = active(&bases);
+            if kept.as_ref().is_none_or(|(_, old, ..)| *old != theme) {
+                let themes = plan(&theme, &bases);
+                *kept = Some((
+                    now,
+                    theme,
+                    themes,
+                    data_dirs().iter().map(|d| d.join("pixmaps")).collect(),
+                ));
+            } else if let Some((checked, ..)) = kept.as_mut() {
+                *checked = now;
+            }
         }
-        let (_, themes, pixmaps) = kept.as_ref()?;
+        let (_, _, themes, pixmaps) = kept.as_ref()?;
         let resolve = |key: &str| {
             find(key, themes, pixmaps)
                 .or_else(|| {

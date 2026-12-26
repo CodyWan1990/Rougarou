@@ -231,7 +231,8 @@ struct Shadow {
     key: [u64; 10],
     w: i32,
     h: i32,
-    pixels: Vec<u32>,
+    stride: i32,
+    pixels: Vec<u8>,
 }
 thread_local! {
     static SHADOWS: std::cell::RefCell<std::collections::VecDeque<Shadow>> = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
@@ -390,28 +391,53 @@ impl Drop for Icon {
 
 /// Runs `draw` with a decoded image file, keeping recent ones until they change on disk.
 pub fn with_image<R>(path: &Path, draw: impl FnOnce(&Icon) -> R) -> Option<R> {
-    type Entry = (
-        std::path::PathBuf,
-        Option<std::time::SystemTime>,
-        Option<Icon>,
-    );
+    struct Entry {
+        path: std::path::PathBuf,
+        modified: Option<std::time::SystemTime>,
+        checked: std::time::Instant,
+        bytes: usize,
+        icon: Option<Icon>,
+    }
+    const MAX_ENTRIES: usize = 64;
+    const MAX_BYTES: usize = 32 * 1024 * 1024;
+    const STAT_TTL: std::time::Duration = std::time::Duration::from_secs(1);
     thread_local! { static IMAGES: std::cell::RefCell<Vec<Entry>> = const { std::cell::RefCell::new(vec![]) }; }
-    let modified = path.metadata().and_then(|m| m.modified()).ok();
+    let now = std::time::Instant::now();
     IMAGES.with_borrow_mut(|cache| {
-        if let Some(pos) = cache
-            .iter()
-            .position(|(p, t, _)| p == path && *t == modified)
-        {
-            let entry = cache.remove(pos);
-            cache.push(entry);
-        } else {
-            cache.retain(|(p, ..)| p != path);
-            if cache.len() >= 64 {
-                cache.remove(0);
+        if let Some(pos) = cache.iter().position(|e| e.path == path) {
+            let fresh = now.saturating_duration_since(cache[pos].checked) < STAT_TTL;
+            let same = fresh || {
+                let modified = path.metadata().and_then(|m| m.modified()).ok();
+                cache[pos].checked = now;
+                cache[pos].modified == modified
+            };
+            if same {
+                let entry = cache.remove(pos);
+                cache.push(entry);
+                return cache.last()?.icon.as_ref().map(draw);
             }
-            cache.push((path.into(), modified, Icon::load(path)));
+            cache.remove(pos);
         }
-        cache.last()?.2.as_ref().map(draw)
+        let modified = path.metadata().and_then(|m| m.modified()).ok();
+        let icon = Icon::load(path);
+        let bytes = icon
+            .as_ref()
+            .map_or(0, |i| {
+                let (w, h) = i.size();
+                (w.max(0) as usize) * (h.max(0) as usize) * 4
+            });
+        cache.push(Entry {
+            path: path.into(),
+            modified,
+            checked: now,
+            bytes,
+            icon,
+        });
+        let mut total: usize = cache.iter().map(|e| e.bytes).sum();
+        while cache.len() > 1 && (cache.len() > MAX_ENTRIES || total > MAX_BYTES) {
+            total = total.saturating_sub(cache.remove(0).bytes);
+        }
+        cache.last()?.icon.as_ref().map(draw)
     })
 }
 
@@ -825,49 +851,68 @@ impl Canvas {
         ]
         .map(f64::to_bits);
         SHADOWS.with_borrow_mut(|cache| {
-            if !cache.iter().any(|entry| entry.key == key) {
+            if let Some(pos) = cache.iter().position(|entry| entry.key == key) {
+                if pos > 0
+                    && let Some(item) = cache.remove(pos)
+                {
+                    cache.push_front(item);
+                }
+            } else {
                 let (pw, ph) = (
                     ((w + 2. * pad) * s).ceil() as i32,
                     ((h + 2. * pad) * s).ceil() as i32,
                 );
-                let mut pixels = vec![0; pw as usize * ph as usize];
+                // Cairo requires A8 row stride to be a multiple of 4 bytes.
+                let stride = (pw + 3) & !3;
+                let mut pixels = vec![0u8; stride as usize * ph as usize];
                 let step = |from: f64, to: f64, v: f64| {
                     let t = ((v - from) / (to - from)).clamp(0., 1.);
                     t * t * (3. - 2. * t)
                 };
-                for (i, pixel) in pixels.iter_mut().enumerate() {
-                    // Local to the shifted shape; the shape itself sits at -offset.
-                    let px = ((i % pw as usize) as f64 + 0.5) / s - pad;
-                    let py = ((i / pw as usize) as f64 + 0.5) / s - pad;
-                    let hole = step(
-                        -0.85,
-                        0.85,
-                        distance(px + offset.0, py + offset.1, w, h, radii),
-                    );
-                    if hole > 0. {
-                        let cover = 1. - step(-size, size, distance(px, py, w, h, radii));
-                        *pixel = ((cover * hole * 255.).round() as u32) << 24;
+                for row in 0..ph as usize {
+                    let py = (row as f64 + 0.5) / s - pad;
+                    let base = row * stride as usize;
+                    for col in 0..pw as usize {
+                        // Local to the shifted shape; the shape itself sits at -offset.
+                        let px = (col as f64 + 0.5) / s - pad;
+                        let hole = step(
+                            -0.85,
+                            0.85,
+                            distance(px + offset.0, py + offset.1, w, h, radii),
+                        );
+                        if hole > 0. {
+                            let cover = 1. - step(-size, size, distance(px, py, w, h, radii));
+                            pixels[base + col] = (cover * hole * 255.).round() as u8;
+                        }
                     }
                 }
                 cache.push_front(Shadow {
                     key,
                     w: pw,
                     h: ph,
+                    stride,
                     pixels,
                 });
-                cache.truncate(32);
+                const MAX_SHADOW_BYTES: usize = 16 * 1024 * 1024;
+                let mut total: usize = cache.iter().map(|e| e.pixels.len()).sum();
+                while cache.len() > 1 && (cache.len() > 32 || total > MAX_SHADOW_BYTES) {
+                    if let Some(dropped) = cache.pop_back() {
+                        total = total.saturating_sub(dropped.pixels.len());
+                    }
+                }
             }
-            let Some(entry) = cache.iter_mut().find(|entry| entry.key == key) else {
+            let Some(entry) = cache.front_mut() else {
                 return;
             };
-            // SAFETY: the mask borrows the cached pixels only until it is destroyed below.
+            // SAFETY: the A8 mask borrows the cached bytes only until it is destroyed below.
             unsafe {
+                const CAIRO_FORMAT_A8: i32 = 2;
                 let mask = cairo_image_surface_create_for_data(
-                    entry.pixels.as_mut_ptr().cast(),
-                    0,
+                    entry.pixels.as_mut_ptr(),
+                    CAIRO_FORMAT_A8,
                     entry.w,
                     entry.h,
-                    entry.w * 4,
+                    entry.stride,
                 );
                 cairo_save(self.ctx);
                 cairo_scale(self.ctx, 1. / s, 1. / s);
@@ -1135,7 +1180,8 @@ impl Canvas {
             key: (char, u32),
             w: i32,
             h: i32,
-            pixels: Vec<u32>,
+            stride: i32,
+            pixels: Vec<u8>,
         }
         static FONT: std::sync::OnceLock<Option<fontdue::Font>> = std::sync::OnceLock::new();
         thread_local! { static GLYPHS: std::cell::RefCell<std::collections::VecDeque<CachedGlyph>> = const { std::cell::RefCell::new(std::collections::VecDeque::new()) }; }
@@ -1163,21 +1209,39 @@ impl Canvas {
                 if w == 0 || h == 0 {
                     return false;
                 }
-                let pixels: Vec<u32> = coverage.into_iter().map(|a| u32::from(a) << 24).collect();
-                cache.push_front(CachedGlyph { key, w, h, pixels });
+                let stride = (w + 3) & !3;
+                let pixels = if stride == w {
+                    coverage
+                } else {
+                    let mut aligned = vec![0u8; stride as usize * h as usize];
+                    for row in 0..h as usize {
+                        let src = row * w as usize;
+                        let dst = row * stride as usize;
+                        aligned[dst..dst + w as usize].copy_from_slice(&coverage[src..src + w as usize]);
+                    }
+                    aligned
+                };
+                cache.push_front(CachedGlyph {
+                    key,
+                    w,
+                    h,
+                    stride,
+                    pixels,
+                });
                 cache.truncate(256);
             }
             let Some(entry) = cache.front_mut() else {
                 return false;
             };
-            // SAFETY: Cairo reads the aligned alpha mask synchronously into our image buffer.
+            // SAFETY: Cairo reads the aligned A8 alpha mask synchronously into our image buffer.
             unsafe {
+                const CAIRO_FORMAT_A8: i32 = 2;
                 let mask = cairo_image_surface_create_for_data(
-                    entry.pixels.as_mut_ptr().cast(),
-                    0,
+                    entry.pixels.as_mut_ptr(),
+                    CAIRO_FORMAT_A8,
                     entry.w,
                     entry.h,
-                    entry.w * 4,
+                    entry.stride,
                 );
                 cairo_save(self.ctx);
                 cairo_scale(self.ctx, 1. / self.scale, 1. / self.scale);

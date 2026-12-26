@@ -587,14 +587,25 @@ impl Shell {
             .map(|i| &self.history.store.entries[i])
             .filter(|e| e.is_image());
         if self.clip.image.as_ref().map(|(id, _)| *id) != entry.map(|e| e.id) {
-            // shortcut: decoded here, so a very large image pauses the panel briefly; move it to a thread if that shows
-            self.clip.image = entry.map(|e| {
-                (
-                    e.id,
-                    history::decode(&e.data, 1200)
-                        .and_then(|(image, _)| draw::Icon::from_image(&image)),
-                )
-            });
+            if let Some(entry) = entry {
+                let id = entry.id;
+                let data = entry.data.clone();
+                self.clip.image = Some((id, None));
+                self.work(
+                    move || history::decode(&data, 1200).map(|(image, _)| image),
+                    move |shell, image| {
+                        if shell.clip.image.as_ref().map(|(cur, _)| *cur) == Some(id) {
+                            shell.clip.image = Some((
+                                id,
+                                image.and_then(|img| draw::Icon::from_image(&img)),
+                            ));
+                            shell.panel_dirty();
+                        }
+                    },
+                );
+            } else {
+                self.clip.image = None;
+            }
         }
         self.redraw();
     }
@@ -781,12 +792,16 @@ fn edit(command: &str, entry: &Entry) -> Result<()> {
     } else {
         std::fs::File::open(&path)?.into()
     };
-    let child = std::process::Command::new("sh")
+    let mut child = std::process::Command::new("sh")
         .arg("-c")
         .arg(command.replace("{path}", &quoted).replace("{stdin}", "-"))
         .stdin(stdin)
         .spawn()?;
-    crate::push_child(child);
+    let cleanup = path.clone();
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        let _ = std::fs::remove_file(cleanup);
+    });
     Ok(())
 }
 

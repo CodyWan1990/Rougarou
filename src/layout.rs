@@ -1778,6 +1778,10 @@ pub struct Scrollers {
     /// Windows promised to a scratchpad the config does not have yet.
     scratchpad_promises: HashMap<String, usize>,
     focused_scratchpad: Option<String>,
+    /// The window most recently marked activated in `sync_focus`, so focus
+    /// changes only notify the outgoing and incoming windows instead of every
+    /// window across all monitors and workspaces.
+    last_activated: Option<Window>,
     rules: rules::Rules,
 }
 
@@ -2078,12 +2082,13 @@ impl Rougarou {
     }
 
     pub fn focus_output_at(&mut self, position: Point<f64, Logical>) {
-        let Some(name) = self
-            .monitor_at(position)
-            .map(|monitor| monitor.name.clone())
-        else {
+        let Some(monitor) = self.monitor_at(position) else {
             return;
         };
+        if self.scroller.focused_output.as_deref() == Some(monitor.name.as_str()) {
+            return;
+        }
+        let name = monitor.name.clone();
         self.focus_output_by_name(&name);
     }
 
@@ -2192,18 +2197,26 @@ impl Rougarou {
 
     pub fn refresh_wayland_floating(&mut self, surface: &ToplevelSurface) {
         if let Some(window) = self.window_for_surface(surface.wl_surface()).cloned() {
-            let floating = self
-                .scroller
-                .should_float(&window, wayland_should_float(surface));
-            let changed = self.scroller.set_floating(&window, floating);
-            let became_sized = self.scroller.unsized_windows.contains(&window.id())
-                && !floating_size(&window).is_empty();
-            if changed || became_sized {
-                self.relayout(true);
-            }
-            if changed {
-                self.sync_focus();
-            }
+            self.refresh_wayland_floating_window(&window, surface);
+        }
+    }
+
+    pub fn refresh_wayland_floating_window(
+        &mut self,
+        window: &Window,
+        surface: &ToplevelSurface,
+    ) {
+        let floating = self
+            .scroller
+            .should_float(window, wayland_should_float(surface));
+        let changed = self.scroller.set_floating(window, floating);
+        let became_sized = self.scroller.unsized_windows.contains(&window.id())
+            && !floating_size(window).is_empty();
+        if changed || became_sized {
+            self.relayout(true);
+        }
+        if changed {
+            self.sync_focus();
         }
     }
 
@@ -2302,6 +2315,14 @@ impl Rougarou {
             .is_some_and(|(key, _)| key == id)
         {
             self.scroller.hovered_bar_button = None;
+        }
+        if self
+            .scroller
+            .last_activated
+            .as_ref()
+            .is_some_and(|active| active.id() == id)
+        {
+            self.scroller.last_activated = None;
         }
         if self
             .scroller
@@ -2854,10 +2875,11 @@ impl Rougarou {
     /// that output.
     pub(crate) fn snap_preview(&self, output: &Output) -> Option<Rectangle<i32, Logical>> {
         let (name, snap) = self.scroller.snap_preview.as_ref()?;
-        if *name != output.name() {
+        let monitor = self.scroller.monitor_for(output)?;
+        if *name != monitor.name {
             return None;
         }
-        let area = self.scroller.monitor_for(output)?.work_area()?;
+        let area = monitor.work_area()?;
         let mut rectangle = snap.rectangle(area, &self.config);
         rectangle.loc -= self.output_geometry(output)?.loc;
         Some(rectangle)
@@ -5058,42 +5080,54 @@ impl Rougarou {
                 })
         });
 
-        for (name, runtime) in &self.scroller.scratchpads {
-            if let Some(window) = &runtime.window {
-                window.set_activated(
-                    !overview
-                        && runtime.visible
-                        && runtime.output.as_deref() == active_output.as_deref()
-                        && self.scroller.focused_scratchpad.as_deref() == Some(name),
-                );
-                if let Some(surface) = window.toplevel()
-                    && surface.is_initial_configure_sent()
-                {
-                    surface.send_pending_configure();
-                }
-            }
-        }
+        let next_activated = if overview {
+            None
+        } else if let Some(name) = &self.scroller.focused_scratchpad
+            && let Some(window) = self
+                .scroller
+                .scratchpads
+                .get(name)
+                .filter(|runtime| {
+                    runtime.visible && runtime.output.as_deref() == active_output.as_deref()
+                })
+                .and_then(|runtime| runtime.window.as_ref())
+        {
+            Some(window.clone())
+        } else {
+            self.scroller
+                .monitors
+                .iter()
+                .find(|monitor| Some(monitor.name.as_str()) == active_output.as_deref())
+                .and_then(|monitor| {
+                    let workspace = monitor.active();
+                    workspace
+                        .fullscreen
+                        .as_ref()
+                        .or_else(|| workspace.focused_window())
+                        .cloned()
+                })
+        };
 
-        for monitor in &self.scroller.monitors {
-            for (workspace_index, workspace) in monitor.workspaces.iter().enumerate() {
-                for (index, window) in workspace.windows.iter().enumerate() {
-                    window.set_activated(
-                        !overview
-                            && Some(monitor.name.as_str()) == active_output.as_deref()
-                            && workspace_index == monitor.active_workspace
-                            && if let Some(fullscreen) = &workspace.fullscreen {
-                                window == fullscreen
-                            } else {
-                                Some(index) == workspace.focused
-                            },
-                    );
-                    if let Some(surface) = window.toplevel()
-                        && surface.is_initial_configure_sent()
-                    {
-                        surface.send_pending_configure();
-                    }
-                }
+        let set_and_configure = |window: &Window, active: bool| {
+            window.set_activated(active);
+            if let Some(surface) = window.toplevel()
+                && surface.is_initial_configure_sent()
+            {
+                surface.send_pending_configure();
             }
+        };
+        if self.scroller.last_activated != next_activated {
+            if let Some(previous) = self.scroller.last_activated.take() {
+                set_and_configure(&previous, false);
+            }
+            if let Some(window) = &next_activated {
+                set_and_configure(window, true);
+            }
+            self.scroller.last_activated = next_activated;
+        } else if let Some(window) = &self.scroller.last_activated {
+            // Re-assert on the active window in case it just finished its
+            // initial configure and has a pending activated state.
+            set_and_configure(window, true);
         }
         let keyboard = self.keyboard();
         // Reading the outgoing focus clones it, and `sync_focus` runs on layer

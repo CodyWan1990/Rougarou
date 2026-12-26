@@ -99,7 +99,7 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const PLAYER: &str = "org.mpris.MediaPlayer2";
 const TRACK: &str = "org.mpris.MediaPlayer2.Player";
 
-/// Downloads cover art once and returns the file.
+/// Downloads cover art once and returns the file, pruning the oldest cached art past 50 MiB.
 fn fetch_art(url: &str) -> Option<std::path::PathBuf> {
     use std::hash::{Hash, Hasher};
     let mut hash = std::hash::DefaultHasher::new();
@@ -124,8 +124,39 @@ fn fetch_art(url: &str) -> Option<std::path::PathBuf> {
         )
         .ok()?;
         fs::rename(&part, &file).ok()?;
+        prune_art_cache(&dir, 50 * 1024 * 1024);
     }
     Some(file)
+}
+
+fn prune_art_cache(dir: &std::path::Path, limit: u64) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            if !meta.is_file() {
+                return None;
+            }
+            let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+            Some((modified, meta.len(), e.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|(_, len, _)| *len).sum();
+    if total <= limit {
+        return;
+    }
+    files.sort_by_key(|(modified, ..)| *modified);
+    for (_, len, path) in files {
+        if total <= limit {
+            break;
+        }
+        if fs::remove_file(path).is_ok() {
+            total = total.saturating_sub(len);
+        }
+    }
 }
 
 fn target(words: &[&str], value: u32, max: u32) -> Result<u32> {

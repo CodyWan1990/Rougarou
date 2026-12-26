@@ -618,6 +618,10 @@ impl Effects {
         self.blur_programs.is_some()
     }
 
+    pub fn remove_output(&mut self, name: &str) {
+        self.outputs.remove(name);
+    }
+
     pub fn output_elements(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -1619,27 +1623,33 @@ impl Element for WindowShaderElement {
         self.inner.kind()
     }
 
-    /// Rounded corners cut holes in the window, so only the rectangle inside
-    /// the corner arcs may still be treated as opaque. A translucent window
-    /// reports nothing, which is also what makes blur show through it.
+    /// Rounded corners cut holes in the window, so only the cross formed by the
+    /// horizontal and vertical strips inside the corner arcs may still be
+    /// treated as opaque. A translucent window reports nothing, which is also
+    /// what makes blur show through it.
     fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
         let Some((window, inset)) = self.opaque_inset else {
             return OpaqueRegions::default();
         };
-        let mut inner = Rectangle::new(
-            (window.loc.x + inset, window.loc.y + inset).into(),
-            (
-                (window.size.w - inset * 2).max(0),
-                (window.size.h - inset * 2).max(0),
-            )
-                .into(),
+        let origin = self.geometry(scale).loc;
+        let horizontal = Rectangle::new(
+            (window.loc.x - origin.x, window.loc.y + inset - origin.y).into(),
+            (window.size.w, (window.size.h - inset * 2).max(0)).into(),
         );
-        inner.loc -= self.geometry(scale).loc;
-        self.inner
-            .opaque_regions(scale)
-            .iter()
-            .filter_map(|region| region.intersection(inner))
-            .collect()
+        let vertical = Rectangle::new(
+            (window.loc.x + inset - origin.x, window.loc.y - origin.y).into(),
+            ((window.size.w - inset * 2).max(0), window.size.h).into(),
+        );
+        let mut out = Vec::new();
+        for region in self.inner.opaque_regions(scale) {
+            if let Some(hit) = region.intersection(horizontal) {
+                out.push(hit);
+            }
+            if let Some(hit) = region.intersection(vertical) {
+                out.push(hit);
+            }
+        }
+        OpaqueRegions::from_slice(&out)
     }
 }
 

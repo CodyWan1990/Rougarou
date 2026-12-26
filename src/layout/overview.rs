@@ -102,7 +102,8 @@ impl Rougarou {
         &self,
         output: &Output,
     ) -> Option<(Rectangle<i32, Logical>, ScratchpadEdge)> {
-        if self.scroller.shelf.home.as_deref() != Some(output.name().as_str())
+        let monitor = self.scroller.monitor_for(output)?;
+        if self.scroller.shelf.home.as_deref() != Some(monitor.name.as_str())
             || !self.ipc.has_shelf()
         {
             return None;

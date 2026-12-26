@@ -297,6 +297,26 @@ impl Moment {
 
 /// A sound's file, from the theme, those it builds on, or the common one.
 fn sound_file(dirs: &[PathBuf], theme: &str, name: &str) -> Option<PathBuf> {
+    type Cache = std::collections::HashMap<(Vec<PathBuf>, String, String), Option<PathBuf>>;
+    static CACHE: std::sync::Mutex<Option<Cache>> = std::sync::Mutex::new(None);
+    let key = (dirs.to_vec(), theme.to_owned(), name.to_owned());
+    if let Ok(guard) = CACHE.lock()
+        && let Some(cached) = guard.as_ref().and_then(|map| map.get(&key))
+    {
+        return cached.clone();
+    }
+    let found = find_sound_file(dirs, theme, name);
+    if let Ok(mut guard) = CACHE.lock() {
+        let map = guard.get_or_insert_with(Default::default);
+        if map.len() >= 128 {
+            map.clear();
+        }
+        map.insert(key, found.clone());
+    }
+    found
+}
+
+fn find_sound_file(dirs: &[PathBuf], theme: &str, name: &str) -> Option<PathBuf> {
     let (mut left, mut seen) = (vec!["freedesktop".to_owned(), theme.to_owned()], vec![]);
     while let Some(theme) = left.pop() {
         if theme.is_empty() || theme.contains('/') || seen.contains(&theme) {

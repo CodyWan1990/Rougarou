@@ -466,9 +466,20 @@ fn log_file() -> Option<PathBuf> {
 
 /// The last lines an update wrote, the newest first.
 fn log_tail() -> Vec<String> {
-    let text = log_file().and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
-    // Only the end of a long one.
-    let text = String::from_utf8_lossy(&text[text.len().saturating_sub(64 << 10)..]).into_owned();
+    use std::io::{Read, Seek, SeekFrom};
+    const WINDOW: u64 = 64 << 10;
+    let bytes = log_file()
+        .and_then(|f| std::fs::File::open(f).ok())
+        .and_then(|mut file| {
+            let len = file.metadata().ok()?.len();
+            let start = len.saturating_sub(WINDOW);
+            file.seek(SeekFrom::Start(start)).ok()?;
+            let mut buf = Vec::with_capacity((len - start) as usize);
+            file.read_to_end(&mut buf).ok()?;
+            Some(buf)
+        })
+        .unwrap_or_default();
+    let text = String::from_utf8_lossy(&bytes);
     text.lines()
         .rev()
         .map(|l| l.rsplit('\r').find(|part| !part.trim().is_empty()).unwrap_or_default().trim())
@@ -613,11 +624,19 @@ impl Shell {
         let value = chosen.to_owned();
         match (act, chosen) {
             ("timezone", "") => {
-                let items = lines(&["timedatectl", "list-timezones"], 5)
-                    .iter()
-                    .map(|z| Item::new(z, &z.replace('_', " ")))
-                    .collect();
-                self.machine_pick("timezone", "Time zone", items, &now.timezone);
+                let current = now.timezone.clone();
+                self.machine_say("Loading time zones…");
+                self.work(
+                    || lines(&["timedatectl", "list-timezones"], 5),
+                    move |shell, zones| {
+                        shell.machine_say("");
+                        let items = zones
+                            .iter()
+                            .map(|z| Item::new(z, &z.replace('_', " ")))
+                            .collect();
+                        shell.machine_pick("timezone", "Time zone", items, &current);
+                    },
+                );
             }
             ("timezone", _) => self.machine_work("Time zone", move || {
                 clock(&["SetTimezone", "sb", &value, "true"])
