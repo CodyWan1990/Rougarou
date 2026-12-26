@@ -5,8 +5,8 @@ use super::{
     *,
 };
 use std::{
-    cell::RefCell,
-    collections::{HashMap, VecDeque},
+    cell::{Cell, RefCell},
+    collections::HashMap,
     path::{Path, PathBuf},
     thread::JoinHandle,
 };
@@ -17,16 +17,23 @@ type Key = (PathBuf, i32, i32);
 /// How many files are decoded at once.
 const WORKERS: usize = 3;
 
+struct Kept {
+    bytes: usize,
+    icon: Option<Icon>,
+    /// When it was last drawn, by `Pictures::clock`.
+    used: Cell<u64>,
+}
+
 #[derive(Default)]
 pub struct Pictures {
-    kept: HashMap<Key, (usize, Option<Icon>)>,
-    order: VecDeque<Key>,
+    kept: HashMap<Key, Kept>,
+    clock: Cell<u64>,
     bytes: usize,
     wanted: RefCell<Vec<Key>>,
     jobs: Vec<(Key, JoinHandle<Option<Image>>)>,
 }
 
-/// Maximum cached thumbnails and total decoded pixel bytes before evicting oldest entries.
+/// Maximum cached thumbnails and total decoded pixel bytes before evicting those not drawn for longest.
 const MAX_KEPT: usize = 256;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 
@@ -39,14 +46,20 @@ impl Pictures {
             (w * c.scale).ceil() as i32,
             (h * c.scale).ceil() as i32,
         );
-        let Some((_, found)) = self.kept.get(&key) else {
+        let found = self.kept.get(&key).or_else(|| {
             let mut wanted = self.wanted.borrow_mut();
             if !wanted.contains(&key) {
                 wanted.push(key);
             }
-            return None;
-        };
-        let Some(icon) = found else {
+            // Another size of it stands in meanwhile, so that nothing flashes.
+            self.kept
+                .iter()
+                .filter(|(k, kept)| k.0 == path && kept.icon.is_some())
+                .max_by_key(|(k, _)| k.1)
+                .map(|(_, kept)| kept)
+        })?;
+        found.used.set(self.tick());
+        let Some(icon) = &found.icon else {
             return Some(false);
         };
         let (iw, ih) = icon.size();
@@ -58,6 +71,31 @@ impl Pictures {
         Some(true)
     }
 
+    fn tick(&self) -> u64 {
+        self.clock.set(self.clock.get() + 1);
+        self.clock.get()
+    }
+
+    /// Keeps a decoded picture, and drops those not drawn for longest when there are too many.
+    fn keep(&mut self, key: Key, icon: Option<Icon>) {
+        let bytes = icon.as_ref().map_or(0, |i| {
+            let (w, h) = i.size();
+            (w.max(0) as usize) * (h.max(0) as usize) * 4
+        });
+        let used = Cell::new(self.tick());
+        self.bytes += bytes;
+        if let Some(old) = self.kept.insert(key, Kept { bytes, icon, used }) {
+            self.bytes -= old.bytes;
+        }
+        while self.kept.len() > 1 && (self.kept.len() > MAX_KEPT || self.bytes > MAX_BYTES) {
+            let oldest = self.kept.iter().min_by_key(|(_, k)| k.used.get());
+            let Some(key) = oldest.map(|(key, _)| key.clone()) else {
+                break;
+            };
+            self.bytes -= self.kept.remove(&key).map_or(0, |k| k.bytes);
+        }
+    }
+
     /// Collects finished pictures and starts on those asked for since. Tells whether there is something new.
     pub fn poll(&mut self) -> bool {
         let (done, busy): (Vec<_>, Vec<_>) =
@@ -66,23 +104,7 @@ impl Pictures {
         let new = !done.is_empty();
         for (key, job) in done {
             let icon = job.join().ok().flatten().and_then(|i| Icon::from_image(&i));
-            let size = icon.as_ref().map_or(0, |i| {
-                let (w, h) = i.size();
-                (w.max(0) as usize) * (h.max(0) as usize) * 4
-            });
-            if let Some((old, _)) = self.kept.insert(key.clone(), (size, icon)) {
-                self.bytes = self.bytes.saturating_sub(old);
-            } else {
-                self.order.push_back(key);
-            }
-            self.bytes = self.bytes.saturating_add(size);
-            while self.kept.len() > 1 && (self.kept.len() > MAX_KEPT || self.bytes > MAX_BYTES) {
-                if let Some(evict) = self.order.pop_front()
-                    && let Some((dropped, _)) = self.kept.remove(&evict)
-                {
-                    self.bytes = self.bytes.saturating_sub(dropped);
-                }
-            }
+            self.keep(key, icon);
         }
         // Each drawing asks again for what is still missing, so pictures scrolled past are dropped.
         for key in self.wanted.take() {
@@ -151,6 +173,40 @@ fn pictures_arrive_later_and_missing_ones_are_remembered() {
     }
     assert_eq!(draw(&pictures, &good), (Some(true), 255));
     assert_eq!(draw(&pictures, &bad).0, Some(false));
+}
+
+#[test]
+fn pictures_in_view_stay_and_another_size_stands_in() {
+    let icon = |side: i32| {
+        Icon::from_image(&Image {
+            pixels: vec![0xff204060; (side * side) as usize],
+            w: side,
+            h: side,
+        })
+    };
+    let draw = |pictures: &Pictures, path: &str, side: i32| {
+        let mut found = None;
+        Canvas::paint(&mut vec![0; 40 * 40 * 4], 40, 40, 1, |c| {
+            let side = f64::from(side);
+            found = pictures.draw(c, Path::new(path), [0., 0., side, side], [0.; 4]);
+        });
+        found
+    };
+    let mut pictures = Pictures::default();
+    pictures.keep(("/seen".into(), 20, 20), icon(20));
+    pictures.keep(("/unseen".into(), 20, 20), icon(20));
+    // Shown at once in a size that is not there yet, which is still asked for.
+    assert_eq!(draw(&pictures, "/seen", 40), Some(true));
+    assert_eq!(*pictures.wanted.borrow(), [("/seen".into(), 40, 40)]);
+    // Large previews fill the cache while the small one stays in view.
+    for i in 0..12 {
+        pictures.keep((format!("/large{i}").into(), 1000, 1000), icon(1000));
+        assert_eq!(draw(&pictures, "/seen", 20), Some(true));
+    }
+    assert_eq!(draw(&pictures, "/unseen", 20), None);
+    assert!(pictures.bytes <= MAX_BYTES);
+    let sum: usize = pictures.kept.values().map(|k| k.bytes).sum();
+    assert_eq!(pictures.bytes, sum);
 }
 
 #[test]
