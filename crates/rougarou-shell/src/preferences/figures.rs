@@ -97,7 +97,7 @@ impl Page {
             let on = self.store.get(&row.path).and_then(|v| v.as_bool()) == Some(true);
             let idle = row.idle;
             let lit = on && !idle;
-            v.slab(rect, lit, v.over(rect));
+            let ink = v.slab(rect, lit, v.over(rect));
             self.tip(rect, row);
             if idle {
                 let note = v.c.line(v.font(FONT_MINI, 400), IDLE, Some(each - 12.));
@@ -129,11 +129,7 @@ impl Page {
                 &line,
                 rect[0] + (each - line.w) / 2.,
                 rect[1] + high - label,
-                v.settings.role(if lit {
-                    "on_surface"
-                } else {
-                    "on_surface_variant"
-                }),
+                if lit { ink } else { v.settings.role("on_surface_variant") },
             );
             if self.changed(row) {
                 v.c.fill(

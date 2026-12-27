@@ -104,7 +104,7 @@ impl Page<'_> {
     fn row(&self, v: &View, rect: Rect) {
         let round = [self.settings.radius(6.); 4];
         v.c.fill(rect, round, style::alpha(self.role("surface"), 0.8));
-        v.pick(rect, false, v.over(rect));
+        v.tile(rect, 6., self.role("primary"), false, v.over(rect));
     }
 
     /// The name of a card behind its glyph.

@@ -350,8 +350,10 @@ impl View<'_> {
         if !on && !hot {
             return self.settings.role("on_surface");
         }
+        let filled = !["", "surface_variant"].contains(&self.settings.bars.base.capsule_fill.as_str());
         let style = match self.c.skin.get() {
             "solid" => "none",
+            "capsule" if filled => "none",
             style => style,
         };
         let state = if on { State::Chosen } else { State::Hover };

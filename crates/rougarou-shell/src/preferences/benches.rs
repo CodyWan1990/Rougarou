@@ -460,7 +460,7 @@ impl Page {
         let (place, end) = grid(at, bar::STYLES.len(), 170., 104.);
         for (i, style) in bar::STYLES.into_iter().enumerate() {
             let rect @ [x, y, w, h] = place(i);
-            v.slab(rect, style == now, v.over(rect));
+            let lit = v.slab(rect, style == now, v.over(rect));
             let foot = v.height(FONT_CAPTION) + 12.;
             let piece = [x + 8., y + 8., w - 16., h - foot - 10.];
             shown[0].scene(v, piece);
@@ -474,11 +474,10 @@ impl Page {
             }
             let label = format!("settings.widgets.options.style-{style}");
             let ink = if style == now || v.over(rect) {
-                "on_surface"
+                lit
             } else {
-                "on_surface_variant"
+                v.settings.role("on_surface_variant")
             };
-            let ink = v.settings.role(ink);
             let foot = [x + w / 2., y + h - foot / 2. - 1., w - 16.];
             middle(v, tr(&label), (FONT_CAPTION, 700), foot, ink);
             // Only capsules have the colours and the outline that are set below.
@@ -633,15 +632,15 @@ impl<'a> Bench<'a> {
         run: Act,
         picture: &dyn Fn(&View, Rect),
     ) {
-        v.slab(rect, lit, v.over(rect));
+        let ink = v.slab(rect, lit, v.over(rect));
         self.mark(rect, row);
         let foot = v.height(FONT_CAPTION) + 10.;
         picture(v, [x + 8., y + 8., w - 16., h - foot - 12.]);
-        let ink = v.settings.role(if lit || v.over(rect) {
-            "on_surface"
+        let ink = if lit || v.over(rect) {
+            ink
         } else {
-            "on_surface_variant"
-        });
+            v.settings.role("on_surface_variant")
+        };
         let at = [x + w / 2., y + h - foot / 2. - 2., w - 16.];
         middle(v, label, (FONT_CAPTION, 700), at, ink);
         if undo {
@@ -893,7 +892,7 @@ impl<'a> Bench<'a> {
             };
             let now = self.word(name);
             let color = v.settings.spec(&now);
-            v.lit(
+            let ink = v.lit(
                 rect,
                 color.unwrap_or(v.settings.role("outline")),
                 color.is_some(),
@@ -915,14 +914,13 @@ impl<'a> Bench<'a> {
             );
             let left = x + PAD + 34. + SPACE_MD;
             let room = x + w - left - PAD - if self.page.changed(row) { 24. } else { 0. };
-            let ink = v.settings.role("on_surface");
             v.text(&row.title, (FONT_CAPTION, 700), left, cy - 9., room, ink);
             let label = if now.is_empty() {
                 none.unwrap_or("As on the bar")
             } else {
                 &now
             };
-            let quiet = v.settings.role("on_surface_variant");
+            let quiet = if color.is_some() { ink } else { v.settings.role("on_surface_variant") };
             v.text(label, (FONT_MINI, 400), left, cy + 10., room, quiet);
             self.page.undo(v, row, x + w - 4., y + 4., 26.);
             let ask = self.page.colors(v, rect, &row.path, none);
@@ -1027,10 +1025,8 @@ impl<'a> Bench<'a> {
         for (i, icon) in shown.iter().enumerate() {
             let rect = place(i);
             let lit = *icon == now && !pictured;
-            v.slab(rect, lit, v.over(rect));
-            let ink = v
-                .settings
-                .role(if lit { "on_surface" } else { "on_surface_variant" });
+            let ink = v.slab(rect, lit, v.over(rect));
+            let ink = if lit { ink } else { v.settings.role("on_surface_variant") };
             v.c.glyph(
                 style::glyph(icon),
                 22.,
@@ -1594,8 +1590,7 @@ impl<'a> Bench<'a> {
             for (n, i) in shown.into_iter().enumerate() {
                 let rect @ [left, top, wide, high] = place(n);
                 let lit = chosen.unwrap_or(faces.len()) == i;
-                v.slab(rect, lit, v.over(rect));
-                let ink = v.settings.role("on_surface");
+                let ink = v.slab(rect, lit, v.over(rect));
                 let (shown, run) = match faces.get(i) {
                     Some(face) => (
                         style::time_in(&face.replace("\\n", "\n"), &zone),
@@ -2505,10 +2500,8 @@ impl<'a> Bench<'a> {
             let (place, end) = grid([x, y, w], ALL.len(), 110., 64.);
             for (i, (group, glyph, stats)) in ALL.into_iter().enumerate() {
                 let (rect, lit) = (place(i), i == open);
-                v.slab(rect, lit, v.over(rect));
-                let ink = v
-                    .settings
-                    .role(if lit { "on_surface" } else { "on_surface_variant" });
+                let ink = v.slab(rect, lit, v.over(rect));
+                let ink = if lit { ink } else { v.settings.role("on_surface_variant") };
                 let cx = rect[0] + rect[2] / 2.;
                 v.c.glyph(style::glyph(glyph), 22., cx, rect[1] + 23., ink);
                 let at = [cx, rect[1] + 48., rect[2] - 12.];
@@ -2522,7 +2515,7 @@ impl<'a> Bench<'a> {
             for (i, (stat, name)) in stats.iter().enumerate() {
                 let rect @ [left, y, each, _] = place(i);
                 let lit = now == *stat;
-                v.slab(rect, lit, v.over(rect));
+                let ink = v.slab(rect, lit, v.over(rect));
                 let (glyph, said, level) = bar::gauge(&m.status, stat);
                 // Traffic has no end to be measured against.
                 let level = match *stat {
@@ -2534,11 +2527,10 @@ impl<'a> Bench<'a> {
                 let role = |name| v.settings.role(name);
                 v.c.ring(cx, cy, 19., 4., 1., style::alpha(role("outline"), 0.8));
                 v.c.ring(cx, cy, 19., 4., level, role("primary"));
-                v.c.glyph(style::glyph(glyph), 15., cx, cy, role("on_surface"));
+                v.c.glyph(style::glyph(glyph), 15., cx, cy, ink);
                 let (left, room) = (left + 54., each - 60.);
-                let ink = role("on_surface");
                 v.text(name, (FONT_CAPTION, 700), left, cy - 9., room, ink);
-                let quiet = role("on_surface_variant");
+                let quiet = if lit { ink } else { role("on_surface_variant") };
                 v.text(&said, (FONT_MINI, 400), left, cy + 10., room, quiet);
                 v.hits.push(bar::hit(rect, act(set(&row.path, *stat))));
             }

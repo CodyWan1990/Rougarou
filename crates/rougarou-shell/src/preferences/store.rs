@@ -229,15 +229,20 @@ impl Store {
             })
     }
 
-    /// What makes a widget look unlike the others on its bar, as far as it was set here.
-    pub fn own_look(&self, id: &str) -> Vec<Path> {
-        let at = |key: &str| vec!["widget".to_string(), id.into(), key.into()];
+    /// Takes back what makes a widget look unlike the others on its bar, as far as it was set here.
+    pub fn own_look(&self, id: &str) -> Vec<Change> {
+        let whole = |key: &str| vec!["widget".to_string(), id.into(), key.into()];
         let kind = self.kind(id);
         let set = self.table(&format!("widget.{id}"));
         set.keys()
             .filter(|key| catalog::looks(&kind, key))
-            .map(|key| at(key))
-            .filter(|path| self.overridden(path))
+            .map(|key| whole(key))
+            .filter(|path| self.overridden(path) && self.own(path).is_some_and(|now| !self.blank(path, &now)))
+            .map(|path| {
+                // What a file says would come back, so there it is an empty text that follows the bar.
+                let empty = Some(Value::from("")).filter(|v| at(&self.base, &path).is_some() && self.blank(&path, v));
+                (path, empty)
+            })
             .collect()
     }
 

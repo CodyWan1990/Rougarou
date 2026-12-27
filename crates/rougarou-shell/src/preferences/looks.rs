@@ -881,7 +881,7 @@ impl Page {
         let settings = v.settings;
         let hot = v.over(rect);
         let seven = shown.seven();
-        v.slab(rect, on, hot);
+        let face = v.slab(rect, on, hot);
         themes::scene(
             v,
             [x + 5., y + 5., w - 10., h - NAME - 5.],
@@ -941,11 +941,11 @@ impl Page {
             end -= 20.;
         }
         let (text, ink) = if sure {
-            ("Delete?", "error")
+            ("Delete?", settings.role("error"))
         } else if seven.is_none() && !self.looks.waiting.get() {
-            (shown.name.as_str(), "error")
+            (shown.name.as_str(), settings.role("error"))
         } else {
-            (shown.name.as_str(), "on_surface")
+            (shown.name.as_str(), face)
         };
         v.text(
             text,
@@ -953,7 +953,7 @@ impl Page {
             x + SPACE_SM,
             middle,
             end - x - SPACE_SM - SPACE_XS,
-            settings.role(ink),
+            ink,
         );
         v.hits.push(bar::hit(rect, run(choose)));
         if hot && !on {

@@ -475,7 +475,7 @@ impl Shelf {
     ) {
         let (c, settings, entry) = (v.c, v.settings, &self.entries[index]);
         let (hot, app) = (v.over(rect), entry.app.map(|i| &apps[i]));
-        v.slab(rect, chosen, hot);
+        let face = v.slab(rect, chosen, hot);
         // Later ones lie on top, so the card itself comes last.
         let mut hits = std::mem::take(v.hits);
         let line = y + h - LINE;
@@ -646,7 +646,7 @@ impl Shelf {
             left,
             line + LINE / 2. - 9.,
             right - left,
-            settings.role("on_surface"),
+            face,
         );
         v.text(
             state,
@@ -654,7 +654,7 @@ impl Shelf {
             left,
             line + LINE / 2. + 9.,
             right - left,
-            settings.role(ink),
+            if chosen && ink == "on_surface_variant" { face } else { settings.role(ink) },
         );
         if entry.unmatched {
             v.hits.push(bar::hit(

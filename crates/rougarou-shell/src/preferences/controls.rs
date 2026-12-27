@@ -707,10 +707,12 @@ impl Page {
                     ("", tr("common.states.custom"), act(set(path, start))),
                 ];
                 let wide = v.strip_width(&items, SPACE_MD);
+                // What it follows has a number too.
+                let own = path[0] == "#" || self.store.own(path).is_some();
                 v.strip(
                     [x, y, wide, h],
                     &items,
-                    Some(usize::from(now.is_some())),
+                    Some(usize::from(own && now.is_some())),
                     card,
                     SPACE_MD,
                 );
@@ -1656,8 +1658,7 @@ impl Page {
                         tall,
                     ];
                     let checked = on.contains(id);
-                    let settings = v.settings;
-                    v.slab(rect, checked, v.over(rect));
+                    let ink = v.slab(rect, checked, v.over(rect));
                     let state = &self.looks;
                     let told = state.told.get(id).filter(|_| checked);
                     let sure = format!("linked-{id}");
@@ -1693,7 +1694,7 @@ impl Page {
                             text: words.join("  ·  "),
                         },
                     );
-                    let ink = settings.role("on_surface");
+                    let soft = if checked { ink } else { style::alpha(ink, 0.75) };
                     self.tick(v, rect[0] + SPACE_SM, rect[1] + tall / 2., checked);
                     let (left, room) = (
                         rect[0] + SPACE_SM + 20. + SPACE_SM,
@@ -1713,7 +1714,7 @@ impl Page {
                             FONT_CAPTION,
                             rect[0] + each - SPACE_MD,
                             rect[1] + tall / 2.,
-                            style::alpha(ink, 0.75),
+                            soft,
                         );
                     }
                     v.text(
@@ -1722,7 +1723,7 @@ impl Page {
                         left,
                         rect[1] + tall - SPACE_SM - v.height(FONT_CAPTION) / 2.,
                         room,
-                        style::alpha(ink, 0.75),
+                        soft,
                     );
                     let next: Vec<_> = if checked {
                         on.iter().filter(|t| *t != id).cloned().collect()

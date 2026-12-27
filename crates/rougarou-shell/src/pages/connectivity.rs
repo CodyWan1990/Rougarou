@@ -14,7 +14,7 @@ impl Page<'_> {
         const SIDE: f64 = 48.;
         const ROUTE: f64 = 74.;
         let (card, small) = (ROUTE + SIDE + SPACE_SM + SPACE_MD, height(v, FONT_CAPTION));
-        v.slab([x, y, w, card], net.active.is_some(), false);
+        let face = v.slab([x, y, w, card], net.active.is_some(), false);
         let middle = y + ROUTE + SPACE_SM + SIDE / 2.;
         let (name, detail) = if net.ok {
             (net.title.as_str(), net.detail.as_str())
@@ -57,7 +57,7 @@ impl Page<'_> {
         art::node(v.c, (half, cy), NODE, hub, fill, ink, way);
         art::node(v.c, (ends[1], cy), NODE, "world", back, if on { accent } else { soft }, way);
         let (from, room) = (left, inner - BUTTON - SPACE_MD);
-        self.heading(v, name, from, middle - small / 2. - 1., room);
+        v.text(name, (FONT_TITLE, 700), from, middle - small / 2. - 1., room, face);
         v.text(
             &if on {
                 format!("Connected · {detail}")
@@ -68,7 +68,7 @@ impl Page<'_> {
             from,
             middle + title / 2. + 1.,
             room,
-            soft,
+            if on { face } else { soft },
         );
         let button = [right - BUTTON, middle - BUTTON / 2., BUTTON, BUTTON];
         if let Some(id) = &net.active {

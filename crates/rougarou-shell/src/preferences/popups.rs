@@ -130,6 +130,8 @@ pub struct Open {
     pub query: String,
     pub selected: usize,
     pub scroll: f64,
+    /// Shows only what was changed where the page does not, and the other way around.
+    pub changed: bool,
 }
 
 impl Ask {
@@ -252,6 +254,7 @@ impl Open {
             query: String::new(),
             selected,
             scroll: 0.,
+            changed: false,
         };
         open.scroll = (selected as f64 - 3.).max(0.) * open.pitch();
         if let Ask::Glyphs { chosen, .. } = &open.ask {
@@ -1264,11 +1267,12 @@ impl Page {
             Sheet::Widget(id) => self.store.kind(id),
             _ => String::new(),
         };
+        let only = self.changed_only != open.changed;
         // A widget is set up in parts, except when only what was changed is shown.
         let shows = |r: &Row| {
             r.visible(&self.store)
-                && (!r.advanced || self.advanced() || self.changed_only)
-                && !(widget && self.changed_only && !self.changed(r))
+                && (!r.advanced || self.advanced() || only)
+                && !(widget && only && !self.changed(r))
         };
         // Parts with nothing to set are left out.
         let parts: Vec<usize> = (0..3)
@@ -1277,7 +1281,7 @@ impl Page {
                     .any(|r| !r.idle && shows(r) && super::benches::section(&kind, r) == *p)
             })
             .collect();
-        let part = (widget && !self.changed_only).then(|| {
+        let part = (widget && !only).then(|| {
             let first = parts.first().copied().unwrap_or(super::benches::BASICS);
             Some(open.selected).filter(|p| parts.contains(p)).unwrap_or(first)
         });
@@ -1334,7 +1338,7 @@ impl Page {
             if let Sheet::Widget(id) = sheet {
                 let own = self.store.own_look(id);
                 if !own.is_empty() {
-                    let follow = act(Act::Set(own.into_iter().map(|path| (path, None)).collect()));
+                    let follow = act(Act::Set(own));
                     y = self.filtered(v, "Has its own look", "Follow the bar", follow, [x, y, w]) + SPACE_SM;
                 }
             }
@@ -1397,7 +1401,7 @@ impl Page {
                 }
             }
             if let Sheet::Widget(id) = sheet {
-                y = if self.changed_only {
+                y = if only {
                     let text = "Only what was changed is shown";
                     self.filtered(v, text, "Show all", act(Act::ChangedOnly), [x, y, w])
                 } else {

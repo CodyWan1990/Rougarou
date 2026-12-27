@@ -1345,7 +1345,17 @@ fn widgets_follow_the_bar_until_they_have_a_look_of_their_own() {
     page.store = page.store.saved_with("widget.workspaces.style", "minimal".into());
     assert_eq!(word(&page, "widget.clock.look"), "drawn");
     // Only what is about the look goes back to the bar.
-    let own: Vec<_> = page.store.own_look("clock").iter().map(|p| p[2].clone()).collect();
+    let own: Vec<_> = page.store.own_look("clock").iter().map(|(p, _)| p[2].clone()).collect();
     assert_eq!(own, ["capsule_fill", "look", "style"]);
     assert!(page.store.own_look("workspaces").is_empty());
+    // A look from a file would come back if only what was saved here went away.
+    let of = |text: &str| toml::from_str::<Toml>(text).unwrap();
+    let mut store = Store::new(of("widget.clock.style='box'"), of("widget.clock.style='glass'"), None);
+    let own = store.own_look("clock");
+    assert_eq!(own, [(super::store::path("widget.clock.style"), Some("".into()))]);
+    assert!(store.saved_with("widget.clock.style", "".into()).own_look("clock").is_empty());
+    // What a widget's panel leaves out is its own business.
+    page.ask(Ask::Sheet(Sheet::Widget("clock".into())));
+    page.run(Act::ChangedOnly);
+    assert!(page.asks[0].changed && !page.changed_only);
 }

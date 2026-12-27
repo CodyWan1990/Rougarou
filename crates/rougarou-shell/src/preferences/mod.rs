@@ -611,8 +611,12 @@ impl Page {
             Act::Layer(mods) => self.layer = Some(mods),
             Act::Reveal(group, row) => self.reveal(group, row),
             Act::ChangedOnly => {
-                self.changed_only = !self.changed_only;
-                self.scroll = 0.;
+                if let Some(open) = self.asks.last_mut() {
+                    (open.changed, open.scroll) = (!open.changed, 0.);
+                } else {
+                    self.changed_only = !self.changed_only;
+                    self.scroll = 0.;
+                }
             }
             Act::Clear => {
                 self.query.clear();
@@ -1707,7 +1711,12 @@ impl Shell {
                 w.page.tabs.insert(page, group);
             }
         } else if let Some(group) = own.or(group.map(String::from)) {
-            w.page.reveal(group, None);
+            // What was asked for can be an advanced setting: a search shows those as well.
+            if w.page.rows.iter().any(|r| page::key(r) == group) && !w.page.shown().iter().any(|r| page::key(r) == group) {
+                w.page.query = group.split('|').next().unwrap_or_default().into();
+            } else {
+                w.page.reveal(group, None);
+            }
         }
     }
 
