@@ -159,26 +159,25 @@ impl Page {
             settings.role("on_surface_variant"),
             settings.role("primary"),
         );
+        // Beside the first of its lines, all of them in the middle.
+        let lead = x + FONT_TITLE + SPACE_SM;
+        let named = if title.is_empty() {
+            0.
+        } else {
+            v.c.line(v.font(FONT_CAPTION, 700), title, Some(w * 0.5)).w + SPACE_MD
+        };
+        let words = v.c.block(v.font(FONT_CAPTION, 400), text, x + w - lead - named, 2);
+        let y = y + ((h - words.h) / 2.).max(0.);
+        let middle = y + v.height(FONT_CAPTION) / 2.;
         v.c.glyph(
             style::glyph("info-circle"),
             FONT_TITLE,
             x + FONT_TITLE / 2.,
-            y + h / 4.,
+            middle,
             accent,
         );
-        let mut from = x + FONT_TITLE + SPACE_SM;
-        if !title.is_empty() {
-            from += v.text(
-                title,
-                (FONT_CAPTION, 700),
-                from,
-                y + h / 4.,
-                w * 0.5,
-                settings.role("on_surface"),
-            ) + SPACE_MD;
-        }
-        let words = v.c.block(v.font(FONT_CAPTION, 400), text, x + w - from, 2);
-        v.c.write(&words, from, y, quiet);
+        v.text(title, (FONT_CAPTION, 700), lead, middle, w * 0.5, settings.role("on_surface"));
+        v.c.write(&words, lead + named, y, quiet);
     }
 
     pub fn tip(&self, at: Rect, row: &Row) {
