@@ -723,7 +723,8 @@ fn hidden_settings_are_found_and_owned_up_to() {
     page.store = page.store.saved_with("osd.kinds.wifi", false.into());
     assert!(!listed(&page) && offers(&page) == 2);
     page.run(Act::ChangedOnly);
-    assert!(listed(&page) && offers(&page) == 1);
+    // It says so, with a way back.
+    assert!(listed(&page) && offers(&page) == 2);
     page.run(Act::ChangedOnly);
     page.store = page.store.saved_with("shell.settings_show_advanced", true.into());
     assert!(listed(&page) && offers(&page) == 1);

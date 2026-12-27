@@ -1402,8 +1402,7 @@ impl Page {
             }
             if let Sheet::Widget(id) = sheet {
                 y = if only {
-                    let text = "Only what was changed is shown";
-                    self.filtered(v, text, "Show all", act(Act::ChangedOnly), [x, y, w])
+                    self.filtered(v, super::page::ONLY_CHANGED, "Show all", act(Act::ChangedOnly), [x, y, w])
                 } else {
                     self.kept_back(v, rows.iter(), [x, y, w])
                 };

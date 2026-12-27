@@ -54,6 +54,8 @@ fn resting(v: &mut View, x: f64, y: f64, w: f64) -> f64 {
     y + 44.
 }
 
+pub const ONLY_CHANGED: &str = "Only what was changed is shown";
+
 impl Page {
     pub fn shown(&self) -> Vec<&Row> {
         let query = self.query.trim().to_lowercase();
@@ -312,7 +314,7 @@ impl Page {
         let wide = |label: &str| {
             v.c.line(v.font(FONT_BODY, 400), tr(label), None).w + 40. + SPACE_SM + SPACE_MD
         };
-        let filters = wide("settings.window.filter-overridden");
+        let filters = wide("settings.badges.advanced") + wide("settings.window.filter-overridden");
         let reset = if resets {
             [
                 "settings.window.reset-page",
@@ -397,17 +399,22 @@ impl Page {
             end = right;
         }
         let middle = y + TALL / 2.;
-        let run = act(Act::ChangedOnly);
-        end -= v.toggle(end, middle, false, self.changed_only, Some(run)) + SPACE_SM;
-        let label = tr("settings.window.filter-overridden");
-        let line = v.c.line(v.font(FONT_BODY, 400), label, None);
-        end -= line.w;
-        if let Some(hit) = v.hits.last_mut() {
-            hit.w += hit.x - end.round() as i32;
-            hit.x = end.round() as i32;
+        let (advanced, key) = (self.advanced(), super::store::path("shell.settings_show_advanced"));
+        for (label, on, run) in [
+            ("settings.window.filter-overridden", self.changed_only, Act::ChangedOnly),
+            ("settings.badges.advanced", advanced, super::controls::set(&key, !advanced)),
+        ] {
+            end -= v.toggle(end, middle, false, on, Some(act(run))) + SPACE_SM;
+            let line = v.c.line(v.font(FONT_BODY, 400), tr(label), None);
+            end -= line.w;
+            if let Some(hit) = v.hits.last_mut() {
+                hit.w += hit.x - end.round() as i32;
+                hit.x = end.round() as i32;
+            }
+            let ink = settings.role("on_surface_variant");
+            v.c.write(&line, end, middle - line.h / 2., ink);
+            end -= SPACE_MD;
         }
-        let ink = settings.role("on_surface_variant");
-        v.c.write(&line, end, middle - line.h / 2., ink);
         y += TALL + SPACE_MD;
         v.c.fill(
             [split, y - 1., w - split, 1.],
@@ -444,7 +451,12 @@ impl Page {
         if !self.searching() {
             let mine = self.rows.iter().filter(|r| r.page == self.page);
             let top = y + SPACE_XS;
-            let end = self.kept_back(v, mine, [start, top, right - start]);
+            let at = [start, top, right - start];
+            let end = if self.changed_only {
+                self.filtered(v, ONLY_CHANGED, "Show all", act(Act::ChangedOnly), at)
+            } else {
+                self.kept_back(v, mine, at)
+            };
             y = if end > top { end } else { y };
         }
         let tall = h - SPACE_LG - y;
