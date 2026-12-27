@@ -88,9 +88,7 @@ pub fn scene(
             a,
         );
         block([26., 30., 158., 12.], 6., variant);
-        for (i, color) in [e, b, d].into_iter().enumerate() {
-            block([31. + 8. * i as f64, 33.5, 5., 5.], 2.5, color);
-        }
+        block([33., 34.5, 34., 3.], 1.5, style::alpha(ink, 0.5));
         for (i, (wide, color)) in [
             (0.5, a),
             (0.85, ink),

@@ -37,8 +37,13 @@ pub const TABS: [(&str, &str, &str); 5] = [
     ("more", "adjustments-horizontal", "More"),
 ];
 const GAP: f64 = 10.;
-/// The name under a card.
-const NAME: f64 = 32.;
+/// The name under a picture, and the two lines under a look.
+const NAME: f64 = 28.;
+const NAMES: f64 = 48.;
+/// How much of a card shows around what is on it, and how high the accents of colors are.
+const INSET: f64 = 4.;
+const BANDS: f64 = 36.;
+const GONE: &str = "Its colors aren't there any more";
 const TOOL: f64 = 24.;
 /// Narrower than this, things move closer or below each other.
 const TIGHT: f64 = 640.;
@@ -368,12 +373,13 @@ impl Page {
         state.trying.replace(None);
         state.waiting.set(false);
         self.tops.borrow_mut().clear();
+        let (y, h) = (y + SPACE_SM, h - SPACE_SM);
         // In a narrow window with room below, the monitors get the whole width.
         let below = w < TIGHT && h > 640.;
         let high = if below {
             ((w - 24.) * 0.5).min(h * 0.24) + FACTS + 36.
         } else {
-            (h * 0.42).clamp(FACTS + 24., 360.)
+            (h * 0.38).clamp(FACTS + 24., 320.)
         }
         .floor();
         let mut top = y + high + SPACE_SM;
@@ -387,14 +393,19 @@ impl Page {
                 item.0 = "";
             }
         }
-        let snug = v.tabs_width(&items) > w;
+        let wide = v.tabs_width(&items);
+        let snug = wide > w;
         v.tabs([x, top, w, SMALL], &items, Some(tab), snug, false);
-        top += SMALL + SPACE_SM;
         // What there is to find and set goes at the ends of a line, and between them what is pointed at is explained.
-        let line = [x, top, w, SMALL];
+        let line = if w - wide - SPACE_LG >= TIGHT {
+            [x + wide + SPACE_LG, top, w - wide - SPACE_LG, SMALL]
+        } else {
+            top += SMALL + SPACE_SM;
+            [x, top, w, SMALL]
+        };
         let (from, to, hint) = match tab {
             0 => (
-                x,
+                line[0],
                 x + w,
                 if v.settings.themes.presets.len() > 1 {
                     "Point at a look to try it on, and click to use it. The dots on a card have more."
@@ -405,11 +416,11 @@ impl Page {
             1 => self.color_tools(v, line),
             2 => self.wall_tools(v, line),
             3 => (
-                x,
+                line[0],
                 x + w,
                 "Rougarou writes its colors into the settings of the apps you turn on, and takes them out again when you turn one off.",
             ),
-            _ => (x, x + w, "Point at a setting to see what it does."),
+            _ => (line[0], x + w, "Point at a setting to see what it does."),
         };
         // Without room, only what is pointed at is explained, at the bottom.
         let place = if to - from < 170. {
@@ -468,25 +479,29 @@ impl Page {
     fn desk(&self, v: &mut View, [x, y, w, h]: Rect, shown: &Shown, trying: bool, below: bool) {
         const PAD: f64 = 12.;
         let settings = v.settings;
-        let accent = settings.role("primary");
-        let round = [settings.radius(12.); 4];
+        let (accent, round) = (settings.role("primary"), settings.radius(12.));
         v.card([x, y, w, h], 0.68);
-        if trying {
-            v.c.border([x, y, w, h], round, 1.5, style::alpha(accent, 0.7));
-        }
-        let (room, facts) = if below {
+        let (mat, corners, room, facts) = if below {
             (
+                [x, y, w, h - FACTS - 2. * PAD],
+                [round, round, 0., 0.],
                 [x + PAD, y + PAD, w - 2. * PAD, h - FACTS - 3. * PAD],
                 [x + PAD, y + h - FACTS - PAD, w - 2. * PAD, FACTS],
             )
         } else {
-            let side = (w * 0.34).clamp(232., 320.);
+            let side = (w * 0.34).clamp(232., 400.);
             (
+                [x, y, w - side - 2. * PAD, h],
+                [round, 0., 0., round],
                 [x + PAD, y + PAD, w - side - 3. * PAD, h - 2. * PAD],
                 [x + w - side - PAD, y + PAD, side, h - 2. * PAD],
             )
         };
         let seven = shown.seven();
+        if let Some([_, _, _, main, ..]) = seven {
+            // The monitors stand on a hint of their accent; a light background would glare in a dark window.
+            v.c.fill(mat, corners, style::mix(settings.role("surface_variant"), main, 0.14));
+        }
         let none = [("".to_string(), [0, 0, 1920, 1080])];
         let known: Vec<_> = self
             .outputs
@@ -502,6 +517,8 @@ impl Page {
         let places = arrange(&desks.iter().map(|d| d.1).collect::<Vec<_>>(), room);
         for ((name, _), rect) in desks.iter().zip(places) {
             let wall = shown.look.picture_on(name).map(Path::to_path_buf);
+            let shade = style::alpha(settings.role("shadow"), 0.4);
+            v.c.shadow(rect, [settings.radius(8.); 4], 14., (0., 4.), shade);
             themes::scene(v, rect, seven, wall.as_deref().as_slice(), &self.pictures);
             let (chosen, hot) = (
                 self.looks.monitor.as_deref() == Some(name) && !name.is_empty(),
@@ -669,7 +686,7 @@ impl Page {
             if self.looks.waiting.get() {
                 "Taking the colors from the picture…"
             } else {
-                "Its colors aren't there any more"
+                GONE
             }
         } else if trying {
             "Trying it on. Click to use it."
@@ -702,7 +719,11 @@ impl Page {
             ("mOutline", "Outlines"),
             ("mOnSurface", "Text"),
         ];
-        let each = (w - 6. * SPACE_XS) / 7.;
+        // They take what the rest leaves free.
+        let high = (h - 46. - SPACE_SM - SMALL - SPACE_MD - SMALL).clamp(20., 112.);
+        let (band, round) = ([x, y + 46., w, high], [settings.radius(8.); 4]);
+        let each = w / 7.;
+        let mut over = None;
         for (i, (role, label)) in DOTS.into_iter().enumerate() {
             let color = shown
                 .palette
@@ -710,19 +731,16 @@ impl Page {
                 .map_or(settings.role("outline"), |p| {
                     settings::color(p, shown.light, role, 0xff80_8080)
                 });
-            let rect = [x + i as f64 * (each + SPACE_XS), y + 46., each, 20.];
-            let hot = v.over(rect);
-            v.c.fill(rect, [settings.radius(6.); 4], color);
-            v.c.border(
-                rect,
-                [settings.radius(6.); 4],
-                1.,
-                if hot {
-                    ink
-                } else {
-                    style::alpha(settings.role("outline"), 0.8)
-                },
-            );
+            let rect = [x + i as f64 * each, band[1], each, high];
+            let corners = match i {
+                0 => [round[0], 0., 0., round[0]],
+                6 => [0., round[0], round[0], 0.],
+                _ => [0.; 4],
+            };
+            v.c.fill(rect, corners, color);
+            if v.over(rect) {
+                over = Some((rect, corners, generate::readable(ink, color, 4.5)));
+            }
             self.say(
                 rect,
                 &format!("{label}  {}", generate::hex(color)),
@@ -730,6 +748,10 @@ impl Page {
             );
             v.hits
                 .push(bar::hit(rect, act(Do::Copy(generate::hex(color)))));
+        }
+        v.c.border(band, round, 1., style::alpha(settings.role("outline"), 0.8));
+        if let Some((rect, corners, ink)) = over {
+            v.c.border(rect, corners, 2., ink);
         }
         let modes = [
             ("moon", "Dark", "dark"),
@@ -741,7 +763,7 @@ impl Page {
             .iter()
             .map(|(glyph, label, id)| (*glyph, *label, run(Act::Mode(id))))
             .collect();
-        let row = [x, y + 46. + 20. + SPACE_SM, w, SMALL];
+        let row = [x, y + 46. + high + SPACE_SM, w, SMALL];
         v.tabs(
             row,
             &items,
@@ -844,14 +866,13 @@ impl Page {
         v: &mut View,
         [x, y, w]: [f64; 3],
         area: Rect,
-        least: f64,
-        name: f64,
+        (least, ratio, name): (f64, f64, f64),
         count: usize,
         mut card: impl FnMut(&mut View, usize, Rect),
     ) -> f64 {
         let across = (((w + GAP) / (least + GAP)) as usize).max(1);
         let each = (w + GAP) / across as f64 - GAP;
-        let tall = (each * 0.56).round() + name;
+        let tall = (each * ratio).round() + name;
         for i in 0..count {
             let rect = [
                 x + (i % across) as f64 * (each + GAP),
@@ -866,7 +887,30 @@ impl Page {
         y + (count.div_ceil(across) as f64 * (tall + GAP) - GAP).max(0.)
     }
 
-    /// A card with a small desktop. Its tools show while it is pointed at, the last one asking twice.
+    /// What can be done with a card, from its right end, the last one asking twice. Returns where that starts and whether it asks.
+    fn card_tools(&self, v: &mut View, (mut end, middle): (f64, f64), hot: bool, tools: Vec<(&str, Do)>) -> (f64, bool) {
+        let armed = |tool: &Do| matches!(tool, Do::Confirm(id, _) if self.confirm.as_ref() == Some(id));
+        let sure = tools.iter().any(|(_, tool)| armed(tool));
+        if !hot && !sure {
+            return (end, false);
+        }
+        for (glyph, tool) in tools.into_iter().rev() {
+            let at = [end - TOOL, middle - TOOL / 2., TOOL, TOOL];
+            let (glyph, variant) = match armed(&tool) {
+                true => ("check", Variant::Destructive),
+                false => (glyph, Variant::Outline),
+            };
+            let tool = match tool {
+                Do::Ask(Ask::Menu { items, chosen, pick, .. }) => Do::Ask(Ask::Menu { at, items, chosen, pick }),
+                other => other,
+            };
+            v.tool(at, glyph, FONT_BODY, "", variant, Some(act(tool)));
+            end -= TOOL + 4.;
+        }
+        (end, sure)
+    }
+
+    /// A card with a small desktop, and below it what the look is made of.
     #[allow(clippy::too_many_arguments)]
     fn look_card(
         &self,
@@ -875,86 +919,78 @@ impl Page {
         shown: Shown,
         on: bool,
         walls: &[&Path],
+        about: &str,
         tools: Vec<(&str, Do)>,
         choose: Act,
     ) {
-        let settings = v.settings;
-        let hot = v.over(rect);
+        let (settings, hot) = (v.settings, v.over(rect));
         let seven = shown.seven();
         let face = v.slab(rect, on, hot);
-        themes::scene(
-            v,
-            [x + 5., y + 5., w - 10., h - NAME - 5.],
-            seven,
-            walls,
-            &self.pictures,
-        );
-        let middle = y + h - NAME / 2.;
-        let mut end = x + w - 6.;
-        let mut sure = false;
-        if hot
-            || tools
-                .iter()
-                .any(|(_, a)| matches!(a, Do::Confirm(id, _) if self.confirm.as_ref() == Some(id)))
-        {
-            for (glyph, tool) in tools.into_iter().rev() {
-                let armed =
-                    matches!(&tool, Do::Confirm(id, _) if self.confirm.as_ref() == Some(id));
-                sure |= armed;
-                let at = [end - TOOL, middle - TOOL / 2., TOOL, TOOL];
-                let tool = match tool {
-                    Do::Ask(Ask::Menu {
-                        items,
-                        chosen,
-                        pick,
-                        ..
-                    }) => Do::Ask(Ask::Menu {
-                        at,
-                        items,
-                        chosen,
-                        pick,
-                    }),
-                    other => other,
-                };
-                v.tool(
-                    at,
-                    if armed { "check" } else { glyph },
-                    FONT_BODY,
-                    "",
-                    if armed {
-                        Variant::Destructive
-                    } else {
-                        Variant::Ghost
-                    },
-                    Some(act(tool)),
-                );
-                end -= TOOL + 2.;
+        themes::scene(v, [x + INSET, y + INSET, w - 2. * INSET, h - NAMES - INSET], seven, walls, &self.pictures);
+        let top = y + h - NAMES;
+        let (mut end, sure) = self.card_tools(v, (x + w - SPACE_SM, top + NAMES / 2.), hot, tools);
+        if on && !hot && !sure {
+            v.c.glyph(style::glyph("check"), FONT_TITLE, end - 10., top + NAMES / 2., face);
+            end -= 24.;
+        }
+        let gone = seven.is_none() && !self.looks.waiting.get();
+        let (left, error) = (x + SPACE_MD, settings.role("error"));
+        let room = end - left - SPACE_XS;
+        let (name, ink) = if sure { ("Delete?", error) } else { (shown.name.as_str(), face) };
+        v.text(name, (FONT_BODY, 700), left, top + 16., room, ink);
+        let quiet = if on || hot { face } else { settings.role("on_surface_variant") };
+        let (about, ink) = if gone { (GONE, error) } else { (about, quiet) };
+        v.text(about, (FONT_CAPTION, 400), left, top + 34., room, ink);
+        v.hits.push(bar::hit(rect, run(choose)));
+        if hot && !on {
+            self.looks.trying.replace(Some(shown));
+        }
+    }
+
+    /// A card that is painted with the colors it is for: its name on their background, and the accents below.
+    fn color_card(&self, v: &mut View, rect: Rect, shown: Shown, on: bool, tools: Vec<(&str, Do)>, choose: Act) {
+        let (settings, hot) = (v.settings, v.over(rect));
+        v.slab(rect, on, hot);
+        let [x, y, w, h] = [rect[0] + INSET, rect[1] + INSET, rect[2] - 2. * INSET, rect[3] - 2. * INSET];
+        let round = [settings.radius(6.); 4];
+        let seven = shown.seven();
+        let role = |name| settings.role(name);
+        let [ground, card, text, accents @ ..] = seven.unwrap_or_else(|| {
+            let none = role("surface_variant");
+            [role("surface"), none, role("on_surface"), none, none, none, none]
+        });
+        let ink = generate::readable(text, ground, 4.5);
+        v.c.fill([x, y, w, h], round, ground);
+        v.c.clip([x, y, w, h], round, || {
+            let (bands, mut left) = (y + h - BANDS, x);
+            v.c.fill([x, bands - 8., w, 8.], [0.; 4], card);
+            for (color, part) in accents.into_iter().zip([0.4, 0.2, 0.2, 0.2]) {
+                v.c.fill([left, bands, w * part + 1., BANDS], [0.; 4], color);
+                left += w * part;
             }
-        } else if on {
-            v.c.glyph(
-                style::glyph("check"),
-                FONT_BODY,
-                end - 8.,
-                middle,
-                settings.role("primary"),
-            );
+        });
+        v.c.border([x, y, w, h], round, 1., style::alpha(ink, 0.16));
+        let middle = y + (h - BANDS - 8.) / 2.;
+        let (mut end, sure) = self.card_tools(v, (x + w - SPACE_SM, middle), hot, tools);
+        if on && !hot && !sure {
+            v.c.glyph(style::glyph("check"), FONT_TITLE, end - 8., middle, ink);
             end -= 20.;
         }
-        let (text, ink) = if sure {
-            ("Delete?", settings.role("error"))
-        } else if seven.is_none() && !self.looks.waiting.get() {
-            (shown.name.as_str(), settings.role("error"))
-        } else {
-            (shown.name.as_str(), face)
+        let mut left = x + SPACE_MD;
+        let colors = &shown.look.colors;
+        let glyph = match seven {
+            None if self.looks.waiting.get() => "hourglass-empty",
+            None => "alert-circle",
+            Some(_) if colors.is_from_picture() => "photo",
+            Some(_) => "",
         };
-        v.text(
-            text,
-            (FONT_CAPTION, if on || sure { 700 } else { 400 }),
-            x + SPACE_SM,
-            middle,
-            end - x - SPACE_SM - SPACE_XS,
-            ink,
-        );
+        if !glyph.is_empty() {
+            v.c.glyph(style::glyph(glyph), FONT_BODY, left + FONT_BODY / 2., middle, ink);
+            left += FONT_BODY + SPACE_SM;
+        }
+        let made = generate::STYLES.iter().find(|s| colors.is_from_picture() && s.0 == colors.name);
+        let name = if sure { "Delete?" } else { made.map_or(shown.name.as_str(), |s| s.1) };
+        v.text(name, (FONT_BODY, 700), left, middle, end - left - SPACE_XS, ink);
         v.hits.push(bar::hit(rect, run(choose)));
         if hot && !on {
             self.looks.trying.replace(Some(shown));
@@ -964,7 +1000,7 @@ impl Page {
     fn look_cards(&self, v: &mut View, at: [f64; 3], area: Rect) -> f64 {
         let settings = v.settings;
         let all = &settings.themes.presets;
-        self.grid(v, at, area, 190., NAME, all.len(), |v, i, rect| {
+        self.grid(v, at, area, (245., 0.56, NAMES), all.len(), |v, i, rect| {
             let preset = &all[i];
             let shown = self.preview(settings, preset);
             // Monitors with different pictures share the card, in the order they stand.
@@ -1030,13 +1066,15 @@ impl Page {
             if preset.bar.is_some() {
                 holds.push("the bar".into());
             }
-            self.say(rect, preset.name(), &holds.join("  ·  "));
+            let about = holds.join("  ·  ");
+            self.say(rect, preset.name(), &about);
             self.look_card(
                 v,
                 rect,
                 shown,
                 *id == settings.themes.applied && preset.worn(settings),
                 &walls,
+                &about,
                 tools,
                 Act::Apply(format!("theme-apply {id}")),
             );
@@ -1099,7 +1137,7 @@ impl Page {
             [end, y, wide, h],
             "add",
             label,
-            Variant::Primary,
+            Variant::Default,
             run(Act::New),
         );
         self.say(
@@ -1179,7 +1217,7 @@ impl Page {
             );
             return at[1] + area[3].min(180.);
         }
-        self.grid(v, at, area, 170., NAME, all.len(), |v, i, rect| {
+        self.grid(v, at, area, (170., 0., 100.), all.len(), |v, i, rect| {
             let colors = &all[i];
             let own = colors.source == "custom";
             let look = Preset {
@@ -1216,13 +1254,11 @@ impl Page {
                     "The pencil makes a copy for you to change."
                 },
             );
-            let wall = settings.leading();
-            self.look_card(
+            self.color_card(
                 v,
                 rect,
                 shown,
                 now.source == colors.source && now.name == colors.name,
-                &[&wall],
                 tools,
                 Act::Apply(format!(
                     "color-scheme-set {} {}",
@@ -1516,18 +1552,18 @@ impl Page {
             v,
             at,
             area,
-            170.,
-            if names { 24. } else { 0. },
+            (170., 0.56, if names { NAME } else { INSET }),
             walls.shown.len(),
             |v, i, rect| {
                 let entry = &walls.shown[i];
                 let [x, y, w, h] = rect;
-                let frame = [x, y, w, h - if names { 24. } else { 0. }];
+                let frame = [x + INSET, y + INSET, w - 2. * INSET, h - INSET - if names { NAME } else { INSET }];
                 let (hot, on) = (v.over(rect), !entry.folder && entry.path == current);
-                let round = [settings.radius(9.); 4];
+                let round = [settings.radius(6.); 4];
+                let face = v.slab(rect, on, hot);
                 v.c.fill(frame, round, settings.role("surface_variant"));
                 let sign = |glyph: &str, ink: u32| {
-                    v.c.glyph(style::glyph(glyph), 34., x + w / 2., y + frame[3] / 2., ink);
+                    v.c.glyph(style::glyph(glyph), 34., x + w / 2., frame[1] + frame[3] / 2., ink);
                 };
                 if entry.folder {
                     sign("folder", settings.role("primary"));
@@ -1543,7 +1579,7 @@ impl Page {
                         Some(true) => (),
                     }
                     let kept = wallpapers::favorite(settings, &entry.path).is_some();
-                    let star = [x + w - 30., y + 6., TOOL, TOOL];
+                    let star = [x + w - 34., y + 10., TOOL, TOOL];
                     if hot || kept {
                         v.c.fill(
                             star,
@@ -1564,30 +1600,17 @@ impl Page {
                         v.hits.push(bar::hit(star, run(Act::Star(Some(i)))));
                     }
                 }
-                v.c.border(
-                    frame,
-                    round,
-                    if on || hot { 2.5 } else { 1. },
-                    settings.role(if on {
-                        "primary"
-                    } else if hot {
-                        "secondary"
-                    } else {
-                        "outline"
-                    }),
-                );
                 if names {
-                    let line = v.c.line(
-                        v.font(FONT_CAPTION, if on { 700 } else { 400 }),
-                        &entry.name,
-                        Some(w - 8.),
-                    );
-                    v.c.write(
-                        &line,
-                        x + (w - line.w) / 2.,
-                        y + h - 20.,
-                        settings.role(if on { "primary" } else { "on_surface_variant" }),
-                    );
+                    let middle = y + h - NAME / 2.;
+                    let mut room = w - 2. * SPACE_SM;
+                    if on {
+                        v.c.glyph(style::glyph("check"), FONT_BODY, x + w - SPACE_SM - 7., middle, face);
+                        room -= 20.;
+                    }
+                    // The kind of file is only in the way here.
+                    let name = Path::new(&entry.name).file_stem().filter(|_| !entry.folder);
+                    let name = name.map_or(entry.name.as_str().into(), |n| n.to_string_lossy());
+                    v.text(&name, (FONT_CAPTION, if on { 700 } else { 400 }), x + SPACE_SM, middle, room, face);
                 }
                 self.say(
                     rect,
