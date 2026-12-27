@@ -540,7 +540,7 @@ impl Dock<'_> {
 
 #[test]
 fn geometry_and_magnification_match_the_original() {
-    let settings = Settings::read("");
+    let settings = Settings::read("dock={auto_hide=false,smart_auto_hide=false,reserve_space=true}\nshell.shadow.size=12");
     // 44 px cells; peak 1.45, a 16 px badge hanging out by .45 * 1.45.
     let p = place(&settings, "DP-1", 2, 0.);
     assert_eq!(p.body, [30., 43., 88., 44.]);
@@ -556,7 +556,7 @@ fn geometry_and_magnification_match_the_original() {
 #[test]
 fn pins_merge_with_running_windows_but_private_windows_stay_separate() {
     let mut settings = Settings::from_values(
-        &toml::from_str("dock.pinned=['kitty.desktop', 'Kitty', 'missing']").unwrap(),
+        &toml::from_str("dock.pinned=['kitty.desktop', 'Kitty', 'missing']\ndock.active_monitor_only=false").unwrap(),
     )
     .unwrap();
     let apps = [App::fixture("kitty")];
@@ -653,7 +653,7 @@ pub fn toggle_pin(pins: &[String], id: &str) -> Vec<String> {
 
 #[test]
 fn context_actions_target_individual_windows_and_keep_unknown_pins() {
-    let settings = Settings::read("dock.pinned=['unknown','Demo.desktop']");
+    let settings = Settings::read("dock.pinned=['unknown','Demo.desktop']\ndock.active_monitor_only=false");
     let apps = [App::fixture("demo")];
     let windows = [json!({"id":9,"app_id":"demo","minimized":true})];
     let entries = items(&settings, &apps, &windows, "DP-1");
@@ -711,8 +711,8 @@ fn a_window_named_by_its_launcher_joins_the_pin() {
     let settings = Settings::read(&format!(
         "dock.pinned=['{name}']\ndock.monitor.DP-2.pinned=[]"
     ));
-    let windows = [json!({"id":1,"app_id":"com.example.Demo"})];
     let pin = |output: &str| {
+        let windows = [json!({"id":1,"app_id":"com.example.Demo","output":output})];
         let entries = items(&settings, &apps, &windows, output);
         assert_eq!((entries.len(), entries[0].windows.len()), (1, 1));
         let row = menu(&entries[0], &settings, &apps, output).swap_remove(0);

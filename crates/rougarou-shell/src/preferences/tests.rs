@@ -1185,10 +1185,10 @@ fn pictures_show_real_settings_and_change_them() {
         ("dock", "dock.position", "right"),
         ("launcher", "shell.panel.launcher_position", "bottom_left"),
         ("panels", "shell.panel.control_center_placement", "floating"),
-        ("notifications", "notification.position", "bottom_right"),
+        ("notifications", "notification.position", "top_right"),
         ("notifications", "osd.position", "center_left"),
         ("rougarou", "rougarou.layout.default", "monocle"),
-        ("screenshot", "shell.screenshot.ask_name", "true"),
+        ("screenshot", "shell.screenshot.ask_name", "false"),
     ] {
         page.go(name);
         assert!(sets(&page, key, value), "{name}: {key}");

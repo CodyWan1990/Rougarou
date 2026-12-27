@@ -19,7 +19,7 @@ order = [ "default" ]
 [bar.default]
 auto_hide = false
 auto_hide_delay_ms = 0
-background_opacity = 1.0
+background_opacity = 0.79
 border = "outline"
 border_width = 0.0
 capsule = false
@@ -28,13 +28,13 @@ capsule_fill = "surface_variant"
 capsule_group = []
 capsule_opacity = 0.6
 capsule_padding = 7.0
-capsule_thickness = 0.78
+capsule_thickness = 0.8
 center = [ "launcher", "clock" ]
 compositor_blur = true
 concave_edge_corners = false
 contact_shadow = false
 enabled = true
-end = [ "media", "audio_visualizer", "ram", "themes", "volume", "spacer", "notifications", "clipboard", "tray", "bluetooth", "network", "drives", "spacer", "settings", "session" ]
+end = [ "media", "audio_visualizer", "ram", "themes", "volume", "spacer", "notifications", "clipboard", "tray", "bluetooth", "network", "drives", "spacer", "privacy", "settings", "session" ]
 font_scale = 1.0
 font_weight = 400
 hover_highlight = true
@@ -60,7 +60,7 @@ start = [ "control-center", "workspaces", "rougarou_layout", "active_window" ]
 thickness = 28
 widget_spacing = 6
 widget_look = "drawn"
-widget_style = "glass"
+widget_style = "tint"
 
 [bar.default.dead_zone]
 
@@ -89,7 +89,7 @@ show_session_button = true
 show_shortcut_labels = true
 sidebar = "compact"
 sidebar_section = "none"
-width = 700
+width = 900
 
 [control_center.calendar]
 show_events_card = true
@@ -129,19 +129,19 @@ major_interval = 4
 visible = true
 
 [dock]
-active_monitor_only = false
+active_monitor_only = true
 active_opacity = 1.0
 active_scale = 1.0
-auto_hide = false
-background_opacity = 0.5
+auto_hide = true
+background_opacity = 1.0
 border = "outline"
 border_width = 0.0
 concave_edge_corners = false
 cross_axis_padding = 0
 enabled = true
 icon_size = 32
-inactive_opacity = 0.85
-inactive_scale = 0.85
+inactive_opacity = 1.0
+inactive_scale = 1.0
 item_spacing = 0
 launcher_custom_image = ""
 launcher_custom_image_colorize = false
@@ -160,12 +160,12 @@ radius_bottom_left = 0
 radius_bottom_right = 0
 radius_top_left = 0
 radius_top_right = 0
-reserve_space = true
+reserve_space = false
 shadow = true
 show_dots = true
 show_instance_count = true
 show_running = true
-smart_auto_hide = false
+smart_auto_hide = true
 
 [hooks]
 battery_charging = []
@@ -301,7 +301,7 @@ max_visible = 0
 monitors = []
 offset_x = 20
 offset_y = 8
-position = "top_right"
+position = "bottom_right"
 scale = 1.0
 show_actions = true
 show_app_name = true
@@ -323,9 +323,9 @@ monitors = []
 offset_x = 20
 offset_y = 8
 orientation = "horizontal"
-position = "top_center"
+position = "bottom_center"
 position_vertical = "top_center"
-scale = 1.0
+scale = 0.8
 
 [osd.kinds]
 bluetooth = true
@@ -356,8 +356,8 @@ clipboard_history_max_entries = 100
 clipboard_image_action_command = ""
 clipboard_keep_from_closed_apps = true
 clipboard_read_command = false
-corner_radius_scale = 1.0
-date_format = "%A, %x"
+corner_radius_scale = 0.5
+date_format = "%A, %B %-d, %Y"
 disable_mipmaps = false
 external_ip_enabled = false
 font_family = "sans-serif"
@@ -378,11 +378,11 @@ setup_wizard_enabled = true
 shared_gl_context = true
 show_close_buttons = true
 show_location = true
-time_format = "{:%H:%M}"
+time_format = "{:%-I:%M %p}"
 
 [shell.animation]
 enabled = true
-speed = 1.0
+speed = 0.85
 
 [shell.keyboard_layout]
 
@@ -437,7 +437,7 @@ polkit_position = "center"
 session_placement = "attached"
 session_position = "auto"
 shadow = true
-transparency_mode = "solid"
+transparency_mode = "glass"
 wallpaper_show_names = true
 
 [shell.privacy]
@@ -456,7 +456,7 @@ enabled = false
 size = 32
 
 [shell.screenshot]
-ask_name = false
+ask_name = true
 directory = ""
 filename_pattern = "%B-%d-%Y-%I-%M-%S-%p"
 pipe_command = ""
@@ -522,9 +522,9 @@ shortcut = "5"
 variant = "destructive"
 
 [shell.shadow]
-alpha = 1.0
+alpha = 0.8
 direction = "down_right"
-size = 12
+size = 20
 
 [shell.surface_style]
 control_center = ""
@@ -592,10 +592,10 @@ custom_palette = ""
 focus_ring_color = ""
 mode = "dark"
 pure_black_dark = false
-source = "builtin"
+source = "wallpaper"
 sync_color_scheme = false
 wallpaper_monitor = ""
-wallpaper_scheme = "balanced"
+wallpaper_scheme = "vivid"
 
 [wallpaper]
 directory = ""
@@ -675,7 +675,7 @@ type = "lock_keys"
 
 [widget.media]
 art_size = 16.0
-hide_when_no_media = true
+hide_when_no_media = false
 max_length = 220.0
 min_length = 80.0
 show_progress = true
@@ -719,7 +719,7 @@ type = "sysmon"
 [widget.workspaces]
 focused_output_only = true
 scale = 1.2
-style = "regular"
+style = "underline"
 type = "workspaces"
 underline_width = 1.5
 

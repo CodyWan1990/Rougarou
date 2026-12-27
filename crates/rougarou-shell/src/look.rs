@@ -778,7 +778,7 @@ fn defaults_and_monitor_overrides_match_the_original() {
             bar.widget_spacing,
             bar.capsule_thickness
         ),
-        (28., 0., 6., 0.78)
+        (28., 0., 6., 0.8)
     );
     let defaults = super::settings::defaults(&Value::Table(Table::new()));
     let from_toml = self::bar(defaults.get("bar").and_then(|b| b.get("default")))
@@ -789,7 +789,7 @@ fn defaults_and_monitor_overrides_match_the_original() {
         from_toml.show_on_workspace_switch
     );
     assert_eq!(bar.thickness, from_toml.thickness);
-    assert_eq!(bar.end.len(), 15);
+    assert_eq!(bar.end.len(), 16);
     let doc: Value = toml::from_str(
         "radius=4\nicon_size=40\nmonitor.DP-2={position='left',pinned=['kitty'],radius_top_left=9}",
     )
@@ -801,7 +801,7 @@ fn defaults_and_monitor_overrides_match_the_original() {
             docks.base.background_opacity,
             docks.base.magnification_scale
         ),
-        (15., 0.5, 1.45)
+        (15., 1., 1.45)
     );
     let left = docks.get("DP-2");
     assert_eq!(
@@ -820,7 +820,7 @@ fn defaults_and_monitor_overrides_match_the_original() {
     assert_eq!(docks.pins("DP-3"), ["monitor", "desk", "pinned"]);
     assert_eq!(docks.pins("DP-4"), ["pinned"]);
     assert!(dock(Some(&toml::from_str("enabled=2").unwrap())).is_err());
-    assert_eq!(Shadow::default().bleed(), [12., 12., 14., 14.]);
+    assert_eq!(Shadow::default().bleed(), [20., 20., 22., 22.]);
     assert!(widgets().contains_key("clock"));
 }
 

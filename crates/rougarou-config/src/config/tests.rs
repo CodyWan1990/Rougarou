@@ -1325,6 +1325,11 @@ fn creates_default_without_overwriting() {
             .any(|(_, action)| *action == Action::ToggleMaximize)
     };
     assert!(maximizes(&first_run_config()) && !maximizes(FALLBACK_CONFIG));
+    // New windows get the look, and those of a config that is there already do not.
+    let look = parse(&first_run_config()).unwrap().appearance;
+    assert!(look.blur_enabled() && look.shadow_enabled() && look.gaps == 15);
+    assert!(!first_run_config().contains("built-in fallback"));
+    assert_eq!(parse(FALLBACK_CONFIG).unwrap().appearance.gaps, 4);
     // Every first-run key is the default of a shortcut Settings knows, and only a first run has them.
     let bound = |path: &Path| {
         let rows = shortcuts::Editor::read(path.into()).unwrap().rows;

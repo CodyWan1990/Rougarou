@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn reminders_come_once() {
-        let config = settings::Settings::read("calendar.enabled=true").calendar;
+        let config = settings::Settings::read("calendar.event_time_format='{:%H:%M}'").calendar;
         let today = read_day("2026-06-10").unwrap();
         let mut c = Calendar {
             events: Some(vec![

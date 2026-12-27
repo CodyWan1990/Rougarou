@@ -2944,9 +2944,9 @@ fn surfaces_reserve_only_the_bar_itself() {
     let place = place(&settings.bars.base, &settings.shadow, true, false);
     assert_eq!(
         (place.size, place.zone, place.margin),
-        ((0, 42), 28, [0; 4])
+        ((0, 50), 28, [0; 4])
     );
-    assert_eq!(place.body(800., 42.), [5., 0., 790., 28.]);
+    assert_eq!(place.body(800., 50.), [5., 0., 790., 28.]);
     let floating = strip(
         Edge::Left,
         30.,

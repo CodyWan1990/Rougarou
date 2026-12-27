@@ -974,7 +974,7 @@ fn highlights_follow_the_bar_and_stay_readable() {
     assert!(poor.is_empty(), "{} hard to read: {poor:#?}", poor.len());
 
     let style = |text: &str| skin(&Settings::read(text), "dock");
-    assert_eq!(style(""), "glass");
+    assert_eq!(style(""), "tint");
     assert_eq!(style("bar.default.widget_style='solid'"), "solid");
     assert_eq!(style("bar.default.enabled=false\nbar.default.widget_style='box'"), "box");
     assert_eq!(style("bar.default.widget_style='no such style'"), "none");

@@ -125,7 +125,57 @@ const FIRST_RUN_KEYS: &[(&str, &str)] = &[
     ("Super+Print", "screenshot-fullscreen"),
 ];
 
-/// The `config.toml` a first run writes: the fallback, `FIRST_RUN_KEYS` and one of the compositor's own.
+/// What the first lines of the fallback say, and what they say on a first run.
+const FIRST_RUN_INTRO: (&str, &str) = (
+    r#"# Rougarou's built-in fallback: enough to move around, open a terminal and log
+# out again. Almost everything Rougarou can do beyond this is off until you turn it
+# on here - rounded corners, blur, shadows, animations, the overview,
+# scratchpads, and the rest of the keybindings.
+#
+# Windows do get narrow gaps and a thin border, so the focused one stands out.
+# The other exceptions are the two sections at the bottom. Primary selection and
+# fullscreen scanout are not decoration: a session missing them reads as
+# broken rather than as minimal.
+#
+"#,
+    r#"# Rougarou's settings for windows, keys and monitors, as a new installation
+# starts out. Change them here or in the Settings window, which keeps what you
+# change there in config.d/shell.toml.
+#
+"#,
+);
+
+/// How windows look on a new installation. Like the keys, only a first run writes it, so nobody's windows change.
+const FIRST_RUN_LOOK: &str = r#"
+# How windows look and move. Settings changes these too.
+[appearance]
+gaps = 15
+smart_gaps = true
+focus_ring_width = 4
+corner_radius = 5
+shadow = true
+shadow_radius = 20
+shadow_opacity = 0.8
+shadow_offset_x = 4
+shadow_offset_y = 4
+blur = true
+blur_radius = 43
+transparency = true
+
+[animations]
+enabled = true
+slowdown = 1.17647
+
+[layout.scrolling]
+column_width = 0.5
+lone_window_full_width = true
+preset_column_widths = [0.33333, 0.5, 0.66667, 1.0]
+
+[layout.master_stack]
+master_ratio = 0.5
+"#;
+
+/// The `config.toml` a first run writes: the fallback, `FIRST_RUN_KEYS`, one of the compositor's own and `FIRST_RUN_LOOK`.
 fn first_run_config() -> String {
     let table = "[bindings.commands]\n";
     let keys: String = FIRST_RUN_KEYS
@@ -144,6 +194,9 @@ fn first_run_config() -> String {
             "[bindings]\ntoggle_maximize = [\"Super+m\"]\n",
             1,
         )
+        // It comes with a look, so the text must not say that there is none.
+        .replacen(FIRST_RUN_INTRO.0, FIRST_RUN_INTRO.1, 1)
+        + FIRST_RUN_LOOK
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

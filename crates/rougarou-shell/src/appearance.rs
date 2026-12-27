@@ -41,6 +41,13 @@ pub struct Colors {
 }
 
 impl Colors {
+    /// The ones Rougarou starts with.
+    pub fn first() -> Self {
+        settings::section::<super::look::Theme>(None, "theme")
+            .expect("built-in settings")
+            .colors()
+    }
+
     pub fn new(source: &str, name: &str) -> Self {
         match source {
             "wallpaper" => Self {
@@ -259,7 +266,7 @@ impl Themes {
                 Preset {
                     id: Self::DEFAULT.into(),
                     title: "Rougarou".into(),
-                    colors: Colors::new("builtin", settings::DEFAULT_PALETTE),
+                    colors: Colors::first(),
                     wallpapers: vec![super::wallpaper::default_asset()],
                     index: 0,
                     mode: None,
@@ -941,6 +948,26 @@ fn looks_keep_a_picture_for_each_monitor_the_mode_and_the_bar() {
 }
 
 #[test]
+fn a_palette_chosen_before_stays_and_a_new_user_gets_the_wallpapers() {
+    let both = |text: &str| {
+        let colors = Settings::read(text).theme.colors();
+        // The Settings window reads them by another way.
+        let all = settings::all(toml::from_str(text).unwrap());
+        let theme: super::look::Theme = all["theme"].clone().try_into().unwrap();
+        assert_eq!(theme.colors(), colors);
+        colors
+    };
+    assert_eq!(both(""), Colors::first());
+    assert_eq!(Colors::first(), Colors::new("wallpaper", "vivid"));
+    assert_eq!(both("theme.mode='light'"), Colors::first());
+    assert_eq!(both("theme.builtin='Nord'"), Colors::new("builtin", "Nord"));
+    assert_eq!(
+        both("theme={builtin='Nord',source='wallpaper',wallpaper_scheme='muted'}"),
+        Colors::new("wallpaper", "muted")
+    );
+}
+
+#[test]
 fn the_default_look_is_always_a_theme() {
     let mut s = Settings::read("theme.builtin='Nord'");
     s.themes = Themes::read(
@@ -959,9 +986,9 @@ fn the_default_look_is_always_a_theme() {
     )
     .unwrap();
     assert_eq!(
-        (s.palette_name.as_str(), s.wallpaper.clone()),
+        (s.theme.colors(), s.wallpaper.clone()),
         (
-            settings::DEFAULT_PALETTE,
+            Colors::first(),
             Some(super::wallpaper::default_asset())
         )
     );
