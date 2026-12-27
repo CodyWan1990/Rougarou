@@ -1337,10 +1337,15 @@ fn widgets_follow_the_bar_until_they_have_a_look_of_their_own() {
     page.store = page.store.saved_with("widget.clock.look", "drawn".into());
     page.store = page.store.saved_with("widget.clock.style", "box".into());
     page.store = page.store.saved_with("widget.clock.format", "{:%H}".into());
+    page.store = page.store.saved_with("widget.clock.show_tooltip", false.into());
+    page.store = page.store.saved_with("widget.clock.capsule_fill", "error".into());
+    page.store = page.store.saved_with("widget.volume.icon_color", "".into());
+    assert_eq!(word(&page, "widget.volume.icon_color"), "tertiary");
+    assert!(page.store.own_look("volume").is_empty());
     page.store = page.store.saved_with("widget.workspaces.style", "minimal".into());
     assert_eq!(word(&page, "widget.clock.look"), "drawn");
     // Only what is about the look goes back to the bar.
     let own: Vec<_> = page.store.own_look("clock").iter().map(|p| p[2].clone()).collect();
-    assert_eq!(own, ["look", "style"]);
+    assert_eq!(own, ["capsule_fill", "look", "style"]);
     assert!(page.store.own_look("workspaces").is_empty());
 }

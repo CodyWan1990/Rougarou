@@ -87,7 +87,8 @@ fn dress(settings: &Settings, style: &str, state: State, accent: u32, hot: bool)
         ("glass", Chosen) => Some((a(accent, 0.6), 1.)),
         ("solid" | "underline", On) => None,
         (_, On) => Some((a(accent, 0.8), 1.)),
-        _ => look.border,
+        // The width is for the bar’s own widgets.
+        _ => look.border.map(|(color, _)| (color, 1.)),
     };
     look.underline = look.underline.and_then(|(color, width)| match state {
         Rest | Hover => over.then_some((a(color, 0.4), width)),
@@ -183,7 +184,7 @@ impl View<'_> {
     pub fn round(&self, radius: f64, high: f64) -> f64 {
         let own = self.settings.radius(radius);
         match self.c.skin.get() {
-            "capsule" => own.max((high / 2.).min(14.)),
+            "capsule" => own.max((high / 2.).min(self.settings.radius(14.))),
             _ => own,
         }
     }
@@ -204,7 +205,7 @@ impl View<'_> {
     }
 
     /// What is behind a button. Returns the color of what is on it.
-    fn back(&self, rect: Rect, variant: Variant, live: bool) -> u32 {
+    pub fn back(&self, rect: Rect, variant: Variant, live: bool) -> u32 {
         let (settings, hot) = (self.settings, live && self.over(rect));
         let round = [self.round(6., rect[3]); 4];
         let outline = settings.role("outline");
@@ -353,10 +354,9 @@ impl View<'_> {
             "solid" => "none",
             style => style,
         };
-        let mut look = dress(self.settings, style, State::Chosen, color, hot);
-        if !on {
-            look = dress(self.settings, style, State::Hover, color, false);
-        } else if style != "underline" {
+        let state = if on { State::Chosen } else { State::Hover };
+        let mut look = dress(self.settings, style, state, color, on && hot);
+        if on && style != "underline" {
             look.border = Some((color, if style == "box" { 2. } else { 1. }));
         }
         look.paint(self.c, rect, [self.round(radius, rect[3]); 4], 1., Edge::Top);
@@ -640,7 +640,7 @@ impl View<'_> {
         text: &str,
         (size, pad): (f64, f64),
         action: Action,
-    ) {
+    ) -> u32 {
         let (settings, [x, y, w, h]) = (self.settings, rect);
         let hot = self.over(rect);
         let ink = self.back(rect, Variant::Default, true);
@@ -665,6 +665,7 @@ impl View<'_> {
             },
         );
         self.hits.push(bar::hit(rect, action));
+        ink
     }
 
     /// A separator that fades out at both ends.

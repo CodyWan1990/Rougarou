@@ -910,13 +910,7 @@ impl Page {
 
     /// A button that opens the search popup.
     pub fn picker(&self, v: &mut View, [x, y, w, h]: Rect, label: &str, hint: &str, ask: Act) {
-        let (settings, hot) = (v.settings, v.over([x, y, w, h]));
-        v.c.fill(
-            [x, y, w, h],
-            [settings.radius(6.); 4],
-            settings.role(if hot { "hover" } else { "surface_variant" }),
-        );
-        let ink = settings.role(if hot { "on_hover" } else { "on_surface" });
+        let (settings, ink) = (v.settings, v.back([x, y, w, h], Variant::Default, true));
         v.text(
             if label.is_empty() { hint } else { label },
             (FONT_BODY, 400),
@@ -995,7 +989,7 @@ impl Page {
         } else {
             &now
         });
-        v.select(rect, "", (FONT_BODY, SPACE_MD), act(Act::Ask(ask)));
+        let ink = v.select(rect, "", (FONT_BODY, SPACE_MD), act(Act::Ask(ask)));
         let dot = swatch.is_some() || now.is_empty();
         let from = SPACE_MD + if dot { 14. + SPACE_SM } else { 0. };
         v.text(
@@ -1004,11 +998,7 @@ impl Page {
             x + from,
             y + h / 2.,
             w - from - SPACE_MD - FONT_BODY - SPACE_XS,
-            v.settings.role(if v.over(rect) {
-                "on_hover"
-            } else {
-                "on_surface"
-            }),
+            ink,
         );
         if dot {
             let at = [x + SPACE_MD, y + (h - 14.) / 2., 14., 14.];
@@ -1878,7 +1868,7 @@ impl Page {
                 let (first, name) = (add(&left[0].value), left[0].label.clone());
                 let ask = popups::Ask::menu(rect, left, "", add);
                 let run = (!full).then(|| act(Act::Ask(ask)));
-                v.select(
+                let ink = v.select(
                     rect,
                     "",
                     (FONT_CAPTION, SPACE_SM),
@@ -1898,7 +1888,7 @@ impl Page {
                     x + SPACE_SM,
                     y + 15.,
                     160.,
-                    v.settings.role("on_surface"),
+                    ink,
                 );
                 end += 200. + 30. + 2. * SPACE_SM;
             }

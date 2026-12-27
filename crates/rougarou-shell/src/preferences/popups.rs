@@ -582,22 +582,13 @@ impl Page {
                             pitch - SPACE_XS,
                             pitch - SPACE_XS,
                         ];
-                        let (fill, ink) = if name == chosen {
-                            ("primary", "on_primary")
-                        } else if v.over(rect) {
-                            ("hover", "on_hover")
-                        } else {
-                            ("", "on_surface")
-                        };
-                        if !fill.is_empty() {
-                            v.c.fill(rect, [settings.radius(6.); 4], settings.role(fill));
-                        }
+                        let ink = v.tile(rect, 6., settings.role("primary"), name == chosen, v.over(rect));
                         v.c.glyph(
                             style::glyph(name),
                             28.,
                             rect[0] + rect[2] / 2.,
                             rect[1] + rect[3] / 2.,
-                            settings.role(ink),
+                            ink,
                         );
                         v.hits.push(super::super::bar::hit(
                             rect,
@@ -1405,17 +1396,17 @@ impl Page {
                     } + SPACE_SM;
                 }
             }
-            if let Sheet::Widget(id) = sheet
-                && last
-            {
+            if let Sheet::Widget(id) = sheet {
                 y = if self.changed_only {
                     let text = "Only what was changed is shown";
                     self.filtered(v, text, "Show all", act(Act::ChangedOnly), [x, y, w])
                 } else {
                     self.kept_back(v, rows.iter(), [x, y, w])
                 };
-                y = self.widget_tools(v, id, x, y + SPACE_SM, w);
-                y = self.widget_reset(v, id, x, y, w);
+                if last {
+                    y = self.widget_tools(v, id, x, y + SPACE_SM, w);
+                    y = self.widget_reset(v, id, x, y, w);
+                }
             }
             y
         };

@@ -1341,12 +1341,19 @@ fn specs(kind: &str) -> impl Iterator<Item = &'static (&'static str, &'static st
 
 /// Whether all kinds of widget have this setting, and this one does not have its own instead.
 pub fn common(kind: &str, key: &str) -> bool {
+    has("common", key) && !has(kind, key)
+}
+
+fn has(kind: &str, key: &str) -> bool {
     let name = format!("~.{key}");
-    let has = |id: &str| {
-        let mut rows = kinds().iter().filter(|k| k.id == id).flat_map(|k| &k.rows);
-        rows.any(|(_, line)| line.split(' ').next() == Some(&name))
-    };
-    has("common") && !has(kind)
+    let mut rows = kinds().iter().filter(|k| k.id == kind).flat_map(|k| &k.rows);
+    rows.any(|(_, line)| line.split(' ').next() == Some(&name))
+}
+
+/// Whether this is about how a widget looks and not about what it does. Some kinds have a `style` that is not.
+pub fn looks(kind: &str, key: &str) -> bool {
+    let own = ["style", "underline", "underline_width", "color", "icon_color", "font_family", "font_weight", "font_scale"];
+    key == "look" || (own.contains(&key) || key.starts_with("capsule")) && !has(kind, key)
 }
 
 /// The setting of the bar that widgets follow where they have none of their own.

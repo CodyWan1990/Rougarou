@@ -462,13 +462,13 @@ impl Page {
         let round = [settings.radius(3.); 4];
         let picked = self.picked.contains(&spot);
         v.c.fill(rect, round, style::alpha(settings.role("surface"), 0.72));
-        v.pick(rect, picked, v.over(rect));
+        let ink = v.tile(rect, 3., settings.role("primary"), picked, v.over(rect));
         let on = self
             .store
             .get(&["widget".into(), id.into(), "enabled".into()])
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
-        let ink = style::alpha(settings.role("on_surface"), if on { 1. } else { 0.65 });
+        let ink = style::alpha(ink, if on { 1. } else { 0.65 });
         let (name, _) = catalog::widget(&self.store, id);
         let mut left = x + SPACE_XS;
         let middle = y + h / 2.;

@@ -342,7 +342,10 @@ impl Toast {
                 }
                 if paint {
                     let rect = [from, at, wide, ACTION];
-                    let ink = v.lit(rect, color, i == 0, v.over(rect));
+                    let ink = match i {
+                        0 => v.face(rect, 10., (super::view::State::On, v.over(rect)), color).0,
+                        _ => v.lit(rect, color, false, v.over(rect)),
+                    };
                     c.write(&label, from + SPACE_MD, at + (ACTION - label.h) / 2., ink);
                     v.hits
                         .push(bar::hit(rect, Action::Invoke(self.key, Some(i))));

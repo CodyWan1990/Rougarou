@@ -211,7 +211,7 @@ impl Panel {
             &meta,
             left,
             top + heights[0] + (heights[1] - meta.h) / 2.,
-            if chosen { style::alpha(ink, 0.8) } else { settings.role("on_surface_variant") },
+            if chosen { ink } else { settings.role("on_surface_variant") },
         );
         if entry.pinned {
             v.c.glyph(

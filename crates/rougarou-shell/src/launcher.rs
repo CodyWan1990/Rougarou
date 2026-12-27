@@ -1534,7 +1534,7 @@ impl View<'_> {
             );
         }
         let ink = if tile { v.slab(rect, chosen, hot) } else { v.pick(rect, chosen, hot).0 };
-        let soft = if chosen { style::alpha(ink, 0.8) } else { settings.role("on_surface_variant") };
+        let soft = if chosen { ink } else { settings.role("on_surface_variant") };
         let (app, wallpaper) = (self.app(action), wallpaper(action));
         let mut lead = x + SPACE_SM;
         if let Some(size) = icon {

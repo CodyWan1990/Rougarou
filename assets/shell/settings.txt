@@ -276,7 +276,7 @@ shell.recording.directory | shell.recording-directory | folder @settings.schema.
 osd.enabled | shell.osd-enabled | toggle |  |  | hud overlay master enable disable all
 osd.orientation | shell.osd-orientation | seg settings.options.orientation horizontal vertical |  | osd.enabled | hud overlay volume brightness vertical
 osd.position | shell.osd-position | select settings.options.screen-position top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  | osd.enabled | hud overlay volume brightness horizontal text
-osd.position_vertical | shell.osd-position-vertical | select settings.options.screen-position top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  | osd.orientation=vertical | hud overlay volume brightness vertical slider
+osd.position_vertical | shell.osd-position-vertical | select settings.options.screen-position top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  | osd.enabled&osd.orientation=vertical | hud overlay volume brightness vertical slider
 osd.hide_delay_ms | shell.osd-hide-delay | step 250 10000 50 ms |  | osd.enabled | hud overlay popup timeout duration visible
 osd.scale | shell.osd-scale | slider 0.5 2.5 0.05 |  | osd.enabled | hud overlay volume brightness size scale multiplier
 osd.offset_x | shell.osd-offset-x | step 0 200 1 px | adv | osd.enabled | hud overlay horizontal margin

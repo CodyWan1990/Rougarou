@@ -209,6 +209,7 @@ impl Store {
             return Some(false.into());
         }
         self.own(path)
+            .filter(|value| !self.blank(path, value))
             .or_else(|| self.get(&inherited(path)?))
             .or_else(|| {
                 let [root, id, key @ ..] = path else {
@@ -234,11 +235,18 @@ impl Store {
         let kind = self.kind(id);
         let set = self.table(&format!("widget.{id}"));
         set.keys()
-            .filter(|key| *key == "style" || catalog::shared(&kind, key).is_some())
-            .filter(|key| !(kind == "workspaces" && *key == "style"))
+            .filter(|key| catalog::looks(&kind, key))
             .map(|key| at(key))
-            .filter(|path| self.overridden(path) && self.own(path) != Some("".into()))
+            .filter(|path| self.overridden(path))
             .collect()
+    }
+
+    /// An empty text that leaves a widget with the look of its bar. For lines it means none.
+    fn blank(&self, path: &[String], value: &Value) -> bool {
+        matches!(path, [root, id, key] if root == "widget"
+            && value.as_str() == Some("")
+            && !["capsule_border", "underline"].contains(&key.as_str())
+            && catalog::looks(&self.kind(id), key))
     }
 
     /// The value written for exactly this setting.
@@ -539,7 +547,7 @@ impl Store {
         }
         !path.is_empty()
             && at(&self.saved, path).is_some()
-            && at(&self.merged, path) != at(&self.base, path)
+            && at(&self.merged, path).filter(|now| !self.blank(path, now)) != at(&self.base, path)
     }
 
     /// Whether this came from the window rather than from a file the user wrote.

@@ -3028,15 +3028,13 @@ impl<'a> Bench<'a> {
                 v.text("files", (FONT_BODY, 500), ax + 48., ay + 29., aw - 80., ink);
                 for (i, glyph) in ["folder", "file-text", "world"].into_iter().enumerate() {
                     let top = ay + 56. + 27. * i as f64;
-                    if i == 0 {
-                        v.pick([ax + 12., top, aw - 24., 26.], true, false);
-                    }
+                    let (_, tint) = v.pick([ax + 12., top, aw - 24., 26.], i == 0, false);
                     v.c.glyph(
                         style::glyph(glyph),
                         16.,
                         ax + 32.,
                         top + 13.,
-                        if i == 0 { accent } else { quiet },
+                        tint,
                     );
                     bar(
                         ax + 50.,

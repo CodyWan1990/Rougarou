@@ -2039,19 +2039,19 @@
           },
           "scrolling": {
             "column-width": {
-              "label": "Column width",
+              "label": "Column width in Scrolling",
               "description": "Share of the screen width a new column takes."
             },
             "preset-column-widths": {
-              "label": "Preset column widths",
+              "label": "Preset column widths in Scrolling",
               "description": "What the Cycle column width shortcut steps through, in order. Drag one, or type a share such as 40% or 1/3."
             },
             "center-focused-column": {
-              "label": "Center focused column",
+              "label": "Center focused column in Scrolling",
               "description": "Keep the focused column in the middle, instead of scrolling only far enough to show it."
             },
             "lone-window-full-width": {
-              "label": "Full width for a lone window",
+              "label": "Full width for a lone window in Scrolling",
               "description":
                   "A workspace's only window takes the whole width until a second one opens. Smart gaps does this too."
             }
@@ -2078,11 +2078,11 @@
           },
           "dwindle": {
             "split-ratio": {
-              "label": "Split size",
+              "label": "Split size in Dwindle",
               "description": "Share each split gives the window it makes room for."
             },
             "split": {
-              "label": "Split direction",
+              "label": "Split direction in Dwindle",
               "description":
                   "Alternate cuts side by side, then above and below. Longest side cuts across the longer side, which suits ultrawide and portrait screens.",
               "options": {

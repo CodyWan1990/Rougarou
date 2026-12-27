@@ -744,7 +744,7 @@ impl Shelf {
                     left,
                     at.1 + ROW / 2. + 9.,
                     room,
-                    if chosen { style::alpha(ink, 0.8) } else { settings.role("on_surface_variant") },
+                    if chosen { ink } else { settings.role("on_surface_variant") },
                 );
                 v.hits.push(bar::hit(
                     rect,

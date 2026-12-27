@@ -42,7 +42,7 @@ impl Page {
     }
 
     pub fn everything(&self) -> bool {
-        self.store.on("shell.settings_expand_all_groups")
+        self.changed_only || self.store.on("shell.settings_expand_all_groups")
     }
 
     /// The groups to choose from, a line for each section. Returns where they end.
