@@ -466,16 +466,16 @@ notification.filter | notifications.filters | filters |  |  | filter blacklist s
 ~.compositor_blur | bar.compositor-blur | toggle | adv | rougarou.appearance.blur,rougarou.appearance.window_blur,rougarou.appearance.shell_blur | blur frosted background effect wayland
 ~.shadow | shared.shadow+bar.shadow | toggle | adv |  | shadow
 ~.contact_shadow | shared.contact-shadow+bar.contact-shadow | toggle | adv |  | shadow contact panel attached
-# bar widgets
-~.font_family | bar.font-family | picker fonts 190 | adv |  | typeface font
-~.font_weight | bar.font-weight | weight | adv |  | font text weight
-~.widget_spacing | bar.widget-spacing | slider 0.0 32.0 1.0 int |  |  | gap
+# bar widget-defaults
+~.widget_style | bar.widget-style | styles |  |  | capsule pill box outline underline tint solid glass raised default look widgets
+~.widget_look | bar.widget-look | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | look plain icon drawn picture default widgets
 ~.color | bar.widget-color | color none | adv |  | color foreground
 ~.icon_color | bar.widget-icon-color | color none | adv |  | color icon
+~.widget_spacing | bar.widget-spacing | slider 0.0 32.0 1.0 int |  |  | gap
+~.font_family | bar.font-family | picker fonts 190 | adv |  | typeface font
+~.font_weight | bar.font-weight | weight | adv |  | font text weight
 ~.hover_highlight | bar.hover-highlight | toggle | adv |  | hover highlight mouse pointer
 ~.show_tooltip | bar.show-tooltip | toggle | adv |  | tooltip hover
-# bar capsules
-~.widget_style | bar.widget-style | styles |  |  | capsule pill box outline underline tint solid glass raised default look widgets
 ~.capsule_thickness | bar.capsule-thickness | slider 0.1 1.0 0.01 | adv |  | pill thickness size
 ~.capsule_radius | bar.capsule-radius | maybe 0 80 ~.radius auto | adv |  | pill rounded radius
 ~.capsule_fill | bar.capsule-fill | color | adv | ~.capsule | color pill

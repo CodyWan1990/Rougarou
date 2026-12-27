@@ -94,11 +94,11 @@ impl Page {
             "{count} advanced setting{} changed",
             if count == 1 { "" } else { "s" }
         );
-        self.filtered(v, &text, "Show", [x, y, w])
+        self.filtered(v, &text, "Show", act(Act::ChangedOnly), [x, y, w])
     }
 
-    /// A quiet line about what is shown, with a button that shows the changed settings, or all again.
-    pub fn filtered(&self, v: &mut View, text: &str, label: &str, [x, y, w]: [f64; 3]) -> f64 {
+    /// A quiet line about what is shown, with a button that does something about it.
+    pub fn filtered(&self, v: &mut View, text: &str, label: &str, action: super::super::ui::Action, [x, y, w]: [f64; 3]) -> f64 {
         let (settings, middle) = (v.settings, y + SMALL / 2.);
         let wide = v.button_width("", label);
         let glyph = style::glyph("adjustments");
@@ -111,7 +111,7 @@ impl Page {
             "",
             label,
             Variant::Default,
-            act(Act::ChangedOnly),
+            action,
         );
         y + SMALL + SPACE_SM
     }

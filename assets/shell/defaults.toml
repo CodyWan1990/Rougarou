@@ -59,6 +59,7 @@ smart_auto_hide = false
 start = [ "control-center", "workspaces", "rougarou_layout", "active_window" ]
 thickness = 28
 widget_spacing = 6
+widget_look = "drawn"
 widget_style = "glass"
 
 [bar.default.dead_zone]
@@ -637,13 +638,11 @@ width = 120
 
 [widget.clock]
 format = "{:%A, %B %-d %Y, %-I:%M %p}"
-look = "icon"
 type = "clock"
 
 [widget.control-center]
 custom_image = "rougarou.png"
 scale = 1.5
-style = "glass"
 type = "control-center"
 
 [widget.cpu]
@@ -707,7 +706,6 @@ type = "sysmon"
 visualization = "none"
 
 [widget.session]
-style = "capsule"
 type = "session"
 
 [widget.spacer]

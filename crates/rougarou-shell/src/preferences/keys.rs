@@ -360,7 +360,7 @@ pub fn emblem(group: &str) -> Option<&'static str> {
         "widgets" | "widget-list" => Some("layout-grid"),
         "screen-corners" => Some("border-radius"),
         "hot-corners" => Some("pointer"),
-        "capsules" => Some("capsule-horizontal"),
+        "widget-defaults" => Some("capsule-horizontal"),
         "presets" => Some("bookmark"),
         "dead-zone" => Some("square-off"),
         "network" => Some("network"),

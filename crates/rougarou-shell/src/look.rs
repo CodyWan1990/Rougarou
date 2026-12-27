@@ -137,6 +137,9 @@ pub struct Bar {
     /// only say whether there are capsules.
     #[serde(default)]
     pub widget_style: String,
+    /// Whether widgets are drawn or plain icons, for those without a look of their own.
+    #[serde(default)]
+    pub widget_look: String,
     pub capsule_fill: String,
     #[serde(default)]
     pub capsule_foreground: String,

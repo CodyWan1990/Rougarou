@@ -215,6 +215,14 @@ fn options<'a>(settings: &'a Settings, id: &'a str) -> (Options<'a>, &'a str) {
     (o, if kind.is_empty() { id } else { kind })
 }
 
+/// Whether a widget is a plain icon instead of drawn. Without a look of its own it follows the bar.
+fn plain(settings: &Settings, bar: &look::Bar, id: &str) -> bool {
+    match options(settings, id).0.str("look") {
+        "" => bar.widget_look == "icon",
+        own => own == "icon",
+    }
+}
+
 /// What a widget is: its `type`, or its own name.
 pub fn kind<'a>(settings: &'a Settings, id: &'a str) -> &'a str {
     options(settings, id).1
@@ -864,7 +872,7 @@ impl<'a> Bar<'a> {
             }
         };
         // Drawn for the widget, unless it should be a plain icon.
-        let drawn = o.str("look") != "icon";
+        let drawn = !plain(settings, cfg, id);
         let sketch = |w: f64, h: f64, draw: Sketch<'a>| Piece {
             art: Art::Own(draw),
             w: (w * scale).round(),
@@ -2300,7 +2308,7 @@ impl<'a> Bar<'a> {
                 Art::Picture(path, tint) => {
                     let record = w.kind == "media";
                     let round = if record { r[2] / 2. } else { 0. };
-                    let plain = options(settings, w.id).0.str("look") == "icon";
+                    let plain = plain(settings, cfg, w.id);
                     let (part, turning) = w.spin.unwrap_or_default();
                     let turning = turning && motion.pace > 0.;
                     let angle = part * std::f64::consts::TAU;

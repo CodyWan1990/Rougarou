@@ -1340,6 +1340,13 @@ impl Page {
                 })
                 .collect();
             let mut visible = visible;
+            if let Sheet::Widget(id) = sheet {
+                let own = self.store.own_look(id);
+                if !own.is_empty() {
+                    let follow = act(Act::Set(own.into_iter().map(|path| (path, None)).collect()));
+                    y = self.filtered(v, "Has its own look", "Follow the bar", follow, [x, y, w]) + SPACE_SM;
+                }
+            }
             if let Sheet::Widget(id) = sheet
                 && let Some(part) = part
             {
@@ -1403,7 +1410,7 @@ impl Page {
             {
                 y = if self.changed_only {
                     let text = "Only what was changed is shown";
-                    self.filtered(v, text, "Show all", [x, y, w])
+                    self.filtered(v, text, "Show all", act(Act::ChangedOnly), [x, y, w])
                 } else {
                     self.kept_back(v, rows.iter(), [x, y, w])
                 };

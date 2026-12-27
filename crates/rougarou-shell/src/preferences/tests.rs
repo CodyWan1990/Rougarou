@@ -1323,3 +1323,24 @@ fn a_new_display_mode_can_be_taken_back() {
     // Nothing changes, so there is nothing to ask.
     assert_eq!(mode("auto"), []);
 }
+
+#[test]
+fn widgets_follow_the_bar_until_they_have_a_look_of_their_own() {
+    let (mut page, _) = page();
+    let word = |page: &Page, key: &str| page.store.key(key).map(|v| super::store::text(&v)).unwrap_or_default();
+    assert_eq!(word(&page, "widget.clock.look"), "drawn");
+    page.store = page.store.saved_with("bar.default.widget_look", "icon".into());
+    page.store = page.store.saved_with("bar.default.icon_color", "tertiary".into());
+    assert_eq!(word(&page, "widget.clock.look"), "icon");
+    assert_eq!(word(&page, "widget.volume.icon_color"), "tertiary");
+    assert!(page.store.own_look("clock").is_empty());
+    page.store = page.store.saved_with("widget.clock.look", "drawn".into());
+    page.store = page.store.saved_with("widget.clock.style", "box".into());
+    page.store = page.store.saved_with("widget.clock.format", "{:%H}".into());
+    page.store = page.store.saved_with("widget.workspaces.style", "minimal".into());
+    assert_eq!(word(&page, "widget.clock.look"), "drawn");
+    // Only what is about the look goes back to the bar.
+    let own: Vec<_> = page.store.own_look("clock").iter().map(|p| p[2].clone()).collect();
+    assert_eq!(own, ["look", "style"]);
+    assert!(page.store.own_look("workspaces").is_empty());
+}

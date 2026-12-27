@@ -1404,7 +1404,7 @@
         "built-in": "Colors for other apps",
         "calendar-accounts": "Accounts",
         "calendar-reminders": "Reminders",
-        "capsules": "Widget Style",
+        "widget-defaults": "Widget Defaults",
         "clipboard": "Clipboard",
         "presets": "Presets",
         "dead-zone": "Dead Zone",
@@ -2683,8 +2683,12 @@
           "label": "Bar Presets"
         },
         "widget-style": {
-          "description": "How widgets look that have no style of their own",
+          "description": "Widgets use it unless they have a style of their own. Selected and hovered things in the rest of the shell follow it too",
           "label": "Default Style"
+        },
+        "widget-look": {
+          "description": "Whether widgets are little drawings or plain icons, unless they have a look of their own",
+          "label": "Default Look"
         },
         "widget-color": {
           "description":

@@ -1349,6 +1349,16 @@ pub fn common(kind: &str, key: &str) -> bool {
     has("common") && !has(kind)
 }
 
+/// The setting of the bar that widgets follow where they have none of their own.
+pub fn shared<'a>(kind: &str, key: &'a str) -> Option<&'a str> {
+    match key {
+        "look" if specs(kind).any(|(_, line)| line.starts_with("~.look ")) => Some("widget_look"),
+        "capsule" | "show_tooltip" | "color" | "icon_color" | "font_family" | "font_weight"
+        | "capsule_radius" | "capsule_border_width" | "capsule_foreground" | "capsule_padding" => Some(key),
+        _ => None,
+    }
+}
+
 /// The built-in value of a widget's setting.
 pub fn widget_default(kind: &str, key: &str) -> Option<Value> {
     if (kind, key) == ("spacer", "interactive") {

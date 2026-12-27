@@ -216,9 +216,9 @@ impl Store {
                 };
                 if root == "widget"
                     && let [key] = key
-                    && matches!(key.as_str(), "capsule" | "show_tooltip")
+                    && let Some(key) = catalog::shared(&self.kind(id), key)
                     && let Some(bar) =
-                        self.own(&["bar".into(), catalog::bar(self).into(), key.clone()])
+                        self.own(&["bar".into(), catalog::bar(self).into(), key.into()])
                 {
                     return Some(bar);
                 }
@@ -226,6 +226,19 @@ impl Store {
                     .then(|| catalog::widget_default(&self.kind(id), &key.join(".")))
                     .flatten()
             })
+    }
+
+    /// What makes a widget look unlike the others on its bar, as far as it was set here.
+    pub fn own_look(&self, id: &str) -> Vec<Path> {
+        let at = |key: &str| vec!["widget".to_string(), id.into(), key.into()];
+        let kind = self.kind(id);
+        let set = self.table(&format!("widget.{id}"));
+        set.keys()
+            .filter(|key| *key == "style" || catalog::shared(&kind, key).is_some())
+            .filter(|key| !(kind == "workspaces" && *key == "style"))
+            .map(|key| at(key))
+            .filter(|path| self.overridden(path) && self.own(path) != Some("".into()))
+            .collect()
     }
 
     /// The value written for exactly this setting.
