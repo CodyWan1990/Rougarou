@@ -2,7 +2,7 @@
 
 What is new in each version of Rougarou, newest first. [What works, and what doesn't yet](docs/STATUS.md) has the whole picture.
 
-## 0.2.0 alpha 3 (not released yet)
+## 0.2.0 alpha 3 (2026-12-27)
 
 One look for the whole desktop, calmer settings and a new Themes page. Your settings stay, though a few things look different after the update.
 
