@@ -45,6 +45,10 @@ const INSET: f64 = 4.;
 const BANDS: f64 = 36.;
 const GONE: &str = "Its colors aren't there any more";
 const TOOL: f64 = 24.;
+/// The line between a color and one that may be almost the same: the background they are for, as long as it shows.
+fn divider(ground: u32, color: u32) -> u32 {
+    generate::readable(ground, color, 1.9)
+}
 /// Narrower than this, things move closer or below each other.
 const TIGHT: f64 = 640.;
 /// What stands beside the monitors is at least this high.
@@ -724,6 +728,7 @@ impl Page {
         let (band, round) = ([x, y + 46., w, high], [settings.radius(8.); 4]);
         let each = w / 7.;
         let mut over = None;
+        let ground = shown.seven().map_or(settings.role("surface"), |seven| seven[0]);
         for (i, (role, label)) in DOTS.into_iter().enumerate() {
             let color = shown
                 .palette
@@ -738,6 +743,9 @@ impl Page {
                 _ => [0.; 4],
             };
             v.c.fill(rect, corners, color);
+            if i > 0 {
+                v.c.fill([rect[0].round(), band[1], 1., high], [0.; 4], divider(ground, color));
+            }
             if v.over(rect) {
                 over = Some((rect, corners, generate::readable(ink, color, 4.5)));
             }
@@ -964,8 +972,12 @@ impl Page {
         v.c.clip([x, y, w, h], round, || {
             let (bands, mut left) = (y + h - BANDS, x);
             v.c.fill([x, bands - 8., w, 8.], [0.; 4], card);
+            v.c.fill([x, bands - 8., w, 1.], [0.; 4], divider(ground, card));
             for (color, part) in accents.into_iter().zip([0.4, 0.2, 0.2, 0.2]) {
                 v.c.fill([left, bands, w * part + 1., BANDS], [0.; 4], color);
+                if left > x {
+                    v.c.fill([left.round(), bands, 1., BANDS], [0.; 4], divider(ground, color));
+                }
                 left += w * part;
             }
         });
