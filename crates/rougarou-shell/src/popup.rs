@@ -219,7 +219,16 @@ impl Content {
             Self::Tip(tip) => {
                 let round = [settings.radius(6.); 4];
                 c.fill(body, round, settings.role("surface"));
-                c.fill(body, round, style::alpha(settings.role("primary"), 0.08));
+                let accent = settings.role("primary");
+                c.gradient(
+                    body,
+                    round,
+                    false,
+                    &[
+                        (0., style::alpha(accent, 0.15)),
+                        (1., style::alpha(accent, 0.03)),
+                    ],
+                );
                 c.border(
                     body,
                     round,
@@ -284,7 +293,14 @@ impl Content {
                     }
                     let hot = *over == Some(i) && row.action.is_some();
                     if hot {
-                        c.fill(line, [settings.radius(8.); 4], settings.role("primary"));
+                        let accent = settings.role("primary");
+                        let end = style::mix(accent, settings.role("secondary"), 0.22);
+                        c.gradient(
+                            line,
+                            [settings.radius(8.); 4],
+                            false,
+                            &[(0., accent), (1., end)],
+                        );
                     }
                     let ink = if hot {
                         settings.role("on_primary")

@@ -224,6 +224,10 @@ impl CompositorHandler for Shell {
             .find(|s| s.layer.wl_surface() == surface)
         {
             s.dirty |= !std::mem::take(&mut s.waiting);
+        } else if let Some(w) = &mut self.preferences
+            && w.window.wl_surface() == surface
+        {
+            w.dirty = true;
         }
     }
     fn surface_enter(

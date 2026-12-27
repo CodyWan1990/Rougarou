@@ -26,6 +26,16 @@ pub struct View<'a> {
     pub hits: &'a mut Vec<Hit>,
 }
 
+pub fn card(c: &Canvas, settings: &Settings, rect: Rect, radius: f64, opacity: f64) {
+    let round = [settings.radius(radius); 4];
+    let base = style::alpha(settings.role("surface_variant"), opacity);
+    let top = style::mix(base, settings.role("primary"), 0.09);
+    c.gradient(rect, round, true, &[(0., top), (1., base)]);
+    if settings.shell.card_borders {
+        c.border(rect, round, 1., settings.role("outline"));
+    }
+}
+
 impl View<'_> {
     /// Goes through `front` without drawing, to learn how much room it takes.
     pub fn measure<T>(&mut self, mut front: impl FnMut(&mut View) -> T) -> T {
@@ -176,35 +186,32 @@ impl View<'_> {
 
     /// The panel section every tab is built from.
     pub fn card(&self, rect: Rect, opacity: f64) {
-        let rect = self.snap(rect);
-        let round = [self.settings.radius(12.); 4];
-        self.c.fill(
-            rect,
-            round,
-            style::alpha(self.settings.role("surface_variant"), 0.84 * opacity),
-        );
-        if self.settings.shell.card_borders {
-            self.c
-                .border(rect, round, 1., self.settings.role("outline"));
-        }
+        card(self.c, self.settings, self.snap(rect), 12., 0.84 * opacity);
     }
 
     /// The back of something to click, in its own colour while it is on.
     pub fn lit(&self, rect: Rect, color: u32, on: bool, hot: bool) {
         let round = [self.settings.radius(10.); 4];
-        self.c.fill(
-            rect,
-            round,
-            if on {
-                style::alpha(color, if hot { 0.28 } else { 0.18 })
-            } else {
-                style::alpha(
-                    self.settings.role("surface_variant"),
-                    if hot { 0.98 } else { 0.75 },
-                )
-            },
-        );
+        if !on {
+            let base = self.settings.role("surface_variant");
+            let opacity = if hot { 0.98 } else { 0.75 };
+            self.c.fill(rect, round, style::alpha(base, opacity));
+        }
         if on || hot {
+            let strength = match (on, hot) {
+                (true, true) => 0.34,
+                (true, false) => 0.26,
+                _ => 0.14,
+            };
+            self.c.gradient(
+                rect,
+                round,
+                true,
+                &[
+                    (0., style::alpha(color, strength)),
+                    (1., style::alpha(color, strength * 0.5)),
+                ],
+            );
             self.c.border(
                 rect,
                 round,
@@ -224,18 +231,22 @@ impl View<'_> {
     /// A row of a list: marked at its start when it is the chosen one.
     pub fn pick(&self, rect: Rect, chosen: bool, hot: bool) {
         let (accent, round) = (self.settings.role("primary"), [self.settings.radius(6.); 4]);
-        if chosen || hot {
-            self.c.fill(
+        if chosen {
+            self.c.gradient(
                 rect,
                 round,
-                style::alpha(accent, if chosen { 0.18 } else { 0.09 }),
+                false,
+                &[
+                    (0., style::alpha(accent, if hot { 0.32 } else { 0.24 })),
+                    (1., style::alpha(accent, 0.10)),
+                ],
             );
-        }
-        if chosen {
             let [x, y, _, h] = rect;
             let length = (h - 2. * SPACE_SM).clamp(4., 28.);
             self.c
                 .fill([x, y + (h - length) / 2., 3., length], [1.5; 4], accent);
+        } else if hot {
+            self.c.fill(rect, round, style::alpha(accent, 0.11));
         }
     }
 
@@ -311,19 +322,24 @@ impl View<'_> {
 
     pub fn tab(&self, rect @ [x, y, w, h]: Rect, on: bool) {
         let accent = self.settings.role("primary");
-        if on || self.over(rect) {
-            self.c.fill(
-                rect,
-                [self.settings.radius(8.); 4],
-                style::alpha(accent, if on { 0.16 } else { 0.08 }),
-            );
-        }
+        let round = [self.settings.radius(8.); 4];
         if on {
+            self.c.gradient(
+                rect,
+                round,
+                true,
+                &[
+                    (0., style::alpha(accent, 0.09)),
+                    (1., style::alpha(accent, 0.23)),
+                ],
+            );
             self.c.fill(
                 [x + SPACE_SM, y + h - 3., w - 2. * SPACE_SM, 3.],
                 [1.5; 4],
                 accent,
             );
+        } else if self.over(rect) {
+            self.c.fill(rect, round, style::alpha(accent, 0.11));
         }
     }
 
@@ -526,15 +542,24 @@ impl View<'_> {
     ) {
         let (settings, [x, y, w, h]) = (self.settings, rect);
         let hot = self.over(rect);
+        let round = [settings.radius(6.); 4];
         self.c.fill(
             rect,
-            [settings.radius(6.); 4],
+            round,
             if hot {
                 settings.role("hover")
             } else {
                 style::alpha(settings.role("surface_variant"), opacity)
             },
         );
+        if !hot {
+            self.c.border(
+                rect,
+                round,
+                1.,
+                style::alpha(settings.role("outline"), 0.65 * opacity),
+            );
+        }
         let ink = settings.role(if hot { "on_hover" } else { "on_surface" });
         self.c.glyph(
             style::glyph("chevron-down"),
@@ -602,11 +627,19 @@ impl View<'_> {
             thumb,
             thumb,
         ];
+        let target = [left, middle - 16., room, 32.];
+        if self.over(target) {
+            let halo = thumb / 2. + 4.;
+            self.c.fill(
+                [at[0] - 4., at[1] - 4., 2. * halo, 2. * halo],
+                [halo; 4],
+                style::alpha(settings.role("primary"), 0.2),
+            );
+        }
         self.c.fill(at, [thumb / 2.; 4], settings.role("primary"));
         self.c
             .border(at, [thumb / 2.; 4], 2., settings.role("surface"));
-        self.hits
-            .push(bar::hit([left, middle - 16., room, 32.], action));
+        self.hits.push(bar::hit(target, action));
     }
 
     /// A slider like the lights of a mixing desk. `top` is the loudness at its end, past 1 is too loud.
@@ -796,4 +829,24 @@ impl View<'_> {
             style::alpha(self.settings.role("on_surface_variant"), 0.5),
         );
     }
+}
+
+#[test]
+fn hovering_an_unselected_tile_strengthens_its_background() {
+    let settings = Settings::read("");
+    let opacity = |hot| {
+        let mut pixels = [0; 32 * 32 * 4];
+        Canvas::paint(&mut pixels, 32, 32, 1., |c| {
+            View {
+                c,
+                settings: &settings,
+                pointer: None,
+                hits: &mut vec![],
+            }
+            .slab([0., 0., 32., 32.], false, hot);
+        });
+        u32::from_ne_bytes(pixels.as_chunks::<4>().0[16 * 32 + 16]) >> 24
+    };
+    let (idle, hovered) = (opacity(false), opacity(true));
+    assert!(hovered > idle, "idle {idle}, hovered {hovered}");
 }

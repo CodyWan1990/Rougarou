@@ -2216,11 +2216,18 @@ impl<'a> Bar<'a> {
                 f64::from(u8::from(inside(zone))),
                 style::ANIM_FAST,
             );
-            c.fill(
-                shell,
-                [radius(shell); 4],
-                style::alpha(settings.role("primary"), 0.16 * glow),
-            );
+            if glow > 0. {
+                let accent = settings.role("primary");
+                c.gradient(
+                    shell,
+                    [radius(shell); 4],
+                    !vertical,
+                    &[
+                        (0., style::alpha(accent, 0.26 * glow)),
+                        (1., style::alpha(accent, 0.10 * glow)),
+                    ],
+                );
+            }
         }
 
         let mut main = content;

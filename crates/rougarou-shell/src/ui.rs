@@ -642,6 +642,7 @@ fn plain_panels_have_non_overlapping_controls_and_searchable_rows() {
                     hits: &mut hits,
                 },
                 [0., 0., 560., 500.],
+                &mut Default::default(),
             )
         });
         let has = |f: fn(&Action) -> bool| hits.iter().filter(|h| f(&h.action)).count();

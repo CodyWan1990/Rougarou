@@ -1162,7 +1162,12 @@ impl Page {
         let ink = settings.role("on_surface");
         let mut left = x + SPACE_SM;
         if !item.glyph.is_empty() {
-            v.c.glyph(style::glyph(&item.glyph), 16., left + 8., y + h / 2., ink);
+            let icon = settings.role(if selected || chosen {
+                "primary"
+            } else {
+                "on_surface_variant"
+            });
+            v.c.glyph(style::glyph(&item.glyph), 16., left + 8., y + h / 2., icon);
             left += 16. + SPACE_SM;
         }
         if let Some(icon) = &item.icon {

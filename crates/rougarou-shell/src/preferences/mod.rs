@@ -377,6 +377,7 @@ pub struct Page {
     scroll: f64,
     side: Cell<f64>,
     reveal_page: Cell<bool>,
+    switched: Option<Instant>,
     /// How far the page, the sidebar and the popup can scroll.
     limits: RefCell<[f64; 3]>,
     /// Where the choices below the keyboard map are, and how many are side by side.
@@ -583,6 +584,9 @@ impl Page {
             && !matches!(act, Act::Pick(_) | Act::Nothing | Act::Quiet)
         {
             self.asks.pop();
+        }
+        if matches!(act, Act::Page(_) | Act::Tab(_)) {
+            self.switched = Some(Instant::now());
         }
         match act {
             Act::Nothing => (),
@@ -1443,7 +1447,12 @@ impl Preferences {
         self.dirty = true;
     }
 
-    pub fn paint(&mut self, pool: &mut SlotPool, settings: &Settings) -> Result<()> {
+    pub fn paint(
+        &mut self,
+        pool: &mut SlotPool,
+        settings: &Settings,
+        qh: &QueueHandle<Shell>,
+    ) -> Result<()> {
         if !self.dirty || !self.configured {
             return Ok(());
         }
@@ -1455,6 +1464,15 @@ impl Preferences {
         }
         let (buffer, data) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)?;
         let zoom = self.page.zoom();
+        let surface = self.window.wl_surface();
+        if self.page.progress(settings) < 1. {
+            surface.frame(
+                qh,
+                smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()),
+            );
+        } else {
+            self.page.switched = None;
+        }
         let mut draw = |page: &Page, pointer| {
             let mut hits = vec![];
             Canvas::paint(data, w, h, self.scale * zoom, |c| {
@@ -1507,7 +1525,7 @@ impl Preferences {
             self.hits = draw(&self.page, self.pointer);
         }
         self.extra
-            .present(self.window.wl_surface(), self.size, self.scale, &buffer)?;
+            .present(surface, self.size, self.scale, &buffer)?;
         self.dirty = false;
         Ok(())
     }

@@ -434,12 +434,20 @@ impl Dock<'_> {
         let hot = self
             .pointer
             .is_some_and(|(px, py)| super::draw::inside([x, y, cell, cell], px, py));
-        if active || hot {
+        let glow = motion.ease(&format!("{key}/hover"), f64::from(hot), style::ANIM_FAST);
+        if active || glow > 0. {
             let accent = settings.role("primary");
             c.fill(
                 [x, y, cell, cell],
                 [settings.radius(cell * 0.24); 4],
-                style::alpha(accent, if hot { 0.24 } else { 0.14 }),
+                style::alpha(
+                    accent,
+                    if active {
+                        0.14 + 0.10 * glow
+                    } else {
+                        0.24 * glow
+                    },
+                ),
             );
         }
         let Some(entry) = entry else {

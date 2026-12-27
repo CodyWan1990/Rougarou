@@ -708,7 +708,7 @@ fn run() -> Result<()> {
         state.paint_popups()?;
         state.paint_lock()?;
         if let Some(w) = &mut state.preferences {
-            w.paint(&mut state.pool, &state.settings)?;
+            w.paint(&mut state.pool, &state.settings, &state.qh)?;
         }
     }
 }
@@ -1498,7 +1498,7 @@ impl Shell {
                                 opacity: card,
                                 pictures: &self.pictures,
                             }
-                            .draw(v, place.body),
+                            .draw(v, place.body, &mut motion),
                             _ => self.clip.draw(
                                 c,
                                 place.body,

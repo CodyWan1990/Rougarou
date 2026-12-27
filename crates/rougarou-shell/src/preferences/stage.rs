@@ -466,11 +466,7 @@ impl Page {
             tall
         };
         let area = [x + SPACE_LG, y + SPACE_LG, w - 2. * SPACE_LG, tall];
-        v.c.fill(
-            [x, y, w, tall + 2. * SPACE_LG],
-            [v.settings.radius(14.); 4],
-            style::alpha(v.settings.role("surface_variant"), 0.4),
-        );
+        v.card([x, y, w, tall + 2. * SPACE_LG], 0.68);
         let said = match page.as_str() {
             "effects" => self.show_effects(v, area),
             "bar" | "dock" => self.show_edges(v, area),
@@ -1346,14 +1342,8 @@ impl Page {
             match app.and_then(|a| a.icon()) {
                 Some(icon) => v.c.picture(icon, spot[0], spot[1], 44., 1.),
                 None => {
-                    v.c.fill(spot, [settings.radius(10.); 4], style::alpha(accent, 0.16));
-                    v.c.glyph(
-                        style::glyph(super::super::defaults::KINDS[i].glyph),
-                        24.,
-                        spot[0] + 22.,
-                        middle,
-                        accent,
-                    );
+                    let glyph = super::super::defaults::KINDS[i].glyph;
+                    v.badge([spot[0], spot[1], 44.], glyph, accent, hot);
                 }
             }
             let (from, room) = (spot[0] + 44. + SPACE_MD, each - 44. - 3. * SPACE_MD - 20.);

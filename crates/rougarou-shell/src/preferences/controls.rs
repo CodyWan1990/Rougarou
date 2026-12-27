@@ -62,6 +62,15 @@ impl Page {
         );
         if focus.is_some() {
             v.c.border([x, y, w, h], round, 2., settings.role("primary"));
+        } else if v.over([x, y, w, h]) {
+            v.c.border([x, y, w, h], round, 1., settings.role("primary"));
+        } else {
+            v.c.border(
+                [x, y, w, h],
+                round,
+                1.,
+                style::alpha(settings.role("outline"), 0.65),
+            );
         }
         let pad = if size == FONT_BODY { 11. } else { 7. };
         let middle = y + h / 2.;
@@ -72,7 +81,11 @@ impl Page {
                 FONT_TITLE,
                 left + FONT_TITLE / 2.,
                 middle,
-                settings.role("on_surface_variant"),
+                settings.role(if focus.is_some() {
+                    "primary"
+                } else {
+                    "on_surface_variant"
+                }),
             );
             left += FONT_TITLE + SPACE_SM;
         }

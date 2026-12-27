@@ -825,7 +825,11 @@ impl<'a> Bench<'a> {
         let outline = v.settings.role("outline");
         v.c.fill([x + PAD, track - 2., room, 4.], [2.; 4], outline);
         v.c.fill([x + PAD, track - 2., room * part, 4.], [2.; 4], accent);
-        disc(v, x + PAD + 6. + (room - 12.) * part, track, 6., accent);
+        let knob = x + PAD + 6. + (room - 12.) * part;
+        if v.over(rect) {
+            disc(v, knob, track, 10., style::alpha(accent, 0.2));
+        }
+        disc(v, knob, track, 6., accent);
         v.hits.push(bar::hit(
             rect,
             act(Act::Slide(Slide {

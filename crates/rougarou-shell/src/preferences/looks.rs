@@ -469,12 +469,8 @@ impl Page {
         const PAD: f64 = 12.;
         let settings = v.settings;
         let accent = settings.role("primary");
-        let round = [settings.radius(14.); 4];
-        v.c.fill(
-            [x, y, w, h],
-            round,
-            style::alpha(settings.role("surface_variant"), 0.45),
-        );
+        let round = [settings.radius(12.); 4];
+        v.card([x, y, w, h], 0.68);
         if trying {
             v.c.border([x, y, w, h], round, 1.5, style::alpha(accent, 0.7));
         }

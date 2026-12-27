@@ -981,7 +981,7 @@ pub struct View<'a> {
 }
 
 impl View<'_> {
-    pub fn draw(&self, v: &mut view::View, [x, y, w, h]: draw::Rect) {
+    pub fn draw(&self, v: &mut view::View, [x, y, w, h]: draw::Rect, motion: &mut motion::Motion) {
         let settings = v.settings;
         let opts = &settings.launcher;
         let browser = &self.status.launcher;
@@ -1103,8 +1103,16 @@ impl View<'_> {
             let light = [(0., style::alpha(accent, 0.3)), (0.7, style::alpha(accent, 0.))];
             v.c.gradient(rect, round, false, &light);
             let (cx, cy) = (x + 44., top + stage / 2.);
+            let elapsed = motion.since("launcher", Some(&self.selected.to_string()));
+            let duration = style::ANIM_NORMAL as f64 * motion.pace / 1000.;
+            let remaining = if elapsed < duration {
+                motion.moving = true;
+                (1. - elapsed / duration).powi(3)
+            } else {
+                0.
+            };
             v.c.clip(rect, round, || {
-                for r in [50., 36.] {
+                for r in [50. - 14. * remaining, 36. - 8. * remaining] {
                     art::disc(v.c, cx, cy, r, style::alpha(accent, 0.14));
                 }
             });
@@ -1812,12 +1820,15 @@ fn toolbar_category_and_provider_targets_fit_full_and_simple_launchers() {
         (560, 420, false, true, "", 9),
         (560, 620, false, false, "", 9),
         (560, 500, true, false, "", 9),
+        (560, 500, true, true, "", 9),
         (760, 620, false, true, "/", 0),
         (560, 620, false, false, "education", 0),
     ] {
         (settings.launcher_simple, settings.launcher_grid) = (simple, grid);
         for bottom in [true, false] {
             settings.search_bottom = bottom;
+            let mut motion = motion::Motion::default();
+            motion.begin(if bottom { 1. } else { 0. });
             let mut hits = vec![];
             let mut pixels = vec![0; (w * h * 4) as usize];
             Canvas::paint(&mut pixels, w, h, 1, |c| {
@@ -1840,8 +1851,10 @@ fn toolbar_category_and_provider_targets_fit_full_and_simple_launchers() {
                         hits: &mut hits,
                     },
                     [0., 0., f64::from(w), f64::from(h)],
+                    &mut motion,
                 )
             });
+            assert_eq!(motion.moving, bottom && !simple && h >= 560);
             assert_eq!(
                 hits.iter()
                     .filter(|h| matches!(h.action, Action::PickProvider(_)))
@@ -1865,7 +1878,10 @@ fn toolbar_category_and_provider_targets_fit_full_and_simple_launchers() {
                 );
             }
             if grid && query.is_empty() {
-                assert_eq!(status.launcher.shown.get().0, if w == 560 { 3 } else { 5 });
+                assert_eq!(
+                    status.launcher.shown.get().0,
+                    if w == 560 && !simple { 3 } else { 5 }
+                );
             }
             // The clear button sits on the field, which is not a target itself.
             ui::assert_separate(&hits, w, h);
@@ -1903,6 +1919,7 @@ fn a_new_selection_scrolls_into_view_and_the_wheel_leaves_it_alone() {
                     hits: &mut hits,
                 },
                 [0., 0., 760., 620.],
+                &mut Default::default(),
             )
         });
         hits.iter()

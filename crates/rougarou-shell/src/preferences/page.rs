@@ -2,8 +2,9 @@
 use super::super::{
     bar,
     draw::Rect,
+    motion,
     style::{self, *},
-    view::{Variant, View},
+    view::{self, Variant, View},
 };
 use super::{
     Act, Page,
@@ -157,12 +158,24 @@ impl Page {
         }
         if let Some(rect) = self.ring.and_then(|i| v.hits.get(i)).map(|hit| hit.rect()) {
             v.c.border(
+                [rect[0] - 3., rect[1] - 3., rect[2] + 6., rect[3] + 6.],
+                [settings.radius(7.); 4],
+                4.,
+                settings.role("surface"),
+            );
+            v.c.border(
                 [rect[0] - 2., rect[1] - 2., rect[2] + 4., rect[3] + 4.],
                 [settings.radius(6.); 4],
                 2.,
                 settings.role("secondary"),
             );
         }
+    }
+
+    pub(super) fn progress(&self, settings: &super::Settings) -> f64 {
+        self.switched.map_or(1., |start| {
+            motion::ease_out(start, 150., settings.animation_speed, settings.animations)
+        })
     }
 
     fn main(&self, v: &mut View, w: f64, h: f64) {
@@ -284,7 +297,21 @@ impl Page {
         };
         let title = v.c.line(v.font(22., 700), &name, None);
         let wrap = end - start < title.w + TALL + SPACE_MD + filters + reset;
-        v.c.glyph(style::glyph(glyph), 24., start + 12., middle, accent);
+        v.c.gradient(
+            [split + 1., 0., w - split - 1., TALL + 2. * SPACE_MD],
+            [0.; 4],
+            false,
+            &[
+                (0., style::alpha(accent, 0.11)),
+                (0.72, style::alpha(accent, 0.)),
+            ],
+        );
+        v.badge(
+            [start - SPACE_XS, middle - SMALL / 2., SMALL],
+            glyph,
+            accent,
+            false,
+        );
         v.text(
             &name,
             (22., 700),
@@ -391,7 +418,9 @@ impl Page {
             y += rect[3] + SPACE_MD;
         }
         let tall = h - SPACE_LG - y;
-        self.content(v, [left, y, right - left, tall]);
+        v.c.transition(0.72 + 0.28 * self.progress(settings), || {
+            self.content(v, [left, y, right - left, tall]);
+        });
     }
 
     fn sidebar(&self, v: &mut View, area: Rect) {
@@ -430,28 +459,22 @@ impl Page {
                     let line =
                         v.c.line(v.font(FONT_CAPTION, 700), &item.label, Some(w - 20.));
                     let top = SPACE_XS;
-                    v.c.write(&line, x + 10., y + top, settings.role("on_surface_variant"));
+                    v.c.write(&line, x + 10., y + top, settings.role("primary"));
                     y += top + line.h + SPACE_XS + 2.;
                     continue;
                 }
                 let rect = [x, y, w, SMALL];
                 let on = !self.searching() && item.page == self.page;
                 let hot = v.over(rect);
-                if on || hot {
-                    v.c.fill(
-                        rect,
-                        [settings.radius(8.); 4],
-                        style::alpha(settings.role("primary"), if on { 0.24 } else { 0.11 }),
-                    );
-                }
+                v.pick(rect, on, hot);
                 let ink = settings.role(if on { "primary" } else { "on_surface" });
                 let (pad, size, gap, weight) = if item.level == 1 {
                     (10., 18., 6., if on { 700 } else { 500 })
                 } else {
                     (SPACE_LG, FONT_CAPTION, SPACE_XS, 400)
                 };
-                let icon = if on {
-                    ink
+                let icon = if on || hot {
+                    settings.role("primary")
                 } else {
                     settings.role("on_surface_variant")
                 };
@@ -836,17 +859,7 @@ impl Page {
                 }
                 at + pad
             },
-            |end| {
-                let round = [settings.radius(12.); 4];
-                c.fill(
-                    [x, y, w, end - y],
-                    round,
-                    style::alpha(settings.role("surface_variant"), 0.62),
-                );
-                if settings.shell.card_borders {
-                    c.border([x, y, w, end - y], round, 1., settings.role("outline"));
-                }
-            },
+            |end| view::card(c, settings, [x, y, w, end - y], 12., 0.68),
         )
     }
 

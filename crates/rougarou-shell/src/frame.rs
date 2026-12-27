@@ -205,7 +205,8 @@ pub fn glow(c: &Canvas, settings: &Settings, [x, y, w, h]: Rect, round: [f64; 4]
         round,
         true,
         &[
-            (0., style::alpha(accent, 0.07)),
+            (0., style::alpha(accent, 0.12)),
+            (end * 0.45, style::alpha(accent, 0.045)),
             (end, style::alpha(accent, 0.)),
         ],
     );

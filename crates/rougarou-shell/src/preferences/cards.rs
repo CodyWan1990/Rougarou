@@ -3,7 +3,7 @@ use super::super::{
     bar,
     draw::Rect,
     style::{self, *},
-    view::{Variant, View},
+    view::{self, Variant, View},
 };
 use super::{
     Act, Page,
@@ -270,18 +270,7 @@ impl Page {
                     }
                     top + SPACE_XS
                 },
-                |end| {
-                    let rect = [x, start, w, end - start];
-                    let round = [settings.radius(14.); 4];
-                    c.fill(
-                        rect,
-                        round,
-                        style::alpha(settings.role("surface_variant"), 0.58),
-                    );
-                    if settings.shell.card_borders {
-                        c.border(rect, round, 1., settings.role("outline"));
-                    }
-                },
+                |end| view::card(c, settings, [x, start, w, end - start], 14., 0.66),
             ) + GAP;
         }
         if rows.is_empty() { y } else { at - GAP }
@@ -399,17 +388,7 @@ impl Page {
                 };
                 self.block(v, row, x + PAD, at, w - 2. * PAD - after) + PAD
             },
-            |end| {
-                let round = [settings.radius(10.); 4];
-                c.fill(
-                    [x, y, w, end - y],
-                    round,
-                    style::alpha(settings.role("surface_variant"), 0.42),
-                );
-                if settings.shell.card_borders {
-                    c.border([x, y, w, end - y], round, 1., settings.role("outline"));
-                }
-            },
+            |end| view::card(c, settings, [x, y, w, end - y], 10., 0.52),
         );
         self.tip([x, y, w, end - y], row);
         end

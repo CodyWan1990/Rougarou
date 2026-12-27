@@ -118,6 +118,27 @@ fn draw(page: &Page, settings: &Settings, (w, h): (i32, i32)) -> Vec<ui::Hit> {
 }
 
 #[test]
+fn switching_pages_keeps_targets_in_place_and_respects_disabled_motion() {
+    let (mut page, mut settings) = page();
+    page.run(Act::Page("services".into()));
+    let targets = |settings: &Settings| {
+        draw(&page, settings, (1020, 500))
+            .iter()
+            .map(ui::Hit::rect)
+            .collect::<Vec<_>>()
+    };
+    settings.animations = true;
+    settings.animation_speed = 0.1;
+    assert!(page.progress(&settings) < 1.);
+    // The first layout determines whether the scrollbar needs space.
+    draw(&page, &settings, (1020, 500));
+    let during = targets(&settings);
+    settings.animations = false;
+    assert_eq!(page.progress(&settings), 1.);
+    assert_eq!(during, targets(&settings));
+}
+
+#[test]
 fn settings_navigation_fits_small_windows_and_scaled_displays() {
     let (mut page, mut settings) = page();
     for (w, h, scale) in [
