@@ -138,7 +138,7 @@ impl Page {
 
     pub fn draw(&self, v: &mut View, w: f64, h: f64) {
         let settings = v.settings;
-        v.c.skin.set(Some(super::super::view::skin(settings)));
+        v.c.skin.set(super::super::view::skin(settings, "settings"));
         let fade = if self.store.on("shell.settings_window_translucent") {
             0.8
         } else {

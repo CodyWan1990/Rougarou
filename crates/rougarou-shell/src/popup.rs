@@ -292,18 +292,9 @@ impl Content {
                         continue;
                     }
                     let hot = *over == Some(i) && row.action.is_some();
-                    if hot {
-                        let accent = settings.role("primary");
-                        let end = style::mix(accent, settings.role("secondary"), 0.22);
-                        c.gradient(
-                            line,
-                            [settings.radius(8.); 4],
-                            false,
-                            &[(0., accent), (1., end)],
-                        );
-                    }
+                    let v = super::view::View { c, settings, pointer: None, hits: &mut vec![] };
                     let ink = if hot {
-                        settings.role("on_primary")
+                        v.pick(line, true, false).0
                     } else if row.action.is_some() {
                         settings.role("on_surface")
                     } else {
@@ -865,6 +856,7 @@ impl Shell {
                 .pool
                 .create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)?;
             Canvas::paint(data, w, h, p.scale, |c| {
+                c.skin.set(super::view::skin(&self.settings, "popups"));
                 p.content.draw(c, &self.settings, p.body)
             });
             p.extra
@@ -953,4 +945,24 @@ fn menus_and_tips_size_to_their_rows_and_skip_what_cannot_be_chosen() {
     ]))
     .size(&settings, 0.);
     assert!(table.0 <= 306. && table.1 > one.1);
+}
+
+#[test]
+fn menus_follow_the_style_of_the_bar() {
+    let row = Row { label: "Open".into(), action: Some(Action::Close), glyph: "pin", submenu: false };
+    let menu = Content::Menu(vec![row], Some(0), None);
+    let drawn = |text: &str| {
+        let settings = Settings::read(text);
+        let mut pixels = vec![0; 160 * 60 * 4];
+        Canvas::paint(&mut pixels, 160, 60, 1, |c| {
+            c.skin.set(super::view::skin(&settings, "popups"));
+            menu.draw(c, &settings, [0., 0., 160., 60.]);
+        });
+        pixels
+    };
+    let of = |style: &str| drawn(&format!("bar.default.widget_style='{style}'"));
+    let all: std::collections::HashSet<_> = super::bar::STYLES.into_iter().map(of).collect();
+    assert_eq!(all.len(), super::bar::STYLES.len());
+    let own = "bar.default.widget_style='box'\nshell.surface_style.popups='glass'";
+    assert_eq!(drawn(own), of("glass"));
 }

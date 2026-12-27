@@ -109,26 +109,8 @@ impl Layouts {
             let [cx, cy, cw, ch] = Self::card(i);
             let (cx, cy) = (x + cx, y + cy);
             let (on, hot) = (*name == self.current, self.over == Some(i));
-            let round = [settings.radius(10.); 4];
-            let back = if on {
-                style::alpha(accent, 0.18)
-            } else {
-                style::alpha(
-                    settings.role("surface_variant"),
-                    if hot { 0.9 } else { 0.5 },
-                )
-            };
-            c.fill([cx, cy, cw, ch], round, back);
-            c.border(
-                [cx, cy, cw, ch],
-                round,
-                if on || hot { 2. } else { 1. },
-                if on || hot {
-                    accent
-                } else {
-                    style::alpha(settings.role("outline"), 0.6)
-                },
-            );
+            let v = super::view::View { c, settings, pointer: None, hits: &mut vec![] };
+            let color = v.slab([cx, cy, cw, ch], on, hot);
             art::tiles(
                 c,
                 [cx + 14., cy + 13., cw - 28., 46.],
@@ -145,7 +127,6 @@ impl Layouts {
                 tr(&key),
                 Some(cw - 8.),
             );
-            let color = if on { accent } else { ink };
             c.write(
                 &label,
                 cx + (cw - label.w) / 2.,

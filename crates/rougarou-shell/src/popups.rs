@@ -342,8 +342,8 @@ impl Toast {
                 }
                 if paint {
                     let rect = [from, at, wide, ACTION];
-                    v.lit(rect, color, i == 0, v.over(rect));
-                    c.write(&label, from + SPACE_MD, at + (ACTION - label.h) / 2., fg);
+                    let ink = v.lit(rect, color, i == 0, v.over(rect));
+                    c.write(&label, from + SPACE_MD, at + (ACTION - label.h) / 2., ink);
                     v.hits
                         .push(bar::hit(rect, Action::Invoke(self.key, Some(i))));
                 }
@@ -507,6 +507,14 @@ fn osd_draw(c: &Canvas, settings: &Settings, shown: &Shown, size: (f64, f64), pa
         pointer: None,
         hits: &mut none,
     };
+    // The square is lit like what is switched on elsewhere.
+    let badge = |at @ [x, y, size]: [f64; 3], glyph: &str, color: u32, on: bool| {
+        if !on {
+            return v.badge(at, glyph, color, false);
+        }
+        let (_, tint) = v.face([x, y, size, size], size / 4., (super::view::State::On, false), color);
+        c.glyph(style::glyph(glyph), (size * 0.56).round(), x + size / 2., y + size / 2., tint);
+    };
     let (device, level) = match shown {
         Shown::Level(device, level) => (*device, level),
         Shown::Text {
@@ -522,7 +530,7 @@ fn osd_draw(c: &Canvas, settings: &Settings, shown: &Shown, size: (f64, f64), pa
                     glow(color);
                     let line = c.line(font(FONT_BODY, 700), text, Some(w - 3. * pad - SIDE));
                     let middle = full[1] + h / 2.;
-                    v.badge(
+                    badge(
                         [full[0] + pad, middle - SIDE / 2., SIDE],
                         glyph,
                         color,
@@ -591,7 +599,7 @@ fn osd_draw(c: &Canvas, settings: &Settings, shown: &Shown, size: (f64, f64), pa
             let r = [settings.radius(4.); 4];
             if vertical {
                 let cx = full[0] + w / 2.;
-                v.badge([cx - SIDE / 2., y + pad, SIDE], glyph, color, !level.muted);
+                badge([cx - SIDE / 2., y + pad, SIDE], glyph, color, !level.muted);
                 c.write(&value, cx - value.w / 2., y + h - pad - value.h, ink);
                 let (top, bottom) = (y + 2. * pad + SIDE, y + h - 2. * pad - value.h);
                 let long = bottom - top;
@@ -603,7 +611,7 @@ fn osd_draw(c: &Canvas, settings: &Settings, shown: &Shown, size: (f64, f64), pa
                 );
             } else {
                 let (left, right, middle) = (full[0] + pad, full[0] + w - pad, full[1] + h / 2.);
-                v.badge([left, middle - SIDE / 2., SIDE], glyph, color, !level.muted);
+                badge([left, middle - SIDE / 2., SIDE], glyph, color, !level.muted);
                 let from = left + SIDE + pad;
                 let name = match device {
                     Device::Speakers => "Volume",

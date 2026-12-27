@@ -1411,6 +1411,7 @@
         "directories": "Directories",
         "display": "Display",
         "desktop-theme": "Desktop Theme",
+        "highlights": "Highlights",
         "effects": "Effects",
         "shadows": "Shadows",
         "blur": "Blur",
@@ -1627,6 +1628,17 @@
       },
       "panel-position": {
         "auto": "Follow Bar"
+      },
+      "surface-style": {
+        "follow": "Follow the Bar",
+        "none": "None",
+        "capsule": "Capsule",
+        "tint": "Tint",
+        "box": "Outline",
+        "underline": "Underline",
+        "raised": "Raised",
+        "glass": "Glass",
+        "solid": "Solid"
       },
       "screen-position": {
         "bottom-center": "Bottom Center",
@@ -2397,6 +2409,34 @@
         "button-borders": {
           "description": "Draw outlines around buttons throughout the shell",
           "label": "Button Borders"
+        },
+        "surface-style-settings": {
+          "label": "Settings",
+          "description": "Style of what is selected, hovered or clickable in the settings window"
+        },
+        "surface-style-control-center": {
+          "label": "Control Center",
+          "description": "Style of what is selected, hovered or clickable in the Control Center"
+        },
+        "surface-style-launcher": {
+          "label": "Launcher",
+          "description": "Style of what is selected, hovered or clickable in the launcher"
+        },
+        "surface-style-dock": {
+          "label": "Dock",
+          "description": "Style of what is selected, hovered or clickable in the dock"
+        },
+        "surface-style-popups": {
+          "label": "Menus & Other Panels",
+          "description": "Style of what is selected, hovered or clickable in menus, the clipboard, the shelf, the session menu and the window switcher"
+        },
+        "surface-style-notifications": {
+          "label": "Notifications",
+          "description": "Style of what is selected, hovered or clickable in notifications"
+        },
+        "surface-style-osd": {
+          "label": "On-Screen Display",
+          "description": "Style of what is selected, hovered or clickable in the volume and brightness display"
         },
         "card-borders": {
           "description": "Draw outlines around section cards inside panels and the settings window",

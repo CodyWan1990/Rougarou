@@ -1019,14 +1019,7 @@ impl Page<'_> {
             }
             let rect = [x + SPACE_SM, top, w - 2. * SPACE_SM, BUTTON + SPACE_SM];
             let on = i == group;
-            if on || v.over(rect) {
-                v.c.fill(
-                    rect,
-                    [settings.radius(10.); 4],
-                    style::alpha(settings.role("primary"), if on { 1. } else { 0.14 }),
-                );
-            }
-            let ink = settings.role(if on { "on_primary" } else { "on_surface" });
+            let (ink, tint) = v.pick(rect, on, v.over(rect));
             v.c.glyph(
                 style::glyph(glyph),
                 21.,
@@ -1036,7 +1029,7 @@ impl Page<'_> {
                     x + w / 2.
                 },
                 top + rect[3] / 2.,
-                ink,
+                tint,
             );
             if full {
                 v.text(
@@ -1303,25 +1296,11 @@ impl Page<'_> {
                 tile,
             ];
             let hot = v.over(rect);
-            let fill = role(if item.on {
-                "primary"
+            let (ink, tint) = if item.on {
+                v.face(rect, 12., (super::view::State::On, hot), role("primary"))
             } else {
-                "surface_variant"
-            });
-            let ink = role(if item.on { "on_primary" } else { "on_surface" });
-            v.c.fill(
-                rect,
-                round,
-                style::alpha(fill, if item.on || hot { 1. } else { 0.85 }),
-            );
-            if hot {
-                v.c.border(
-                    rect,
-                    round,
-                    2.,
-                    role(if item.on { "on_surface" } else { "primary" }),
-                );
-            }
+                (v.slab(rect, false, hot), role("primary"))
+            };
             let middle = rect[1] + tile / 2.;
             if settings.center.show_shortcut_labels {
                 let cx = rect[0] + 24.;
@@ -1335,7 +1314,7 @@ impl Page<'_> {
                     19.,
                     cx,
                     middle,
-                    if item.on { ink } else { role("primary") },
+                    tint,
                 );
                 let (from, room) = (rect[0] + 48., rect[2] - 56.);
                 let state = match &item.action {

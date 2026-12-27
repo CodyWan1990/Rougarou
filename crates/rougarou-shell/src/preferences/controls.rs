@@ -942,7 +942,7 @@ impl Page {
         pick: popups::Pick,
     ) {
         let ask = popups::Ask::menu(rect, items, chosen, pick);
-        v.select(rect, label, (FONT_BODY, SPACE_MD), 1., act(Act::Ask(ask)));
+        v.select(rect, label, (FONT_BODY, SPACE_MD), act(Act::Ask(ask)));
     }
 
     /// A colour: a role of the palette, one of its own, or none.
@@ -995,7 +995,7 @@ impl Page {
         } else {
             &now
         });
-        v.select(rect, "", (FONT_BODY, SPACE_MD), 1., act(Act::Ask(ask)));
+        v.select(rect, "", (FONT_BODY, SPACE_MD), act(Act::Ask(ask)));
         let dot = swatch.is_some() || now.is_empty();
         let from = SPACE_MD + if dot { 14. + SPACE_SM } else { 0. };
         v.text(
@@ -1882,7 +1882,6 @@ impl Page {
                     rect,
                     "",
                     (FONT_CAPTION, SPACE_SM),
-                    1.,
                     run.unwrap_or_else(|| act(Act::Nothing)),
                 );
                 v.tool(

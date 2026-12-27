@@ -436,19 +436,17 @@ impl Dock<'_> {
             .is_some_and(|(px, py)| super::draw::inside([x, y, cell, cell], px, py));
         let glow = motion.ease(&format!("{key}/hover"), f64::from(hot), style::ANIM_FAST);
         if active || glow > 0. {
-            let accent = settings.role("primary");
-            c.fill(
-                [x, y, cell, cell],
-                [settings.radius(cell * 0.24); 4],
-                style::alpha(
-                    accent,
-                    if active {
-                        0.14 + 0.10 * glow
-                    } else {
-                        0.24 * glow
-                    },
-                ),
-            );
+            let v = super::view::View { c, settings, pointer: None, hits: &mut vec![] };
+            let (rect, accent) = ([x, y, cell, cell], settings.role("primary"));
+            if active || glow >= 1. {
+                v.tile(rect, cell * 0.24, accent, active, hot);
+            } else {
+                c.clip([x - 1., y - 1., cell + 2., cell + 4.], [0.; 4], || {
+                    c.transition(glow, || {
+                        v.tile(rect, cell * 0.24, accent, false, true);
+                    })
+                });
+            }
         }
         let Some(entry) = entry else {
             c.glyph(style::glyph(&cfg.launcher_icon), size * 0.8, cx, cy, ink);

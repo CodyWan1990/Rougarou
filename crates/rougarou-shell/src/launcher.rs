@@ -1320,18 +1320,13 @@ impl View<'_> {
         }
         let mut row = |top: f64, glyph: &str, label: &str, on: bool, action: Action| {
             let rect = [x + SPACE_SM, top, w - 2. * SPACE_SM, 38.];
-            v.pick(rect, on, v.over(rect));
-            let ink = settings.role(if on { "primary" } else { "on_surface" });
+            let (ink, tint) = v.pick(rect, on, v.over(rect));
             v.c.glyph(
                 style::glyph(glyph),
                 FONT_TITLE,
                 rect[0] + 19.,
                 top + 19.,
-                if on {
-                    ink
-                } else {
-                    settings.role("on_surface_variant")
-                },
+                tint,
             );
             v.text(
                 label,
@@ -1538,12 +1533,8 @@ impl View<'_> {
                 style::alpha(settings.role("surface_variant"), 0.42 * self.opacity),
             );
         }
-        if tile {
-            v.slab(rect, chosen, hot);
-        } else {
-            v.pick(rect, chosen, hot);
-        }
-        let (ink, soft) = (settings.role("on_surface"), settings.role("on_surface_variant"));
+        let ink = if tile { v.slab(rect, chosen, hot) } else { v.pick(rect, chosen, hot).0 };
+        let soft = if chosen { style::alpha(ink, 0.8) } else { settings.role("on_surface_variant") };
         let (app, wallpaper) = (self.app(action), wallpaper(action));
         let mut lead = x + SPACE_SM;
         if let Some(size) = icon {

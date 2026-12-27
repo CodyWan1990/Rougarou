@@ -525,6 +525,15 @@ alpha = 1.0
 direction = "down_right"
 size = 12
 
+[shell.surface_style]
+control_center = ""
+dock = ""
+launcher = ""
+notifications = ""
+osd = ""
+popups = ""
+settings = ""
+
 [shell.window_switcher]
 current_workspace_only = false
 mru = false

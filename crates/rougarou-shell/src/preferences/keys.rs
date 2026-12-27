@@ -336,6 +336,7 @@ pub fn emblem(group: &str) -> Option<&'static str> {
         "theme" => Some("palette"),
         "interface" => Some("typography"),
         "borders" => Some("border-outer"),
+        "highlights" => Some("sparkles"),
         "motion" => Some("player-play"),
         "desktop-theme" => Some("brush"),
         "accessibility" => Some("accessible"),

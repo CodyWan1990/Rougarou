@@ -459,8 +459,8 @@ pub struct Canvas {
     pub measuring: std::cell::Cell<bool>,
     /// Set before a password is shown as typed, so its shaped text is not kept.
     pub private: std::cell::Cell<bool>,
-    /// The bar style that highlights follow here, if they do.
-    pub skin: std::cell::Cell<Option<&'static str>>,
+    /// The bar style that highlights are drawn in here.
+    pub skin: std::cell::Cell<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -637,7 +637,7 @@ impl Canvas {
                 h: (h as f64 / scale).round() as i32,
                 measuring: false.into(),
                 private: false.into(),
-                skin: None.into(),
+                skin: "none".into(),
             };
             draw(&mut canvas);
         }

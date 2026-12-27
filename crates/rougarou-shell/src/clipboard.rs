@@ -150,7 +150,7 @@ impl Panel {
                 ),
             );
         }
-        v.pick(rect, chosen, hot);
+        let (ink, tint) = v.pick(rect, chosen, hot);
         let (middle, lead) = (y + h / 2., x + SPACE_SM);
         if let Some((thumb, (iw, ih))) = &entry.thumb {
             // Fills its square, cropping the longer side.
@@ -180,7 +180,7 @@ impl Panel {
             v.badge(
                 [lead, middle - THUMB / 2., THUMB],
                 glyph,
-                settings.role(role),
+                if chosen { tint } else { settings.role(role) },
                 false,
             );
         }
@@ -205,13 +205,13 @@ impl Panel {
             &title,
             left,
             top + (heights[0] - title.h) / 2.,
-            settings.role("on_surface"),
+            ink,
         );
         v.c.write(
             &meta,
             left,
             top + heights[0] + (heights[1] - meta.h) / 2.,
-            settings.role("on_surface_variant"),
+            if chosen { style::alpha(ink, 0.8) } else { settings.role("on_surface_variant") },
         );
         if entry.pinned {
             v.c.glyph(
@@ -219,7 +219,7 @@ impl Panel {
                 16.,
                 x + w - SPACE_SM - 8.,
                 middle,
-                settings.role("primary"),
+                if chosen { tint } else { settings.role("primary") },
             );
         }
     }

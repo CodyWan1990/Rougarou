@@ -476,14 +476,6 @@ impl Shelf {
         let (c, settings, entry) = (v.c, v.settings, &self.entries[index]);
         let (hot, app) = (v.over(rect), entry.app.map(|i| &apps[i]));
         v.slab(rect, chosen, hot);
-        if chosen {
-            c.border(
-                rect,
-                [settings.radius(10.); 4],
-                2.,
-                settings.role("primary"),
-            );
-        }
         // Later ones lie on top, so the card itself comes last.
         let mut hits = std::mem::take(v.hits);
         let line = y + h - LINE;
@@ -584,7 +576,7 @@ impl Shelf {
                     glyph,
                     FONT_BODY,
                     "",
-                    variant,
+                    if variant == Variant::Default { Variant::Outline } else { variant },
                     Some(Action::Shelf(act)),
                 );
                 at -= SPACE_XS;
@@ -719,7 +711,8 @@ impl Shelf {
             self.tops.borrow_mut().push((at.1 - y, ROW));
             // Only what shows needs its icon.
             if at.1 + ROW > area[1] && at.1 < area[1] + area[3] {
-                v.pick(rect, i == self.chosen, v.over(rect));
+                let chosen = i == self.chosen;
+                let (ink, tint) = v.pick(rect, chosen, v.over(rect));
                 let icon = [rect[0] + SPACE_SM, at.1 + (ROW - 26.) / 2.];
                 match choice.app.and_then(|i| apps[i].icon()) {
                     Some(picture) => {
@@ -731,7 +724,7 @@ impl Shelf {
                             22.,
                             icon[0] + 13.,
                             icon[1] + 13.,
-                            settings.role("on_surface_variant"),
+                            tint,
                         );
                     }
                 }
@@ -743,7 +736,7 @@ impl Shelf {
                     left,
                     at.1 + ROW / 2. - shift,
                     room,
-                    settings.role("on_surface"),
+                    ink,
                 );
                 v.text(
                     &choice.note,
@@ -751,7 +744,7 @@ impl Shelf {
                     left,
                     at.1 + ROW / 2. + 9.,
                     room,
-                    settings.role("on_surface_variant"),
+                    if chosen { style::alpha(ink, 0.8) } else { settings.role("on_surface_variant") },
                 );
                 v.hits.push(bar::hit(
                     rect,

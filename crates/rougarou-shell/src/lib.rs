@@ -1454,6 +1454,17 @@ impl Shell {
             let mut hits = vec![];
             let mut popup = None;
             Canvas::paint(data, w, h, scale, |c| {
+                c.skin.set(view::skin(
+                    &self.settings,
+                    match s.kind {
+                        Kind::Dock => "dock",
+                        Kind::Toast => "notifications",
+                        Kind::Osd => "osd",
+                        Kind::Panel if tab.is_some() => "control_center",
+                        Kind::Panel if matches!(self.panel.as_deref(), Some("launcher" | "dmenu" | "bar" | "keyboard")) => "launcher",
+                        _ => "popups",
+                    },
+                ));
                 if framed
                     && let (Some(panel), Some((place, ..))) = (self.panel.as_deref(), &s.place)
                 {

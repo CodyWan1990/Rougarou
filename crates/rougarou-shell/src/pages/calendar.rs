@@ -135,11 +135,10 @@ impl Page<'_> {
                 v.over(rect),
             );
             let round = [self.settings.radius(6.); 4];
-            if on {
-                v.c.fill(rect, round, self.role("primary"));
-            } else if hot {
-                v.c.fill(rect, round, style::alpha(self.role("primary"), 0.2));
-            }
+            let (chosen_ink, tint) = match on {
+                true => v.face(rect, 6., (super::super::view::State::On, hot), self.role("primary")),
+                _ => v.pick(rect, false, hot),
+            };
             if same(noon, now) && !on {
                 v.c.border(rect, round, 1.5, self.role("primary"));
             }
@@ -147,7 +146,7 @@ impl Page<'_> {
             let dots = self.state.calendar.on(noon).len().min(3);
             let from = cx - (dots as f64 * 6. - 2.) / 2.;
             for i in 0..dots {
-                let ink = self.role(if on { "on_primary" } else { "primary" });
+                let ink = if on { tint } else { self.role("primary") };
                 v.c.fill(
                     [from + i as f64 * 6., rect[1] + button - 6., 4., 4.],
                     [2.; 4],
@@ -155,7 +154,7 @@ impl Page<'_> {
                 );
             }
             let ink = match () {
-                _ if on => self.role("on_primary"),
+                _ if on => chosen_ink,
                 _ if outside => style::alpha(self.role("on_surface_variant"), 0.45),
                 _ if same(noon, now) => self.role("primary"),
                 _ if matches!((start + i % 7) % 7, 0 | 6) => self.role("secondary"),

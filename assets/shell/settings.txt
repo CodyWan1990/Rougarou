@@ -11,6 +11,14 @@ shell.app_icon_color | appearance.app-icon-color | color | adv | shell.app_icon_
 shell.show_close_buttons | appearance.show-close-buttons | toggle |  |  | close button cross dismiss hide panel notification toast popup dialog sheet settings window
 shell.settings_show_advanced | shell.settings-show-advanced | toggle |  |  | advanced expert more hidden all options
 shell.settings_expand_all_groups | shell.settings-expand-all-groups | toggle | adv |  | settings window groups expand collapse expanded
+# appearance highlights
+shell.surface_style.settings | appearance.surface-style-settings | select settings.options.surface-style =settings.options.surface-style.follow none capsule tint box underline raised glass solid | adv |  | highlight selected hover button follow bar override style glass capsule settings
+shell.surface_style.control_center | appearance.surface-style-control-center | select settings.options.surface-style =settings.options.surface-style.follow none capsule tint box underline raised glass solid | adv |  | highlight selected hover button follow bar override style glass capsule control center
+shell.surface_style.launcher | appearance.surface-style-launcher | select settings.options.surface-style =settings.options.surface-style.follow none capsule tint box underline raised glass solid | adv |  | highlight selected hover button follow bar override style glass capsule launcher
+shell.surface_style.dock | appearance.surface-style-dock | select settings.options.surface-style =settings.options.surface-style.follow none capsule tint box underline raised glass solid | adv |  | highlight selected hover button follow bar override style glass capsule dock
+shell.surface_style.popups | appearance.surface-style-popups | select settings.options.surface-style =settings.options.surface-style.follow none capsule tint box underline raised glass solid | adv |  | highlight selected hover button follow bar override style glass capsule popups
+shell.surface_style.notifications | appearance.surface-style-notifications | select settings.options.surface-style =settings.options.surface-style.follow none capsule tint box underline raised glass solid | adv |  | highlight selected hover button follow bar override style glass capsule notifications
+shell.surface_style.osd | appearance.surface-style-osd | select settings.options.surface-style =settings.options.surface-style.follow none capsule tint box underline raised glass solid | adv |  | highlight selected hover button follow bar override style glass capsule osd
 # appearance borders
 shell.button_borders | appearance.button-borders | toggle | adv |  | button outline border flat minimal
 shell.input_borders | appearance.input-borders | toggle | adv |  | input text box field outline border flat minimal

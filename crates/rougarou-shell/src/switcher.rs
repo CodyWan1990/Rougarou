@@ -580,24 +580,9 @@ impl Panel {
                 view[0] + view[2] - CLOSE - SPACE_XS
             };
             let rect = [x.round(), (view[1] + SPACE_XS).round(), CLOSE, CLOSE];
-            let hot = pointer.is_some_and(|(x, y)| draw::inside(rect, x, y));
-            let (fill, ink) = v.colors(Variant::Outline, hot, false);
-            let round = [settings.radius(6.); 4];
-            c.fill(rect, round, fill);
-            if settings.shell.button_borders {
-                c.border(rect, round, 1., role("outline"));
-            }
-            c.glyph(
-                style::glyph("close"),
-                FONT_CAPTION,
-                rect[0] + CLOSE / 2.,
-                rect[1] + CLOSE / 2.,
-                ink,
-            );
-            hits.push(bar::hit(
-                rect,
-                Action::Command(json!({"cmd":"close-window","id":id(window)})),
-            ));
+            let close = Action::Command(json!({"cmd":"close-window","id":id(window)}));
+            let v = &mut View { c, settings, pointer, hits };
+            v.tool(rect, "close", FONT_CAPTION, "", Variant::Outline, Some(close));
         }
         if card.caption {
             caption(

@@ -525,6 +525,8 @@ pub struct Shell {
     pub popup_shadows: bool,
     pub popup_borders: bool,
     pub button_borders: bool,
+    /// Bar styles for parts of the shell that do not follow the bar.
+    pub surface_style: std::collections::BTreeMap<String, String>,
     pub show_close_buttons: bool,
     pub offline_mode: bool,
     pub launch_apps_as_systemd_services: bool,
