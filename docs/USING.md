@@ -34,7 +34,7 @@ Select a workspace number to switch. The dock combines pins and matching running
 
 The default bar shows selected readings. The bar hides readings when space is limited. Wi-Fi and Bluetooth switches talk to NetworkManager and BlueZ directly. The network widget names the network you are on and shows a shield while a VPN is up; the Bluetooth widget can name the connected device. Both follow changes as they happen.
 
-Long titles in the media and active window widgets can scroll, always or while you point at them (**Title Scroll**). The media widget can also fill up as the song plays and turn its album art.
+Long titles in the media and active window widgets can scroll, always or while you point at them (**Title Scroll**, an advanced setting). The media widget can also fill up as the song plays and turn its album art.
 
 Widgets grouped in **Settings > Bar** share one capsule with its own colors, border and spacing. With **Accordion** on, it shows only its first widget until you point at it.
 
@@ -121,7 +121,7 @@ Click a card to open the scratchpad. Point at it for the pencil (its settings), 
 
 If you move or resize the real window with the mouse, it stays that way until you change its size or place in Settings, or press **Reset** there.
 
-The shelf can also go along the left, top or bottom: Settings › Windows & Workspaces › **Scratchpad shelf**.
+The shelf can also go along the left, top or bottom: Settings › Windows & Workspaces › **Scratchpad shelf**, an advanced setting.
 
 ## Themes and wallpaper
 
@@ -129,14 +129,14 @@ The shelf can also go along the left, top or bottom: Settings › Windows & Work
 
 Everything about the look is on one page: **Settings › Themes & Wallpaper**. A right-click on the bar button, the launcher, Control Center, and `rougarou msg panel-open themes` or `panel-open wallpaper` all lead there.
 
-Your monitors are at the top, as they stand on your desk. **Point at anything below to try it on. Nothing changes until you click.** The arrow next to **Save this look** takes back the last change. The colored bars copy their color code when clicked.
+Your monitors are at the top, as they stand on your desk. **Point at anything below to try it on. Nothing changes until you click.** The arrow next to **Save this look** takes back the last change. Click a color in the strip beside them to copy its code.
 
 **A picture for each monitor:** click a monitor at the top, then a picture. Click the monitor again to go back to all of them.
 
 | Tab | What you do there |
 |---|---|
-| **Looks** | Use a saved look. The dots on a card rename, update or move it. The bin asks twice. |
-| **Colors** | Choose a palette, take colors **from your wallpaper**, or make your own |
+| **Looks** | Use a saved look. Each card shows its picture and says which colors and mode it has. The dots on a card rename, update or move it. The bin asks twice. |
+| **Colors** | Choose a palette, take colors **from your wallpaper** (the cards with a picture icon), or make your own. Each card is painted in its own colors. |
 | **Wallpapers** | Browse your folders. The star keeps favorites, together with the colors they had. The gear has the folder, fit, transitions and slideshow. |
 | **Apps** | Choose which other apps get the same colors |
 | **More** | Fonts, corners, borders, motion, icons and accessibility |
@@ -165,11 +165,11 @@ If the bar you have now isn't saved, using another one asks first. The undo arro
 
 **New theme** starts from the colors on screen. The pencil on a card starts from that one. The bundled palettes themselves never change: you edit a copy. A theme has dark and light colors, and text that's hard to read gets a warning with a **Fix** button. Your themes are saved in `~/.config/rougarou/shell/palettes/`.
 
-**From wallpaper** has three styles: balanced, vivid and muted. The colors follow when the picture changes. With several monitors, you choose whose picture leads.
+Colors from your wallpaper come in three styles: **Balanced**, **Vivid** and **Muted**. The colors follow when the picture changes. With several monitors, you choose whose picture leads.
 
 ### Window colors
 
-The focus ring, the borders of the other windows, titlebars and the overview backdrop follow the theme. **Unfocused window borders** under **Effects**, Windows turns the borders of the other windows off. For a focus ring of your own, choose **Focus ring color** under **More**, Borders. Colors you set in `config.toml` are kept.
+The focus ring, the borders of the other windows, titlebars and the overview backdrop follow the theme. **Unfocused window borders** under **Effects**, Windows turns the borders of the other windows off. For a focus ring of your own, choose **Focus ring color** under **More**, Borders. Both are advanced settings. Colors you set in `config.toml` are kept.
 
 ### Colors for other apps
 

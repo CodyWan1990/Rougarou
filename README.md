@@ -34,7 +34,8 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 - **A launcher that does more than launch.** Type `/calc`, `/emo`, `/win` or `/wall` for sums, emoji, open windows and wallpapers. It converts currencies too.
 - **Screenshots without a second app.** Freeze the screen, pick a window or drag an area, scribble on it, then copy or save.
 - **Themes you can try on.** Point at a palette, a wallpaper or a saved look, and see it on a small copy of your own monitors before you click. Take colors from a picture, make your own, and share them with your terminal and other apps.
-- **Settings for nearly everything.** All in one searchable window, with a reset button on whatever you changed.
+- **One look for everything.** Pick one of eight styles for the bar, and the launcher, dock, menus and Settings follow it.
+- **Settings for nearly everything.** All in one searchable window, with a reset button on whatever you changed. The finer ones stay out of the way until you turn on **Advanced**.
 
 ## Take a look
 
@@ -44,7 +45,7 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="docs/images/themes.webp"><img src="docs/images/themes.webp" alt="Themes and Wallpaper page with a preview of the desktop above a grid of color palettes"></a><br><b>Themes.</b> Try everything on before you click.</td>
+<td width="50%" valign="top"><a href="docs/images/themes.webp"><img src="docs/images/themes.webp" alt="Themes and Wallpaper page trying on a palette: a preview of the desktop above a grid of cards painted in their own colors"></a><br><b>Themes.</b> Try everything on before you click.</td>
 <td width="50%" valign="top"><a href="docs/images/screenshot-tool.webp"><img src="docs/images/screenshot-tool.webp" alt="Screenshot tool with an arrow drawn on the selection"></a><br><b>Screenshot tool.</b> Pick, draw, copy. Please don't poke the wolf in the eye.</td>
 </tr>
 <tr>
@@ -52,7 +53,8 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 <td width="50%" valign="top"><a href="docs/images/control-center.webp"><img src="docs/images/control-center.webp" alt="Control Center home page"></a><br><b>Control Center.</b> Network, sound, media, notifications and the calendar in one panel.</td>
 </tr>
 <tr>
-<td colspan="2" valign="top"><a href="docs/images/overview.webp"><img src="docs/images/overview.webp" alt="Overview with a workspace in the middle and a shelf of scratchpads at the right"></a><br><b>Overview.</b> Every workspace, and a shelf for the apps you want on call.</td>
+<td width="50%" valign="top"><a href="docs/images/overview.webp"><img src="docs/images/overview.webp" alt="Overview with a workspace in the middle and a shelf of scratchpads at the right"></a><br><b>Overview.</b> Every workspace, and a shelf for the apps you want on call.</td>
+<td width="50%" valign="top"><a href="docs/images/widgets.webp"><img src="docs/images/widgets.webp" alt="Settings of the clock widget, with its formats to click on"></a><br><b>Widgets.</b> Each one has its own panel. Click what you like the look of.</td>
 </tr>
 </table>
 
@@ -135,6 +137,7 @@ Read through the log before you post it, since it can mention your files and app
 
 Where the wolf is headed next, in no particular order:
 
+- **A welcome screen.** The first time you log in, it helps you set things up: pick one of a few popular looks, each a ready-made mix of colors, bar and feel, and go. You can skip it, open it again later and change everything afterwards.
 - **More distros.** Fedora is the main one today, and Arch has a basic package recipe. Others come next.
 - **A Nix flake**, for NixOS and anyone using Nix.
 - **A fuller calendar.** The built-in one keeps your own events on this computer and reminds you of them. Online accounts (Google, iCloud, Outlook, CalDAV), syncing, invitations and several calendars come later.
@@ -150,6 +153,7 @@ Where the wolf is headed next, in no particular order:
 | [EXAMPLE.toml](EXAMPLE.toml) | Every window manager option, with its default |
 | [Development](docs/DEVELOPMENT.md) | Building, testing, running it in a window, and packaging |
 | [What works](docs/STATUS.md) | What is there, and what isn't yet |
+| [Changelog](CHANGELOG.md) | What is new in each version |
 
 ## Thanks
 
