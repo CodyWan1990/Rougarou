@@ -11,6 +11,8 @@ shell.app_icon_color | appearance.app-icon-color | color | adv | shell.app_icon_
 shell.show_close_buttons | appearance.show-close-buttons | toggle |  |  | close button cross dismiss hide panel notification toast popup dialog sheet settings window
 shell.settings_show_advanced | shell.settings-show-advanced | toggle |  |  | advanced expert more hidden all options
 shell.settings_expand_all_groups | shell.settings-expand-all-groups | toggle | adv |  | settings window groups expand collapse expanded
+shell.animation.enabled | appearance.animations | toggle |  |  | motion window
+shell.animation.speed | appearance.animation-speed | slider 0.1 4.0 0.05 | adv |  | motion
 # appearance highlights
 shell.surface_style.settings | appearance.surface-style-settings | select settings.options.surface-style =settings.options.surface-style.follow none capsule tint box underline raised glass solid | adv |  | highlight selected hover button follow bar override style glass capsule settings
 shell.surface_style.control_center | appearance.surface-style-control-center | select settings.options.surface-style =settings.options.surface-style.follow none capsule tint box underline raised glass solid | adv |  | highlight selected hover button follow bar override style glass capsule control center
@@ -25,9 +27,6 @@ shell.input_borders | appearance.input-borders | toggle | adv |  | input text bo
 shell.popup_borders | appearance.popup-borders | toggle | adv |  | popup menu dropdown outline border flat minimal
 shell.card_borders | appearance.card-borders | toggle | adv |  | card section outline border flat minimal
 theme.focus_ring_color | appearance.focus-ring-color | color none | adv |  | window focus ring border outline accent color
-# appearance motion
-shell.animation.enabled | appearance.animations | toggle |  |  | motion window
-shell.animation.speed | appearance.animation-speed | slider 0.1 4.0 0.05 | adv |  | motion
 # appearance desktop-theme
 rougarou.theme.cursor_theme | rougarou.theme.cursor-theme | picker cursors 190 |  |  | 
 rougarou.theme.cursor_size | rougarou.theme.cursor-size | slider 8 96 1 int |  |  | 
@@ -56,18 +55,17 @@ rougarou.appearance.shadow_opacity | rougarou.appearance.shadow-opacity | slider
 rougarou.appearance.shadow_offset_x | rougarou.appearance.shadow-offset-x | slider -64 64 1 int | adv | rougarou.appearance.shadow | 
 rougarou.appearance.shadow_offset_y | rougarou.appearance.shadow-offset-y | slider -64 64 1 int | adv | rougarou.appearance.shadow | 
 rougarou.appearance.overview_shadows | rougarou.appearance.overview-shadows | toggle | adv |  | 
-# effects blur
+# effects transparency
+rougarou.appearance.transparency | rougarou.appearance.transparency | toggle |  |  | 
+rougarou.appearance.opacity | rougarou.appearance.opacity | slider 0.1 1 0.05 |  | rougarou.appearance.transparency | 
+shell.panel.transparency_mode | panels.transparency-mode | seg settings.options.shell.panel-transparency solid soft glass |  |  | shell glass alpha transparency translucent opacity cards blur panel
+shell.settings_window_translucent | shell.settings-window-translucent | toggle | adv |  | shell settings window background alpha transparency translucent opacity
 rougarou.appearance.blur | rougarou.appearance.blur | toggle |  |  | 
 rougarou.appearance.blur_radius | rougarou.appearance.blur-radius | slider 0 64 1 int | adv | rougarou.appearance.blur,rougarou.appearance.window_blur,rougarou.appearance.shell_blur | 
 rougarou.appearance.window_blur | rougarou.appearance.window-blur | tri | adv |  | 
 rougarou.appearance.window_blur_radius | rougarou.appearance.window-blur-radius | slider 0 64 1 int | adv | rougarou.appearance.blur,rougarou.appearance.window_blur | 
 rougarou.appearance.shell_blur | rougarou.appearance.shell-blur | tri | adv |  | 
 rougarou.appearance.shell_blur_radius | rougarou.appearance.shell-blur-radius | slider 0 64 1 int | adv | rougarou.appearance.blur,rougarou.appearance.shell_blur | 
-# effects transparency
-rougarou.appearance.transparency | rougarou.appearance.transparency | toggle |  |  | 
-rougarou.appearance.opacity | rougarou.appearance.opacity | slider 0.1 1 0.05 |  | rougarou.appearance.transparency | 
-shell.panel.transparency_mode | panels.transparency-mode | seg settings.options.shell.panel-transparency solid soft glass |  |  | shell glass alpha transparency translucent opacity cards blur panel
-shell.settings_window_translucent | shell.settings-window-translucent | toggle | adv |  | shell settings window background alpha transparency translucent opacity
 # effects panel-surfaces
 shell.panel.borders | panels.borders | toggle | adv |  | outline border shell edge
 shell.panel.border_color | panels.border-color | color | adv |  | outline border color theme accent
@@ -78,26 +76,23 @@ shell.panel.list_item_background | panels.list-item-background | toggle | adv | 
 wallpaper.enabled | shared.enabled+wallpaper.enabled | toggle |  |  | background image
 wallpaper.fill_mode | wallpaper.fill-mode | seg settings.options.wallpaper.fill center crop fit stretch repeat span |  |  | scale aspect
 wallpaper.fill_color | wallpaper.fill-color | color none | adv |  | background solid color
-# wallpaper directories
 wallpaper.directory | wallpaper.directory | folder ~/Pictures |  |  | folder path
 wallpaper.directory_light | wallpaper.directory-light | folder @settings.schema.wallpaper.directory-light.placeholder | adv |  | folder path light theme
 wallpaper.directory_dark | wallpaper.directory-dark | folder @settings.schema.wallpaper.directory-dark.placeholder | adv |  | folder path dark theme
 wallpaper.per_monitor_directories | wallpaper.per-monitor-directories | toggle | adv |  | per display folder
+wallpaper.transition | wallpaper.transitions | multi settings.options.wallpaper.transition disc fade honeycomb stripes wipe zoom |  |  | effects animation pool
+wallpaper.transition_duration | wallpaper.transition-duration | slider 100.0 30000.0 100.0 int | adv |  | fade animation
+wallpaper.edge_smoothness | wallpaper.edge-smoothness | slider 0.0 1.0 0.01 | adv |  | transition feathering
+wallpaper.transition_on_startup | wallpaper.transition-on-startup | toggle | adv |  | startup animation
+wallpaper.automation.enabled | wallpaper.automation | toggle |  |  | rotate slideshow
+wallpaper.automation.interval_seconds | wallpaper.automation-interval | step 1 86400 1 s |  | wallpaper.automation.enabled | rotate slideshow
+wallpaper.automation.order | wallpaper.automation-order | seg settings.options.wallpaper.order random alphabetical | adv | wallpaper.automation.enabled | rotate slideshow
+wallpaper.automation.recursive | wallpaper.automation-recursive | toggle | adv | wallpaper.automation.enabled | subdirectories
 # wallpaper monitors
 ~.fill_color | =NAME+=settings.schema.wallpaper.fill-color.label | color inherit | adv |  | monitor background solid color
 ~.directory | =NAME+=settings.schema.wallpaper.monitor-directory.label | folder ~/Pictures | adv | wallpaper.per_monitor_directories | monitor folder
 ~.directory_light | =NAME+=settings.schema.wallpaper.monitor-directory-light.label | folder @settings.schema.wallpaper.monitor-directory-light.placeholder | adv | wallpaper.per_monitor_directories | monitor light folder
 ~.directory_dark | =NAME+=settings.schema.wallpaper.monitor-directory-dark.label | folder @settings.schema.wallpaper.monitor-directory-dark.placeholder | adv | wallpaper.per_monitor_directories | monitor dark folder
-# wallpaper transition
-wallpaper.transition | wallpaper.transitions | multi settings.options.wallpaper.transition disc fade honeycomb stripes wipe zoom |  |  | effects animation pool
-wallpaper.transition_duration | wallpaper.transition-duration | slider 100.0 30000.0 100.0 int | adv |  | fade animation
-wallpaper.edge_smoothness | wallpaper.edge-smoothness | slider 0.0 1.0 0.01 | adv |  | transition feathering
-wallpaper.transition_on_startup | wallpaper.transition-on-startup | toggle | adv |  | startup animation
-# wallpaper automation
-wallpaper.automation.enabled | wallpaper.automation | toggle |  |  | rotate slideshow
-wallpaper.automation.interval_seconds | wallpaper.automation-interval | step 1 86400 1 s |  | wallpaper.automation.enabled | rotate slideshow
-wallpaper.automation.order | wallpaper.automation-order | seg settings.options.wallpaper.order random alphabetical | adv | wallpaper.automation.enabled | rotate slideshow
-wallpaper.automation.recursive | wallpaper.automation-recursive | toggle | adv | wallpaper.automation.enabled | subdirectories
 # wallpaper picker
 shell.panel.wallpaper_show_names | panels.wallpaper-show-names | toggle | adv |  | picker grid caption file name label thumbnail
 # templates built-in
@@ -106,14 +101,12 @@ theme.apps | templates.apps | templates |  |  | theme templates apps terminal ki
 # dock general
 ~.enabled | shared.enabled+dock.enabled | toggle |  |  | launcher apps
 ~.active_monitor_only | dock.active-monitor-only | toggle | adv |  | monitor
-# dock behavior
 ~.auto_hide | shared.auto-hide+dock.auto-hide | autohide |  |  | autohide smart workspace
 ~.reserve_space | shared.reserve-space+dock.reserve-space | toggle | adv |  | exclusive zone
 ~.layer | dock.layer | seg settings.options.layer top overlay | adv |  | layer shell z-order
 ~.show_running | dock.show-running | toggle |  |  | windows
 ~.show_dots | dock.show-dots | toggle | adv |  | running dots
 ~.show_instance_count | dock.show-instance-count | toggle | adv |  | badge windows
-# dock layout
 ~.launcher_position | dock.launcher-position | seg settings.options.dock-launcher-position none start end |  |  | launcher apps grid
 ~.launcher_icon | dock.launcher-icon | glyph grid-dots | adv | !~.launcher_position=none | launcher apps icon glyph
 ~.launcher_custom_image | dock.launcher-custom-image | file @settings.schema.dock.launcher-custom-image.placeholder | adv | !~.launcher_position=none | launcher apps image picture logo
@@ -125,6 +118,8 @@ theme.apps | templates.apps | templates |  |  | theme templates apps terminal ki
 ~.item_spacing | dock.item-spacing | slider 0 100 1 int | adv |  | gap
 ~.margin_ends | shared.ends-margin+dock.ends-margin | slider 0 500 1 int | adv |  | gap inset
 ~.margin_edge | shared.edge-margin+dock.edge-margin | slider 0 100 1 int | adv |  | gap inset
+~.magnification | dock.magnification | toggle |  |  | magnify zoom mac
+~.magnification_scale | dock.magnification-scale | slider 1.0 2.0 0.05 | adv | ~.magnification | magnify zoom
 # dock shape
 ~.radius | shared.corner-radius+dock.corner-radius | slider 0 80 1 int | adv |  | rounded
 ~.radius_top_left | shared.corner-top-left+dock.corner-top-left | slider 0 80 1 int | adv |  | rounded corner
@@ -134,14 +129,11 @@ theme.apps | templates.apps | templates |  |  | theme templates apps terminal ki
 ~.concave_edge_corners | dock.concave-edge-corners | toggle | adv | ~.margin_edge=0 | rounded corner carve
 ~.border | dock.border | color | adv |  | outline color
 ~.border_width | dock.border-width | slider 0.0 20.0 0.5 | adv |  | outline stroke
-# dock effects
 ~.background_opacity | shared.background-opacity+dock.background-opacity | slider 0.0 1.0 0.01 |  |  | alpha transparency translucent opacity
 ~.shadow | shared.shadow+dock.shadow | toggle | adv |  | shadow
 ~.shadow_size | dock.shadow-size | maybe 0 64 shell.shadow.size inherit | adv | ~.shadow | shadow size blur reach
 ~.shadow_opacity | dock.shadow-opacity | number 0 1 @@shell.shadow.alpha | adv | ~.shadow | shadow opacity alpha
 # dock focus-styling
-~.magnification | dock.magnification | toggle |  |  | magnify zoom mac
-~.magnification_scale | dock.magnification-scale | slider 1.0 2.0 0.05 | adv | ~.magnification | magnify zoom
 ~.active_scale | dock.active-icon-scale | slider 0.1 1.75 0.05 | adv |  | focused
 ~.inactive_scale | dock.inactive-icon-scale | slider 0.1 1.0 0.05 | adv |  | unfocused
 ~.active_opacity | dock.active-icon-opacity | slider 0.0 1.0 0.01 | adv |  | focused alpha
@@ -175,7 +167,6 @@ shell.launcher.categories | panels.launcher-categories | toggle | adv | shell.la
 shell.launcher.category_icons_only | panels.launcher-category-icons-only | toggle | adv | shell.launcher.layout=full,shell.launcher.categories | launcher app category icons labels text
 shell.launcher.show_settings_button | panels.launcher-show-settings-button | toggle | adv | shell.launcher.layout=full | launcher settings shortcut button
 shell.launcher.show_session_button | panels.launcher-show-session-button | toggle | adv | shell.launcher.layout=full | launcher session power shortcut button
-# launcher display
 shell.launcher.show_icons | panels.launcher-show-icons | toggle | adv |  | launcher app icons hide
 shell.launcher.show_app_origin_indicator | panels.launcher-app-origin-indicator | toggle | adv |  | launcher app origin indicator
 shell.launcher.app_grid | panels.launcher-grid | toggle |  |  | launcher grid icons view layout
@@ -186,7 +177,6 @@ shell.launcher.fetch_exchange_rates | panels.launcher-currency-exchange | toggle
 shell.launcher.auto_paste | panels.launcher-auto-paste | select settings.options.clipboard.auto-paste off=common.states.off auto=common.states.auto ctrl_v ctrl_shift_v shift_insert |  |  | launcher auto paste
 shell.launch_apps_as_systemd_services | shell.launch-apps-as-systemd-services | toggle | adv |  | 
 shell.launch_apps_custom_command | shell.launch-apps-custom-command | command @settings.schema.shell.launch-apps-custom-command.placeholder | adv |  | app command custom launcher dock taskbar
-# launcher history
 shell.launcher.track_usage | panels.launcher-track-usage | toggle |  |  | launcher track usage recent history frequency privacy
 shell.launcher.sort_by_usage | panels.launcher-sort-by-usage | toggle | adv |  | launcher sort usage recently used frequency
 - | panels.launcher-reset-usage | button @settings.schema.panels.launcher-reset-usage.button refresh launcher-reset |  | shell.launcher.track_usage | launcher reset usage history clear
@@ -220,17 +210,17 @@ control_center.hidden_tabs | panels.control-center-tabs | tabs |  |  | tabs sect
 control_center.shortcuts | panels.home-shortcuts | list shortcuts 6 |  |  | quick settings shortcuts toggles wifi bluetooth caffeine night light dnd power media weather clipboard
 control_center.show_shortcut_labels | panels.home-shortcuts-show-labels | toggle | adv |  | shortcuts labels text hide show titles
 control_center.show_session_button | panels.home-session-button | toggle | adv |  | session button show hide
-# desktop icons
+# desktop general
 desktop_icons.enabled | desktop.icons | toggle |  |  | desktop icons files folder
 desktop_icons.size | desktop.icons-size | slider 32 128 4 int px |  | desktop_icons.enabled | desktop icons size
-# desktop widgets
 desktop_widgets.enabled | desktop.widgets | toggle |  |  | desktop
 desktop_widgets.show | desktop.widgets-show | multi settings.options.desktop-widgets clock weather events |  | desktop_widgets.enabled | desktop widgets clock weather calendar events
 desktop_widgets.corner | desktop.widgets-corner | select settings.options.corner top_left top_right bottom_left bottom_right |  | desktop_widgets.enabled | desktop widgets position corner
+drives.notify | desktop.drives-notify | toggle |  |  | usb stick drive memory card plug popup notification eject
+drives.mount_automatically | desktop.drives-mount | toggle |  |  | usb stick drive memory card automount mount
 # desktop screen-corners
 shell.screen_corners.enabled | desktop.screen-corners-enabled | toggle |  |  | screen corners rounded
 shell.screen_corners.size | desktop.screen-corners-size | slider 1 100 1 int |  |  | screen corners radius
-# desktop hot-corners
 hot_corners.enabled | desktop.hot-corners-enabled | toggle |  |  | hot corners trigger mouse edge screen
 hot_corners.delay_ms | desktop.hot-corners-delay-ms | slider 0 2000 10 int ms |  | hot_corners.enabled | hot corners delay hold ms timeout
 hot_corners.top_left.action | desktop.hot-corners-top-left | select settings.options.hot-corners none launcher control_center window_switcher command |  | hot_corners.enabled | hot corners top_left
@@ -241,9 +231,6 @@ hot_corners.bottom_left.action | desktop.hot-corners-bottom-left | select settin
 hot_corners.bottom_left.command | desktop.hot-corners-bottom-left-command | text Run command... |  | hot_corners.enabled&hot_corners.bottom_left.action=command | hot corners command execute bottom_left
 hot_corners.bottom_right.action | desktop.hot-corners-bottom-right | select settings.options.hot-corners none launcher control_center window_switcher command |  | hot_corners.enabled | hot corners bottom_right
 hot_corners.bottom_right.command | desktop.hot-corners-bottom-right-command | text Run command... |  | hot_corners.enabled&hot_corners.bottom_right.action=command | hot corners command execute bottom_right
-# desktop drives
-drives.notify | desktop.drives-notify | toggle |  |  | usb stick drive memory card plug popup notification eject
-drives.mount_automatically | desktop.drives-mount | toggle |  |  | usb stick drive memory card automount mount
 # security network
 shell.offline_mode | shell.offline-mode | toggle |  |  | network http fetch download
 shell.external_ip_enabled | shell.external-ip | toggle | adv |  | wan external ip public address network resolve
@@ -413,7 +400,6 @@ notification.enable_daemon | notifications.daemon | toggle |  |  | dbus
 notification.show_app_name | notifications.show-app-name | toggle | adv |  | application identity header
 notification.show_actions | notifications.show-actions | toggle |  |  | action buttons
 notification.collapse_on_dismiss | notifications.collapse-on-dismiss | toggle | adv |  | reorder stack slide
-# notifications toasts
 notification.layer | notifications.layer | seg settings.options.layer top overlay | adv |  | toast layer shell z-order
 notification.position | notifications.position | select settings.options.screen-position top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  |  | toast popup placement anchor
 notification.scale | notifications.scale | slider 0.5 2.5 0.05 |  |  | toast size scale
@@ -441,9 +427,6 @@ notification.filter | notifications.filters | filters |  |  | filter blacklist s
 ~.show_on_workspace_switch | bar.show-on-workspace-switch | toggle | adv | ~.auto_hide,~.smart_auto_hide | workspace reveal peek autohide
 ~.reserve_space | shared.reserve-space+bar.reserve-space | toggle | adv |  | exclusive zone
 ~.layer | bar.layer | seg settings.options.layer top overlay | adv |  | layer shell z-order
-# bar presets
-- | bar.presets | bar-presets |  |  | save name saved layout profile switch
-# bar layout
 ~.thickness | bar.thickness | slider 10.0 120.0 1.0 int |  |  | height width
 ~.scale | bar.content-scale | slider 0.5 4.0 0.05 | adv |  | zoom size
 ~.font_scale | bar.font-scale | slider 0.2 2.5 0.01 | adv |  | text zoom size
@@ -452,20 +435,8 @@ notification.filter | notifications.filters | filters |  |  | filter blacklist s
 ~.margin_opposite_edge | shared.opposite-edge-margin+bar.opposite-edge-margin | step 0 4096 1 px | adv |  | gap inset strut
 ~.padding | bar.content-padding | slider 0.0 80.0 1.0 int | adv |  | inset
 ~.panel_overlap | bar.panel-overlap | step -2 3 1 px | adv |  | seam gap overlap attached panel fractional scale
-# bar shape
-~.radius | shared.corner-radius+bar.corner-radius | slider 0 80 1 int |  |  | rounded
-~.radius_top_left | shared.corner-top-left+bar.corner-top-left | slider 0 80 1 int | adv |  | rounded corner
-~.radius_top_right | shared.corner-top-right+bar.corner-top-right | slider 0 80 1 int | adv |  | rounded corner
-~.radius_bottom_left | shared.corner-bottom-left+bar.corner-bottom-left | slider 0 80 1 int | adv |  | rounded corner
-~.radius_bottom_right | shared.corner-bottom-right+bar.corner-bottom-right | slider 0 80 1 int | adv |  | rounded corner
-~.concave_edge_corners | bar.concave-edge-corners | toggle | adv | ~.margin_edge=0 | rounded corner carve
-~.border | bar.border | color | adv |  | outline color
-~.border_width | bar.border-width | slider 0 20.0 0.5 | adv |  | outline stroke
-# bar effects
-~.background_opacity | shared.background-opacity+bar.background-opacity | slider 0.0 1.0 0.01 |  |  | alpha transparency translucent opacity
-~.compositor_blur | bar.compositor-blur | toggle | adv | rougarou.appearance.blur,rougarou.appearance.window_blur,rougarou.appearance.shell_blur | blur frosted background effect wayland
-~.shadow | shared.shadow+bar.shadow | toggle | adv |  | shadow
-~.contact_shadow | shared.contact-shadow+bar.contact-shadow | toggle | adv |  | shadow contact panel attached
+# bar widget-list
+~.start | =settings.entities.widget.editor.title+=settings.entities.widget.editor.description | lanes |  |  | left
 # bar widget-defaults
 ~.widget_style | bar.widget-style | styles |  |  | capsule pill box outline underline tint solid glass raised default look widgets
 ~.widget_look | bar.widget-look | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | look plain icon drawn picture default widgets
@@ -484,8 +455,21 @@ notification.filter | notifications.filters | filters |  |  | filter blacklist s
 ~.capsule_border_width | bar.capsule-border-width | slider 0.0 8.0 0.5 | adv |  | pill outline width
 ~.capsule_padding | bar.capsule-padding | slider 0.0 48.0 1.0 | adv |  | pill inset
 ~.capsule_opacity | bar.capsule-opacity | slider 0.0 1.0 0.01 | adv | ~.capsule | pill alpha
-# bar widget-list
-~.start | =settings.entities.widget.editor.title+=settings.entities.widget.editor.description | lanes |  |  | left
+# bar shape
+~.radius | shared.corner-radius+bar.corner-radius | slider 0 80 1 int |  |  | rounded
+~.radius_top_left | shared.corner-top-left+bar.corner-top-left | slider 0 80 1 int | adv |  | rounded corner
+~.radius_top_right | shared.corner-top-right+bar.corner-top-right | slider 0 80 1 int | adv |  | rounded corner
+~.radius_bottom_left | shared.corner-bottom-left+bar.corner-bottom-left | slider 0 80 1 int | adv |  | rounded corner
+~.radius_bottom_right | shared.corner-bottom-right+bar.corner-bottom-right | slider 0 80 1 int | adv |  | rounded corner
+~.concave_edge_corners | bar.concave-edge-corners | toggle | adv | ~.margin_edge=0 | rounded corner carve
+~.border | bar.border | color | adv |  | outline color
+~.border_width | bar.border-width | slider 0 20.0 0.5 | adv |  | outline stroke
+~.background_opacity | shared.background-opacity+bar.background-opacity | slider 0.0 1.0 0.01 |  |  | alpha transparency translucent opacity
+~.compositor_blur | bar.compositor-blur | toggle | adv | rougarou.appearance.blur,rougarou.appearance.window_blur,rougarou.appearance.shell_blur | blur frosted background effect wayland
+~.shadow | shared.shadow+bar.shadow | toggle | adv |  | shadow
+~.contact_shadow | shared.contact-shadow+bar.contact-shadow | toggle | adv |  | shadow contact panel attached
+# bar presets
+- | bar.presets | bar-presets |  |  | save name saved layout profile switch
 # bar dead-zone
 ~.dead_zone.actions.left | =settings.widgets.gestures.left+bar.dead-zone-action | gesture | adv |  | bar empty margin dead zone action command gesture left
 ~.dead_zone.actions.right | =settings.widgets.gestures.right+bar.dead-zone-action | gesture | adv |  | bar empty margin dead zone action command gesture right
@@ -500,23 +484,27 @@ notification.filter | notifications.filters | filters |  |  | filter blacklist s
 rougarou.layout.enabled_layouts | rougarou.layout.enabled-layouts | list layouts |  |  | 
 rougarou.layout.default | rougarou.layout.default | select settings.schema.rougarou.layout.names scrolling dwindle master_stack monocle floating |  |  | 
 rougarou.layout.tab_grouping | rougarou.layout.tab-grouping | toggle |  |  | 
-# rougarou rougarou-tiling-scrolling
+# rougarou rougarou-tiling-layouts
 rougarou.layout.scrolling.column_width | rougarou.layout.scrolling.column-width | slider 0.1 1 0.05 |  |  | 
 rougarou.layout.scrolling.preset_column_widths | rougarou.layout.scrolling.preset-column-widths | widths | adv |  | 
 rougarou.layout.scrolling.center_focused_column | rougarou.layout.scrolling.center-focused-column | toggle |  |  | 
 rougarou.layout.scrolling.lone_window_full_width | rougarou.layout.scrolling.lone-window-full-width | toggle | adv |  | 
-# rougarou rougarou-tiling-master-stack
 rougarou.layout.master_stack.master_ratio | rougarou.layout.master-stack.master-ratio | slider 0.1 0.9 0.05 |  |  | 
 rougarou.layout.master_stack.master_count | rougarou.layout.master-stack.master-count | slider 1 16 1 int | adv |  | 
 rougarou.layout.master_stack.position | rougarou.layout.master-stack.position | select settings.schema.rougarou.layout.master-stack.position.options left right top bottom |  |  | 
-# rougarou rougarou-tiling-dwindle
 rougarou.layout.dwindle.split_ratio | rougarou.layout.dwindle.split-ratio | slider 0.1 0.9 0.05 |  |  | 
 rougarou.layout.dwindle.split | rougarou.layout.dwindle.split | select settings.schema.rougarou.layout.dwindle.split.options alternate longest | adv |  | 
-# rougarou rougarou-tiling-monocle
 rougarou.layout.monocle.gaps | rougarou.layout.monocle.gaps | toggle | adv |  | 
 # rougarou rougarou-overview
 rougarou.overview.zoom | rougarou.overview.zoom | slider 0.2 0.75 0.05 |  |  | 
 rougarou.overview.scratchpad_position | rougarou.overview.scratchpad-position | select settings.schema.rougarou.overview.scratchpad-position.options centered top bottom left right | adv |  | 
+shell.window_switcher.style | shell.window-switcher-style | select settings.options.shell.window-switcher-style carousel compact |  |  | window switcher alt tab style carousel compact
+shell.window_switcher.mru | shell.window-switcher-mru | toggle | adv |  | window switcher alt tab mru most recently used
+shell.window_switcher.show_caption | shell.window-switcher-show-caption | toggle | adv |  | window switcher alt tab caption title application name
+shell.window_switcher.show_count | shell.window-switcher-show-count | toggle | adv |  | window switcher alt tab count position total
+shell.window_switcher.show_app_icon | shell.window-switcher-show-app-icon | toggle | adv |  | window switcher alt tab application app icon
+shell.window_switcher.show_all_outputs | shell.window-switcher-show-all-outputs | toggle | adv |  | window switcher alt tab monitor display output screen all current
+shell.window_switcher.current_workspace_only | shell.window-switcher-current-workspace-only | toggle |  |  | window switcher alt tab workspace current only filter
 # rougarou rougarou-rules
 rougarou.window_rules | rougarou.window-rules | map @settings.schema.rougarou.window-rules.app @settings.schema.rougarou.window-rules.words |  |  | window rule workspace monitor floating assign app
 rougarou.session.restore_apps | rougarou.session.restore-apps | toggle |  |  | reopen restore apps login session startup
@@ -526,14 +514,6 @@ rougarou.input.middle_click_paste | rougarou.input.middle-click-paste | toggle |
 rougarou.input.touchpad_gestures | rougarou.input.touchpad-gestures | toggle |  |  | touchpad swipe fingers laptop
 rougarou.input.touch_monitor | rougarou.input.touch-monitor | text | adv |  | touchscreen
 rougarou.input.tablet_monitor | rougarou.input.tablet-monitor | text | adv |  | drawing tablet pen stylus
-# rougarou window-switcher
-shell.window_switcher.style | shell.window-switcher-style | select settings.options.shell.window-switcher-style carousel compact |  |  | window switcher alt tab style carousel compact
-shell.window_switcher.mru | shell.window-switcher-mru | toggle | adv |  | window switcher alt tab mru most recently used
-shell.window_switcher.show_caption | shell.window-switcher-show-caption | toggle | adv |  | window switcher alt tab caption title application name
-shell.window_switcher.show_count | shell.window-switcher-show-count | toggle | adv |  | window switcher alt tab count position total
-shell.window_switcher.show_app_icon | shell.window-switcher-show-app-icon | toggle | adv |  | window switcher alt tab application app icon
-shell.window_switcher.show_all_outputs | shell.window-switcher-show-all-outputs | toggle | adv |  | window switcher alt tab monitor display output screen all current
-shell.window_switcher.current_workspace_only | shell.window-switcher-current-workspace-only | toggle |  |  | window switcher alt tab workspace current only filter
 # shell-shortcuts panel-keys
 keybinds.validate | keybinds.validate | keys | adv |  | keybind shortcut hotkey enter accept submit confirm
 keybinds.cancel | keybinds.cancel | keys | adv |  | keybind shortcut hotkey escape close dismiss

@@ -253,9 +253,12 @@ impl Page {
         };
         let all = value("radius").as_ref().and_then(number).unwrap_or(0.);
         let round = CORNERS.map(|key| {
+            let path = store::resolve(&format!("~.{key}"), &catalog::root(&self.page));
             value(key)
                 .as_ref()
                 .and_then(number)
+                // A corner nobody set follows the radius, like on the bar itself.
+                .filter(|n| *n > 0. || self.store.overridden(&path))
                 .unwrap_or(all)
                 .min(HIGH / 2.)
         });
