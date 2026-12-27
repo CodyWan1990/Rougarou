@@ -41,7 +41,7 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 
 [![Keyboard & Shortcuts page with the bound keys lit up](docs/images/keybinds.webp)](docs/images/keybinds.webp)
 
-**Keyboard & Shortcuts.** Blue keys move windows, purple ones switch workspaces, green ones open apps and panels.
+**Keyboard & Shortcuts.** Blue keys move windows, lavender ones switch workspaces, teal ones open apps and panels.
 
 <table>
 <tr>
@@ -107,7 +107,7 @@ These keys work from the start on a new install. **Super** is the Windows key.
 | **Super + Shift + arrows** or **H J K L** | Move the window itself |
 | **Super + 1 … 9** | Go to a workspace |
 | **Super + Shift + 1 … 9** | Send the window to a workspace |
-| **Super + M** | Maximize the window, or put it back. The bar and dock stay in view. |
+| **Super + M** | Maximize the window, or put it back. The bar stays in view. |
 | **Super + Q** | Close the window |
 | **Super + Shift + Escape** | Leave the desktop |
 

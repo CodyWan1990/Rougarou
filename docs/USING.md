@@ -165,7 +165,7 @@ If the bar you have now isn't saved, using another one asks first. The undo arro
 
 **New theme** starts from the colors on screen. The pencil on a card starts from that one. The bundled palettes themselves never change: you edit a copy. A theme has dark and light colors, and text that's hard to read gets a warning with a **Fix** button. Your themes are saved in `~/.config/rougarou/shell/palettes/`.
 
-Colors from your wallpaper come in three styles: **Balanced**, **Vivid** and **Muted**. The colors follow when the picture changes. With several monitors, you choose whose picture leads.
+Colors from your wallpaper come in three styles: **Balanced**, **Vivid** and **Muted**. A new install starts with Vivid. The colors follow when the picture changes. With several monitors, you choose whose picture leads.
 
 ### Window colors
 
@@ -219,7 +219,7 @@ Open **Settings → Keyboard & Shortcuts** or run `rougarou msg settings-open ro
 
 ### Maximizing a window
 
-**Super+M** on a new install, or **Maximize window** in Settings › Keyboard & Shortcuts, fills the screen with a window but leaves the bar and dock in view. Press it again to put the window back. The maximize button of an app does the same.
+**Super+M** on a new install, or **Maximize window** in Settings › Keyboard & Shortcuts, fills the screen with a window but leaves the bar in view, and the dock if it reserves space. Press it again to put the window back. The maximize button of an app does the same.
 
 In a tiled layout the other windows hide meanwhile. Moving to one of them, or opening a new one, puts the maximized window back in its place. An app that asks to be maximized while it starts is tiled as usual.
 

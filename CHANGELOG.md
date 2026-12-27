@@ -14,6 +14,9 @@ One look for the whole desktop, calmer settings and a new Themes page. Your sett
 
 ### Changed
 
+- **A new default look.** Colors now come from the wallpaper, in the **Vivid** style, and the bar is slightly see-through with tinted widgets. Panels are glass, corners are tighter, times are 12-hour, notifications and the volume display are at the bottom, and the dock makes room when windows are open. What you set yourself stays, also a palette you chose. The rest changes with this update.
+- **New installs also start with styled windows:** gaps, rounded corners, shadows, blur and animations. The windows of an existing install stay as they are.
+- Saving a screenshot asks for a name first. Turn that off in **Settings → Screenshots**.
 - **Settings shows far fewer options at first.** The finer ones are hidden until you turn on **Advanced** at the top of any page. Searching finds them either way, and a page tells you when a hidden setting was changed.
 - The bar page has five tabs instead of eight, and the dock three instead of six.
 - The clock, Control Center and session buttons on the default bar now look like the other widgets.
@@ -26,6 +29,7 @@ One look for the whole desktop, calmer settings and a new Themes page. Your sett
 
 ### Good to know
 
+- To go back to the old colors, choose **Tokyo-Night** under **Themes & Wallpaper → Colors**.
 - If you want the old amount of settings back, turn on **Advanced** once. It stays on.
 - If a part of the desktop should not follow the bar, give it a style of its own under **Themes & Wallpaper → More → Highlights**. That is an advanced setting.
 
