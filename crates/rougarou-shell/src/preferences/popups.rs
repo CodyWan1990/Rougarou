@@ -1158,15 +1158,10 @@ impl Page {
     ) {
         let settings = v.settings;
         let hot = v.over(rect);
-        v.pick(rect, selected, hot);
-        let ink = settings.role("on_surface");
+        let (ink, tint) = v.pick(rect, selected, hot);
         let mut left = x + SPACE_SM;
         if !item.glyph.is_empty() {
-            let icon = settings.role(if selected || chosen {
-                "primary"
-            } else {
-                "on_surface_variant"
-            });
+            let icon = if chosen && !selected { settings.role("primary") } else { tint };
             v.c.glyph(style::glyph(&item.glyph), 16., left + 8., y + h / 2., icon);
             left += 16. + SPACE_SM;
         }
@@ -1191,7 +1186,7 @@ impl Page {
                 FONT_BODY,
                 right - FONT_BODY / 2.,
                 y + h / 2.,
-                settings.role("primary"),
+                if selected { tint } else { settings.role("primary") },
             );
             right -= FONT_BODY + SPACE_SM;
         }

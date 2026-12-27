@@ -1179,18 +1179,13 @@ impl Page {
         ] {
             let rect = [left, y, TALL, h];
             let hot = on && v.over(rect);
-            if hot {
-                v.c.fill(rect, round, settings.role("hover"));
-            }
+            let ink = if hot { v.hover(rect, round) } else { settings.role("on_surface") };
             v.c.glyph(
                 style::glyph(glyph),
                 FONT_BODY,
                 left + TALL / 2.,
                 y + h / 2.,
-                style::alpha(
-                    settings.role(if hot { "on_hover" } else { "on_surface" }),
-                    if on { 1. } else { 0.55 },
-                ),
+                style::alpha(ink, if on { 1. } else { 0.55 }),
             );
             if on {
                 v.hits.push(super::super::bar::hit(
@@ -1672,21 +1667,7 @@ impl Page {
                     ];
                     let checked = on.contains(id);
                     let settings = v.settings;
-                    let round = [settings.radius(6.); 4];
-                    v.c.fill(
-                        rect,
-                        round,
-                        if checked {
-                            settings.role("primary")
-                        } else if v.over(rect) {
-                            settings.role("hover")
-                        } else {
-                            style::alpha(settings.role("surface_variant"), 0.45)
-                        },
-                    );
-                    if !checked {
-                        v.c.border(rect, round, 1., style::alpha(settings.role("outline"), 0.5));
-                    }
+                    v.slab(rect, checked, v.over(rect));
                     let state = &self.looks;
                     let told = state.told.get(id).filter(|_| checked);
                     let sure = format!("linked-{id}");
@@ -1722,13 +1703,7 @@ impl Page {
                             text: words.join("  ·  "),
                         },
                     );
-                    let ink = settings.role(if checked {
-                        "on_primary"
-                    } else if v.over(rect) {
-                        "on_hover"
-                    } else {
-                        "on_surface"
-                    });
+                    let ink = settings.role("on_surface");
                     self.tick(v, rect[0] + SPACE_SM, rect[1] + tall / 2., checked);
                     let (left, room) = (
                         rect[0] + SPACE_SM + 20. + SPACE_SM,

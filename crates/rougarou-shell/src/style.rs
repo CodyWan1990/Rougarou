@@ -174,6 +174,14 @@ pub fn mix(from: u32, to: u32, part: f64) -> u32 {
     })
 }
 
+/// What a color looks like once it is on another one.
+pub fn over(top: u32, back: u32) -> u32 {
+    let (a, b) = (f64::from(top >> 24) / 255., f64::from(back >> 24) / 255.);
+    let all = a + b * (1. - a);
+    let part = if all > 0. { a / all } else { 0. };
+    ((all * 255.).round() as u32) << 24 | mix(back, top, part) & 0xff_ffff
+}
+
 impl Settings {
     /// A palette role by its config token, e.g. `on_surface_variant`.
     pub fn role(&self, token: &str) -> u32 {

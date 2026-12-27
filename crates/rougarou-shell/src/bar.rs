@@ -232,19 +232,92 @@ pub const STYLES: [&str; 8] = [
     "solid",
 ];
 
+/// How a style looks, on a widget or on a highlight elsewhere.
 #[derive(Default)]
-struct Capsule {
+pub struct Capsule {
     /// Its colour at the top and at the bottom.
-    fill: [u32; 2],
-    border: Option<(u32, f64)>,
+    pub fill: [u32; 2],
+    pub border: Option<(u32, f64)>,
     radius: Option<f64>,
-    underline: Option<(u32, f64)>,
+    pub underline: Option<(u32, f64)>,
     /// The edge it stands on.
     lip: Option<u32>,
     /// The colour of icons without one of their own.
     icon: Option<u32>,
     /// What is written on it has to stand out from this.
-    under: Option<u32>,
+    pub under: Option<u32>,
+}
+
+impl Capsule {
+    /// Draws it, with its underline towards the edge the bar is on.
+    pub fn paint(&self, c: &Canvas, shell: Rect, round: draw::Radii, scale: f64, edge: Edge) {
+        let [x, y, w, h] = shell;
+        if let Some(lip) = self.lip {
+            c.fill([x, y + (2. * scale).round(), w, h], round, lip);
+        }
+        match self.fill {
+            [top, bottom] if top == bottom => c.fill(shell, round, top),
+            [top, bottom] => c.gradient(shell, round, true, &[(0., top), (1., bottom)]),
+        }
+        if let Some((color, width)) = self.border {
+            c.border(shell, round, width * scale, color);
+        }
+        if let Some((color, width)) = self.underline {
+            let vertical = matches!(edge, Edge::Left | Edge::Right);
+            let t = (width * scale).min(if vertical { w } else { h });
+            // As short as the straight part between the corners.
+            let r = round[0].max(round[2]);
+            c.fill(
+                match edge {
+                    Edge::Left => [x + w - t, y + r, t, h - 2. * r],
+                    Edge::Right => [x, y + r, t, h - 2. * r],
+                    _ => [x + r, y + h - t, w - 2. * r, t],
+                },
+                [t / 2.; 4],
+                color,
+            );
+        }
+    }
+}
+
+/// One of `STYLES` as the bar draws it. Corners are those for a bar that has none set.
+pub fn preset(settings: &Settings, bar: &look::Bar, style: &str, accent: u32) -> Capsule {
+    let base = settings
+        .spec(&bar.capsule_fill)
+        .unwrap_or(settings.role("surface_variant"));
+    let light = settings.role("on_surface");
+    let a = style::alpha;
+    let (fill, border, radius) = match style {
+        "capsule" => (
+            [a(settings.spec(&bar.capsule_fill).unwrap_or(0), bar.capsule_opacity); 2],
+            settings.spec(&bar.capsule_border),
+            None,
+        ),
+        "tint" => ([a(accent, 0.2), a(accent, 0.12)], None, Some(8.)),
+        "box" => ([a(accent, 0.07); 2], Some(a(accent, 0.65)), Some(8.)),
+        "underline" => ([a(accent, 0.), a(accent, 0.2)], None, Some(5.)),
+        "raised" => (
+            [style::mix(base, light, 0.13), style::mix(base, light, 0.03)],
+            Some(a(light, 0.1)),
+            Some(7.),
+        ),
+        "glass" => (
+            [a(light, 0.2), a(light, 0.05)],
+            Some(a(light, 0.22)),
+            Some(9.),
+        ),
+        "solid" => ([accent, style::mix(accent, 0xff00_0000, 0.1)], None, Some(8.)),
+        _ => ([0; 2], None, None),
+    };
+    Capsule {
+        fill,
+        border: border.map(|color| (color, bar.capsule_border_width)),
+        radius,
+        underline: (style == "underline").then_some((accent, 2.)),
+        lip: (style == "raised").then(|| style::mix(base, 0xff00_0000, 0.45)),
+        icon: matches!(style, "tint" | "box").then_some(accent),
+        under: (style == "solid").then_some(accent),
+    }
 }
 
 fn capsule(settings: &Settings, bar: &look::Bar, o: &Options, kind: &str) -> Option<Capsule> {
@@ -270,45 +343,19 @@ fn capsule(settings: &Settings, bar: &look::Bar, o: &Options, kind: &str) -> Opt
         ("none", Some(true)) => "capsule",
         _ => style,
     };
+    let look = preset(settings, bar, style, accent);
     let line = match o.get("underline") {
         Some(_) => settings.spec(o.str("underline")),
-        None => (style == "underline").then_some(accent),
+        None => look.underline.map(|(color, _)| color),
     };
     let enabled = explicit.unwrap_or(style != "none");
     if !enabled && (line.is_none() || explicit.is_some()) {
         return None;
     }
-    let base = settings
-        .spec(&bar.capsule_fill)
-        .unwrap_or(settings.role("surface_variant"));
-    let light = settings.role("on_surface");
     let a = style::alpha;
-    // Colours from the top to the bottom, outline and corners if the bar has none set.
-    let (fill, border, radius) = match style {
-        "capsule" => (
-            [a(settings.spec(&bar.capsule_fill).unwrap_or(0), bar.capsule_opacity); 2],
-            settings.spec(&bar.capsule_border),
-            None,
-        ),
-        "tint" => ([a(accent, 0.2), a(accent, 0.12)], None, Some(8.)),
-        "box" => ([a(accent, 0.07); 2], Some(a(accent, 0.65)), Some(8.)),
-        "underline" => ([a(accent, 0.), a(accent, 0.2)], None, Some(5.)),
-        "raised" => (
-            [style::mix(base, light, 0.13), style::mix(base, light, 0.03)],
-            Some(a(light, 0.1)),
-            Some(7.),
-        ),
-        "glass" => (
-            [a(light, 0.2), a(light, 0.05)],
-            Some(a(light, 0.22)),
-            Some(9.),
-        ),
-        "solid" => ([accent, style::mix(accent, 0xff00_0000, 0.1)], None, Some(8.)),
-        _ => ([0; 2], None, None),
-    };
     let fill = settings
         .spec(o.str("capsule_fill"))
-        .map_or(fill, |own| {
+        .map_or(look.fill, |own| {
             // The opacity of the bar's own capsules is not lost with another colour.
             let part = if style == "capsule" { bar.capsule_opacity } else { 1. };
             [a(own, part); 2]
@@ -322,9 +369,8 @@ fn capsule(settings: &Settings, bar: &look::Bar, o: &Options, kind: &str) -> Opt
     };
     let border = match o.get("capsule_border") {
         Some(_) => settings.spec(o.str("capsule_border")),
-        None => border,
+        None => look.border.map(|(color, _)| color),
     };
-    let solid = style == "solid" && o.str("capsule_fill").is_empty();
     Some(Capsule {
         fill,
         border: border.map(|color| {
@@ -334,13 +380,12 @@ fn capsule(settings: &Settings, bar: &look::Bar, o: &Options, kind: &str) -> Opt
         radius: o
             .num("capsule_radius")
             .or(bar.capsule_radius)
-            .or(radius)
+            .or(look.radius)
             .map(|r| r.clamp(0., 80.)),
         underline: line
             .map(|color| (color, o.num("underline_width").unwrap_or(2.).clamp(0., 8.))),
-        lip: (style == "raised").then(|| style::mix(base, 0xff00_0000, 0.45)),
-        icon: matches!(style, "tint" | "box").then_some(accent),
-        under: solid.then_some(accent),
+        under: look.under.filter(|_| o.str("capsule_fill").is_empty()),
+        ..look
     })
 }
 
@@ -2171,33 +2216,7 @@ impl<'a> Bar<'a> {
         let inside = |r: Rect| within(r, self.pointer);
 
         if let Some(style) = &w.capsule {
-            let round = [radius(shell); 4];
-            if let Some(lip) = style.lip {
-                let deep = (2. * w.scale).round();
-                c.fill([shell[0], shell[1] + deep, shell[2], shell[3]], round, lip);
-            }
-            match style.fill {
-                [top, bottom] if top == bottom => c.fill(shell, round, top),
-                [top, bottom] => c.gradient(shell, round, true, &[(0., top), (1., bottom)]),
-            }
-            if let Some((color, width)) = style.border {
-                c.border(shell, round, width * w.scale, color);
-            }
-            if let Some((color, width)) = style.underline {
-                let t = (width * w.scale).min(depth);
-                let [x, y, sw, sh] = shell;
-                // As short as the straight part between the corners.
-                let r = radius(shell);
-                c.fill(
-                    match cfg.position {
-                        Edge::Left => [x + sw - t, y + r, t, sh - 2. * r],
-                        Edge::Right => [x, y + r, t, sh - 2. * r],
-                        _ => [x + r, y + sh - t, sw - 2. * r, t],
-                    },
-                    [t / 2.; 4],
-                    color,
-                );
-            }
+            style.paint(c, shell, [radius(shell); 4], w.scale, cfg.position);
         }
         if let Some((part, left)) = w.progress {
             let long = w.main + 2. * w.pad;

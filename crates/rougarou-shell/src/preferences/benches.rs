@@ -473,7 +473,7 @@ impl Page {
                 bench.sample(v, &moment(""), &over, inner(spot, 3.), 1.);
             }
             let label = format!("settings.widgets.options.style-{style}");
-            let ink = if style == now {
+            let ink = if style == now || v.over(rect) {
                 "on_surface"
             } else {
                 "on_surface_variant"
@@ -560,7 +560,11 @@ impl<'a> Bench<'a> {
         } else {
             super::super::look::Edge::Top
         };
-        (settings.night, settings.light) = ([m.night, false], m.light);
+        settings.night = [m.night, false];
+        // Only this one shows the mode itself. The others are drawn in the colors that are used now.
+        if self.kind == "theme_mode" {
+            settings.light = m.light;
+        }
         let mut k = k;
         // One that is too long is shown smaller.
         for last in [false, true] {
@@ -633,7 +637,7 @@ impl<'a> Bench<'a> {
         self.mark(rect, row);
         let foot = v.height(FONT_CAPTION) + 10.;
         picture(v, [x + 8., y + 8., w - 16., h - foot - 12.]);
-        let ink = v.settings.role(if lit {
+        let ink = v.settings.role(if lit || v.over(rect) {
             "on_surface"
         } else {
             "on_surface_variant"
@@ -1026,7 +1030,7 @@ impl<'a> Bench<'a> {
             v.slab(rect, lit, v.over(rect));
             let ink = v
                 .settings
-                .role(if lit { "primary" } else { "on_surface_variant" });
+                .role(if lit { "on_surface" } else { "on_surface_variant" });
             v.c.glyph(
                 style::glyph(icon),
                 22.,
@@ -1591,7 +1595,7 @@ impl<'a> Bench<'a> {
                 let rect @ [left, top, wide, high] = place(n);
                 let lit = chosen.unwrap_or(faces.len()) == i;
                 v.slab(rect, lit, v.over(rect));
-                let ink = v.settings.role(if lit { "primary" } else { "on_surface" });
+                let ink = v.settings.role("on_surface");
                 let (shown, run) = match faces.get(i) {
                     Some(face) => (
                         style::time_in(&face.replace("\\n", "\n"), &zone),
@@ -2504,7 +2508,7 @@ impl<'a> Bench<'a> {
                 v.slab(rect, lit, v.over(rect));
                 let ink = v
                     .settings
-                    .role(if lit { "primary" } else { "on_surface_variant" });
+                    .role(if lit { "on_surface" } else { "on_surface_variant" });
                 let cx = rect[0] + rect[2] / 2.;
                 v.c.glyph(style::glyph(glyph), 22., cx, rect[1] + 23., ink);
                 let at = [cx, rect[1] + 48., rect[2] - 12.];

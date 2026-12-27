@@ -138,6 +138,7 @@ impl Page {
 
     pub fn draw(&self, v: &mut View, w: f64, h: f64) {
         let settings = v.settings;
+        v.c.skin.set(Some(super::super::view::skin(settings)));
         let fade = if self.store.on("shell.settings_window_translucent") {
             0.8
         } else {
@@ -497,17 +498,11 @@ impl Page {
                 let rect = [x, y, w, SMALL];
                 let on = !self.searching() && item.page == self.page;
                 let hot = v.over(rect);
-                v.pick(rect, on, hot);
-                let ink = settings.role(if on { "primary" } else { "on_surface" });
+                let (ink, icon) = v.pick(rect, on, hot);
                 let (pad, size, gap, weight) = if item.level == 1 {
                     (10., 18., 6., if on { 700 } else { 500 })
                 } else {
                     (SPACE_LG, FONT_CAPTION, SPACE_XS, 400)
-                };
-                let icon = if on || hot {
-                    settings.role("primary")
-                } else {
-                    settings.role("on_surface_variant")
                 };
                 v.c.glyph(
                     style::glyph(item.glyph),

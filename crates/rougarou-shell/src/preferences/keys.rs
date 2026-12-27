@@ -685,19 +685,18 @@ impl Page {
                         (from, at) = (left, at + SMALL + SPACE_XS);
                     }
                     let rect = [from, at, room, SMALL];
-                    v.tab(rect, on);
-                    let accent = settings.role("primary");
+                    let (ink, _) = v.tab(rect, on);
                     c.write(
                         &label,
                         from + SPACE_MD,
                         at + (SMALL - label.h) / 2.,
-                        if on { accent } else { text },
+                        ink,
                     );
                     c.write(
                         &count,
                         from + SPACE_MD + label.w + SPACE_SM,
                         at + (SMALL - count.h) / 2.,
-                        quiet,
+                        if on { ink } else { quiet },
                     );
                     v.hits.push(bar::hit(rect, act(Act::Layer((*mods).into()))));
                     from += room + SPACE_XS;

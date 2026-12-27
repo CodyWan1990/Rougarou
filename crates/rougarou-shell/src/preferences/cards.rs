@@ -51,11 +51,7 @@ impl Page {
             return y;
         }
         let settings = v.settings;
-        let (now, all, accent) = (
-            self.tab(groups),
-            self.everything(),
-            settings.role("primary"),
-        );
+        let (now, all) = (self.tab(groups), self.everything());
         let widest = if groups.len() > 1 {
             groups
                 .iter()
@@ -100,18 +96,13 @@ impl Page {
                 }
                 let rect = [left, y, wide, SMALL];
                 let on = !all && id == now;
-                let ink = settings.role(if on { "primary" } else { "on_surface" });
-                v.tab(rect, on);
+                let (ink, icon) = v.tab(rect, on);
                 v.c.glyph(
                     style::glyph(super::keys::emblem(&group[0].group).unwrap_or("settings")),
                     FONT_BODY,
                     left + SPACE_MD + FONT_BODY / 2.,
                     y + SMALL / 2.,
-                    if on {
-                        accent
-                    } else {
-                        settings.role("on_surface_variant")
-                    },
+                    icon,
                 );
                 v.c.write(
                     &line,

@@ -1,7 +1,9 @@
 //! Controls shared by panels: they draw themselves and leave a hit for the pointer.
 use super::{
     Canvas, Settings, bar,
-    draw::{Font, Rect},
+    draw::{Font, Radii, Rect},
+    generate::{contrast, readable},
+    look::Edge,
     style,
     ui::{Action, Hit},
 };
@@ -24,6 +26,92 @@ pub struct View<'a> {
     pub settings: &'a Settings,
     pub pointer: Option<(f64, f64)>,
     pub hits: &'a mut Vec<Hit>,
+}
+
+/// What a highlight says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum State {
+    /// Something to click, at rest.
+    Rest,
+    Hover,
+    /// The current row or tab, which gets a mark as well.
+    Chosen,
+    /// Switched on, without a mark.
+    On,
+}
+
+/// The style highlights follow: that of the bar all others are based on, shown or not.
+pub fn skin(settings: &Settings) -> &'static str {
+    let style = settings.bars.base.style();
+    bar::STYLES.into_iter().find(|s| *s == style).unwrap_or("none")
+}
+
+/// A highlight in a style of the bar.
+fn dress(settings: &Settings, style: &str, state: State, accent: u32, hot: bool) -> bar::Capsule {
+    use State::*;
+    let (a, light) = (style::alpha, settings.role("on_surface"));
+    let mut look = bar::preset(settings, &settings.bars.base, style, accent);
+    // No text reads on both ends of the bar's gradient in every palette.
+    look.fill[1] = if style == "solid" { accent } else { look.fill[1] };
+    if matches!(style, "none" | "solid") && matches!(state, Rest | Hover) {
+        look.under = None;
+        look.fill = [match (state, style) {
+            (Rest, _) => settings.role("surface_variant"),
+            (_, "none") => a(accent, 0.11),
+            _ => a(accent, 0.18),
+        }; 2];
+    }
+    let more = if hot { 0.05 } else { 0. };
+    let veil = match (style, state) {
+        ("none", Rest | Hover) | ("solid", _) => 0,
+        // Its fill is the color of cards.
+        ("capsule", Rest) => a(light, 0.08),
+        ("capsule", Hover) => a(light, 0.14),
+        (_, Rest) => 0,
+        (_, Hover) => a(light, 0.06),
+        // Glass is light already, and has its rim to show that it is on.
+        (_, Chosen) | ("glass", On) => a(accent, 0.14 + more),
+        (_, On) => a(accent, 0.2 + more),
+    };
+    look.fill = look.fill.map(|color| style::over(veil, color));
+    look.border = match (style, state) {
+        ("box", On) => Some((accent, 2.)),
+        ("box", Chosen) => Some((accent, 1.)),
+        ("glass", Chosen) => Some((a(accent, 0.6), 1.)),
+        ("solid" | "underline", On) => None,
+        (_, On) => Some((a(accent, 0.8), 1.)),
+        _ => look.border,
+    };
+    look.underline = look.underline.and_then(|(color, width)| match state {
+        Rest => None,
+        Hover => Some((a(color, 0.4), width)),
+        _ => Some((color, width)),
+    });
+    look
+}
+
+/// Text and accent that can be read on a highlight, on the window as well as on a card.
+fn inks(settings: &Settings, look: &bar::Capsule, accent: u32) -> (u32, u32) {
+    let backs = ["surface", "surface_variant"].map(|role| settings.role(role) | 0xff00_0000);
+    let all = backs.map(|back| look.fill.map(|fill| style::over(fill, back)));
+    let least = |ink: u32| all.iter().flatten().map(|on| contrast(ink, *on)).fold(f64::MAX, f64::min);
+    // The nearest color that reads on all of it, or else what comes closest.
+    let on = |ink: u32, wanted: f64| {
+        let near = all.iter().flatten().map(|on| readable(ink, *on, wanted));
+        let tries = [ink].into_iter().chain(near).chain([0xffff_ffff, 0xff00_0000]);
+        tries.clone().find(|c| least(*c) >= wanted).unwrap_or_else(|| {
+            tries.max_by(|a, b| least(*a).total_cmp(&least(*b))).unwrap_or(ink)
+        })
+    };
+    match look.under {
+        Some(_) => [on(settings.role("on_primary"), 4.5); 2].into(),
+        None => (on(settings.role("on_surface"), 4.5), on(accent, 3.)),
+    }
+}
+
+/// Whether the chosen row or tab gets a mark. The others are clear without one.
+fn marked(style: &str) -> bool {
+    !matches!(style, "box" | "underline" | "solid")
 }
 
 pub fn card(c: &Canvas, settings: &Settings, rect: Rect, radius: f64, opacity: f64) {
@@ -83,6 +171,62 @@ impl View<'_> {
     fn snap(&self, [x, y, w, h]: Rect) -> Rect {
         let on = |n: f64| (n * self.c.scale).round() / self.c.scale;
         [on(x), on(y), on(x + w) - on(x), on(y + h) - on(y)]
+    }
+
+    /// Corners of a highlight this high. Capsules are rounder than the rest.
+    fn round(&self, radius: f64, high: f64) -> f64 {
+        let own = self.settings.radius(radius);
+        match self.c.skin.get() {
+            Some("capsule") => own.max((high / 2.).min(14.)),
+            _ => own,
+        }
+    }
+
+    /// Draws a highlight in `style`. Returns what text and accents on it are drawn in.
+    fn face(
+        &self,
+        rect: Rect,
+        round: Radii,
+        style: &str,
+        (state, hot): (State, bool),
+        accent: u32,
+    ) -> (u32, u32) {
+        let look = dress(self.settings, style, state, accent, hot);
+        look.paint(self.c, rect, round, 1., Edge::Top);
+        inks(self.settings, &look, accent)
+    }
+
+    /// The pointer is on this part of something. Returns the color of what is on it.
+    pub fn hover(&self, rect: Rect, round: Radii) -> u32 {
+        let style = self.c.skin.get().unwrap_or("none");
+        let accent = self.settings.role("primary");
+        self.face(rect, round, style, (State::Hover, false), accent).0
+    }
+
+    /// What is behind a button. Returns the color of what is on it.
+    fn back(&self, rect: Rect, variant: Variant, live: bool) -> u32 {
+        let (settings, hot) = (self.settings, live && self.over(rect));
+        let round = [self.round(6., rect[3]); 4];
+        let plain = matches!(variant, Variant::Default | Variant::Outline | Variant::Ghost);
+        if let Some(style) = self.c.skin.get().filter(|_| live && plain) {
+            if variant == Variant::Ghost && !hot {
+                return settings.role("on_surface");
+            }
+            let state = if hot { State::Hover } else { State::Rest };
+            return self.face(rect, round, style, (state, false), settings.role("primary")).0;
+        }
+        let (mut fill, mut ink) = self.colors(variant, hot && self.c.skin.get().is_none(), false);
+        if hot && self.c.skin.get().is_some() {
+            fill = style::mix(fill, ink, 0.12);
+            ink = readable(ink, fill, 4.5);
+        }
+        let dim = if live { 1. } else { 0.55 };
+        self.c.fill(rect, round, style::alpha(fill, dim));
+        if settings.shell.button_borders {
+            self.c
+                .border(rect, round, 1., style::alpha(settings.role("outline"), dim));
+        }
+        style::alpha(ink, dim)
     }
 
     /// Fill and ink of a button.
@@ -150,16 +294,7 @@ impl View<'_> {
         action: Option<Action>,
     ) {
         let rect = self.snap(rect);
-        let (settings, hot) = (self.settings, action.is_some() && self.over(rect));
-        let (fill, ink) = self.colors(variant, hot, false);
-        let dim = if action.is_some() { 1. } else { 0.55 };
-        let (fill, ink) = (style::alpha(fill, dim), style::alpha(ink, dim));
-        let round = [settings.radius(6.); 4];
-        self.c.fill(rect, round, fill);
-        if settings.shell.button_borders {
-            self.c
-                .border(rect, round, 1., style::alpha(settings.role("outline"), dim));
-        }
+        let ink = self.back(rect, variant, action.is_some());
         let [x, y, w, h] = rect;
         let middle = y + h / 2.;
         if label.is_empty() {
@@ -197,7 +332,17 @@ impl View<'_> {
             let opacity = if hot { 0.98 } else { 0.75 };
             self.c.fill(rect, round, style::alpha(base, opacity));
         }
-        if on || hot {
+        if let Some(style) = self.c.skin.get().filter(|_| on || hot) {
+            // There are pictures on it, which a filled one would hide.
+            let style = if style == "solid" { "none" } else { style };
+            let mut look = dress(self.settings, style, State::Chosen, color, hot);
+            if !on {
+                look = dress(self.settings, style, State::Hover, color, false);
+            } else if style != "underline" {
+                look.border = Some((color, if style == "box" { 2. } else { 1. }));
+            }
+            look.paint(self.c, rect, round, 1., Edge::Top);
+        } else if on || hot {
             let strength = match (on, hot) {
                 (true, true) => 0.34,
                 (true, false) => 0.26,
@@ -228,9 +373,29 @@ impl View<'_> {
         self.lit(rect, self.settings.role("primary"), on, hot);
     }
 
-    /// A row of a list: marked at its start when it is the chosen one.
-    pub fn pick(&self, rect: Rect, chosen: bool, hot: bool) {
-        let (accent, round) = (self.settings.role("primary"), [self.settings.radius(6.); 4]);
+    /// A row of a list: marked at its start when it is the chosen one. Returns the color of its text and its icon.
+    pub fn pick(&self, rect: Rect, chosen: bool, hot: bool) -> (u32, u32) {
+        let (accent, round) = (self.settings.role("primary"), [self.round(6., rect[3]); 4]);
+        let rest = (
+            self.settings.role("on_surface"),
+            self.settings.role("on_surface_variant"),
+        );
+        if let Some(style) = self.c.skin.get() {
+            return match (chosen, hot) {
+                (true, _) => {
+                    let inks = self.face(rect, round, style, (State::Chosen, hot), accent);
+                    if marked(style) {
+                        let [x, y, _, h] = rect;
+                        let length = (h - 2. * SPACE_SM).clamp(4., 28.);
+                        let bar = [x + 3., y + (h - length) / 2., 3., length];
+                        self.c.fill(bar, [1.5; 4], inks.1);
+                    }
+                    inks
+                }
+                (_, true) => self.face(rect, round, style, (State::Hover, false), accent),
+                _ => rest,
+            };
+        }
         if chosen {
             self.c.gradient(
                 rect,
@@ -248,6 +413,7 @@ impl View<'_> {
         } else if hot {
             self.c.fill(rect, round, style::alpha(accent, 0.11));
         }
+        rest
     }
 
     /// A glyph on a square of its colour, which `solid` fills.
@@ -320,9 +486,29 @@ impl View<'_> {
             .centred(&text, x + SPACE_MD, top + title.h + SPACE_XS, room, ink);
     }
 
-    pub fn tab(&self, rect @ [x, y, w, h]: Rect, on: bool) {
+    /// One of several tabs. Returns the color of its text and its icon.
+    pub fn tab(&self, rect @ [x, y, w, h]: Rect, on: bool) -> (u32, u32) {
         let accent = self.settings.role("primary");
-        let round = [self.settings.radius(8.); 4];
+        let round = [self.round(8., h); 4];
+        let rest = (
+            self.settings.role("on_surface"),
+            self.settings.role("on_surface_variant"),
+        );
+        if let Some(style) = self.c.skin.get() {
+            return match on {
+                true => {
+                    let inks = self.face(rect, round, style, (State::Chosen, self.over(rect)), accent);
+                    if marked(style) {
+                        let side = SPACE_SM.max(round[0]);
+                        let bar = [x + side, y + h - 3., w - 2. * side, 2.];
+                        self.c.fill(bar, [1.; 4], inks.1);
+                    }
+                    inks
+                }
+                _ if self.over(rect) => self.face(rect, round, style, (State::Hover, false), accent),
+                _ => rest,
+            };
+        }
         if on {
             self.c.gradient(
                 rect,
@@ -338,9 +524,12 @@ impl View<'_> {
                 [1.5; 4],
                 accent,
             );
-        } else if self.over(rect) {
+            return (accent, accent);
+        }
+        if self.over(rect) {
             self.c.fill(rect, round, style::alpha(accent, 0.11));
         }
+        rest
     }
 
     /// Separate buttons, one of them chosen, as wide as their contents or, with `fill`, sharing the whole width.
@@ -354,7 +543,6 @@ impl View<'_> {
     ) {
         let count = items.len().max(1) as f64;
         let each = (w - (count - 1.) * SPACE_XS) / count;
-        let (settings, accent) = (self.settings, self.settings.role("primary"));
         let mut left = x;
         for (i, (glyph, label, action)) in items.iter().enumerate() {
             let icon = if glyph.is_empty() { 0. } else { FONT_BODY };
@@ -370,8 +558,7 @@ impl View<'_> {
             let wide = if fill { each } else { 2. * SPACE_MD + content };
             let rect = [left, y, wide, h];
             let on = chosen == Some(i);
-            self.tab(rect, on);
-            let ink = settings.role(if on { "primary" } else { "on_surface" });
+            let (ink, tint) = self.tab(rect, on);
             let at = left + (wide - content) / 2.;
             if icon > 0. {
                 self.c.glyph(
@@ -379,11 +566,7 @@ impl View<'_> {
                     FONT_BODY,
                     at + icon / 2.,
                     y + h / 2.,
-                    if on {
-                        accent
-                    } else {
-                        settings.role("on_surface_variant")
-                    },
+                    tint,
                 );
             }
             if let Some(line) = &row {
@@ -431,7 +614,7 @@ impl View<'_> {
         card: u32,
         pad: f64,
     ) {
-        let (settings, r) = (self.settings, self.settings.radius(6.));
+        let (settings, r) = (self.settings, self.round(6., h));
         self.c.fill([x, y, w, h], [r; 4], card);
         let mut left = x;
         for (i, (glyph, label, action)) in items.iter().enumerate() {
@@ -446,23 +629,21 @@ impl View<'_> {
                 if i == 0 { r } else { 0. },
                 if i + 1 == items.len() { r } else { 0. },
             );
-            if on || hot {
-                self.c.fill(
-                    rect,
-                    [start, end, end, start],
-                    settings.role(if on { "primary" } else { "hover" }),
-                );
-            }
             if i > 0 {
                 self.rule([left - 1., y, 1., h]);
             }
-            let ink = settings.role(if on {
-                "on_primary"
-            } else if hot {
-                "on_hover"
-            } else {
-                "on_surface"
-            });
+            let ink = match self.c.skin.get() {
+                _ if !on && !hot => settings.role("on_surface"),
+                Some(style) => {
+                    let state = if on { State::On } else { State::Hover };
+                    self.face(rect, [r; 4], style, (state, on && hot), settings.role("primary")).0
+                }
+                None => {
+                    let (fill, ink) = self.colors(Variant::Default, hot, on);
+                    self.c.fill(rect, [start, end, end, start], fill);
+                    ink
+                }
+            };
             self.label(rect, glyph, label, ink);
             self.hits.push(bar::hit(rect, action.clone()));
             left += rect[2] + 1.;
@@ -512,19 +693,8 @@ impl View<'_> {
         action: impl Into<Option<Action>>,
     ) {
         let action = action.into();
-        let (fill, ink) = self.colors(variant, action.is_some() && self.over(rect), false);
         // Without an action it is disabled.
-        let (fill, ink) = if action.is_some() {
-            (fill, ink)
-        } else {
-            (style::alpha(fill, 0.55), style::alpha(ink, 0.55))
-        };
-        let round = [self.settings.radius(6.); 4];
-        self.c.fill(rect, round, fill);
-        if self.settings.shell.button_borders {
-            self.c
-                .border(rect, round, 1., self.settings.role("outline"));
-        }
+        let ink = self.back(rect, variant, action.is_some());
         self.label(rect, glyph, text, ink);
         if let Some(action) = action {
             self.hits.push(bar::hit(rect, action));
@@ -542,25 +712,29 @@ impl View<'_> {
     ) {
         let (settings, [x, y, w, h]) = (self.settings, rect);
         let hot = self.over(rect);
-        let round = [settings.radius(6.); 4];
-        self.c.fill(
-            rect,
-            round,
-            if hot {
-                settings.role("hover")
-            } else {
-                style::alpha(settings.role("surface_variant"), opacity)
-            },
-        );
-        if !hot {
-            self.c.border(
+        let ink = if self.c.skin.get().is_some() {
+            self.back(rect, Variant::Default, true)
+        } else {
+            let round = [settings.radius(6.); 4];
+            self.c.fill(
                 rect,
                 round,
-                1.,
-                style::alpha(settings.role("outline"), 0.65 * opacity),
+                if hot {
+                    settings.role("hover")
+                } else {
+                    style::alpha(settings.role("surface_variant"), opacity)
+                },
             );
-        }
-        let ink = settings.role(if hot { "on_hover" } else { "on_surface" });
+            if !hot {
+                self.c.border(
+                    rect,
+                    round,
+                    1.,
+                    style::alpha(settings.role("outline"), 0.65 * opacity),
+                );
+            }
+            settings.role(if hot { "on_hover" } else { "on_surface" })
+        };
         self.c.glyph(
             style::glyph("chevron-down"),
             size,
@@ -849,4 +1023,49 @@ fn hovering_an_unselected_tile_strengthens_its_background() {
     };
     let (idle, hovered) = (opacity(false), opacity(true));
     assert!(hovered > idle, "idle {idle}, hovered {hovered}");
+}
+
+#[test]
+fn highlights_follow_the_bar_and_stay_readable() {
+    let mut poor = vec![];
+    for palette in super::settings::palettes(false) {
+        for (light, strong) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut settings = Settings::read(&format!(
+                "theme.builtin='{palette}'\naccessibility.high_contrast={strong}"
+            ));
+            settings.light = light;
+            let accent = settings.role("primary");
+            let backs = ["surface", "surface_variant"].map(|r| settings.role(r) | 0xff00_0000);
+            for style in bar::STYLES {
+                for state in [State::Rest, State::Hover, State::Chosen, State::On] {
+                    for hot in [false, true] {
+                        let look = dress(&settings, style, state, accent, hot);
+                        let (ink, tint) = inks(&settings, &look, accent);
+                        for back in backs {
+                            for fill in look.fill {
+                                let on = style::over(fill, back);
+                                if contrast(ink, on) < 4.5 || contrast(tint, on) < 3. {
+                                    poor.push(format!("{palette} light={light} {style} {state:?}"));
+                                }
+                            }
+                        }
+                    }
+                }
+                // What is chosen never looks like what the pointer is on.
+                let [hover, chosen] = [State::Hover, State::Chosen]
+                    .map(|state| dress(&settings, style, state, accent, false));
+                assert_ne!(hover.fill, chosen.fill, "{palette} {style}");
+            }
+        }
+    }
+    poor.dedup();
+    assert!(poor.is_empty(), "{} hard to read: {poor:#?}", poor.len());
+
+    let style = |text: &str| skin(&Settings::read(text));
+    assert_eq!(style(""), "glass");
+    assert_eq!(style("bar.default.widget_style='solid'"), "solid");
+    assert_eq!(style("bar.default.enabled=false\nbar.default.widget_style='box'"), "box");
+    assert_eq!(style("bar.default.widget_style='no such style'"), "none");
+    let one = "bar.default.monitor.DP-1.widget_style='solid'\nbar.default.widget_style='tint'";
+    assert_eq!(style(one), "tint");
 }
