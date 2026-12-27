@@ -1,0 +1,34 @@
+# Changelog
+
+What is new in each version of Rougarou, newest first. [What works, and what doesn't yet](docs/STATUS.md) has the whole picture.
+
+## 0.2.0 alpha 3 (not released yet)
+
+One look for the whole desktop, calmer settings and a new Themes page. Your settings stay, though a few things look different after the update.
+
+### New
+
+- **Everything follows the bar.** Pick a style for the bar, and what is selected or pointed at in the launcher, dock, Control Center, menus, notifications, volume display and Settings is drawn the same way.
+- **The look of all widgets is set in one place**, under **Settings → Bar → Widget Defaults**: style, colors, spacing, and little drawings or plain icons. A widget with a look of its own says so, and **Follow the bar** takes that back.
+- **Themes & Wallpaper is easier to choose from.** Every palette is a card in its own colors, looks are bigger and say what they are made of, and the preview shows its colors as one strip you can copy from.
+
+### Changed
+
+- **Settings shows far fewer options at first.** The finer ones are hidden until you turn on **Advanced** at the top of any page. Searching finds them either way, and a page tells you when a hidden setting was changed.
+- The bar page has five tabs instead of eight, and the dock three instead of six.
+- The clock, Control Center and session buttons on the default bar now look like the other widgets.
+- Softer highlights when you point at something, and short fades between pages in Settings.
+
+### Fixed
+
+- Text on selected and hovered rows stays readable in every style, light and dark.
+- Previews of widgets no longer use dark colors in light mode.
+
+### Good to know
+
+- If you want the old amount of settings back, turn on **Advanced** once. It stays on.
+- If a part of the desktop should not follow the bar, give it a style of its own under **Themes & Wallpaper → More → Highlights**. That is an advanced setting.
+
+## Earlier versions
+
+The notes of alpha 2.2 and older are with their [releases on GitHub](https://github.com/CodyWan1990/Rougarou/releases).
