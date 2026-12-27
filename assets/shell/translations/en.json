@@ -4070,6 +4070,10 @@
           "description": "Include the mouse pointer in screenshots",
           "label": "Show Cursor"
         },
+        "settings-show-advanced": {
+          "label": "Show Advanced Settings",
+          "description": "Show every setting there is. Search finds the hidden ones either way"
+        },
         "settings-expand-all-groups": {
           "description": "Open every settings group expanded instead of only the first one on each page",
           "label": "Expand All Settings Groups"

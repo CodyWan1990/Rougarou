@@ -705,10 +705,42 @@ fn a_switch_row_keeps_its_reset_button_and_one_toggle_target() {
 }
 
 #[test]
+fn hidden_settings_are_found_and_owned_up_to() {
+    let (mut page, settings) = page();
+    let key = store::path("osd.kinds.wifi");
+    let listed = |page: &Page| page.shown().iter().any(|r| r.path == key);
+    let offers = |page: &Page| {
+        let hits = draw(page, &settings, (1540, 900));
+        let of = |h: &&ui::Hit| matches!(h.action, Action::Settings(Act::ChangedOnly));
+        hits.iter().filter(of).count()
+    };
+    page.go("notifications");
+    // The filter is always there; the note comes with the first change that does not show.
+    assert!(!page.advanced() && !listed(&page) && offers(&page) == 1);
+    page.query = "osd.kinds.wifi".into();
+    assert!(listed(&page));
+    page.query.clear();
+    page.store = page.store.saved_with("osd.kinds.wifi", false.into());
+    assert!(!listed(&page) && offers(&page) == 2);
+    page.run(Act::ChangedOnly);
+    assert!(listed(&page) && offers(&page) == 1);
+    page.run(Act::ChangedOnly);
+    page.store = page.store.saved_with("shell.settings_show_advanced", true.into());
+    assert!(listed(&page) && offers(&page) == 1);
+}
+
+#[test]
 fn every_setting_has_a_card() {
+    std::thread::scope(|scope| {
+        let basic = scope.spawn(|| cards(false));
+        assert!(cards(true) > 700 && basic.join().unwrap() > 400);
+    });
+}
+
+fn cards(advanced: bool) -> usize {
     let (mut page, settings) = page();
     for (key, value) in [
-        ("shell.settings_show_advanced", Toml::from(true)),
+        ("shell.settings_show_advanced", Toml::from(advanced)),
         ("nightlight.enabled", true.into()),
         ("theme.source", "builtin".into()),
     ] {
@@ -767,7 +799,7 @@ fn every_setting_has_a_card() {
             }
         }
     }
-    assert!(seen > 700, "{seen}");
+    seen
 }
 
 /// The settings that change nothing the shell knows about.
@@ -779,13 +811,14 @@ fn unread_settings_say_so() {
     let before = known(&user);
     let mut wrong = vec![];
     for row in &page.rows {
-        // The compositor reads its own, this window reads the next three itself, and no guess below names a palette.
+        // The compositor reads its own, this window reads the next four itself, and no guess below names a palette.
         let key = row.path.join(".");
         if row.path.is_empty()
             || row.path[0] == "rougarou"
             || [
                 "accessibility.ui_scale",
                 "shell.settings_expand_all_groups",
+                "shell.settings_show_advanced",
                 "shell.settings_window_translucent",
                 "theme.builtin",
             ]

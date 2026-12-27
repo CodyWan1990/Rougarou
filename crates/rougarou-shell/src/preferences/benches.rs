@@ -253,8 +253,7 @@ pub fn section(kind: &str, row: &Row) -> usize {
     {
         return BASICS;
     }
-    // What all widgets have in common.
-    if row.advanced {
+    if catalog::common(kind, &key) {
         return MORE;
     }
     match (kind, key.as_str()) {
@@ -498,6 +497,7 @@ impl<'a> Bench<'a> {
     fn row(&self, name: &str) -> Option<&'a Row> {
         self.any(name)
             .filter(|row| section(&self.kind, row) == self.part)
+            .filter(|row| !row.advanced || self.page.advanced())
     }
 
     /// A setting while it applies, for the picture at the top, which all parts have.

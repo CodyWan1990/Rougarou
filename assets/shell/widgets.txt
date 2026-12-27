@@ -1,97 +1,97 @@
 @ active_window app-window
 # widget widget
-~.min_length | =settings.widgets.settings.min-length.label+=settings.widgets.settings.min-length.description | slider 0 800 1 int |  |  | 80
+~.min_length | =settings.widgets.settings.min-length.label+=settings.widgets.settings.min-length.description | slider 0 800 1 int | adv |  | 80
 ~.max_length | =settings.widgets.settings.max-length.label+=settings.widgets.settings.max-length.description | slider 40 800 1 int |  |  | 260
-~.icon_size | =settings.widgets.settings.icon-size.label+=settings.widgets.settings.icon-size.description | slider 8 64 1 int |  |  | 14
-~.title_scroll | =settings.widgets.settings.title-scroll.label+=settings.widgets.settings.title-scroll.description | select settings.widgets.options none=settings.widgets.options.none always=settings.widgets.options.always on_hover=settings.widgets.options.on-hover |  |  | "none"
+~.icon_size | =settings.widgets.settings.icon-size.label+=settings.widgets.settings.icon-size.description | slider 8 64 1 int | adv |  | 14
+~.title_scroll | =settings.widgets.settings.title-scroll.label+=settings.widgets.settings.title-scroll.description | select settings.widgets.options none=settings.widgets.options.none always=settings.widgets.options.always on_hover=settings.widgets.options.on-hover | adv |  | "none"
 ~.display | =settings.widgets.settings.display.label+=settings.widgets.settings.display.active-window-description | select settings.widgets.options icon_and_text=settings.widgets.options.icon-and-text icon_only=settings.widgets.options.icon-only text_only=settings.widgets.options.text-only |  |  | "icon_and_text"
-~.show_empty_label | =settings.widgets.settings.show-empty-label.label+=settings.widgets.settings.show-empty-label.description | toggle |  |  | false
+~.show_empty_label | =settings.widgets.settings.show-empty-label.label+=settings.widgets.settings.show-empty-label.description | toggle | adv |  | false
 @ audio_visualizer wave-sine
 # widget widget
 ~.width | =settings.widgets.settings.width.label+=settings.widgets.settings.width.description | slider 8 2048 1 int |  |  | 56
 ~.bands | =settings.widgets.settings.bands.label+=settings.widgets.settings.bands.description | slider 2 128 1 int |  |  | 16
 ~.mirrored | =settings.widgets.settings.mirrored.label+=settings.widgets.settings.mirrored.description | toggle |  |  | true
-~.reversed | =settings.widgets.settings.reversed.label+=settings.widgets.settings.reversed.description | toggle |  |  | false
-~.centered | =settings.widgets.settings.centered.label+=settings.widgets.settings.centered.description | toggle |  |  | true
-~.show_when_idle | =settings.widgets.settings.show-when-idle.label+=settings.widgets.settings.show-when-idle.description | toggle |  |  | false
-~.color_1 | =settings.widgets.settings.color-1.label+=settings.widgets.settings.color-1.description | color |  |  | "primary"
-~.color_2 | =settings.widgets.settings.color-2.label+=settings.widgets.settings.color-2.description | color |  |  | "primary"
+~.reversed | =settings.widgets.settings.reversed.label+=settings.widgets.settings.reversed.description | toggle | adv |  | false
+~.centered | =settings.widgets.settings.centered.label+=settings.widgets.settings.centered.description | toggle | adv |  | true
+~.show_when_idle | =settings.widgets.settings.show-when-idle.label+=settings.widgets.settings.show-when-idle.description | toggle | adv |  | false
+~.color_1 | =settings.widgets.settings.color-1.label+=settings.widgets.settings.color-1.description | color | adv |  | "primary"
+~.color_2 | =settings.widgets.settings.color-2.label+=settings.widgets.settings.color-2.description | color | adv |  | "primary"
 @ battery battery-4
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.display_mode | =settings.widgets.settings.display-mode.label+=settings.widgets.settings.display-mode.description | select settings.widgets.options none=settings.widgets.options.none glyph=settings.widgets.options.glyph |  |  | "glyph"
 ~.show_label | =settings.widgets.settings.show-label.label+=settings.widgets.settings.show-label.description | toggle |  |  | true
 ~.label_content | =settings.widgets.settings.label-content.label+=settings.widgets.settings.label-content.description | select settings.widgets.options percent=settings.widgets.options.percent time=settings.widgets.options.time rate=settings.widgets.options.rate |  | ~.show_label | "percent"
 ~.hide_when_plugged | =settings.widgets.settings.hide-when-plugged.label+=settings.widgets.settings.hide-when-plugged.description | toggle |  |  | false
-~.hide_when_full | =settings.widgets.settings.hide-when-full.label+=settings.widgets.settings.hide-when-full.description | toggle |  |  | false
-~.device | =settings.widgets.settings.device.label+=settings.widgets.settings.device.description | text |  |  | "auto"
-~.warning_color | =settings.widgets.settings.warning-color.label+=settings.widgets.settings.warning-color.description | color |  |  | "error"
+~.hide_when_full | =settings.widgets.settings.hide-when-full.label+=settings.widgets.settings.hide-when-full.description | toggle | adv |  | false
+~.device | =settings.widgets.settings.device.label+=settings.widgets.settings.device.description | text | adv |  | "auto"
+~.warning_color | =settings.widgets.settings.warning-color.label+=settings.widgets.settings.warning-color.description | color | adv |  | "error"
 @ bluetooth bluetooth
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.show_label | =settings.widgets.settings.show-label.label+=settings.widgets.settings.show-label.description | toggle |  |  | false
 ~.show_glyph | =settings.widgets.settings.show-glyph.label+=settings.widgets.settings.show-glyph.description | toggle |  |  | true
-~.hide_when_adapter_off | =settings.widgets.settings.hide-when-adapter-off.label+=settings.widgets.settings.hide-when-adapter-off.description | toggle |  | !~.hide_when_no_connected_device | false
-~.hide_when_no_connected_device | =settings.widgets.settings.hide-when-no-connected-device.label+=settings.widgets.settings.hide-when-no-connected-device.description | toggle |  |  | false
+~.hide_when_adapter_off | =settings.widgets.settings.hide-when-adapter-off.label+=settings.widgets.settings.hide-when-adapter-off.description | toggle | adv | !~.hide_when_no_connected_device | false
+~.hide_when_no_connected_device | =settings.widgets.settings.hide-when-no-connected-device.label+=settings.widgets.settings.hide-when-no-connected-device.description | toggle | adv |  | false
 @ brightness brightness-high
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.show_label | =settings.widgets.settings.show-label.label+=settings.widgets.settings.show-label.description | toggle |  |  | true
 ~.show_glyph | =settings.widgets.settings.show-glyph.label+=settings.widgets.settings.show-glyph.description | toggle |  |  | true
-~.show_when_unavailable | =settings.widgets.settings.show-when-unavailable.label+=settings.widgets.settings.show-when-unavailable.description | toggle |  |  | false
+~.show_when_unavailable | =settings.widgets.settings.show-when-unavailable.label+=settings.widgets.settings.show-when-unavailable.description | toggle | adv |  | false
 @ clock clock
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.format | =settings.widgets.settings.format.label+=settings.widgets.settings.format.description | clock |  |  | "{:%H:%M}"
-~.vertical_format | =settings.widgets.settings.vertical-format.label+=settings.widgets.settings.vertical-format.description | clock |  |  | ""
-~.tooltip_format | =settings.widgets.settings.tooltip-format.label+=settings.widgets.settings.tooltip-format.description | clock |  |  | ""
+~.vertical_format | =settings.widgets.settings.vertical-format.label+=settings.widgets.settings.vertical-format.description | clock | adv |  | ""
+~.tooltip_format | =settings.widgets.settings.tooltip-format.label+=settings.widgets.settings.tooltip-format.description | clock | adv |  | ""
 ~.timezone | =settings.widgets.settings.timezone.label+=settings.widgets.settings.timezone.description | text |  |  | ""
 @ control-center paw
 # widget widget
 ~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "paw"
 ~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  |  | ""
-~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  |  | false
+~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle | adv |  | false
 @ clipboard clipboard
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "clipboard"
 ~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  |  | ""
-~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  |  | false
+~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle | adv |  | false
 @ custom_button circuit-pushbutton
 # widget widget
 ~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "circuit-pushbutton"
 ~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  |  | ""
-~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  |  | false
+~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle | adv |  | false
 ~.label | =settings.widgets.settings.label.label+=settings.widgets.settings.label.description | text |  |  | ""
 ~.tooltip | =settings.widgets.settings.tooltip.label+=settings.widgets.settings.tooltip.description | text |  |  | ""
 @ caffeine caffeine-off
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.hide_when_off | =settings.widgets.settings.hide-while-off.label+=settings.widgets.settings.hide-while-off.description | toggle |  |  | false
-~.active_color | =settings.widgets.settings.shine-color.label+=settings.widgets.settings.shine-color.description | color none |  |  | ""
+~.active_color | =settings.widgets.settings.shine-color.label+=settings.widgets.settings.shine-color.description | color none | adv |  | ""
 @ keyboard_layout keyboard
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.hide_when_single_layout | =settings.widgets.settings.hide-when-single-layout.label+=settings.widgets.settings.hide-when-single-layout.description | toggle |  |  | false
 ~.show_glyph | =settings.widgets.settings.show-glyph.label+=settings.widgets.settings.show-glyph.description | toggle |  |  | true
-~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  | ~.show_glyph | "keyboard"
-~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  | ~.show_glyph | ""
-~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  | ~.show_glyph | false
+~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph | adv | ~.show_glyph | "keyboard"
+~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file | adv | ~.show_glyph | ""
+~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle | adv | ~.show_glyph | false
 ~.show_label | =settings.widgets.settings.show-label.label+=settings.widgets.settings.show-label.description | toggle |  |  | true
 ~.display | =settings.widgets.settings.display.label+=settings.widgets.settings.display.description | seg settings.widgets.options short=settings.widgets.options.short full=settings.widgets.options.full |  | ~.show_label | "full"
 @ rougarou_layout layout-columns
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.show_glyph | =settings.widgets.settings.show-glyph.label+=settings.widgets.settings.show-glyph.description | toggle |  |  | true
 ~.show_label | =settings.widgets.settings.show-label.label+=settings.widgets.settings.show-label.description | toggle |  |  | true
 @ launcher search
 # widget widget
 ~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "search"
 ~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  |  | ""
-~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  |  | false
+~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle | adv |  | false
 @ lock_keys lock
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.show_caps_lock | =settings.widgets.settings.show-caps-lock.label+=settings.widgets.settings.show-caps-lock.description | toggle |  |  | true
 ~.show_num_lock | =settings.widgets.settings.show-num-lock.label+=settings.widgets.settings.show-num-lock.description | toggle |  |  | true
 ~.show_scroll_lock | =settings.widgets.settings.show-scroll-lock.label+=settings.widgets.settings.show-scroll-lock.description | toggle |  |  | false
@@ -99,67 +99,67 @@
 ~.display | =settings.widgets.settings.display.label+=settings.widgets.settings.display.description | seg settings.widgets.options short=settings.widgets.options.short full=settings.widgets.options.full |  |  | "short"
 @ media disc
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.album_art_only | =settings.widgets.settings.album-art-only.label+=settings.widgets.settings.album-art-only.description | toggle |  | !~.hide_album_art | false
-~.rotate_album_art | =settings.widgets.settings.rotate-album-art.label+=settings.widgets.settings.rotate-album-art.description | toggle |  | !~.hide_album_art | false
-~.hide_album_art | =settings.widgets.settings.hide-album-art.label+=settings.widgets.settings.hide-album-art.description | toggle |  | !~.album_art_only | false
+~.rotate_album_art | =settings.widgets.settings.rotate-album-art.label+=settings.widgets.settings.rotate-album-art.description | toggle | adv | !~.hide_album_art | false
+~.hide_album_art | =settings.widgets.settings.hide-album-art.label+=settings.widgets.settings.hide-album-art.description | toggle | adv | !~.album_art_only | false
 ~.hide_artist | =settings.widgets.settings.hide-artist.label+=settings.widgets.settings.hide-artist.description | toggle |  | !~.album_art_only | false
-~.artist_first | =settings.widgets.settings.artist-first.label+=settings.widgets.settings.artist-first.description | toggle |  | !~.album_art_only | false
-~.min_length | =settings.widgets.settings.min-length.label+=settings.widgets.settings.min-length.description | slider 0 800 1 int |  | !~.album_art_only | 80
+~.artist_first | =settings.widgets.settings.artist-first.label+=settings.widgets.settings.artist-first.description | toggle | adv | !~.album_art_only | false
+~.min_length | =settings.widgets.settings.min-length.label+=settings.widgets.settings.min-length.description | slider 0 800 1 int | adv | !~.album_art_only | 80
 ~.max_length | =settings.widgets.settings.max-length.label+=settings.widgets.settings.max-length.description | slider 40 800 1 int |  | !~.album_art_only | 220
-~.art_size | =settings.widgets.settings.art-size.label+=settings.widgets.settings.art-size.description | slider 8 96 1 int |  |  | 16
-~.title_scroll | =settings.widgets.settings.title-scroll.label+=settings.widgets.settings.title-scroll.description | select settings.widgets.options none=settings.widgets.options.none always=settings.widgets.options.always on_hover=settings.widgets.options.on-hover |  | !~.album_art_only | "none"
+~.art_size | =settings.widgets.settings.art-size.label+=settings.widgets.settings.art-size.description | slider 8 96 1 int | adv |  | 16
+~.title_scroll | =settings.widgets.settings.title-scroll.label+=settings.widgets.settings.title-scroll.description | select settings.widgets.options none=settings.widgets.options.none always=settings.widgets.options.always on_hover=settings.widgets.options.on-hover | adv | !~.album_art_only | "none"
 ~.show_progress | =settings.widgets.settings.show-progress.label+=settings.widgets.settings.show-progress.description | toggle |  | !~.album_art_only | false
 ~.hide_when_no_media | =settings.widgets.settings.hide-when-no-media.label+=settings.widgets.settings.hide-when-no-media.description | toggle |  |  | false
-~.hide_when_idle | =settings.widgets.settings.hide-when-idle.label+=settings.widgets.settings.hide-when-idle.description | toggle |  |  | false
+~.hide_when_idle | =settings.widgets.settings.hide-when-idle.label+=settings.widgets.settings.hide-when-idle.description | toggle | adv |  | false
 @ network wifi-off
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.vpn_status | =settings.widgets.settings.vpn-status.label+=settings.widgets.settings.vpn-status.description | select settings.widgets.options replace=settings.widgets.options.replace both=settings.widgets.options.both hidden=settings.widgets.options.hidden |  |  | "replace"
 ~.show_label | =settings.widgets.settings.show-label.label+=settings.widgets.settings.show-label.description | toggle |  |  | true
-~.show_vpn_label | =settings.widgets.settings.show-vpn-label.label+=settings.widgets.settings.show-vpn-label.description | toggle |  | ~.show_label&!~.vpn_status=hidden | false
+~.show_vpn_label | =settings.widgets.settings.show-vpn-label.label+=settings.widgets.settings.show-vpn-label.description | toggle | adv | ~.show_label&!~.vpn_status=hidden | false
 @ nightlight nightlight-off
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.hide_when_off | =settings.widgets.settings.hide-while-off.label+=settings.widgets.settings.hide-while-off.description | toggle |  |  | false
-~.active_color | =settings.widgets.settings.shine-color.label+=settings.widgets.settings.shine-color.description | color none |  |  | ""
+~.active_color | =settings.widgets.settings.shine-color.label+=settings.widgets.settings.shine-color.description | color none | adv |  | ""
 @ notifications bell
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.hide_when_no_unread | =settings.widgets.settings.hide-when-no-unread.label+=settings.widgets.settings.hide-when-no-unread.description | toggle |  |  | false
 ~.badge | =settings.widgets.settings.notification-badge.label+=settings.widgets.settings.notification-badge.description | select settings.widgets.options dot=settings.widgets.options.badge-dot count=settings.widgets.options.badge-count none=settings.widgets.options.badge-none |  |  | "count"
 @ power_profile balanced
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.show_label | =settings.widgets.settings.profile-label.label+=settings.widgets.settings.profile-label.description | toggle |  |  | false
-~.tint | =settings.widgets.settings.profile-tint.label+=settings.widgets.settings.profile-tint.description | toggle |  |  | false
+~.tint | =settings.widgets.settings.profile-tint.label+=settings.widgets.settings.profile-tint.description | toggle | adv |  | false
 @ drives device-usb
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "device-usb"
 ~.show_count | =settings.widgets.settings.drive-count.label+=settings.widgets.settings.drive-count.description | toggle |  |  | false
 @ privacy shield-lock
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.hide_inactive | =settings.widgets.settings.hide-inactive.label+=settings.widgets.settings.hide-inactive.description | toggle |  |  | false
-~.icon_spacing | =settings.widgets.settings.icon-spacing.label+=settings.widgets.settings.icon-spacing.description | slider 0 48 1 int |  |  | 4
-~.active_color | =settings.widgets.settings.active-color.label+=settings.widgets.settings.active-color.description | color |  |  | "primary"
-~.inactive_color | =settings.widgets.settings.inactive-color.label+=settings.widgets.settings.inactive-color.description | color |  |  | "outline"
+~.icon_spacing | =settings.widgets.settings.icon-spacing.label+=settings.widgets.settings.icon-spacing.description | slider 0 48 1 int | adv |  | 4
+~.active_color | =settings.widgets.settings.active-color.label+=settings.widgets.settings.active-color.description | color | adv |  | "primary"
+~.inactive_color | =settings.widgets.settings.inactive-color.label+=settings.widgets.settings.inactive-color.description | color | adv |  | "outline"
 @ screenshot screenshot
 # widget widget
 ~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "screenshot"
 ~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  |  | ""
-~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  |  | false
+~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle | adv |  | false
 @ session shutdown
 # widget widget
 ~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "shutdown"
 ~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  |  | ""
-~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  |  | false
+~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle | adv |  | false
 @ settings settings
 # widget widget
 ~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "settings"
 ~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  |  | ""
-~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  |  | false
+~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle | adv |  | false
 @ spacer arrows-horizontal
 # widget widget
 ~.length | =settings.widgets.settings.length.label+=settings.widgets.settings.length.description | slider 0 400 1 int |  |  | 20
@@ -169,52 +169,52 @@
 ~.stat | =settings.widgets.settings.stat.label+=settings.widgets.settings.stat.description | select settings.widgets.options cpu_usage=settings.widgets.options.cpu-usage cpu_temp=settings.widgets.options.cpu-temp cpu_freq=settings.widgets.options.cpu-freq gpu_temp=settings.widgets.options.gpu-temp gpu_usage=settings.widgets.options.gpu-usage gpu_vram=settings.widgets.options.gpu-vram gpu_vram_used=settings.widgets.options.gpu-vram-used ram_used=settings.widgets.options.ram-used ram_pct=settings.widgets.options.ram-percent swap_pct=settings.widgets.options.swap-percent disk_used_pct=settings.widgets.options.disk-used-percent disk_used=settings.widgets.options.disk-used disk_free_pct=settings.widgets.options.disk-free-percent disk_free=settings.widgets.options.disk-free net_rx=settings.widgets.options.net-rx net_tx=settings.widgets.options.net-tx |  |  | "cpu_usage"
 ~.path | =settings.widgets.settings.path.label+=settings.widgets.settings.path.description | text |  | ~.stat=disk_used_pct,~.stat=disk_used,~.stat=disk_free_pct,~.stat=disk_free | "/"
 ~.interface | =settings.widgets.settings.interface.label+=settings.widgets.settings.interface.description | text |  | ~.stat=net_rx,~.stat=net_tx | ""
-~.network_speed_unit | =settings.widgets.settings.network-speed-unit.label+=settings.widgets.settings.network-speed-unit.description | select settings.widgets.options auto=settings.widgets.options.auto kb=settings.widgets.options.kilobytes mb=settings.widgets.options.megabytes |  | ~.stat=net_rx,~.stat=net_tx | "auto"
-~.network_speed_compact | =settings.widgets.settings.network-speed-compact.label+=settings.widgets.settings.network-speed-compact.description | toggle |  | ~.stat=net_rx,~.stat=net_tx | false
+~.network_speed_unit | =settings.widgets.settings.network-speed-unit.label+=settings.widgets.settings.network-speed-unit.description | select settings.widgets.options auto=settings.widgets.options.auto kb=settings.widgets.options.kilobytes mb=settings.widgets.options.megabytes | adv | ~.stat=net_rx,~.stat=net_tx | "auto"
+~.network_speed_compact | =settings.widgets.settings.network-speed-compact.label+=settings.widgets.settings.network-speed-compact.description | toggle | adv | ~.stat=net_rx,~.stat=net_tx | false
 # widget presentation
 ~.visualization | =settings.widgets.settings.visualization.label+=settings.widgets.settings.visualization.description | seg settings.widgets.options gauge=settings.widgets.options.gauge ring=settings.widgets.options.ring graph=settings.widgets.options.graph none=settings.widgets.options.none |  |  | "gauge"
 ~.show_value | =settings.widgets.settings.show-value.label+=settings.widgets.settings.show-value.description | toggle |  |  | true
-~.label_show_units | =settings.widgets.settings.label-show-units.label+=settings.widgets.settings.label-show-units.description | toggle |  | ~.show_value | true
-~.label_min_width | =settings.widgets.settings.label-min-width.label+=settings.widgets.settings.label-min-width.description | slider 0 200 1 int |  | ~.show_value | 0
+~.label_show_units | =settings.widgets.settings.label-show-units.label+=settings.widgets.settings.label-show-units.description | toggle | adv | ~.show_value | true
+~.label_min_width | =settings.widgets.settings.label-min-width.label+=settings.widgets.settings.label-min-width.description | slider 0 200 1 int | adv | ~.show_value | 0
 ~.show_glyph | =settings.widgets.settings.show-glyph.label+=settings.widgets.settings.show-glyph.description | toggle |  |  | true
-~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.sysmon-description | glyph |  | ~.show_glyph | ""
-~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  | ~.show_glyph | ""
-~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  | ~.show_glyph | false
-~.custom_label | =settings.widgets.settings.custom-label.label+=settings.widgets.settings.custom-label.description | text |  |  | ""
-~.glyph_position | =settings.widgets.settings.glyph-position.label+=settings.widgets.settings.glyph-position.description | seg settings.widgets.options before=settings.widgets.options.before after=settings.widgets.options.after |  | !~.visualization=none,~.show_value | "before"
-~.highlight_color | =settings.widgets.settings.highlight-color.label+=settings.widgets.settings.highlight-color.description | color |  |  | "error"
+~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.sysmon-description | glyph | adv | ~.show_glyph | ""
+~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file | adv | ~.show_glyph | ""
+~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle | adv | ~.show_glyph | false
+~.custom_label | =settings.widgets.settings.custom-label.label+=settings.widgets.settings.custom-label.description | text | adv |  | ""
+~.glyph_position | =settings.widgets.settings.glyph-position.label+=settings.widgets.settings.glyph-position.description | seg settings.widgets.options before=settings.widgets.options.before after=settings.widgets.options.after | adv | !~.visualization=none,~.show_value | "before"
+~.highlight_color | =settings.widgets.settings.highlight-color.label+=settings.widgets.settings.highlight-color.description | color | adv |  | "error"
 @ taskbar apps
 # widget taskbar.windows
 ~.show_all_outputs | =settings.widgets.settings.show-all-outputs.label+=settings.widgets.settings.show-all-outputs.description | toggle |  |  | false
 ~.show_active_indicator | =settings.widgets.settings.show-active-indicator.label+=settings.widgets.settings.show-active-indicator.description | toggle |  |  | true
-~.active_indicator_color | =settings.widgets.settings.active-indicator-color.label+=settings.widgets.settings.active-indicator-color.description | color |  | ~.show_active_indicator | "primary"
-~.active_opacity | =settings.widgets.settings.active-opacity.label+=settings.widgets.settings.active-opacity.description | slider 0.1 1 0.01 |  |  | 1.0
-~.inactive_opacity | =settings.widgets.settings.inactive-opacity.label+=settings.widgets.settings.inactive-opacity.description | slider 0.1 1 0.01 |  |  | 1.0
-~.icon_scale | =settings.widgets.settings.icon-scale.label+=settings.widgets.settings.icon-scale.description | slider 0.1 2 0.05 |  |  | 1.0
-~.item_spacing | =settings.widgets.settings.item-spacing.label+=settings.widgets.settings.item-spacing.description | slider 0 48 1 int |  | !~.group_by_workspace | 4
-~.pinned | =settings.widgets.settings.pinned.label+=settings.widgets.settings.pinned.taskbar-description | list |  | !~.group_by_workspace | []
-~.pinned_opacity | =settings.widgets.settings.pinned-opacity.label+=settings.widgets.settings.pinned-opacity.description | slider 0 1 0.01 |  | ~.pinned&!~.group_by_workspace | 0.5
-~.show_window_title | =settings.widgets.settings.show-window-title.label+=settings.widgets.settings.show-window-title.description | toggle |  | !~.group_by_workspace | false
-~.window_title_max_width | =settings.widgets.settings.window-title-max-width.label+=settings.widgets.settings.window-title-max-width.description | slider 10 200 1 int |  | ~.show_window_title&!~.group_by_workspace | 100
-~.taskbar_max_width | =settings.widgets.settings.taskbar-max-width.label+=settings.widgets.settings.taskbar-max-width.description | slider 10 8192 1 int |  | ~.show_window_title&!~.group_by_workspace | 8192
-~.show_running | =settings.widgets.settings.show-running.label+=settings.widgets.settings.show-running.description | toggle |  | !~.group_by_workspace | true
+~.active_indicator_color | =settings.widgets.settings.active-indicator-color.label+=settings.widgets.settings.active-indicator-color.description | color | adv | ~.show_active_indicator | "primary"
+~.active_opacity | =settings.widgets.settings.active-opacity.label+=settings.widgets.settings.active-opacity.description | slider 0.1 1 0.01 | adv |  | 1.0
+~.inactive_opacity | =settings.widgets.settings.inactive-opacity.label+=settings.widgets.settings.inactive-opacity.description | slider 0.1 1 0.01 | adv |  | 1.0
+~.icon_scale | =settings.widgets.settings.icon-scale.label+=settings.widgets.settings.icon-scale.description | slider 0.1 2 0.05 | adv |  | 1.0
+~.item_spacing | =settings.widgets.settings.item-spacing.label+=settings.widgets.settings.item-spacing.description | slider 0 48 1 int | adv | !~.group_by_workspace | 4
+~.pinned | =settings.widgets.settings.pinned.label+=settings.widgets.settings.pinned.taskbar-description | list | adv | !~.group_by_workspace | []
+~.pinned_opacity | =settings.widgets.settings.pinned-opacity.label+=settings.widgets.settings.pinned-opacity.description | slider 0 1 0.01 | adv | ~.pinned&!~.group_by_workspace | 0.5
+~.show_window_title | =settings.widgets.settings.show-window-title.label+=settings.widgets.settings.show-window-title.description | toggle | adv | !~.group_by_workspace | false
+~.window_title_max_width | =settings.widgets.settings.window-title-max-width.label+=settings.widgets.settings.window-title-max-width.description | slider 10 200 1 int | adv | ~.show_window_title&!~.group_by_workspace | 100
+~.taskbar_max_width | =settings.widgets.settings.taskbar-max-width.label+=settings.widgets.settings.taskbar-max-width.description | slider 10 8192 1 int | adv | ~.show_window_title&!~.group_by_workspace | 8192
+~.show_running | =settings.widgets.settings.show-running.label+=settings.widgets.settings.show-running.description | toggle | adv | !~.group_by_workspace | true
 # widget taskbar.grouping
 ~.only_active_workspace | =settings.widgets.settings.only-active-workspace.label+=settings.widgets.settings.only-active-workspace.description | toggle |  |  | false
-~.group_by_workspace | =settings.widgets.settings.group-by-workspace.label+=settings.widgets.settings.group-by-workspace.description | toggle |  |  | false
-~.hide_empty_workspaces | =settings.widgets.settings.hide-empty-workspaces.label+=settings.widgets.settings.hide-empty-workspaces.description | toggle |  | ~.group_by_workspace | false
-~.hidden_workspaces | =settings.widgets.settings.hidden-workspaces.label+=settings.widgets.settings.hidden-workspaces.description | list |  |  | []
-~.workspace_group_content | =settings.widgets.settings.workspace-group-content.label+=settings.widgets.settings.workspace-group-content.description | select settings.widgets.options icons=settings.widgets.options.icons count=settings.widgets.options.count dots=settings.widgets.options.dots |  | ~.group_by_workspace | "icons"
-~.group_single_icon_per_app | =settings.widgets.settings.group-single-icon-per-app.label+=settings.widgets.settings.group-single-icon-per-app.description | toggle |  | ~.group_by_workspace&~.workspace_group_content=icons | false
-~.workspace_group_capsule | =settings.widgets.settings.workspace-group-capsule.label+=settings.widgets.settings.workspace-group-capsule.description | toggle |  | ~.group_by_workspace | true
+~.group_by_workspace | =settings.widgets.settings.group-by-workspace.label+=settings.widgets.settings.group-by-workspace.description | toggle | adv |  | false
+~.hide_empty_workspaces | =settings.widgets.settings.hide-empty-workspaces.label+=settings.widgets.settings.hide-empty-workspaces.description | toggle | adv | ~.group_by_workspace | false
+~.hidden_workspaces | =settings.widgets.settings.hidden-workspaces.label+=settings.widgets.settings.hidden-workspaces.description | list | adv |  | []
+~.workspace_group_content | =settings.widgets.settings.workspace-group-content.label+=settings.widgets.settings.workspace-group-content.description | select settings.widgets.options icons=settings.widgets.options.icons count=settings.widgets.options.count dots=settings.widgets.options.dots | adv | ~.group_by_workspace | "icons"
+~.group_single_icon_per_app | =settings.widgets.settings.group-single-icon-per-app.label+=settings.widgets.settings.group-single-icon-per-app.description | toggle | adv | ~.group_by_workspace&~.workspace_group_content=icons | false
+~.workspace_group_capsule | =settings.widgets.settings.workspace-group-capsule.label+=settings.widgets.settings.workspace-group-capsule.description | toggle | adv | ~.group_by_workspace | true
 # widget taskbar.workspace-labels
-~.show_workspace_label | =settings.widgets.settings.show-workspace-label.label+=settings.widgets.settings.show-workspace-label.description | toggle |  | ~.group_by_workspace | true
-~.workspace_label_placement | =settings.widgets.settings.workspace-label-placement.label+=settings.widgets.settings.workspace-label-placement.description | select settings.widgets.options corner=settings.widgets.options.workspace-label-corner centered=settings.widgets.options.workspace-label-centered inside=settings.widgets.options.workspace-label-inside |  | ~.group_by_workspace | "corner"
-~.minimal | =settings.widgets.settings.minimal.label+=settings.widgets.settings.minimal.taskbar-description | toggle |  | ~.group_by_workspace&~.show_workspace_label | false
-~.focused_output_only | =settings.widgets.settings.focused-output-only.label+=settings.widgets.settings.focused-output-only.taskbar-description | toggle |  | ~.group_by_workspace | false
-~.focused_color | =settings.widgets.settings.focused-color.label+=settings.widgets.settings.focused-color.description | color |  | ~.group_by_workspace | "primary"
-~.occupied_color | =settings.widgets.settings.occupied-color.label+=settings.widgets.settings.occupied-color.description | color |  | ~.group_by_workspace | "secondary"
-~.empty_color | =settings.widgets.settings.empty-color.label+=settings.widgets.settings.empty-color.description | color |  | ~.group_by_workspace | "secondary"
-~.urgent_color | =settings.widgets.settings.urgent-color.label+=settings.widgets.settings.urgent-color.description | color |  | ~.group_by_workspace | "error"
+~.show_workspace_label | =settings.widgets.settings.show-workspace-label.label+=settings.widgets.settings.show-workspace-label.description | toggle | adv | ~.group_by_workspace | true
+~.workspace_label_placement | =settings.widgets.settings.workspace-label-placement.label+=settings.widgets.settings.workspace-label-placement.description | select settings.widgets.options corner=settings.widgets.options.workspace-label-corner centered=settings.widgets.options.workspace-label-centered inside=settings.widgets.options.workspace-label-inside | adv | ~.group_by_workspace | "corner"
+~.minimal | =settings.widgets.settings.minimal.label+=settings.widgets.settings.minimal.taskbar-description | toggle | adv | ~.group_by_workspace&~.show_workspace_label | false
+~.focused_output_only | =settings.widgets.settings.focused-output-only.label+=settings.widgets.settings.focused-output-only.taskbar-description | toggle | adv | ~.group_by_workspace | false
+~.focused_color | =settings.widgets.settings.focused-color.label+=settings.widgets.settings.focused-color.description | color | adv | ~.group_by_workspace | "primary"
+~.occupied_color | =settings.widgets.settings.occupied-color.label+=settings.widgets.settings.occupied-color.description | color | adv | ~.group_by_workspace | "secondary"
+~.empty_color | =settings.widgets.settings.empty-color.label+=settings.widgets.settings.empty-color.description | color | adv | ~.group_by_workspace | "secondary"
+~.urgent_color | =settings.widgets.settings.urgent-color.label+=settings.widgets.settings.urgent-color.description | color | adv | ~.group_by_workspace | "error"
 @ text letter-t
 # widget widget
 ~.text | =settings.widgets.settings.text.label+=settings.widgets.settings.text.description | text |  |  | ""
@@ -223,43 +223,43 @@
 ~.symbol | =settings.widgets.settings.mode-symbol.label+=settings.widgets.settings.mode-symbol.description | select settings.widgets.options contrast=settings.widgets.options.symbol-contrast sun_moon=settings.widgets.options.symbol-sun-moon |  |  | "sun_moon"
 @ themes palette
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "palette"
 ~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  |  | ""
-~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  |  | false
+~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle | adv |  | false
 @ tray apps
 # widget widget
 ~.hidden | =settings.widgets.settings.hidden.label+=settings.widgets.settings.hidden.description | list |  |  | []
-~.pinned | =settings.widgets.settings.pinned.label+=settings.widgets.settings.pinned.description | list |  |  | []
+~.pinned | =settings.widgets.settings.pinned.label+=settings.widgets.settings.pinned.description | list | adv |  | []
 ~.hide_passive | =settings.widgets.settings.hide-passive.label+=settings.widgets.settings.hide-passive.description | toggle |  |  | true
-~.match_adjacent_spacing | =settings.widgets.settings.match-adjacent-spacing.label+=settings.widgets.settings.match-adjacent-spacing.description | toggle |  |  | false
-~.drawer | =settings.widgets.settings.drawer.label+=settings.widgets.settings.drawer.description | toggle |  |  | false
-~.drawer_columns | =settings.widgets.settings.drawer-columns.label+=settings.widgets.settings.drawer-columns.description | slider 1 5 1 int |  | ~.drawer | 3
-~.drawer_item_size | =settings.widgets.settings.drawer-item-size.label+=settings.widgets.settings.drawer-item-size.description | slider 8 64 1 |  | ~.drawer | 16.0
-~.detached_panel | =settings.widgets.settings.detached-panel.label+=settings.widgets.settings.detached-panel.description | toggle |  | ~.drawer | false
+~.match_adjacent_spacing | =settings.widgets.settings.match-adjacent-spacing.label+=settings.widgets.settings.match-adjacent-spacing.description | toggle | adv |  | false
+~.drawer | =settings.widgets.settings.drawer.label+=settings.widgets.settings.drawer.description | toggle | adv |  | false
+~.drawer_columns | =settings.widgets.settings.drawer-columns.label+=settings.widgets.settings.drawer-columns.description | slider 1 5 1 int | adv | ~.drawer | 3
+~.drawer_item_size | =settings.widgets.settings.drawer-item-size.label+=settings.widgets.settings.drawer-item-size.description | slider 8 64 1 | adv | ~.drawer | 16.0
+~.detached_panel | =settings.widgets.settings.detached-panel.label+=settings.widgets.settings.detached-panel.description | toggle | adv | ~.drawer | false
 @ volume volume-high
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.device | =settings.widgets.settings.device.label+=settings.widgets.settings.device.description | seg settings.widgets.options output=settings.widgets.options.output input=settings.widgets.options.input |  |  | "output"
-~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.volume-description | glyph |  |  | ""
-~.mute_glyph | =settings.widgets.settings.mute-glyph.label+=settings.widgets.settings.mute-glyph.description | glyph |  |  | ""
-~.effects_profile_glyphs | =settings.widgets.settings.effects-profile-glyphs.label+=settings.widgets.settings.effects-profile-glyphs.description | map @settings.widgets.map-placeholders.effects-profile-name @settings.widgets.map-placeholders.glyph-name |  |  | {}
-~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  |  | ""
-~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  |  | false
+~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.volume-description | glyph | adv |  | ""
+~.mute_glyph | =settings.widgets.settings.mute-glyph.label+=settings.widgets.settings.mute-glyph.description | glyph | adv |  | ""
+~.effects_profile_glyphs | =settings.widgets.settings.effects-profile-glyphs.label+=settings.widgets.settings.effects-profile-glyphs.description | map @settings.widgets.map-placeholders.effects-profile-name @settings.widgets.map-placeholders.glyph-name | adv |  | {}
+~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file | adv |  | ""
+~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle | adv |  | false
 ~.show_label | =settings.widgets.settings.show-label.label+=settings.widgets.settings.show-label.description | toggle |  |  | true
 ~.show_glyph | =settings.widgets.settings.show-glyph.label+=settings.widgets.settings.show-glyph.description | toggle |  |  | true
-~.mute_color | =settings.widgets.settings.mute-color.label+=settings.widgets.settings.mute-color.description | color |  |  | "error"
-~.hide_when_inactive | =settings.widgets.settings.hide-when-inactive.label+=settings.widgets.settings.hide-when-inactive.description | toggle |  | ~.device=input | false
+~.mute_color | =settings.widgets.settings.mute-color.label+=settings.widgets.settings.mute-color.description | color | adv |  | "error"
+~.hide_when_inactive | =settings.widgets.settings.hide-when-inactive.label+=settings.widgets.settings.hide-when-inactive.description | toggle | adv | ~.device=input | false
 @ wallpaper wallpaper-selector
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "wallpaper-selector"
 ~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  |  | ""
-~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle |  |  | false
+~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle | adv |  | false
 @ weather weather-cloud
 # widget widget
-~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon |  |  | "drawn"
-~.max_length | =settings.widgets.settings.max-length.label+=settings.widgets.settings.max-length.description | slider 40 800 1 int |  |  | 160
+~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
+~.max_length | =settings.widgets.settings.max-length.label+=settings.widgets.settings.max-length.description | slider 40 800 1 int | adv |  | 160
 ~.show_condition | =settings.widgets.settings.show-condition.label+=settings.widgets.settings.show-condition.description | toggle |  |  | true
 ~.show_temperature | =settings.widgets.settings.show-temperature.label+=settings.widgets.settings.show-temperature.description | toggle |  |  | true
 @ workspaces layout-grid
@@ -267,29 +267,29 @@
 ~.hide_when_empty | =settings.widgets.settings.hide-when-empty.label+=settings.widgets.settings.hide-when-empty.workspaces-description | toggle |  |  | false
 ~.show_all_outputs | =settings.widgets.settings.show-all-workspaces.label+=settings.widgets.settings.show-all-workspaces.description | toggle |  |  | false
 ~.show_labels | =settings.widgets.settings.show-labels.label+=settings.widgets.settings.show-labels.description | toggle |  |  | true
-~.label_source | =settings.widgets.settings.label-source.label+=settings.widgets.settings.label-source.description | seg settings.widgets.options id=settings.widgets.options.id name=settings.widgets.options.name |  | ~.show_labels | "id"
-~.labels_only_when_occupied | =settings.widgets.settings.labels-only-when-occupied.label+=settings.widgets.settings.labels-only-when-occupied.workspaces-description | toggle |  | ~.show_labels&!~.style=focus_hint | false
-~.max_label_chars | =settings.widgets.settings.max-label-chars.label+=settings.widgets.settings.max-label-chars.workspaces-description | slider 1 20 1 int |  | ~.show_labels | 1
-~.label_overrides | =settings.widgets.settings.label-overrides.label+=settings.widgets.settings.label-overrides.workspaces-description | map @settings.widgets.map-placeholders.workspace @settings.widgets.map-placeholders.workspace-label |  |  | {}
-~.show_icons | =settings.widgets.settings.show-icons.label+=settings.widgets.settings.show-icons.description | toggle |  | ~.style=focus_hint | true
+~.label_source | =settings.widgets.settings.label-source.label+=settings.widgets.settings.label-source.description | seg settings.widgets.options id=settings.widgets.options.id name=settings.widgets.options.name | adv | ~.show_labels | "id"
+~.labels_only_when_occupied | =settings.widgets.settings.labels-only-when-occupied.label+=settings.widgets.settings.labels-only-when-occupied.workspaces-description | toggle | adv | ~.show_labels&!~.style=focus_hint | false
+~.max_label_chars | =settings.widgets.settings.max-label-chars.label+=settings.widgets.settings.max-label-chars.workspaces-description | slider 1 20 1 int | adv | ~.show_labels | 1
+~.label_overrides | =settings.widgets.settings.label-overrides.label+=settings.widgets.settings.label-overrides.workspaces-description | map @settings.widgets.map-placeholders.workspace @settings.widgets.map-placeholders.workspace-label | adv |  | {}
+~.show_icons | =settings.widgets.settings.show-icons.label+=settings.widgets.settings.show-icons.description | toggle | adv | ~.style=focus_hint | true
 # widget workspaces.pills
 ~.style | =settings.widgets.settings.style.label+=settings.widgets.settings.style.workspaces-description | seg settings.widgets.options regular=settings.widgets.options.pills minimal=settings.widgets.options.minimal underline=settings.widgets.options.style-underline |  |  | "regular"
-~.underline_width | =settings.widgets.settings.underline-width.label+=settings.widgets.settings.underline-width.description | slider 0 8 0.5 |  | ~.style=underline | 2.0
-~.pill_scale | =settings.widgets.settings.pill-scale.label+=settings.widgets.settings.pill-scale.workspaces-description | slider 0.1 1 0.05 |  | ~.style=regular | 1.0
-~.active_pill_size | =settings.widgets.settings.active-pill-size.label+=settings.widgets.settings.active-pill-size.workspaces-description | slider 0.25 8 0.05 |  | ~.style=regular | 2.2
-~.inactive_pill_size | =settings.widgets.settings.inactive-pill-size.label+=settings.widgets.settings.inactive-pill-size.workspaces-description | slider 0.25 8 0.05 |  | ~.style=regular | 1.0
+~.underline_width | =settings.widgets.settings.underline-width.label+=settings.widgets.settings.underline-width.description | slider 0 8 0.5 | adv | ~.style=underline | 2.0
+~.pill_scale | =settings.widgets.settings.pill-scale.label+=settings.widgets.settings.pill-scale.workspaces-description | slider 0.1 1 0.05 | adv | ~.style=regular | 1.0
+~.active_pill_size | =settings.widgets.settings.active-pill-size.label+=settings.widgets.settings.active-pill-size.workspaces-description | slider 0.25 8 0.05 | adv | ~.style=regular | 2.2
+~.inactive_pill_size | =settings.widgets.settings.inactive-pill-size.label+=settings.widgets.settings.inactive-pill-size.workspaces-description | slider 0.25 8 0.05 | adv | ~.style=regular | 1.0
 # widget workspaces.colors
-~.focused_output_only | =settings.widgets.settings.focused-output-only.label+=settings.widgets.settings.focused-output-only.workspaces-description | toggle |  |  | false
-~.change_color_on_hover | =settings.widgets.settings.change-color-on-hover.label+=settings.widgets.settings.change-color-on-hover.description | toggle |  |  | true
-~.focused_color | =settings.widgets.settings.focused-color.label+=settings.widgets.settings.focused-color.description | color |  |  | "primary"
-~.occupied_color | =settings.widgets.settings.occupied-color.label+=settings.widgets.settings.occupied-color.description | color |  |  | "secondary"
-~.empty_color | =settings.widgets.settings.empty-color.label+=settings.widgets.settings.empty-color.description | color |  |  | "on_surface_variant"
-~.urgent_color | =settings.widgets.settings.urgent-color.label+=settings.widgets.settings.urgent-color.description | color |  |  | "error"
+~.focused_output_only | =settings.widgets.settings.focused-output-only.label+=settings.widgets.settings.focused-output-only.workspaces-description | toggle | adv |  | false
+~.change_color_on_hover | =settings.widgets.settings.change-color-on-hover.label+=settings.widgets.settings.change-color-on-hover.description | toggle | adv |  | true
+~.focused_color | =settings.widgets.settings.focused-color.label+=settings.widgets.settings.focused-color.description | color | adv |  | "primary"
+~.occupied_color | =settings.widgets.settings.occupied-color.label+=settings.widgets.settings.occupied-color.description | color | adv |  | "secondary"
+~.empty_color | =settings.widgets.settings.empty-color.label+=settings.widgets.settings.empty-color.description | color | adv |  | "on_surface_variant"
+~.urgent_color | =settings.widgets.settings.urgent-color.label+=settings.widgets.settings.urgent-color.description | color | adv |  | "error"
 @ look -
 # widget look
-~.style | =settings.widgets.settings.style.label+=settings.widgets.settings.style.description | seg settings.widgets.options =settings.widgets.options.style-inherit none=settings.widgets.options.style-none capsule=settings.widgets.options.style-capsule tint=settings.widgets.options.style-tint box=settings.widgets.options.style-box underline=settings.widgets.options.style-underline raised=settings.widgets.options.style-raised glass=settings.widgets.options.style-glass solid=settings.widgets.options.style-solid |  |  | ""
-~.color | =settings.widgets.settings.color.label+=settings.widgets.settings.color.description | color |  |  | ""
-~.underline_width | =settings.widgets.settings.underline-width.label+=settings.widgets.settings.underline-width.description | slider 0 8 0.5 |  | ~.style=underline | 2.0
+~.style | =settings.widgets.settings.style.label+=settings.widgets.settings.style.description | seg settings.widgets.options =settings.widgets.options.style-inherit none=settings.widgets.options.style-none capsule=settings.widgets.options.style-capsule tint=settings.widgets.options.style-tint box=settings.widgets.options.style-box underline=settings.widgets.options.style-underline raised=settings.widgets.options.style-raised glass=settings.widgets.options.style-glass solid=settings.widgets.options.style-solid | adv |  | ""
+~.color | =settings.widgets.settings.color.label+=settings.widgets.settings.color.description | color | adv |  | ""
+~.underline_width | =settings.widgets.settings.underline-width.label+=settings.widgets.settings.underline-width.description | slider 0 8 0.5 | adv | ~.style=underline | 2.0
 @ common -
 # widget presentation
 ~.anchor | =settings.widgets.settings.anchor.label+=settings.widgets.settings.anchor.description | toggle | adv |  | false

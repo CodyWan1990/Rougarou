@@ -6,134 +6,134 @@ theme.pure_black_dark | appearance.pure-black-dark | toggle |  |  | oled amoled 
 shell.font_family | appearance.font-family | picker fonts 190 |  |  | typeface
 shell.lang | appearance.language | select-lang | adv |  | locale translation
 shell.corner_radius_scale | appearance.corner-roundness | slider 0.0 2.0 0.05 |  |  | rounded corners radius
-shell.app_icon_colorize | appearance.app-icon-colorize | toggle |  |  | tint all application icons
-shell.app_icon_color | appearance.app-icon-color | color |  | shell.app_icon_colorize | color role dock tray application icons
+shell.app_icon_colorize | appearance.app-icon-colorize | toggle | adv |  | tint all application icons
+shell.app_icon_color | appearance.app-icon-color | color | adv | shell.app_icon_colorize | color role dock tray application icons
 shell.show_close_buttons | appearance.show-close-buttons | toggle |  |  | close button cross dismiss hide panel notification toast popup dialog sheet settings window
-shell.settings_expand_all_groups | shell.settings-expand-all-groups | toggle |  |  | settings window groups expand collapse expanded
+shell.settings_show_advanced | shell.settings-show-advanced | toggle |  |  | advanced expert more hidden all options
+shell.settings_expand_all_groups | shell.settings-expand-all-groups | toggle | adv |  | settings window groups expand collapse expanded
 # appearance borders
-shell.button_borders | appearance.button-borders | toggle |  |  | button outline border flat minimal
-shell.input_borders | appearance.input-borders | toggle |  |  | input text box field outline border flat minimal
-shell.popup_borders | appearance.popup-borders | toggle |  |  | popup menu dropdown outline border flat minimal
-shell.card_borders | appearance.card-borders | toggle |  |  | card section outline border flat minimal
-theme.focus_ring_color | appearance.focus-ring-color | color none |  |  | window focus ring border outline accent color
+shell.button_borders | appearance.button-borders | toggle | adv |  | button outline border flat minimal
+shell.input_borders | appearance.input-borders | toggle | adv |  | input text box field outline border flat minimal
+shell.popup_borders | appearance.popup-borders | toggle | adv |  | popup menu dropdown outline border flat minimal
+shell.card_borders | appearance.card-borders | toggle | adv |  | card section outline border flat minimal
+theme.focus_ring_color | appearance.focus-ring-color | color none | adv |  | window focus ring border outline accent color
 # appearance motion
 shell.animation.enabled | appearance.animations | toggle |  |  | motion window
-shell.animation.speed | appearance.animation-speed | slider 0.1 4.0 0.05 |  |  | motion
+shell.animation.speed | appearance.animation-speed | slider 0.1 4.0 0.05 | adv |  | motion
 # appearance desktop-theme
 rougarou.theme.cursor_theme | rougarou.theme.cursor-theme | picker cursors 190 |  |  | 
 rougarou.theme.cursor_size | rougarou.theme.cursor-size | slider 8 96 1 int |  |  | 
 rougarou.theme.icon_theme | rougarou.theme.icon-theme | picker icons 190 |  |  | 
-rougarou.theme.gtk_theme | rougarou.theme.gtk-theme | picker gtk 190 |  |  | 
-rougarou.theme.qt_style | rougarou.theme.qt-style | text Breeze |  |  | 
-rougarou.theme.qt_platform_theme | rougarou.theme.qt-platform-theme | select settings.schema.rougarou.theme.qt-platform-theme.options =settings.schema.rougarou.theme.qt-platform-theme.options.automatic qt5ct qt6ct |  |  | 
+rougarou.theme.gtk_theme | rougarou.theme.gtk-theme | picker gtk 190 | adv |  | 
+rougarou.theme.qt_style | rougarou.theme.qt-style | text Breeze | adv |  | 
+rougarou.theme.qt_platform_theme | rougarou.theme.qt-platform-theme | select settings.schema.rougarou.theme.qt-platform-theme.options =settings.schema.rougarou.theme.qt-platform-theme.options.automatic qt5ct qt6ct | adv |  | 
 # appearance accessibility
 accessibility.ui_scale | appearance.ui-scale | slider 0.5 2.5 0.05 |  |  | size scale text panels
 accessibility.high_contrast | accessibility.high-contrast | toggle |  |  | accessibility high contrast visually impaired
 # effects windows
 rougarou.appearance.gaps | rougarou.appearance.gaps | slider 0 64 1 int |  |  | 
-rougarou.appearance.smart_gaps | rougarou.appearance.smart-gaps | toggle |  |  | 
+rougarou.appearance.smart_gaps | rougarou.appearance.smart-gaps | toggle | adv |  | 
 rougarou.appearance.focus_ring_width | rougarou.appearance.focus-ring-width | slider 0 16 1 int |  |  | 
-rougarou.appearance.unfocused_borders | rougarou.appearance.unfocused-borders | toggle |  | rougarou.appearance.focus_ring_width | unfocused inactive window border outline ring
+rougarou.appearance.unfocused_borders | rougarou.appearance.unfocused-borders | toggle | adv | rougarou.appearance.focus_ring_width | unfocused inactive window border outline ring
 rougarou.appearance.titlebars | rougarou.appearance.titlebars | toggle |  |  | 
 rougarou.appearance.titlebar_height | rougarou.appearance.titlebar-height | slider 16 48 1 int | adv | rougarou.appearance.titlebars | 
 # effects shadows
-shell.shadow.size | appearance.global-shadow-size | slider 0 64 1 int |  |  | shadow size blur reach drop window dock bar panel
-shell.shadow.alpha | shared.shadow-alpha+appearance.global-shadow-alpha | slider 0.0 1.0 0.01 |  |  | shadow opacity
-shell.shadow.direction | shared.shadow-direction+appearance.global-shadow-direction | select settings.options.shell.shadow-direction center down up left right down_left down_right up_left up_right |  |  | shadow direction
+shell.shadow.size | appearance.global-shadow-size | slider 0 64 1 int | adv |  | shadow size blur reach drop window dock bar panel
+shell.shadow.alpha | shared.shadow-alpha+appearance.global-shadow-alpha | slider 0.0 1.0 0.01 | adv |  | shadow opacity
+shell.shadow.direction | shared.shadow-direction+appearance.global-shadow-direction | select settings.options.shell.shadow-direction center down up left right down_left down_right up_left up_right | adv |  | shadow direction
 shell.popup_shadows | appearance.popup-shadows | toggle |  |  | shell popup menu dropdown drop shadow depth
 rougarou.appearance.shadow | rougarou.appearance.shadow | toggle |  |  | 
-rougarou.appearance.shadow_radius | rougarou.appearance.shadow-radius | slider 0 64 1 int |  | rougarou.appearance.shadow | 
-rougarou.appearance.shadow_opacity | rougarou.appearance.shadow-opacity | slider 0 1 0.05 |  | rougarou.appearance.shadow | 
+rougarou.appearance.shadow_radius | rougarou.appearance.shadow-radius | slider 0 64 1 int | adv | rougarou.appearance.shadow | 
+rougarou.appearance.shadow_opacity | rougarou.appearance.shadow-opacity | slider 0 1 0.05 | adv | rougarou.appearance.shadow | 
 rougarou.appearance.shadow_offset_x | rougarou.appearance.shadow-offset-x | slider -64 64 1 int | adv | rougarou.appearance.shadow | 
 rougarou.appearance.shadow_offset_y | rougarou.appearance.shadow-offset-y | slider -64 64 1 int | adv | rougarou.appearance.shadow | 
-rougarou.appearance.overview_shadows | rougarou.appearance.overview-shadows | toggle |  |  | 
+rougarou.appearance.overview_shadows | rougarou.appearance.overview-shadows | toggle | adv |  | 
 # effects blur
 rougarou.appearance.blur | rougarou.appearance.blur | toggle |  |  | 
-rougarou.appearance.blur_radius | rougarou.appearance.blur-radius | slider 0 64 1 int |  | rougarou.appearance.blur,rougarou.appearance.window_blur,rougarou.appearance.shell_blur | 
-rougarou.appearance.window_blur | rougarou.appearance.window-blur | tri |  |  | 
+rougarou.appearance.blur_radius | rougarou.appearance.blur-radius | slider 0 64 1 int | adv | rougarou.appearance.blur,rougarou.appearance.window_blur,rougarou.appearance.shell_blur | 
+rougarou.appearance.window_blur | rougarou.appearance.window-blur | tri | adv |  | 
 rougarou.appearance.window_blur_radius | rougarou.appearance.window-blur-radius | slider 0 64 1 int | adv | rougarou.appearance.blur,rougarou.appearance.window_blur | 
-rougarou.appearance.shell_blur | rougarou.appearance.shell-blur | tri |  |  | 
+rougarou.appearance.shell_blur | rougarou.appearance.shell-blur | tri | adv |  | 
 rougarou.appearance.shell_blur_radius | rougarou.appearance.shell-blur-radius | slider 0 64 1 int | adv | rougarou.appearance.blur,rougarou.appearance.shell_blur | 
 # effects transparency
 rougarou.appearance.transparency | rougarou.appearance.transparency | toggle |  |  | 
 rougarou.appearance.opacity | rougarou.appearance.opacity | slider 0.1 1 0.05 |  | rougarou.appearance.transparency | 
 shell.panel.transparency_mode | panels.transparency-mode | seg settings.options.shell.panel-transparency solid soft glass |  |  | shell glass alpha transparency translucent opacity cards blur panel
-shell.settings_window_translucent | shell.settings-window-translucent | toggle |  |  | shell settings window background alpha transparency translucent opacity
+shell.settings_window_translucent | shell.settings-window-translucent | toggle | adv |  | shell settings window background alpha transparency translucent opacity
 # effects panel-surfaces
-shell.panel.transparency_mode | panels.transparency-mode | seg settings.options.shell.panel-transparency solid soft glass |  |  | glass alpha transparency translucent opacity cards blur
-shell.panel.borders | panels.borders | toggle |  |  | outline border shell edge
-shell.panel.border_color | panels.border-color | color |  |  | outline border color theme accent
-shell.panel.border_width | panels.border-width | slider 0.0 20.0 0.5 |  |  | outline border width thickness
-shell.panel.shadow | shared.shadow+panels.shadow | toggle |  |  | shadow depth
-shell.panel.list_item_background | panels.list-item-background | toggle |  |  | list item background fill row card launcher clipboard
+shell.panel.borders | panels.borders | toggle | adv |  | outline border shell edge
+shell.panel.border_color | panels.border-color | color | adv |  | outline border color theme accent
+shell.panel.border_width | panels.border-width | slider 0.0 20.0 0.5 | adv |  | outline border width thickness
+shell.panel.shadow | shared.shadow+panels.shadow | toggle | adv |  | shadow depth
+shell.panel.list_item_background | panels.list-item-background | toggle | adv |  | list item background fill row card launcher clipboard
 # wallpaper general
 wallpaper.enabled | shared.enabled+wallpaper.enabled | toggle |  |  | background image
 wallpaper.fill_mode | wallpaper.fill-mode | seg settings.options.wallpaper.fill center crop fit stretch repeat span |  |  | scale aspect
-wallpaper.fill_color | wallpaper.fill-color | color none |  |  | background solid color
+wallpaper.fill_color | wallpaper.fill-color | color none | adv |  | background solid color
 # wallpaper directories
 wallpaper.directory | wallpaper.directory | folder ~/Pictures |  |  | folder path
 wallpaper.directory_light | wallpaper.directory-light | folder @settings.schema.wallpaper.directory-light.placeholder | adv |  | folder path light theme
 wallpaper.directory_dark | wallpaper.directory-dark | folder @settings.schema.wallpaper.directory-dark.placeholder | adv |  | folder path dark theme
-wallpaper.per_monitor_directories | wallpaper.per-monitor-directories | toggle |  |  | per display folder
+wallpaper.per_monitor_directories | wallpaper.per-monitor-directories | toggle | adv |  | per display folder
 # wallpaper monitors
 ~.fill_color | =NAME+=settings.schema.wallpaper.fill-color.label | color inherit | adv |  | monitor background solid color
-~.directory | =NAME+=settings.schema.wallpaper.monitor-directory.label | folder ~/Pictures |  | wallpaper.per_monitor_directories | monitor folder
+~.directory | =NAME+=settings.schema.wallpaper.monitor-directory.label | folder ~/Pictures | adv | wallpaper.per_monitor_directories | monitor folder
 ~.directory_light | =NAME+=settings.schema.wallpaper.monitor-directory-light.label | folder @settings.schema.wallpaper.monitor-directory-light.placeholder | adv | wallpaper.per_monitor_directories | monitor light folder
 ~.directory_dark | =NAME+=settings.schema.wallpaper.monitor-directory-dark.label | folder @settings.schema.wallpaper.monitor-directory-dark.placeholder | adv | wallpaper.per_monitor_directories | monitor dark folder
 # wallpaper transition
 wallpaper.transition | wallpaper.transitions | multi settings.options.wallpaper.transition disc fade honeycomb stripes wipe zoom |  |  | effects animation pool
-wallpaper.transition_duration | wallpaper.transition-duration | slider 100.0 30000.0 100.0 int |  |  | fade animation
+wallpaper.transition_duration | wallpaper.transition-duration | slider 100.0 30000.0 100.0 int | adv |  | fade animation
 wallpaper.edge_smoothness | wallpaper.edge-smoothness | slider 0.0 1.0 0.01 | adv |  | transition feathering
-wallpaper.transition_on_startup | wallpaper.transition-on-startup | toggle |  |  | startup animation
+wallpaper.transition_on_startup | wallpaper.transition-on-startup | toggle | adv |  | startup animation
 # wallpaper automation
 wallpaper.automation.enabled | wallpaper.automation | toggle |  |  | rotate slideshow
 wallpaper.automation.interval_seconds | wallpaper.automation-interval | step 1 86400 1 s |  | wallpaper.automation.enabled | rotate slideshow
-wallpaper.automation.order | wallpaper.automation-order | seg settings.options.wallpaper.order random alphabetical |  | wallpaper.automation.enabled | rotate slideshow
+wallpaper.automation.order | wallpaper.automation-order | seg settings.options.wallpaper.order random alphabetical | adv | wallpaper.automation.enabled | rotate slideshow
 wallpaper.automation.recursive | wallpaper.automation-recursive | toggle | adv | wallpaper.automation.enabled | subdirectories
 # wallpaper picker
-shell.panel.wallpaper_show_names | panels.wallpaper-show-names | toggle |  |  | picker grid caption file name label thumbnail
+shell.panel.wallpaper_show_names | panels.wallpaper-show-names | toggle | adv |  | picker grid caption file name label thumbnail
 # templates built-in
 theme.sync_color_scheme | appearance.sync-color-scheme | toggle |  |  | gnome gtk portal dark light prefer color scheme apps
 theme.apps | templates.apps | templates |  |  | theme templates apps terminal kitty foot gtk qt starship colors
 # dock general
 ~.enabled | shared.enabled+dock.enabled | toggle |  |  | launcher apps
-~.active_monitor_only | dock.active-monitor-only | toggle |  |  | monitor
+~.active_monitor_only | dock.active-monitor-only | toggle | adv |  | monitor
 # dock behavior
 ~.auto_hide | shared.auto-hide+dock.auto-hide | autohide |  |  | autohide smart workspace
-~.reserve_space | shared.reserve-space+dock.reserve-space | toggle |  |  | exclusive zone
+~.reserve_space | shared.reserve-space+dock.reserve-space | toggle | adv |  | exclusive zone
 ~.layer | dock.layer | seg settings.options.layer top overlay | adv |  | layer shell z-order
 ~.show_running | dock.show-running | toggle |  |  | windows
-~.show_dots | dock.show-dots | toggle |  |  | running dots
-~.show_instance_count | dock.show-instance-count | toggle |  |  | badge windows
+~.show_dots | dock.show-dots | toggle | adv |  | running dots
+~.show_instance_count | dock.show-instance-count | toggle | adv |  | badge windows
 # dock layout
 ~.launcher_position | dock.launcher-position | seg settings.options.dock-launcher-position none start end |  |  | launcher apps grid
-~.launcher_icon | dock.launcher-icon | glyph grid-dots |  | !~.launcher_position=none | launcher apps icon glyph
-~.launcher_custom_image | dock.launcher-custom-image | file @settings.schema.dock.launcher-custom-image.placeholder |  | !~.launcher_position=none | launcher apps image picture logo
-~.launcher_custom_image_colorize | dock.launcher-custom-image-colorize | toggle |  | !~.launcher_position=none | launcher apps image tint color
+~.launcher_icon | dock.launcher-icon | glyph grid-dots | adv | !~.launcher_position=none | launcher apps icon glyph
+~.launcher_custom_image | dock.launcher-custom-image | file @settings.schema.dock.launcher-custom-image.placeholder | adv | !~.launcher_position=none | launcher apps image picture logo
+~.launcher_custom_image_colorize | dock.launcher-custom-image-colorize | toggle | adv | !~.launcher_position=none | launcher apps image tint color
 ~.position | shared.position+dock.position | seg settings.options.edge top bottom left right |  |  | edge
 ~.icon_size | dock.icon-size | slider 16 128 1 int |  |  | apps
 ~.main_axis_padding | shared.main-axis-padding+dock.main-axis-padding | slider 0 100 1 int | adv |  | inset
 ~.cross_axis_padding | shared.cross-axis-padding+dock.cross-axis-padding | slider 0 100 1 int | adv |  | inset
-~.item_spacing | dock.item-spacing | slider 0 100 1 int |  |  | gap
+~.item_spacing | dock.item-spacing | slider 0 100 1 int | adv |  | gap
 ~.margin_ends | shared.ends-margin+dock.ends-margin | slider 0 500 1 int | adv |  | gap inset
-~.margin_edge | shared.edge-margin+dock.edge-margin | slider 0 100 1 int |  |  | gap inset
+~.margin_edge | shared.edge-margin+dock.edge-margin | slider 0 100 1 int | adv |  | gap inset
 # dock shape
-~.radius | shared.corner-radius+dock.corner-radius | slider 0 80 1 int |  |  | rounded
+~.radius | shared.corner-radius+dock.corner-radius | slider 0 80 1 int | adv |  | rounded
 ~.radius_top_left | shared.corner-top-left+dock.corner-top-left | slider 0 80 1 int | adv |  | rounded corner
 ~.radius_top_right | shared.corner-top-right+dock.corner-top-right | slider 0 80 1 int | adv |  | rounded corner
 ~.radius_bottom_left | shared.corner-bottom-left+dock.corner-bottom-left | slider 0 80 1 int | adv |  | rounded corner
 ~.radius_bottom_right | shared.corner-bottom-right+dock.corner-bottom-right | slider 0 80 1 int | adv |  | rounded corner
-~.concave_edge_corners | dock.concave-edge-corners | toggle |  | ~.margin_edge=0 | rounded corner carve
+~.concave_edge_corners | dock.concave-edge-corners | toggle | adv | ~.margin_edge=0 | rounded corner carve
 ~.border | dock.border | color | adv |  | outline color
 ~.border_width | dock.border-width | slider 0.0 20.0 0.5 | adv |  | outline stroke
 # dock effects
 ~.background_opacity | shared.background-opacity+dock.background-opacity | slider 0.0 1.0 0.01 |  |  | alpha transparency translucent opacity
-~.shadow | shared.shadow+dock.shadow | toggle |  |  | shadow
-~.shadow_size | dock.shadow-size | maybe 0 64 shell.shadow.size inherit |  | ~.shadow | shadow size blur reach
-~.shadow_opacity | dock.shadow-opacity | number 0 1 @@shell.shadow.alpha |  | ~.shadow | shadow opacity alpha
+~.shadow | shared.shadow+dock.shadow | toggle | adv |  | shadow
+~.shadow_size | dock.shadow-size | maybe 0 64 shell.shadow.size inherit | adv | ~.shadow | shadow size blur reach
+~.shadow_opacity | dock.shadow-opacity | number 0 1 @@shell.shadow.alpha | adv | ~.shadow | shadow opacity alpha
 # dock focus-styling
 ~.magnification | dock.magnification | toggle |  |  | magnify zoom mac
-~.magnification_scale | dock.magnification-scale | slider 1.0 2.0 0.05 |  | ~.magnification | magnify zoom
+~.magnification_scale | dock.magnification-scale | slider 1.0 2.0 0.05 | adv | ~.magnification | magnify zoom
 ~.active_scale | dock.active-icon-scale | slider 0.1 1.75 0.05 | adv |  | focused
 ~.inactive_scale | dock.inactive-icon-scale | slider 0.1 1.0 0.05 | adv |  | unfocused
 ~.active_opacity | dock.active-icon-opacity | slider 0.0 1.0 0.01 | adv |  | focused alpha
@@ -141,77 +141,77 @@ theme.apps | templates.apps | templates |  |  | theme templates apps terminal ki
 # dock pinned-apps
 ~.pinned | dock.pinned-apps | list |  |  | pinned apps dock
 # panels general
-shell.panel_anchor_bar | panels.panel-anchor-bar | text |  |  | anchor attach bar panel wallpaper launcher
+shell.panel_anchor_bar | panels.panel-anchor-bar | text | adv |  | anchor attach bar panel wallpaper launcher
 shell.panel.floating_layer | panels.floating-layer | seg settings.options.layer top overlay | adv |  | floating detached panel layer shell z-order input method popup fullscreen
-shell.panel.floating_offset | panels.floating-offset | step 0 100 1 px |  |  | floating detached panel gap offset distance bar
+shell.panel.floating_offset | panels.floating-offset | step 0 100 1 px | adv |  | floating detached panel gap offset distance bar
 # panels clipboard
 shell.clipboard_enabled | shell.clipboard-enabled | toggle |  |  | clipboard history paste copy
 shell.clipboard_keep_from_closed_apps | shell.clipboard-keep-from-closed-apps | toggle |  |  | clipboard paste close quit exit persist
 shell.clipboard_history_max_entries | shell.clipboard-history-max-entries | step 10 10000 10 |  | shell.clipboard_enabled | clipboard history limit entries
 shell.clipboard_read_command | shell.clipboard-read-command | toggle | adv | shell.clipboard_enabled | clipboard command script terminal read security
-shell.clipboard_confirm_clear_history | shell.clipboard-confirm-clear-history | toggle |  | shell.clipboard_enabled | clipboard history clear confirm pinned
+shell.clipboard_confirm_clear_history | shell.clipboard-confirm-clear-history | toggle | adv | shell.clipboard_enabled | clipboard history clear confirm pinned
 shell.clipboard_auto_paste | shell.clipboard-auto-paste | select settings.options.clipboard.auto-paste off=common.states.off auto=common.states.auto ctrl_v ctrl_shift_v shift_insert |  | shell.clipboard_enabled | clipboard paste
-shell.clipboard_image_action_command | shell.clipboard-image-action | command @settings.schema.shell.clipboard-image-action.placeholder |  | shell.clipboard_enabled | clipboard image action annotation editor external gimp satty gradia
+shell.clipboard_image_action_command | shell.clipboard-image-action | command @settings.schema.shell.clipboard-image-action.placeholder | adv | shell.clipboard_enabled | clipboard image action annotation editor external gimp satty gradia
 shell.panel.clipboard_placement | panels.placement-clipboard | seg settings.options.shell.panel-placement attached floating |  |  | attached floating bar panel position
-shell.panel.clipboard_position | panels.position-clipboard | select settings.options.screen-position auto=settings.options.panel-position.auto center top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  | shell.panel.clipboard_placement=floating | panel position screen anchor corner edge floating bottom right
-shell.panel.open_near_click_clipboard | panels.open-near-click-clipboard | segb settings.options.panel-bar-alignment false=settings.options.panel-bar-alignment.centered true=settings.options.panel-bar-alignment.near-trigger |  | shell.panel.clipboard_placement=attached,shell.panel.clipboard_placement=floating&shell.panel.clipboard_position=auto | along bar centered near trigger widget click position anchor
+shell.panel.clipboard_position | panels.position-clipboard | select settings.options.screen-position auto=settings.options.panel-position.auto center top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right | adv | shell.panel.clipboard_placement=floating | panel position screen anchor corner edge floating bottom right
+shell.panel.open_near_click_clipboard | panels.open-near-click-clipboard | segb settings.options.panel-bar-alignment false=settings.options.panel-bar-alignment.centered true=settings.options.panel-bar-alignment.near-trigger | adv | shell.panel.clipboard_placement=attached,shell.panel.clipboard_placement=floating&shell.panel.clipboard_position=auto | along bar centered near trigger widget click position anchor
 # launcher launcher
 shell.panel.launcher_placement | panels.placement-launcher | seg settings.options.shell.panel-placement attached floating |  |  | attached floating bar panel position
 shell.panel.launcher_position | panels.position-launcher | select settings.options.screen-position auto=settings.options.panel-position.auto center top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  | shell.panel.launcher_placement=floating | panel position screen anchor corner edge floating bottom right
-shell.panel.open_near_click_launcher | panels.open-near-click-launcher | segb settings.options.panel-bar-alignment false=settings.options.panel-bar-alignment.centered true=settings.options.panel-bar-alignment.near-trigger |  | shell.panel.launcher_placement=attached,shell.panel.launcher_placement=floating&shell.panel.launcher_position=auto | along bar centered near trigger widget click position anchor
+shell.panel.open_near_click_launcher | panels.open-near-click-launcher | segb settings.options.panel-bar-alignment false=settings.options.panel-bar-alignment.centered true=settings.options.panel-bar-alignment.near-trigger | adv | shell.panel.launcher_placement=attached,shell.panel.launcher_placement=floating&shell.panel.launcher_position=auto | along bar centered near trigger widget click position anchor
 shell.launcher.layout | panels.launcher-layout | seg settings.options.shell.launcher-layout full simple |  |  | launcher layout simple full classic minimal compact toolbar tabs
-shell.launcher.width | panels.launcher-width | slider 560 1100 10 int px |  |  | launcher panel width size
-shell.launcher.search_position | panels.launcher-search-position | seg settings.options.shell.launcher-search-position top bottom |  | shell.launcher.layout=full | launcher search toolbar position top bottom
+shell.launcher.width | panels.launcher-width | slider 560 1100 10 int px | adv |  | launcher panel width size
+shell.launcher.search_position | panels.launcher-search-position | seg settings.options.shell.launcher-search-position top bottom | adv | shell.launcher.layout=full | launcher search toolbar position top bottom
 shell.launcher.default_view | panels.launcher-default-view | select settings.options.shell.launcher-default-view recent pinned all categories |  | shell.launcher.layout=full | launcher default view recent pinned all apps categories
-shell.launcher.categories | panels.launcher-categories | toggle |  | shell.launcher.layout=simple | launcher categories chips filter recent all
-shell.launcher.category_icons_only | panels.launcher-category-icons-only | toggle |  | shell.launcher.layout=full,shell.launcher.categories | launcher app category icons labels text
-shell.launcher.show_settings_button | panels.launcher-show-settings-button | toggle |  | shell.launcher.layout=full | launcher settings shortcut button
-shell.launcher.show_session_button | panels.launcher-show-session-button | toggle |  | shell.launcher.layout=full | launcher session power shortcut button
+shell.launcher.categories | panels.launcher-categories | toggle | adv | shell.launcher.layout=simple | launcher categories chips filter recent all
+shell.launcher.category_icons_only | panels.launcher-category-icons-only | toggle | adv | shell.launcher.layout=full,shell.launcher.categories | launcher app category icons labels text
+shell.launcher.show_settings_button | panels.launcher-show-settings-button | toggle | adv | shell.launcher.layout=full | launcher settings shortcut button
+shell.launcher.show_session_button | panels.launcher-show-session-button | toggle | adv | shell.launcher.layout=full | launcher session power shortcut button
 # launcher display
-shell.launcher.show_icons | panels.launcher-show-icons | toggle |  |  | launcher app icons hide
-shell.launcher.show_app_origin_indicator | panels.launcher-app-origin-indicator | toggle |  |  | launcher app origin indicator
+shell.launcher.show_icons | panels.launcher-show-icons | toggle | adv |  | launcher app icons hide
+shell.launcher.show_app_origin_indicator | panels.launcher-app-origin-indicator | toggle | adv |  | launcher app origin indicator
 shell.launcher.app_grid | panels.launcher-grid | toggle |  |  | launcher grid icons view layout
 shell.launcher.compact | panels.launcher-compact | toggle |  |  | launcher compact rows dense
 # launcher behavior
-shell.launcher.show_app_actions | panels.launcher-app-actions | toggle |  |  | launcher app actions show
+shell.launcher.show_app_actions | panels.launcher-app-actions | toggle | adv |  | launcher app actions show
 shell.launcher.fetch_exchange_rates | panels.launcher-currency-exchange | toggle |  |  | launcher currency exchange rates fetch online conversion
 shell.launcher.auto_paste | panels.launcher-auto-paste | select settings.options.clipboard.auto-paste off=common.states.off auto=common.states.auto ctrl_v ctrl_shift_v shift_insert |  |  | launcher auto paste
-shell.launch_apps_as_systemd_services | shell.launch-apps-as-systemd-services | toggle |  |  | 
-shell.launch_apps_custom_command | shell.launch-apps-custom-command | command @settings.schema.shell.launch-apps-custom-command.placeholder |  |  | app command custom launcher dock taskbar
+shell.launch_apps_as_systemd_services | shell.launch-apps-as-systemd-services | toggle | adv |  | 
+shell.launch_apps_custom_command | shell.launch-apps-custom-command | command @settings.schema.shell.launch-apps-custom-command.placeholder | adv |  | app command custom launcher dock taskbar
 # launcher history
 shell.launcher.track_usage | panels.launcher-track-usage | toggle |  |  | launcher track usage recent history frequency privacy
-shell.launcher.sort_by_usage | panels.launcher-sort-by-usage | toggle |  |  | launcher sort usage recently used frequency
+shell.launcher.sort_by_usage | panels.launcher-sort-by-usage | toggle | adv |  | launcher sort usage recently used frequency
 - | panels.launcher-reset-usage | button @settings.schema.panels.launcher-reset-usage.button refresh launcher-reset |  | shell.launcher.track_usage | launcher reset usage history clear
 # launcher pinned-apps
 shell.launcher.pinned | panels.launcher-pinned-apps | list |  |  | launcher pinned apps
 # launcher providers
 shell.launcher.provider_prefix | panels.launcher-prefix-character | text / | adv |  | launcher common prefix character
-shell.launcher.providers.calculator.prefix | panels.launcher-prefix-calculator | text calc |  |  | launcher calculator prefix trigger
-shell.launcher.providers.calculator.global | panels.launcher-global-calculator | toggle |  |  | launcher calculator global search unprefixed
-shell.launcher.providers.emoji.prefix | panels.launcher-prefix-emoji | text emo |  |  | launcher emoji prefix trigger
-shell.launcher.providers.emoji.global | panels.launcher-global-emoji | toggle |  |  | launcher emoji global search unprefixed
-shell.launcher.providers.panels.prefix | panels.launcher-prefix-panels | text pan |  |  | launcher panels prefix trigger
-shell.launcher.providers.panels.global | panels.launcher-global-panels | toggle |  |  | launcher panels global search unprefixed
-shell.launcher.panels.ignored | panels.launcher-ignored-panels | list panels |  |  | launcher panels ignore hide exclude noise polkit setup wizard test
-shell.launcher.providers.session.prefix | panels.launcher-prefix-session | text session |  |  | launcher session prefix trigger
-shell.launcher.providers.session.global | panels.launcher-global-session | toggle |  |  | launcher session global search unprefixed
-shell.launcher.providers.wallpaper.prefix | panels.launcher-prefix-wallpaper | text wall |  |  | launcher wallpaper prefix trigger
-shell.launcher.providers.wallpaper.global | panels.launcher-global-wallpaper | toggle |  |  | launcher wallpaper global search unprefixed
-shell.launcher.providers.windows.prefix | panels.launcher-prefix-windows | text win |  |  | launcher windows prefix trigger
-shell.launcher.providers.windows.global | panels.launcher-global-windows | toggle |  |  | launcher windows global search unprefixed
+shell.launcher.providers.calculator.prefix | panels.launcher-prefix-calculator | text calc | adv |  | launcher calculator prefix trigger
+shell.launcher.providers.calculator.global | panels.launcher-global-calculator | toggle | adv |  | launcher calculator global search unprefixed
+shell.launcher.providers.emoji.prefix | panels.launcher-prefix-emoji | text emo | adv |  | launcher emoji prefix trigger
+shell.launcher.providers.emoji.global | panels.launcher-global-emoji | toggle | adv |  | launcher emoji global search unprefixed
+shell.launcher.providers.panels.prefix | panels.launcher-prefix-panels | text pan | adv |  | launcher panels prefix trigger
+shell.launcher.providers.panels.global | panels.launcher-global-panels | toggle | adv |  | launcher panels global search unprefixed
+shell.launcher.panels.ignored | panels.launcher-ignored-panels | list panels | adv |  | launcher panels ignore hide exclude noise polkit setup wizard test
+shell.launcher.providers.session.prefix | panels.launcher-prefix-session | text session | adv |  | launcher session prefix trigger
+shell.launcher.providers.session.global | panels.launcher-global-session | toggle | adv |  | launcher session global search unprefixed
+shell.launcher.providers.wallpaper.prefix | panels.launcher-prefix-wallpaper | text wall | adv |  | launcher wallpaper prefix trigger
+shell.launcher.providers.wallpaper.global | panels.launcher-global-wallpaper | toggle | adv |  | launcher wallpaper global search unprefixed
+shell.launcher.providers.windows.prefix | panels.launcher-prefix-windows | text win | adv |  | launcher windows prefix trigger
+shell.launcher.providers.windows.global | panels.launcher-global-windows | toggle | adv |  | launcher windows global search unprefixed
 # control-center layout
 shell.panel.control_center_placement | panels.placement-control-center | seg settings.options.shell.panel-placement attached floating |  |  | attached floating bar panel position
 shell.panel.control_center_position | panels.position-control-center | select settings.options.screen-position auto=settings.options.panel-position.auto center top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  | shell.panel.control_center_placement=floating | panel position screen anchor corner edge floating bottom right
-shell.panel.open_near_click_control_center | panels.open-near-click-control-center | segb settings.options.panel-bar-alignment false=settings.options.panel-bar-alignment.centered true=settings.options.panel-bar-alignment.near-trigger |  | shell.panel.control_center_placement=attached,shell.panel.control_center_placement=floating&shell.panel.control_center_position=auto | along bar centered near trigger widget click position anchor
+shell.panel.open_near_click_control_center | panels.open-near-click-control-center | segb settings.options.panel-bar-alignment false=settings.options.panel-bar-alignment.centered true=settings.options.panel-bar-alignment.near-trigger | adv | shell.panel.control_center_placement=attached,shell.panel.control_center_placement=floating&shell.panel.control_center_position=auto | along bar centered near trigger widget click position anchor
 control_center.width | panels.control-center-width | slider 600 1200 10 int px |  |  | size dimension wide narrow
 # control-center navigation
 control_center.sidebar | panels.control-center-sidebar | seg settings.options.control-center.sidebar full compact none |  |  | full compact none sidebar icons narrow hidden
-control_center.sidebar_section | panels.control-center-sidebar-section | seg settings.options.control-center.sidebar full compact none |  |  | full compact none sidebar icons narrow hidden tab direct widget shortcut
+control_center.sidebar_section | panels.control-center-sidebar-section | seg settings.options.control-center.sidebar full compact none | adv |  | full compact none sidebar icons narrow hidden tab direct widget shortcut
 control_center.hidden_tabs | panels.control-center-tabs | tabs |  |  | tabs sections visible hide show display brightness media audio network power
 # control-center home
 control_center.shortcuts | panels.home-shortcuts | list shortcuts 6 |  |  | quick settings shortcuts toggles wifi bluetooth caffeine night light dnd power media weather clipboard
-control_center.show_shortcut_labels | panels.home-shortcuts-show-labels | toggle |  |  | shortcuts labels text hide show titles
-control_center.show_session_button | panels.home-session-button | toggle |  |  | session button show hide
+control_center.show_shortcut_labels | panels.home-shortcuts-show-labels | toggle | adv |  | shortcuts labels text hide show titles
+control_center.show_session_button | panels.home-session-button | toggle | adv |  | session button show hide
 # desktop icons
 desktop_icons.enabled | desktop.icons | toggle |  |  | desktop icons files folder
 desktop_icons.size | desktop.icons-size | slider 32 128 4 int px |  | desktop_icons.enabled | desktop icons size
@@ -238,76 +238,76 @@ drives.notify | desktop.drives-notify | toggle |  |  | usb stick drive memory ca
 drives.mount_automatically | desktop.drives-mount | toggle |  |  | usb stick drive memory card automount mount
 # security network
 shell.offline_mode | shell.offline-mode | toggle |  |  | network http fetch download
-shell.external_ip_enabled | shell.external-ip | toggle |  |  | wan external ip public address network resolve
+shell.external_ip_enabled | shell.external-ip | toggle | adv |  | wan external ip public address network resolve
 # security authentication
 shell.polkit_agent | shell.polkit-agent | toggle |  |  | auth password
-shell.password_style | shell.password-style | seg settings.options.shell.password-style default=settings.options.shell.password-style.filled-circles random=settings.options.shell.password-style.random-icons |  |  | polkit lock mask
-shell.panel.polkit_placement | panels.placement-polkit | seg settings.options.shell.panel-placement attached floating |  |  | attached floating bar panel polkit auth password
-shell.panel.polkit_position | panels.position-polkit | select settings.options.screen-position auto=settings.options.panel-position.auto center top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  | shell.panel.polkit_placement=floating | panel position screen anchor corner edge floating bottom right
+shell.password_style | shell.password-style | seg settings.options.shell.password-style default=settings.options.shell.password-style.filled-circles random=settings.options.shell.password-style.random-icons | adv |  | polkit lock mask
+shell.panel.polkit_placement | panels.placement-polkit | seg settings.options.shell.panel-placement attached floating | adv |  | attached floating bar panel polkit auth password
+shell.panel.polkit_position | panels.position-polkit | select settings.options.screen-position auto=settings.options.panel-position.auto center top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right | adv | shell.panel.polkit_placement=floating | panel position screen anchor corner edge floating bottom right
 # security lock-screen
 lockscreen.enabled | lockscreen.enabled | toggle |  |  | lock screen session
 lockscreen.lock_before_suspend | lockscreen.lock-before-suspend | toggle |  | lockscreen.enabled | lock screen before suspend sleep lid close prepareforsleep
 lockscreen.grace_period_seconds | lockscreen.grace-period | step 0 60 1 s |  | lockscreen.enabled | lock screen grace period passwordless unlock keypress mouse movement
-lockscreen.fingerprint | lockscreen.fingerprint | toggle |  | lockscreen.enabled | lock screen fingerprint fprintd biometric
-lockscreen.allow_empty_password | lockscreen.allow-empty-password | toggle |  | lockscreen.enabled | lock screen empty password security key pam
+lockscreen.fingerprint | lockscreen.fingerprint | toggle | adv | lockscreen.enabled | lock screen fingerprint fprintd biometric
+lockscreen.allow_empty_password | lockscreen.allow-empty-password | toggle | adv | lockscreen.enabled | lock screen empty password security key pam
 lockscreen.blurred_desktop | lockscreen.blurred-desktop | toggle |  | lockscreen.enabled | lock screen desktop capture screencopy background
-lockscreen.transition | lockscreen.transitions | multi settings.options.lockscreen.transition disc fade honeycomb stripes wipe zoom |  | lockscreen.enabled | lock screen effects animation pool
-lockscreen.transition_duration | lockscreen.transition-duration | slider 100.0 30000.0 100.0 int |  | lockscreen.enabled | lock screen transition animation duration
+lockscreen.transition | lockscreen.transitions | multi settings.options.lockscreen.transition disc fade honeycomb stripes wipe zoom | adv | lockscreen.enabled | lock screen effects animation pool
+lockscreen.transition_duration | lockscreen.transition-duration | slider 100.0 30000.0 100.0 int | adv | lockscreen.enabled | lock screen transition animation duration
 lockscreen.edge_smoothness | lockscreen.edge-smoothness | slider 0.0 1.0 0.01 | adv | lockscreen.enabled | lock screen transition feathering
 lockscreen.wallpaper | lockscreen.wallpaper | file @settings.schema.lockscreen.wallpaper.placeholder |  | lockscreen.enabled&!lockscreen.blurred_desktop | lock screen background image custom
-lockscreen.blur_intensity | lockscreen.blur-intensity | slider 0.0 1.0 0.01 |  | lockscreen.enabled | lock screen blur
-lockscreen.tint_intensity | lockscreen.tint-intensity | slider 0.0 1.0 0.01 |  | lockscreen.enabled | lock screen tint
-lockscreen.monitors | lockscreen.monitors | list outputs |  | lockscreen.enabled | lock screen monitor output connector
-lockscreen_widgets.enabled | lockscreen.widgets | toggle |  | lockscreen.enabled | lock screen widgets layout
+lockscreen.blur_intensity | lockscreen.blur-intensity | slider 0.0 1.0 0.01 | adv | lockscreen.enabled | lock screen blur
+lockscreen.tint_intensity | lockscreen.tint-intensity | slider 0.0 1.0 0.01 | adv | lockscreen.enabled | lock screen tint
+lockscreen.monitors | lockscreen.monitors | list outputs | adv | lockscreen.enabled | lock screen monitor output connector
+lockscreen_widgets.enabled | lockscreen.widgets | toggle | adv | lockscreen.enabled | lock screen widgets layout
 # security privacy
-shell.privacy.mic_filter_regex | shell.privacy-mic-filter-regex | text |  |  | privacy microphone mic app process regex filter ignore
-shell.privacy.cam_filter_regex | shell.privacy-cam-filter-regex | text |  |  | privacy camera webcam app process regex filter ignore
-shell.privacy.screen_filter_regex | shell.privacy-screen-filter-regex | text |  |  | privacy screen share screenshare app process regex filter ignore
+shell.privacy.mic_filter_regex | shell.privacy-mic-filter-regex | text | adv |  | privacy microphone mic app process regex filter ignore
+shell.privacy.cam_filter_regex | shell.privacy-cam-filter-regex | text | adv |  | privacy camera webcam app process regex filter ignore
+shell.privacy.screen_filter_regex | shell.privacy-screen-filter-regex | text | adv |  | privacy screen share screenshare app process regex filter ignore
 # screenshot screenshot-capture
-shell.screenshot.remember_last_region | shell.screenshot-remember-last-region | toggle |  |  | screenshot capture remember last region selection
+shell.screenshot.remember_last_region | shell.screenshot-remember-last-region | toggle | adv |  | screenshot capture remember last region selection
 shell.screenshot.show_cursor | shell.screenshot-show-cursor | toggle |  |  | screenshot capture show cursor pointer mouse
 # screenshot screenshot-output
 shell.screenshot.ask_name | shell.screenshot-ask-name | toggle |  |  | screenshot capture ask prompt save file name
 shell.screenshot.directory | shell.screenshot-directory | folder @settings.schema.shell.screenshot-directory.placeholder |  |  | screenshot capture directory folder save location
 shell.screenshot.filename_pattern | shell.screenshot-filename-pattern | file-name | adv |  | screenshot capture filename pattern strftime
-shell.screenshot.pipe_to_command | shell.screenshot-pipe-to-command | toggle |  |  | screenshot capture run pipe command stdin
-shell.screenshot.pipe_command | shell.screenshot-pipe-command | command @settings.schema.shell.screenshot-pipe-command.placeholder |  | shell.screenshot.pipe_to_command | screenshot capture run pipe command stdin png
+shell.screenshot.pipe_to_command | shell.screenshot-pipe-to-command | toggle | adv |  | screenshot capture run pipe command stdin
+shell.screenshot.pipe_command | shell.screenshot-pipe-command | command @settings.schema.shell.screenshot-pipe-command.placeholder | adv | shell.screenshot.pipe_to_command | screenshot capture run pipe command stdin png
 # screenshot recording
 shell.recording.audio | shell.recording-audio | seg settings.options none=settings.schema.shell.recording-audio.none system=settings.schema.shell.recording-audio.system microphone=settings.schema.shell.recording-audio.microphone |  |  | screen recording video sound audio microphone
 shell.recording.frames_per_second | shell.recording-fps | slider 10 60 5 int |  |  | screen recording video fps frame rate smooth
-shell.recording.show_cursor | shell.recording-cursor | toggle |  |  | screen recording video cursor pointer mouse
+shell.recording.show_cursor | shell.recording-cursor | toggle | adv |  | screen recording video cursor pointer mouse
 shell.recording.directory | shell.recording-directory | folder @settings.schema.shell.recording-directory.placeholder |  |  | screen recording video folder save location
 # osd osd
 osd.enabled | shell.osd-enabled | toggle |  |  | hud overlay master enable disable all
 osd.orientation | shell.osd-orientation | seg settings.options.orientation horizontal vertical |  | osd.enabled | hud overlay volume brightness vertical
 osd.position | shell.osd-position | select settings.options.screen-position top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  | osd.enabled | hud overlay volume brightness horizontal text
-osd.position_vertical | shell.osd-position-vertical | select settings.options.screen-position top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  | osd.enabled | hud overlay volume brightness vertical slider
+osd.position_vertical | shell.osd-position-vertical | select settings.options.screen-position top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  | osd.orientation=vertical | hud overlay volume brightness vertical slider
 osd.hide_delay_ms | shell.osd-hide-delay | step 250 10000 50 ms |  | osd.enabled | hud overlay popup timeout duration visible
 osd.scale | shell.osd-scale | slider 0.5 2.5 0.05 |  | osd.enabled | hud overlay volume brightness size scale multiplier
-osd.offset_x | shell.osd-offset-x | step 0 200 1 px |  | osd.enabled | hud overlay horizontal margin
-osd.offset_y | shell.osd-offset-y | step 0 200 1 px |  | osd.enabled | hud overlay vertical margin
-osd.background_opacity | shell.osd-background-opacity | slider 0.0 1.0 0.01 |  | osd.enabled | hud overlay popup alpha transparency translucent opacity
-osd.border | shell.osd-border | toggle |  | osd.enabled | outline border
-osd.border_color | shell.osd-border-color | color |  | osd.enabled | outline border color theme accent
-osd.border_width | shell.osd-border-width | slider 0.0 6.0 0.5 |  | osd.enabled | outline border width thickness
-osd.follow_focused_output | shell.osd-follow-focused-output | toggle |  | osd.enabled | monitor output display focused active hud overlay
-osd.monitors | shell.osd-monitors | list outputs |  | osd.enabled&!osd.follow_focused_output | monitor output display screen hud overlay
+osd.offset_x | shell.osd-offset-x | step 0 200 1 px | adv | osd.enabled | hud overlay horizontal margin
+osd.offset_y | shell.osd-offset-y | step 0 200 1 px | adv | osd.enabled | hud overlay vertical margin
+osd.background_opacity | shell.osd-background-opacity | slider 0.0 1.0 0.01 | adv | osd.enabled | hud overlay popup alpha transparency translucent opacity
+osd.border | shell.osd-border | toggle | adv | osd.enabled | outline border
+osd.border_color | shell.osd-border-color | color | adv | osd.enabled | outline border color theme accent
+osd.border_width | shell.osd-border-width | slider 0.0 6.0 0.5 | adv | osd.enabled | outline border width thickness
+osd.follow_focused_output | shell.osd-follow-focused-output | toggle | adv | osd.enabled | monitor output display focused active hud overlay
+osd.monitors | shell.osd-monitors | list outputs | adv | osd.enabled&!osd.follow_focused_output | monitor output display screen hud overlay
 # osd kinds
-osd.kinds.volume | shell.osd-kinds-volume | toggle |  | osd.enabled | hud overlay audio output input microphone
+osd.kinds.volume | shell.osd-kinds-volume | toggle | adv | osd.enabled | hud overlay audio output input microphone
 osd.kinds.volume_output | shell.osd-kinds-volume-output | toggle | adv | osd.enabled | hud overlay audio speaker sink output
 osd.kinds.volume_input | shell.osd-kinds-volume-input | toggle | adv | osd.enabled | hud overlay audio microphone source input
-osd.kinds.brightness | shell.osd-kinds-brightness | toggle |  | osd.enabled | hud overlay display backlight
-osd.kinds.wifi | shell.osd-kinds-wifi | toggle |  | osd.enabled | hud overlay wireless network
-osd.kinds.bluetooth | shell.osd-kinds-bluetooth | toggle |  | osd.enabled | hud overlay bt
-osd.kinds.power_profile | shell.osd-kinds-power-profile | toggle |  | osd.enabled | hud overlay balanced performance power saver
-osd.kinds.caffeine | shell.osd-kinds-caffeine | toggle |  | osd.enabled | hud overlay idle inhibitor
-osd.kinds.nightlight | shell.osd-kinds-nightlight | toggle |  | osd.enabled | hud overlay night light gamma
-osd.kinds.dnd | shell.osd-kinds-dnd | toggle |  | osd.enabled | hud overlay do not disturb notifications
-osd.kinds.lock_keys | shell.osd-kinds-lock-keys | toggle |  | osd.enabled | hud overlay caps num scroll keyboard
-osd.kinds.keyboard_layout | shell.osd-kinds-keyboard-layout | toggle |  | osd.enabled | hud overlay xkb input language layout switch
-osd.kinds.media | shell.osd-kinds-media | toggle |  | osd.enabled | hud overlay mpris audio music
-osd.kinds.privacy | shell.osd-kinds-privacy | toggle |  | osd.enabled | hud overlay microphone camera screen share recording
-osd.kinds.keyboard_backlight | shell.osd-kinds-keyboard-backlight | toggle |  | osd.enabled | hud overlay keyboard backlight kbd
+osd.kinds.brightness | shell.osd-kinds-brightness | toggle | adv | osd.enabled | hud overlay display backlight
+osd.kinds.wifi | shell.osd-kinds-wifi | toggle | adv | osd.enabled | hud overlay wireless network
+osd.kinds.bluetooth | shell.osd-kinds-bluetooth | toggle | adv | osd.enabled | hud overlay bt
+osd.kinds.power_profile | shell.osd-kinds-power-profile | toggle | adv | osd.enabled | hud overlay balanced performance power saver
+osd.kinds.caffeine | shell.osd-kinds-caffeine | toggle | adv | osd.enabled | hud overlay idle inhibitor
+osd.kinds.nightlight | shell.osd-kinds-nightlight | toggle | adv | osd.enabled | hud overlay night light gamma
+osd.kinds.dnd | shell.osd-kinds-dnd | toggle | adv | osd.enabled | hud overlay do not disturb notifications
+osd.kinds.lock_keys | shell.osd-kinds-lock-keys | toggle | adv | osd.enabled | hud overlay caps num scroll keyboard
+osd.kinds.keyboard_layout | shell.osd-kinds-keyboard-layout | toggle | adv | osd.enabled | hud overlay xkb input language layout switch
+osd.kinds.media | shell.osd-kinds-media | toggle | adv | osd.enabled | hud overlay mpris audio music
+osd.kinds.privacy | shell.osd-kinds-privacy | toggle | adv | osd.enabled | hud overlay microphone camera screen share recording
+osd.kinds.keyboard_backlight | shell.osd-kinds-keyboard-backlight | toggle | adv | osd.enabled | hud overlay keyboard backlight kbd
 # system machine-time
 - | machine.timezone | button @settings.schema.machine.words.change world machine:timezone |  |  | time zone clock region city
 - | machine.ntp | button @settings.schema.machine.words.switch clock machine:ntp |  |  | time automatic ntp internet server
@@ -363,64 +363,64 @@ location.sunset | services.sunset | daytime |  |  | time schedule sunset
 location.sunrise | services.sunrise | daytime |  |  | time schedule sunrise
 # location weather
 weather.enabled | services.weather | toggle |  |  | forecast
-shell.show_location | shell.show-location | toggle |  | weather.enabled | weather
+shell.show_location | shell.show-location | toggle | adv | weather.enabled | weather
 weather.unit | services.weather-unit | seg settings.options.weather.unit metric imperial |  | weather.enabled | temperature
-weather.effects | services.weather-effects | toggle |  | weather.enabled | forecast visuals
-weather.refresh_minutes | services.weather-refresh-interval | slider 5 240 5 int |  | weather.enabled | forecast
+weather.effects | services.weather-effects | toggle | adv | weather.enabled | forecast visuals
+weather.refresh_minutes | services.weather-refresh-interval | slider 5 240 5 int | adv | weather.enabled | forecast
 # calendar general
 calendar.enabled | services.calendar | toggle |  |  | calendar events
-calendar.event_date_format | services.calendar-event-date-format | event-date |  | calendar.enabled | calendar date format strftime chrono
-calendar.event_time_format | services.calendar-event-time-format | event-time |  | calendar.enabled | calendar time format strftime chrono
+calendar.event_date_format | services.calendar-event-date-format | event-date | adv | calendar.enabled | calendar date format strftime chrono
+calendar.event_time_format | services.calendar-event-time-format | event-time | adv | calendar.enabled | calendar time format strftime chrono
 control_center.calendar.show_week_numbers | services.calendar-week-numbers | toggle |  |  | calendar week numbers iso
 # calendar calendar-reminders
 calendar.reminders.enabled | services.calendar-reminders | toggle |  | calendar.enabled | calendar reminder notification alarm upcoming
 calendar.reminders.default_lead_minutes | services.calendar-reminder-lead | slider 0 1440 5 int |  | calendar.enabled&calendar.reminders.enabled | calendar reminder lead minutes before default
-calendar.reminders.all_day_digest_time | services.calendar-digest-time | daytime |  | calendar.enabled&calendar.reminders.enabled | calendar all day digest time morning
+calendar.reminders.all_day_digest_time | services.calendar-digest-time | daytime | adv | calendar.enabled&calendar.reminders.enabled | calendar all day digest time morning
 # services audio
 audio.enable_overdrive | services.audio-overdrive | toggle |  |  | volume
 audio.enable_sounds | services.shell-sounds | toggle |  |  | sound
-audio.enable_volume_sounds | services.volume-sounds | toggle |  |  | sound
-audio.enable_notification_sounds | services.notification-sounds | toggle |  |  | sound
-audio.enable_power_sounds | services.power-sounds | toggle |  |  | sound
-audio.enable_screenshot_sounds | services.screenshot-sounds | toggle |  |  | sound
+audio.enable_volume_sounds | services.volume-sounds | toggle | adv |  | sound
+audio.enable_notification_sounds | services.notification-sounds | toggle | adv |  | sound
+audio.enable_power_sounds | services.power-sounds | toggle | adv |  | sound
+audio.enable_screenshot_sounds | services.screenshot-sounds | toggle | adv |  | sound
 audio.sound_volume | services.sound-volume | slider 0.0 1.0 0.01 |  |  | sound
 audio.sound_theme | services.sound-theme | select-sounds |  |  | sound theme
 # services media
-shell.mpris.blacklist | services.mpris-blacklist | list |  |  | mpris media player dbus session blacklist
+shell.mpris.blacklist | services.mpris-blacklist | list | adv |  | mpris media player dbus session blacklist
 # power session-panel
 shell.panel.session_placement | panels.placement-session | seg settings.options.shell.panel-placement attached floating |  |  | attached floating bar panel power menu position
-shell.panel.session_position | panels.position-session | select settings.options.screen-position auto=settings.options.panel-position.auto center top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  | shell.panel.session_placement=floating | panel position screen anchor corner edge floating bottom right
-shell.panel.open_near_click_session | panels.open-near-click-session | segb settings.options.panel-bar-alignment false=settings.options.panel-bar-alignment.centered true=settings.options.panel-bar-alignment.near-trigger |  | shell.panel.session_placement=attached,shell.panel.session_placement=floating&shell.panel.session_position=auto | along bar centered near trigger widget click position anchor
+shell.panel.session_position | panels.position-session | select settings.options.screen-position auto=settings.options.panel-position.auto center top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right | adv | shell.panel.session_placement=floating | panel position screen anchor corner edge floating bottom right
+shell.panel.open_near_click_session | panels.open-near-click-session | segb settings.options.panel-bar-alignment false=settings.options.panel-bar-alignment.centered true=settings.options.panel-bar-alignment.near-trigger | adv | shell.panel.session_placement=attached,shell.panel.session_placement=floating&shell.panel.session_position=auto | along bar centered near trigger widget click position anchor
 shell.session.grid | power.session-grid | toggle |  |  | session panel grid layout rows columns
-shell.session.grid_columns | power.session-grid-columns | step 1 5 1 |  | shell.session.grid | session panel grid columns per row
-shell.session.show_shortcuts | power.session-show-shortcuts | toggle |  |  | session panel show shortcuts
+shell.session.grid_columns | power.session-grid-columns | step 1 5 1 | adv | shell.session.grid | session panel grid columns per row
+shell.session.show_shortcuts | power.session-show-shortcuts | toggle | adv |  | session panel show shortcuts
 shell.session.actions | power.session-actions | session |  |  | session panel power menu logout reboot shutdown lock command actions order
 # power idle
-idle.pre_action_fade_seconds | idle.pre-action-fade | step 0 30 1 s |  |  | idle fade dim seconds overlay
+idle.pre_action_fade_seconds | idle.pre-action-fade | step 0 30 1 s | adv |  | idle fade dim seconds overlay
 idle.behavior | idle.behaviors | idle |  |  | idle behavior timeout command resume screen lock dpms suspend lock_and_suspend caffeine
 # power battery
 battery.warning_threshold | system.battery-warning-threshold | slider 0 100 1 int |  |  | battery low warning threshold notification
 # notifications general
 notification.enable_daemon | notifications.daemon | toggle |  |  | dbus
-notification.show_app_name | notifications.show-app-name | toggle |  |  | application identity header
+notification.show_app_name | notifications.show-app-name | toggle | adv |  | application identity header
 notification.show_actions | notifications.show-actions | toggle |  |  | action buttons
-notification.collapse_on_dismiss | notifications.collapse-on-dismiss | toggle |  |  | reorder stack slide
+notification.collapse_on_dismiss | notifications.collapse-on-dismiss | toggle | adv |  | reorder stack slide
 # notifications toasts
-notification.layer | notifications.layer | seg settings.options.layer top overlay |  |  | toast layer shell z-order
+notification.layer | notifications.layer | seg settings.options.layer top overlay | adv |  | toast layer shell z-order
 notification.position | notifications.position | select settings.options.screen-position top_left top_center top_right center_left center_right bottom_left bottom_center bottom_right |  |  | toast popup placement anchor
 notification.scale | notifications.scale | slider 0.5 2.5 0.05 |  |  | toast size scale
-notification.width | notifications.width | slider 240 500 10 int px |  |  | toast size dimension wide narrow
-notification.offset_x | notifications.offset-x | step 0 200 1 px |  |  | offset margin horizontal
-notification.offset_y | notifications.offset-y | step 0 200 1 px |  |  | offset margin vertical
+notification.width | notifications.width | slider 240 500 10 int px | adv |  | toast size dimension wide narrow
+notification.offset_x | notifications.offset-x | step 0 200 1 px | adv |  | offset margin horizontal
+notification.offset_y | notifications.offset-y | step 0 200 1 px | adv |  | offset margin vertical
 notification.max_visible | notifications.max-visible | step 0 20 1 |  |  | maximum on-screen toasts count limit
-notification.background_opacity | notifications.toast-opacity | slider 0.0 1.0 0.01 |  |  | popup alpha transparency translucent opacity
-notification.border | notifications.border | toggle |  |  | outline border
-notification.border_color | notifications.border-color | color |  |  | outline border color theme accent
-notification.border_width | notifications.border-width | slider 0.0 6.0 0.5 |  |  | outline border width thickness
+notification.background_opacity | notifications.toast-opacity | slider 0.0 1.0 0.01 | adv |  | popup alpha transparency translucent opacity
+notification.border | notifications.border | toggle | adv |  | outline border
+notification.border_color | notifications.border-color | color | adv |  | outline border color theme accent
+notification.border_width | notifications.border-width | slider 0.0 6.0 0.5 | adv |  | outline border width thickness
 notification.follow_focused_output | notifications.follow-focused-output | toggle |  |  | monitor output display focused active
-notification.monitors | notifications.monitors | list outputs |  | !notification.follow_focused_output | monitor output display screen
+notification.monitors | notifications.monitors | list outputs | adv | !notification.follow_focused_output | monitor output display screen
 # notifications history
-notification.keep_dismissed_in_history | notifications.keep-dismissed-in-history | toggle |  |  | history dismissed toast remove keep
+notification.keep_dismissed_in_history | notifications.keep-dismissed-in-history | toggle | adv |  | history dismissed toast remove keep
 notification.save_history | notifications.save-history | toggle |  |  | history restart login keep disk privacy
 notification.history_retention_hours | notifications.history-retention-hours | step 0 8760 1 h |  |  | history retention hours clear
 # notifications filtering
@@ -429,8 +429,8 @@ notification.filter | notifications.filters | filters |  |  | filter blacklist s
 ~.enabled | shared.enabled+bar.enabled | toggle |  |  | visible
 ~.position | shared.position+bar.position | seg settings.options.edge top bottom left right |  |  | edge
 ~.auto_hide | shared.auto-hide+bar.auto-hide | autohide |  |  | autohide smart workspace
-~.auto_hide_delay_ms | bar.auto-hide-delay | step 0 600000 1000 ms |  | ~.auto_hide&!~.smart_auto_hide | autohide delay wait
-~.show_on_workspace_switch | bar.show-on-workspace-switch | toggle |  | ~.auto_hide,~.smart_auto_hide | workspace reveal peek autohide
+~.auto_hide_delay_ms | bar.auto-hide-delay | step 0 600000 1000 ms | adv | ~.auto_hide&!~.smart_auto_hide | autohide delay wait
+~.show_on_workspace_switch | bar.show-on-workspace-switch | toggle | adv | ~.auto_hide,~.smart_auto_hide | workspace reveal peek autohide
 ~.reserve_space | shared.reserve-space+bar.reserve-space | toggle | adv |  | exclusive zone
 ~.layer | bar.layer | seg settings.options.layer top overlay | adv |  | layer shell z-order
 # bar presets
@@ -456,12 +456,12 @@ notification.filter | notifications.filters | filters |  |  | filter blacklist s
 # bar effects
 ~.background_opacity | shared.background-opacity+bar.background-opacity | slider 0.0 1.0 0.01 |  |  | alpha transparency translucent opacity
 ~.compositor_blur | bar.compositor-blur | toggle | adv | rougarou.appearance.blur,rougarou.appearance.window_blur,rougarou.appearance.shell_blur | blur frosted background effect wayland
-~.shadow | shared.shadow+bar.shadow | toggle |  |  | shadow
+~.shadow | shared.shadow+bar.shadow | toggle | adv |  | shadow
 ~.contact_shadow | shared.contact-shadow+bar.contact-shadow | toggle | adv |  | shadow contact panel attached
 # bar widgets
 ~.font_family | bar.font-family | picker fonts 190 | adv |  | typeface font
 ~.font_weight | bar.font-weight | weight | adv |  | font text weight
-~.widget_spacing | bar.widget-spacing | slider 0.0 32.0 1.0 int | adv |  | gap
+~.widget_spacing | bar.widget-spacing | slider 0.0 32.0 1.0 int |  |  | gap
 ~.color | bar.widget-color | color none | adv |  | color foreground
 ~.icon_color | bar.widget-icon-color | color none | adv |  | color icon
 ~.hover_highlight | bar.hover-highlight | toggle | adv |  | hover highlight mouse pointer
@@ -494,21 +494,21 @@ rougarou.layout.default | rougarou.layout.default | select settings.schema.rouga
 rougarou.layout.tab_grouping | rougarou.layout.tab-grouping | toggle |  |  | 
 # rougarou rougarou-tiling-scrolling
 rougarou.layout.scrolling.column_width | rougarou.layout.scrolling.column-width | slider 0.1 1 0.05 |  |  | 
-rougarou.layout.scrolling.preset_column_widths | rougarou.layout.scrolling.preset-column-widths | widths |  |  | 
+rougarou.layout.scrolling.preset_column_widths | rougarou.layout.scrolling.preset-column-widths | widths | adv |  | 
 rougarou.layout.scrolling.center_focused_column | rougarou.layout.scrolling.center-focused-column | toggle |  |  | 
-rougarou.layout.scrolling.lone_window_full_width | rougarou.layout.scrolling.lone-window-full-width | toggle |  |  | 
+rougarou.layout.scrolling.lone_window_full_width | rougarou.layout.scrolling.lone-window-full-width | toggle | adv |  | 
 # rougarou rougarou-tiling-master-stack
 rougarou.layout.master_stack.master_ratio | rougarou.layout.master-stack.master-ratio | slider 0.1 0.9 0.05 |  |  | 
-rougarou.layout.master_stack.master_count | rougarou.layout.master-stack.master-count | slider 1 16 1 int |  |  | 
+rougarou.layout.master_stack.master_count | rougarou.layout.master-stack.master-count | slider 1 16 1 int | adv |  | 
 rougarou.layout.master_stack.position | rougarou.layout.master-stack.position | select settings.schema.rougarou.layout.master-stack.position.options left right top bottom |  |  | 
 # rougarou rougarou-tiling-dwindle
 rougarou.layout.dwindle.split_ratio | rougarou.layout.dwindle.split-ratio | slider 0.1 0.9 0.05 |  |  | 
-rougarou.layout.dwindle.split | rougarou.layout.dwindle.split | select settings.schema.rougarou.layout.dwindle.split.options alternate longest |  |  | 
+rougarou.layout.dwindle.split | rougarou.layout.dwindle.split | select settings.schema.rougarou.layout.dwindle.split.options alternate longest | adv |  | 
 # rougarou rougarou-tiling-monocle
-rougarou.layout.monocle.gaps | rougarou.layout.monocle.gaps | toggle |  |  | 
+rougarou.layout.monocle.gaps | rougarou.layout.monocle.gaps | toggle | adv |  | 
 # rougarou rougarou-overview
 rougarou.overview.zoom | rougarou.overview.zoom | slider 0.2 0.75 0.05 |  |  | 
-rougarou.overview.scratchpad_position | rougarou.overview.scratchpad-position | select settings.schema.rougarou.overview.scratchpad-position.options centered top bottom left right |  |  | 
+rougarou.overview.scratchpad_position | rougarou.overview.scratchpad-position | select settings.schema.rougarou.overview.scratchpad-position.options centered top bottom left right | adv |  | 
 # rougarou rougarou-rules
 rougarou.window_rules | rougarou.window-rules | map @settings.schema.rougarou.window-rules.app @settings.schema.rougarou.window-rules.words |  |  | window rule workspace monitor floating assign app
 rougarou.session.restore_apps | rougarou.session.restore-apps | toggle |  |  | reopen restore apps login session startup
@@ -516,29 +516,29 @@ rougarou.session.restore_apps | rougarou.session.restore-apps | toggle |  |  | r
 rougarou.input.focus_follows_mouse | rougarou.input.focus-follows-mouse | toggle |  |  | 
 rougarou.input.middle_click_paste | rougarou.input.middle-click-paste | toggle |  |  | 
 rougarou.input.touchpad_gestures | rougarou.input.touchpad-gestures | toggle |  |  | touchpad swipe fingers laptop
-rougarou.input.touch_monitor | rougarou.input.touch-monitor | text |  |  | touchscreen
-rougarou.input.tablet_monitor | rougarou.input.tablet-monitor | text |  |  | drawing tablet pen stylus
+rougarou.input.touch_monitor | rougarou.input.touch-monitor | text | adv |  | touchscreen
+rougarou.input.tablet_monitor | rougarou.input.tablet-monitor | text | adv |  | drawing tablet pen stylus
 # rougarou window-switcher
 shell.window_switcher.style | shell.window-switcher-style | select settings.options.shell.window-switcher-style carousel compact |  |  | window switcher alt tab style carousel compact
-shell.window_switcher.mru | shell.window-switcher-mru | toggle |  |  | window switcher alt tab mru most recently used
-shell.window_switcher.show_caption | shell.window-switcher-show-caption | toggle |  |  | window switcher alt tab caption title application name
-shell.window_switcher.show_count | shell.window-switcher-show-count | toggle |  |  | window switcher alt tab count position total
-shell.window_switcher.show_app_icon | shell.window-switcher-show-app-icon | toggle |  |  | window switcher alt tab application app icon
-shell.window_switcher.show_all_outputs | shell.window-switcher-show-all-outputs | toggle |  |  | window switcher alt tab monitor display output screen all current
+shell.window_switcher.mru | shell.window-switcher-mru | toggle | adv |  | window switcher alt tab mru most recently used
+shell.window_switcher.show_caption | shell.window-switcher-show-caption | toggle | adv |  | window switcher alt tab caption title application name
+shell.window_switcher.show_count | shell.window-switcher-show-count | toggle | adv |  | window switcher alt tab count position total
+shell.window_switcher.show_app_icon | shell.window-switcher-show-app-icon | toggle | adv |  | window switcher alt tab application app icon
+shell.window_switcher.show_all_outputs | shell.window-switcher-show-all-outputs | toggle | adv |  | window switcher alt tab monitor display output screen all current
 shell.window_switcher.current_workspace_only | shell.window-switcher-current-workspace-only | toggle |  |  | window switcher alt tab workspace current only filter
 # shell-shortcuts panel-keys
-keybinds.validate | keybinds.validate | keys |  |  | keybind shortcut hotkey enter accept submit confirm
-keybinds.cancel | keybinds.cancel | keys |  |  | keybind shortcut hotkey escape close dismiss
-keybinds.left | keybinds.left | keys |  |  | keybind shortcut hotkey arrow move
-keybinds.right | keybinds.right | keys |  |  | keybind shortcut hotkey arrow move
-keybinds.up | keybinds.up | keys |  |  | keybind shortcut hotkey arrow move
-keybinds.down | keybinds.down | keys |  |  | keybind shortcut hotkey arrow move
-keybinds.tab_previous | keybinds.tab-previous | keys |  |  | keybind shortcut hotkey shift tab focus pane
-keybinds.tab_next | keybinds.tab-next | keys |  |  | keybind shortcut hotkey tab focus pane
-keybinds.copy | keybinds.copy | keys |  |  | keybind shortcut hotkey copy clipboard
-keybinds.save | keybinds.save | keys |  |  | keybind shortcut hotkey save file
-keybinds.delete | keybinds.delete | keys |  |  | keybind shortcut hotkey delete remove clear
-shell.readline_shortcuts | shell.readline-shortcuts | toggle |  |  | readline emacs keyboard shortcuts text input line editing
+keybinds.validate | keybinds.validate | keys | adv |  | keybind shortcut hotkey enter accept submit confirm
+keybinds.cancel | keybinds.cancel | keys | adv |  | keybind shortcut hotkey escape close dismiss
+keybinds.left | keybinds.left | keys | adv |  | keybind shortcut hotkey arrow move
+keybinds.right | keybinds.right | keys | adv |  | keybind shortcut hotkey arrow move
+keybinds.up | keybinds.up | keys | adv |  | keybind shortcut hotkey arrow move
+keybinds.down | keybinds.down | keys | adv |  | keybind shortcut hotkey arrow move
+keybinds.tab_previous | keybinds.tab-previous | keys | adv |  | keybind shortcut hotkey shift tab focus pane
+keybinds.tab_next | keybinds.tab-next | keys | adv |  | keybind shortcut hotkey tab focus pane
+keybinds.copy | keybinds.copy | keys | adv |  | keybind shortcut hotkey copy clipboard
+keybinds.save | keybinds.save | keys | adv |  | keybind shortcut hotkey save file
+keybinds.delete | keybinds.delete | keys | adv |  | keybind shortcut hotkey delete remove clear
+shell.readline_shortcuts | shell.readline-shortcuts | toggle | adv |  | readline emacs keyboard shortcuts text input line editing
 # rougarou-displays brightness
 brightness.enable_ddcutil | services.ddcutil | toggle |  |  | monitor ddcutil
 brightness.minimum_brightness | services.minimum-brightness | slider 0.0 1.0 0.01 |  |  | floor clamp
@@ -549,24 +549,24 @@ nightlight.force | services.force-night-light | toggle |  | nightlight.enabled |
 nightlight.temperature_day | services.day-temperature | slider 1000 10000 100 int K |  | nightlight.enabled | nightlight kelvin
 nightlight.temperature_night | services.night-temperature | slider 1000 10000 100 int K |  | nightlight.enabled | nightlight kelvin
 # hooks lifecycle
-hooks.started | hooks.events.started | hook |  |  | hook command event started
-hooks.session_locked | hooks.events.session-locked | hook |  |  | hook command event session locked
-hooks.session_unlocked | hooks.events.session-unlocked | hook |  |  | hook command event session unlocked
-hooks.logging_out | hooks.events.logging-out | hook |  |  | hook command event logging out
-hooks.rebooting | hooks.events.rebooting | hook |  |  | hook command event rebooting
-hooks.shutting_down | hooks.events.shutting-down | hook |  |  | hook command event shutting down
+hooks.started | hooks.events.started | hook | adv |  | hook command event started
+hooks.session_locked | hooks.events.session-locked | hook | adv |  | hook command event session locked
+hooks.session_unlocked | hooks.events.session-unlocked | hook | adv |  | hook command event session unlocked
+hooks.logging_out | hooks.events.logging-out | hook | adv |  | hook command event logging out
+hooks.rebooting | hooks.events.rebooting | hook | adv |  | hook command event rebooting
+hooks.shutting_down | hooks.events.shutting-down | hook | adv |  | hook command event shutting down
 # hooks theme
-hooks.wallpaper_changed | hooks.events.wallpaper-changed | hook |  |  | hook command event wallpaper changed
-hooks.colors_changed | hooks.events.colors-changed | hook |  |  | hook command event colors changed
-hooks.theme_mode_changed | hooks.events.theme-mode-changed | hook |  |  | hook command event theme mode changed
+hooks.wallpaper_changed | hooks.events.wallpaper-changed | hook | adv |  | hook command event wallpaper changed
+hooks.colors_changed | hooks.events.colors-changed | hook | adv |  | hook command event colors changed
+hooks.theme_mode_changed | hooks.events.theme-mode-changed | hook | adv |  | hook command event theme mode changed
 # hooks network
-hooks.wifi_enabled | hooks.events.wifi-enabled | hook |  |  | hook command event wifi enabled
-hooks.wifi_disabled | hooks.events.wifi-disabled | hook |  |  | hook command event wifi disabled
-hooks.bluetooth_enabled | hooks.events.bluetooth-enabled | hook |  |  | hook command event bluetooth enabled
-hooks.bluetooth_disabled | hooks.events.bluetooth-disabled | hook |  |  | hook command event bluetooth disabled
+hooks.wifi_enabled | hooks.events.wifi-enabled | hook | adv |  | hook command event wifi enabled
+hooks.wifi_disabled | hooks.events.wifi-disabled | hook | adv |  | hook command event wifi disabled
+hooks.bluetooth_enabled | hooks.events.bluetooth-enabled | hook | adv |  | hook command event bluetooth enabled
+hooks.bluetooth_disabled | hooks.events.bluetooth-disabled | hook | adv |  | hook command event bluetooth disabled
 # hooks power
-hooks.battery_charging | hooks.events.battery-charging | hook |  |  | hook command event battery charging
-hooks.battery_discharging | hooks.events.battery-discharging | hook |  |  | hook command event battery discharging
-hooks.battery_plugged | hooks.events.battery-plugged | hook |  |  | hook command event battery plugged
-hooks.battery_percentage_changed | hooks.events.battery-percentage-changed | hook |  |  | hook command event battery percentage changed
-hooks.power_profile_changed | hooks.events.power-profile-changed | hook |  |  | hook command event power profile changed
+hooks.battery_charging | hooks.events.battery-charging | hook | adv |  | hook command event battery charging
+hooks.battery_discharging | hooks.events.battery-discharging | hook | adv |  | hook command event battery discharging
+hooks.battery_plugged | hooks.events.battery-plugged | hook | adv |  | hook command event battery plugged
+hooks.battery_percentage_changed | hooks.events.battery-percentage-changed | hook | adv |  | hook command event battery percentage changed
+hooks.power_profile_changed | hooks.events.power-profile-changed | hook | adv |  | hook command event power profile changed

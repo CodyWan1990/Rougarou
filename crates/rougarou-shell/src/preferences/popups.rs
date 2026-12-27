@@ -1279,7 +1279,23 @@ impl Page {
             _ => String::new(),
         };
         // A widget is set up in parts, except when only what was changed is shown.
-        let part = (widget && !self.changed_only).then_some(open.selected);
+        let shows = |r: &Row| {
+            r.visible(&self.store)
+                && (!r.advanced || self.advanced() || self.changed_only)
+                && !(widget && self.changed_only && !self.changed(r))
+        };
+        // Parts with nothing to set are left out.
+        let parts: Vec<usize> = (0..3)
+            .filter(|p| {
+                rows.iter()
+                    .any(|r| !r.idle && shows(r) && super::benches::section(&kind, r) == *p)
+            })
+            .collect();
+        let part = (widget && !self.changed_only).then(|| {
+            let first = parts.first().copied().unwrap_or(super::benches::BASICS);
+            Some(open.selected).filter(|p| parts.contains(p)).unwrap_or(first)
+        });
+        let last = part.is_none() || part >= parts.last().copied();
         let body = |v: &mut View, x: f64, mut y: f64, w: f64| {
             if let Sheet::Entry(control) = sheet {
                 return self.form(v, control, x, y, w);
@@ -1323,9 +1339,7 @@ impl Page {
             let visible: Vec<_> = rows
                 .iter()
                 .filter(|r| {
-                    r.visible(&self.store)
-                        && (!r.advanced || self.store.on("shell.settings_show_advanced"))
-                        && !(widget && self.changed_only && !self.changed(r))
+                    shows(r)
                         // What does nothing yet would only be in the way.
                         && part.is_none_or(|p| !r.idle && super::benches::section(&kind, r) == p)
                 })
@@ -1390,9 +1404,14 @@ impl Page {
                 }
             }
             if let Sheet::Widget(id) = sheet
-                && part != Some(super::benches::BASICS)
-                && part != Some(super::benches::LOOK)
+                && last
             {
+                y = if self.changed_only {
+                    let text = "Only what was changed is shown";
+                    self.filtered(v, text, "Show all", [x, y, w])
+                } else {
+                    self.kept_back(v, rows.iter(), [x, y, w])
+                };
                 y = self.widget_tools(v, id, x, y + SPACE_SM, w);
                 y = self.widget_reset(v, id, x, y, w);
             }
@@ -1410,7 +1429,8 @@ impl Page {
         let pointer = v.pointer.take();
         let natural = v.measure(|v| body(v, 0., 0., room));
         v.pointer = pointer;
-        let tabs = if part.is_some() { TALL + SPACE_MD } else { 0. };
+        let tabbed = part.filter(|_| parts.len() > 1);
+        let tabs = if tabbed.is_some() { TALL + SPACE_MD } else { 0. };
         let around = 2. * pad + SMALL + SPACE_SM + tabs;
         // The parts of a widget differ in height, and their tabs should stay under the pointer.
         let top = part.map(|_| (h * 0.06).max(24.));
@@ -1440,7 +1460,7 @@ impl Page {
             &title,
             trash,
         );
-        if let Some(part) = part {
+        if let Some(part) = tabbed {
             let items = [
                 ("adjustments", "Basics"),
                 ("palette", "Look"),
@@ -1449,9 +1469,11 @@ impl Page {
             let items: Vec<_> = items
                 .into_iter()
                 .enumerate()
+                .filter(|(i, _)| parts.contains(i))
                 .map(|(i, (glyph, label))| (glyph, label, act(Act::Part(i))))
                 .collect();
-            v.tabs([left, y, room, TALL], &items, Some(part), true, false);
+            let chosen = parts.iter().position(|p| *p == part);
+            v.tabs([left, y, room, TALL], &items, chosen, true, false);
         }
         let area = [left, y + tabs, room, tall - around];
         let limit = v.scroll(area, open.scroll, natural > area[3] + 0.5, body);

@@ -57,7 +57,7 @@ fn resting(v: &mut View, x: f64, y: f64, w: f64) -> f64 {
 impl Page {
     pub fn shown(&self) -> Vec<&Row> {
         let query = self.query.trim().to_lowercase();
-        let advanced = self.store.on("shell.settings_show_advanced");
+        let all = self.advanced() || self.searching() || self.changed_only;
         self.rows
             .iter()
             .filter(|row| {
@@ -67,10 +67,53 @@ impl Page {
                     row.matches(&query)
                 }
             })
-            .filter(|row| advanced || !row.advanced)
+            .filter(|row| all || !row.advanced)
             .filter(|row| !self.changed_only || self.changed(row))
             .filter(|row| row.visible(&self.store))
             .collect()
+    }
+
+    pub fn advanced(&self) -> bool {
+        self.store.on("shell.settings_show_advanced")
+    }
+
+    /// Says how many settings among `rows` were changed that are not shown. Returns where to go on.
+    pub fn kept_back<'a>(
+        &self,
+        v: &mut View,
+        rows: impl Iterator<Item = &'a Row>,
+        [x, y, w]: [f64; 3],
+    ) -> f64 {
+        let count = rows
+            .filter(|r| r.advanced && r.visible(&self.store) && self.changed(r))
+            .count();
+        if self.advanced() || self.changed_only || count == 0 {
+            return y;
+        }
+        let text = format!(
+            "{count} advanced setting{} changed",
+            if count == 1 { "" } else { "s" }
+        );
+        self.filtered(v, &text, "Show", [x, y, w])
+    }
+
+    /// A quiet line about what is shown, with a button that shows the changed settings, or all again.
+    pub fn filtered(&self, v: &mut View, text: &str, label: &str, [x, y, w]: [f64; 3]) -> f64 {
+        let (settings, middle) = (v.settings, y + SMALL / 2.);
+        let wide = v.button_width("", label);
+        let glyph = style::glyph("adjustments");
+        let ink = settings.role("on_surface_variant");
+        v.c.glyph(glyph, FONT_BODY, x + FONT_BODY / 2., middle, ink);
+        let from = FONT_BODY + SPACE_SM;
+        let long = v.text(text, (FONT_CAPTION, 400), x + from, middle, w - from - wide, ink);
+        v.button(
+            [x + from + long + SPACE_SM, y, wide, SMALL],
+            "",
+            label,
+            Variant::Default,
+            act(Act::ChangedOnly),
+        );
+        y + SMALL + SPACE_SM
     }
 
     pub fn searching(&self) -> bool {
@@ -268,7 +311,7 @@ impl Page {
         let wide = |label: &str| {
             v.c.line(v.font(FONT_BODY, 400), tr(label), None).w + 40. + SPACE_SM + SPACE_MD
         };
-        let filters = wide("settings.badges.advanced") + wide("settings.window.filter-overridden");
+        let filters = wide("settings.window.filter-overridden");
         let reset = if resets {
             [
                 "settings.window.reset-page",
@@ -353,37 +396,17 @@ impl Page {
             end = right;
         }
         let middle = y + TALL / 2.;
-        let advanced = self.store.on("shell.settings_show_advanced");
-        for (label, on, run) in [
-            (
-                "settings.window.filter-overridden",
-                self.changed_only,
-                Act::ChangedOnly,
-            ),
-            (
-                "settings.badges.advanced",
-                advanced,
-                super::controls::set(
-                    &super::store::path("shell.settings_show_advanced"),
-                    !advanced,
-                ),
-            ),
-        ] {
-            end -= v.toggle(end, middle, false, on, Some(act(run))) + SPACE_SM;
-            let line = v.c.line(v.font(FONT_BODY, 400), tr(label), None);
-            end -= line.w;
-            if let Some(hit) = v.hits.last_mut() {
-                hit.w += hit.x - end.round() as i32;
-                hit.x = end.round() as i32;
-            }
-            v.c.write(
-                &line,
-                end,
-                middle - line.h / 2.,
-                settings.role("on_surface_variant"),
-            );
-            end -= SPACE_MD;
+        let run = act(Act::ChangedOnly);
+        end -= v.toggle(end, middle, false, self.changed_only, Some(run)) + SPACE_SM;
+        let label = tr("settings.window.filter-overridden");
+        let line = v.c.line(v.font(FONT_BODY, 400), label, None);
+        end -= line.w;
+        if let Some(hit) = v.hits.last_mut() {
+            hit.w += hit.x - end.round() as i32;
+            hit.x = end.round() as i32;
         }
+        let ink = settings.role("on_surface_variant");
+        v.c.write(&line, end, middle - line.h / 2., ink);
         y += TALL + SPACE_MD;
         v.c.fill(
             [split, y - 1., w - split, 1.],
@@ -417,6 +440,12 @@ impl Page {
             );
             y += rect[3] + SPACE_MD;
         }
+        if !self.searching() {
+            let mine = self.rows.iter().filter(|r| r.page == self.page);
+            let top = y + SPACE_XS;
+            let end = self.kept_back(v, mine, [start, top, right - start]);
+            y = if end > top { end } else { y };
+        }
         let tall = h - SPACE_LG - y;
         v.c.transition(0.72 + 0.28 * self.progress(settings), || {
             self.content(v, [left, y, right - left, tall]);
@@ -431,7 +460,9 @@ impl Page {
             .nav
             .iter()
             .enumerate()
-            .filter(|(_, n)| n.level < 3 || n.page.split('/').next() == family);
+            .filter(|(_, n)| {
+                n.level < 3 || self.advanced() && n.page.split('/').next() == family
+            });
         let mut full = 6.;
         let reveal = self.reveal_page.take();
         for (i, item) in visible.clone() {
