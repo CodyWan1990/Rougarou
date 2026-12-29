@@ -2144,7 +2144,7 @@
           "titlebars": {
             "label": "Titlebars",
             "description":
-                "Rougarou draws a titlebar with float and close buttons on each window that lets it. Drag it to move the window, double-click it to float or tile. Off, windows get no titlebar at all. Apps with a header bar built in, like GNOME apps, keep theirs either way."
+                "Rougarou draws a titlebar with minimize, float and close buttons on each window that lets it. Drag it to move the window, double-click it to float or tile, or to maximize in the floating layout. Off, windows get no titlebar at all. Apps with a header bar built in, like GNOME apps, keep theirs either way."
           },
           "titlebar-height": {
             "label": "Titlebar height",
@@ -2152,7 +2152,7 @@
           },
           "titlebar-color": {
             "label": "Titlebar color",
-            "description": "Unfocused titlebars, as #rrggbb. The focused one takes the focus ring color."
+            "description": "As #rrggbb. The focused window's titlebar takes on a hint of the focus ring color."
           },
           "corner-radius": {
             "label": "Window corner radius",

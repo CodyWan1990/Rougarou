@@ -1,5 +1,5 @@
 use super::{
-    draw::{Icon, g_free, g_object_unref},
+    draw::{Canvas, Icon, g_free, g_object_unref},
     icons,
 };
 use std::{
@@ -77,6 +77,36 @@ pub struct App {
     icon_name: String,
     icon: OnceCell<Option<Icon>>,
     packaged: OnceCell<bool>,
+}
+
+/// Writes the icon of a window's application as `side` rows of `side` pixels, premultiplied RGBA. The compositor
+/// runs this as a program of its own, so no broken icon can take the session down.
+pub fn write_icon(side: &str, app_id: &str) -> super::Result<()> {
+    use std::io::Write;
+    let side: u16 = side.parse()?;
+    if !(1..=512).contains(&side) {
+        return Err("expected a size from 1 to 512".into());
+    }
+    let apps = App::all();
+    let loose;
+    let icon = match App::for_window(&apps, app_id).and_then(|i| apps[i].icon()) {
+        Some(icon) => icon,
+        None => {
+            loose = icons::load(app_id, app_id).ok_or("no icon")?;
+            &loose
+        }
+    };
+    let size = usize::from(side);
+    let mut pixels = vec![0; size * size * 4];
+    Canvas::paint(&mut pixels, side.into(), side.into(), 1, |c| {
+        c.picture(icon, 0., 0., side.into(), 1.);
+    });
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        let [a, r, g, b] = u32::from_ne_bytes(*pixel).to_be_bytes();
+        *pixel = [r, g, b, a];
+    }
+    std::io::stdout().write_all(&pixels)?;
+    Ok(())
 }
 
 impl Drop for App {

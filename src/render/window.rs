@@ -14,6 +14,7 @@ pub(super) fn window_element(
     }
     let Some(WindowRenderState {
         client: window,
+        frame,
         opacity,
         ..
     }) = window_state
@@ -27,6 +28,8 @@ pub(super) fn window_element(
     let Some(program) = program else {
         return cropped_to_window(element, scale, window);
     };
+    // Rounded as one with its bar, so the window stays square where they meet.
+    let window = frame.to_f64().to_physical(scale).to_i32_round();
     let (elem_size, geo_offset, geo_size) = window_shader_geometry(window, element.geometry(scale));
     Some(PawRenderElements::Window(WindowShaderElement {
         id: element.id().namespaced(window_namespace(generation)),

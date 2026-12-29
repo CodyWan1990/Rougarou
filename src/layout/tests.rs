@@ -1217,6 +1217,7 @@ fn fullscreen_aspect_fit_and_pointer_mapping() {
 fn floating_resize_tracks_edges_and_stays_in_work_area() {
     let area = Rectangle::new((0, 0).into(), (1000, 800).into());
     let initial = Rectangle::new((250, 200).into(), (500, 400).into());
+    let limits = ((48, 48).into(), (i32::MAX, i32::MAX).into());
     assert_eq!(default_floating_size(area.size), (500, 400).into());
     assert_eq!(
         floating_resize_edges((250.0, 200.0).into(), initial, 8),
@@ -1238,7 +1239,7 @@ fn floating_resize_tracks_edges_and_stays_in_work_area() {
             Some(FloatingEdge::Start),
             (100.0, 50.0).into(),
             area,
-            MIN_ROW_HEIGHT,
+            limits,
         ),
         Rectangle::new((350, 250).into(), (400, 350).into())
     );
@@ -1249,7 +1250,7 @@ fn floating_resize_tracks_edges_and_stays_in_work_area() {
             Some(FloatingEdge::End),
             (1000.0, 1000.0).into(),
             area,
-            MIN_ROW_HEIGHT,
+            limits,
         ),
         Rectangle::new((250, 200).into(), (750, 600).into())
     );
@@ -1260,10 +1261,70 @@ fn floating_resize_tracks_edges_and_stays_in_work_area() {
             Some(FloatingEdge::Start),
             (1000.0, 1000.0).into(),
             area,
-            MIN_ROW_HEIGHT,
+            limits,
         ),
         Rectangle::new((702, 552).into(), (48, 48).into())
     );
+    // One that hangs off the screen keeps the edges that are not dragged, and
+    // no app is made larger than it wants to be.
+    let hanging = Rectangle::new((-100, 200).into(), (500, 400).into());
+    let resize = |x, delta: (f64, f64), limits| {
+        resized_floating_rectangle(hanging, x, None, delta.into(), area, limits)
+    };
+    assert_eq!(
+        resize(Some(FloatingEdge::End), (50.0, 0.0), limits),
+        Rectangle::new((-100, 200).into(), (550, 400).into())
+    );
+    assert_eq!(
+        resize(Some(FloatingEdge::Start), (-50.0, 0.0), limits),
+        hanging
+    );
+    assert_eq!(
+        resize(
+            Some(FloatingEdge::End),
+            (300.0, 0.0),
+            (limits.0, (600, 600).into())
+        ),
+        Rectangle::new((-100, 200).into(), (600, 400).into())
+    );
+}
+
+#[test]
+fn window_borders_can_be_grabbed_without_a_key() {
+    use FloatingEdge::{End, Start};
+    let frame = Rectangle::new((100, 100).into(), (400, 300).into());
+    let at = |x: f64, y: f64| border_edges((x, y).into(), frame);
+    assert_eq!(at(95.0, 250.0), Some((Some(Start), None)));
+    assert_eq!(at(502.0, 250.0), Some((Some(End), None)));
+    assert_eq!(at(300.0, 98.0), Some((None, Some(Start))));
+    assert_eq!(at(300.0, 405.0), Some((None, Some(End))));
+    // Near its end an edge is a corner.
+    assert_eq!(at(110.0, 98.0), Some((Some(Start), Some(Start))));
+    assert_eq!(at(503.0, 390.0), Some((Some(End), Some(End))));
+    // The window itself, and what is well away from it.
+    assert_eq!(at(110.0, 110.0), None);
+    assert_eq!(at(91.0, 250.0), None);
+    assert_eq!(at(95.0, 420.0), None);
+
+    use smithay::input::pointer::CursorIcon;
+    assert_eq!(
+        resize_cursor((Some(End), Some(End))),
+        CursorIcon::NwseResize
+    );
+    assert_eq!(
+        resize_cursor((Some(End), Some(Start))),
+        CursorIcon::NeswResize
+    );
+    assert_eq!(resize_cursor((None, Some(Start))), CursorIcon::NsResize);
+}
+
+#[test]
+fn floating_windows_may_hang_off_the_screen_but_stay_in_reach() {
+    let area = Rectangle::new((0, 40).into(), (1000, 760).into());
+    let at = |x, y| reachable_location(area, (400, 300).into(), (x, y).into());
+    assert_eq!(at(-100, 700), (-100, 700).into());
+    assert_eq!(at(-900, 0), (160 - 400, 40).into());
+    assert_eq!(at(2000, 2000), (840, 752).into());
 }
 
 #[test]

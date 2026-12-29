@@ -1,10 +1,13 @@
 mod blur;
 mod clip;
+mod icons;
 mod shaders;
 mod titlebar;
 mod window;
 use blur::*;
 use clip::ClippedElement;
+use icons::TitleIcon;
+pub(crate) use icons::TitleIcons;
 use shaders::*;
 use titlebar::*;
 use window::*;
@@ -16,7 +19,7 @@ use std::{
 
 use fontdue::{
     Font, FontSettings,
-    layout::{CoordinateSystem, HorizontalAlign, Layout, LayoutSettings, TextStyle, VerticalAlign},
+    layout::{CoordinateSystem, Layout, LayoutSettings, TextStyle, VerticalAlign},
 };
 
 use smithay::{
@@ -253,7 +256,9 @@ struct BarCacheKey {
     focused: bool,
     buttons: bool,
     hovered: Option<BarPart>,
+    maximized: bool,
     titles: Vec<String>,
+    icons: Vec<Option<TitleIcon>>,
     generation: usize,
 }
 
@@ -505,7 +510,9 @@ impl Effects {
         let focused_root = focused_state.as_ref().map(|(_, root)| root.clone());
         let mut focus_ring = self.focus_ring(state, output, focused_state.map(|(rect, _)| rect));
         let output_name = output.name();
-        let mut tab_elements = self.title_elements(renderer, state, output, &output_name, scale);
+        let (mut tab_elements, icons) =
+            self.title_elements(renderer, state, output, &output_name, scale);
+        state.load_title_icons(icons);
 
         #[allow(clippy::mutable_key_type)]
         let window_states = state.window_render_states(output);
@@ -551,6 +558,8 @@ impl Effects {
                 .iter()
                 .position(|(root, _)| root == element.id())
                 .map(|index| tab_elements.swap_remove(index).1);
+            // Above its window: some apps paint a little past their own edges.
+            elements.extend(tab.map(PawRenderElements::Memory));
             elements.extend(window_element(
                 &self.appearance,
                 self.window_program.as_ref(),
@@ -559,7 +568,6 @@ impl Effects {
                 scale,
                 window_state,
             ));
-            elements.extend(tab.map(PawRenderElements::Memory));
             if focused {
                 elements.extend(focus_ring.take().map(PawRenderElements::Shader));
             }
@@ -590,7 +598,9 @@ impl Effects {
         Ok(elements)
     }
 
-    /// The titlebars and tab bars on `output`, each paired with the window it sits on.
+    /// The titlebars and tab bars on `output`, each paired with the window it sits on,
+    /// and the icons they show.
+    #[allow(clippy::type_complexity)]
     fn title_elements(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -598,13 +608,16 @@ impl Effects {
         output: &Output,
         output_name: &str,
         scale: Scale<f64>,
-    ) -> Vec<(Id, MemoryRenderBufferRenderElement<GlesRenderer>)> {
+    ) -> (
+        Vec<(Id, MemoryRenderBufferRenderElement<GlesRenderer>)>,
+        Vec<(String, usize)>,
+    ) {
         let bars = state.title_bars(output);
         if bars.is_empty() {
             if let Some(cache) = self.outputs.get_mut(output_name) {
                 cache.tab_buffers.clear();
             }
-            return Vec::new();
+            return Default::default();
         }
         let per_output = &mut self
             .outputs
@@ -612,12 +625,21 @@ impl Effects {
             .or_default()
             .tab_buffers;
         per_output.retain(|id, _| bars.iter().any(|bar| bar.key == *id));
-        bars.into_iter()
+        let mut wanted = Vec::new();
+        let elements = bars
+            .into_iter()
             .filter_map(|bar| {
                 let size = bar.geometry.size.to_f64().to_physical(scale).to_i32_round();
                 if size.w <= 0 || size.h <= 0 {
                     return None;
                 }
+                let side = titlebar::icon_side(size.h);
+                let icons = bar
+                    .app_ids
+                    .iter()
+                    .map(|app_id| state.title_icons.get(app_id, side))
+                    .collect();
+                wanted.extend(bar.app_ids.into_iter().map(|app_id| (app_id, side)));
                 let key = BarCacheKey {
                     size,
                     scale: scale.x.to_bits(),
@@ -625,7 +647,9 @@ impl Effects {
                     focused: bar.focused,
                     buttons: bar.buttons,
                     hovered: bar.hovered,
+                    maximized: bar.maximized,
                     titles: bar.titles,
+                    icons,
                     generation: self.generation,
                 };
                 let make = |key: &BarCacheKey| {
@@ -635,10 +659,13 @@ impl Effects {
                         scale.x as f32,
                         &BarLook {
                             titles: &key.titles,
+                            icons: &key.icons,
                             active: key.active,
                             focused: key.focused,
                             buttons: key.buttons,
                             hovered: key.hovered,
+                            maximized: key.maximized,
+                            corner_radius: self.appearance.corner_radius as f32 * scale.x as f32,
                             focus_color: self.appearance.focus_ring_color,
                             bar_color: self.appearance.titlebar_color,
                         },
@@ -670,7 +697,8 @@ impl Effects {
                 .ok()
                 .map(|element| (bar.root, element))
             })
-            .collect()
+            .collect();
+        (elements, wanted)
     }
 
     /// The overview: every visible workspace drawn as a shrunken copy of the
@@ -943,10 +971,13 @@ impl Effects {
         {
             let look = BarLook {
                 titles: &["New workspace".into()],
+                icons: &[],
                 active: 0,
                 focused: false,
                 buttons: false,
                 hovered: None,
+                maximized: false,
+                corner_radius: 0.0,
                 focus_color: appearance.focus_ring_color,
                 bar_color: appearance.titlebar_color,
             };

@@ -12,6 +12,7 @@ use smithay::{
     backend::renderer::element::{Id, RenderElementStates, default_primary_scanout_output_compare},
     desktop::{
         Space, Window, WindowSurfaceType, layer_map_for_output,
+        space::RenderZindex,
         utils::{
             OutputPresentationFeedback, surface_presentation_feedback_flags_from_states,
             surface_primary_scanout_output, update_surface_primary_scanout_output,
@@ -62,7 +63,7 @@ use scratchpad::*;
 use snap::*;
 use workspace::*;
 pub(crate) use bars::{BAR_BUTTONS, BarKey, BarPart, bar_buttons_width};
-pub(crate) use drag::{FloatingEdge, MouseOperation};
+pub(crate) use drag::{FloatingEdge, MouseOperation, resize_cursor};
 pub(crate) use focus::is_exclusive_keyboard_layer;
 pub(crate) use overview::overview_screen_rect;
 
@@ -89,6 +90,8 @@ pub use rougarou_config::WORKSPACE_COUNT;
 /// under a second, so a 1 Hz client timer is never pushed into the next tick.
 const HIDDEN_SURFACE_FRAME_INTERVAL: Duration = Duration::from_millis(995);
 const MIN_ROW_HEIGHT: i32 = 48;
+/// Leaves room for the buttons of a titlebar.
+const MIN_FLOATING_WIDTH: i32 = 160;
 pub(crate) const TAB_BAR_HEIGHT: i32 = 24;
 /// Screen-space distance between workspace cards once the overview is fully
 /// open. It scales with the opening progress, so at rest the active card lands
@@ -392,6 +395,8 @@ pub struct Scrollers {
     /// Floating windows placed before they had a size. They are placed again
     /// once they do.
     unsized_windows: HashSet<usize>,
+    /// Set while a window is resized from its left or top edge.
+    resize_anchor: Option<drag::ResizeAnchor>,
     /// Where the window being dragged would snap, by monitor.
     snap_preview: Option<(String, Snap)>,
     /// The window under a mouse move, tiled preview or floating. While held
@@ -494,6 +499,13 @@ impl Scrollers {
             .unwrap_or(automatic)
     }
 
+    /// Whether a floating window is maximized.
+    fn fills_screen(&self, window: &Window) -> bool {
+        self.manual_floating
+            .get(&window.id())
+            .is_some_and(|own| own.snap == Some(Snap::FULL))
+    }
+
     fn is_floating(&self, window: &Window) -> bool {
         self.workspaces()
             .find(|workspace| workspace.windows.contains(window))
@@ -517,6 +529,8 @@ impl Scrollers {
         }
         if floating {
             workspace.remove_from_column(window);
+            // The corner of the tile it had is no place for it.
+            self.unsized_windows.insert(window.id());
         } else {
             workspace.columns.push(Column::new(window.clone()));
         }
@@ -717,6 +731,8 @@ impl Rougarou {
     pub fn add_x11_override(&mut self, surface: smithay::xwayland::X11Surface) {
         let location = surface.last_configure().loc;
         let window = Window::new_x11_window(surface);
+        // A menu, tooltip or splash screen: no window the layout places or raises may cover it.
+        window.override_z_index(RenderZindex::Shell as u8 + 1);
         let output = self
             .monitor_at(location.to_f64())
             .map(|monitor| monitor.name.clone())
@@ -2579,7 +2595,11 @@ impl Rougarou {
                     })
             });
         }
-        if overlay.is_none() && top.is_none() && self.uncovered_title_bar_at(position).is_some() {
+        if overlay.is_none()
+            && top.is_none()
+            && (self.uncovered_resize_handle_at(position).is_some()
+                || self.uncovered_title_bar_at(position).is_some())
+        {
             return None;
         }
         overlay
@@ -2686,6 +2706,7 @@ impl Rougarou {
         // the loop.
         let duration = animate.then(|| self.animation_duration()).flatten();
         let now = self.start_time.elapsed();
+        self.scroller.resize_anchor = None;
         let manual_floating = &mut self.scroller.manual_floating;
         let unsized_windows = &mut self.scroller.unsized_windows;
         let animations = &mut self.scroller.animations;
@@ -3041,9 +3062,8 @@ impl Rougarou {
                 })
                 .collect::<Vec<_>>();
             for (window, position) in moved {
-                if monitor.space.element_location(&window) != Some(position) {
-                    monitor.space.map_element(window, position, false);
-                }
+                // Mapping it again would also raise it, over the floating windows that keep still.
+                monitor.space.relocate_element(&window, position);
             }
         }
         let scratchpads = self
@@ -3216,20 +3236,46 @@ fn floating_size(window: &Window) -> Size<i32, Logical> {
         .unwrap_or_else(|| window.geometry().size)
 }
 
-fn window_is_fixed_size(window: &Window) -> bool {
+/// The smallest and largest size the app asked for; zero is no limit.
+fn size_hints(window: &Window) -> (Size<i32, Logical>, Size<i32, Logical>) {
     if let Some(surface) = window.toplevel() {
         return with_states(surface.wl_surface(), |states| {
             let mut cached = states.cached_state.get::<SurfaceCachedState>();
             let cached = cached.current();
-            fixed_size(cached.min_size, cached.max_size)
+            (cached.min_size, cached.max_size)
         });
     }
-    window.x11_surface().is_some_and(|surface| {
-        surface
-            .min_size()
-            .zip(surface.max_size())
-            .is_some_and(|(minimum, maximum)| fixed_size(minimum, maximum))
-    })
+    window
+        .x11_surface()
+        .map_or_else(Default::default, |surface| {
+            (
+                surface.min_size().unwrap_or_default(),
+                surface.max_size().unwrap_or_default(),
+            )
+        })
+}
+
+fn window_is_fixed_size(window: &Window) -> bool {
+    let (minimum, maximum) = size_hints(window);
+    fixed_size(minimum, maximum)
+}
+
+/// The smallest and largest size a window can be dragged to.
+fn resize_limits(window: &Window) -> (Size<i32, Logical>, Size<i32, Logical>) {
+    let (minimum, maximum) = size_hints(window);
+    let smallest = Size::from((
+        minimum.w.max(MIN_FLOATING_WIDTH),
+        minimum.h.max(MIN_ROW_HEIGHT),
+    ));
+    let limit = |asked: i32, least: i32| {
+        if asked > 0 {
+            asked.max(least)
+        } else {
+            i32::MAX
+        }
+    };
+    let largest = (limit(maximum.w, smallest.w), limit(maximum.h, smallest.h)).into();
+    (smallest, largest)
 }
 
 fn configure_window(window: &Window, rectangle: Rectangle<i32, Logical>, client_sized: bool) {
@@ -3434,6 +3480,23 @@ fn constrain_window(
     (
         location.x.clamp(area.loc.x, max.x),
         location.y.clamp(area.loc.y, max.y),
+    )
+        .into()
+}
+
+/// Lets a window hang off the sides and the bottom of `area`, as long as enough
+/// of it is left to drag it back by. Its top, where its bar is, stays in.
+fn reachable_location(
+    area: Rectangle<i32, Logical>,
+    size: Size<i32, Logical>,
+    location: Point<i32, Logical>,
+) -> Point<i32, Logical> {
+    let grip = (size.w.min(MIN_FLOATING_WIDTH), size.h.min(MIN_ROW_HEIGHT));
+    let right = area.loc.x + area.size.w - grip.0;
+    let bottom = area.loc.y + area.size.h - grip.1;
+    (
+        location.x.min(right).max(area.loc.x + grip.0 - size.w),
+        location.y.min(bottom).max(area.loc.y),
     )
         .into()
 }

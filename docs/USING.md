@@ -253,7 +253,15 @@ In a tiled layout the other windows hide meanwhile. Moving to one of them, or op
 
 Older configs keep their keys, so there you set one yourself.
 
+### Floating windows
+
+Drag any edge or corner of a floating window to resize it. The pointer turns into an arrow where you can grab, just outside the window or right on its edge. This works in every layout, for dialogs and scratchpads too. A maximized window has to be put back first.
+
+You can move a window partly off the sides or the bottom of the screen. Dropped between two monitors, it moves fully onto the one with the pointer.
+
 ### Floating layout
+
+Double-click a titlebar, or use its middle button, to maximize the window and to put it back. Right-click it for a menu with everything you can do with the window, such as floating it or opening another one of the app.
 
 Drag a window to a side, a corner or the top of the screen to snap it, or use the `swap_*` bindings. `rougarou msg rougarou-layout floating` switches to it.
 

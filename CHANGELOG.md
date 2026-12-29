@@ -9,15 +9,23 @@ What is new in each version of Rougarou, newest first. [What works, and what doe
 - **Workspaces slide when you switch.** Choose **Horizontal** or **Vertical** under **Settings → Animations → Workspaces**. It is on if window animations are on.
 - **The dock can live in the bar.** Turn on **Settings → Dock → Dock to Bar** and your pins, open apps and launcher button move there. To have both, leave it off and add the new **Dock** widget to the bar.
 - **A taskbar with everything on it.** The **Taskbar** widget can show titles, combine the windows of an app and list them on a click, sort them, and follow the bar's height. Right-click a window for its menu. Windows stay in the order they were opened, also while minimized. Clicking the window in use now minimizes it; turn that off with **Click to Minimize**. The window in use has the accent color, other open ones a quiet tile, and minimized ones are faded without a tile.
+- **App icons in titlebars**, from the icon theme you use. Grouped windows show one on each tab.
+- **A window menu.** Right-click a titlebar to minimize, maximize, float or close the window, make it fullscreen, or use what its app offers, such as a new window.
 - **Den, an applications menu.** Add the **Den** widget to the bar for a menu with your favorites, recent apps and categories, a search, and buttons for settings, locking and leaving. The button has a wolf on it that follows the height of the bar, unless you give it another icon or size. The menu shows icons, a list or a tree, and its parts can be moved, resized or hidden. Its search also knows `?` for the web, `!w` for Wikipedia, `#` for man pages, `-` for files and `!` for a command, and you can add your own.
 
 ### Changed
 
+- **Floating windows resize from their edges.** Point at an edge or corner, the pointer turns into a resize arrow, and drag. Super is no longer needed, though it still works. Windows keep to the smallest and largest size their app allows, and stay steady when resized from the left or top.
+- **Floating windows can hang off the screen**, at the sides and the bottom.
+- **Better looking titlebars.** They follow the round corners of the window, center the title on it, and have round buttons. The window in use has a light tint of the focus color with clear text instead of colored text, and the middle button shows when a window is maximized. They are a bit taller, unless you set the height yourself.
 - **Animations have a page of their own** in Settings, with separate switches and speeds for workspaces, windows, the shell and the wallpaper. Before, one switch and one speed did windows and shell together, and also turned the wallpaper's transitions off.
 - **A scratchpad only takes the window it starts.** Opening the same app the usual way gives you a normal window, and the scratchpad's key no longer pulls in one you already had open. Apps that only run once, such as chat apps, can't open a second window: close the first one, or pick it for the scratchpad on the overview's shelf.
 
 ### Fixed
 
+- The titlebar of a floating window now takes the mouse. Before, hovering, clicking and scrolling went to a window behind it.
+- **Floating windows no longer get stuck behind tiled ones.** Tiles that slid into a new place could cover them, and also the menus, tooltips and splash screens of X11 apps.
+- Dialogs that opened in the corner of a tile, partly under the bar, now open in the middle of the screen.
 - Settings and the bar no longer crash when you click to add a scratchpad key, or any other shortcut, while one is already being recorded. The same goes for **Set a key** in the overview.
 - Restoring a minimized window from another workspace no longer leaves the windows of the current one on the screen.
 

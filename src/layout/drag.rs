@@ -7,6 +7,7 @@
 //! [`Rougarou::finish_mouse_operation`].
 
 use smithay::{
+    input::pointer::CursorIcon,
     reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge,
     wayland::shell::xdg::ToplevelSurface,
 };
@@ -109,10 +110,6 @@ impl Rougarou {
         let window = self
             .find_window(|window| window.toplevel() == Some(surface))?
             .clone();
-        let monitor = self.monitor_showing(&window)?;
-        if !monitor.active().is_floating(&window) || window_is_fixed_size(&window) {
-            return None;
-        }
         let x = match edges {
             ResizeEdge::Left | ResizeEdge::TopLeft | ResizeEdge::BottomLeft => {
                 Some(FloatingEdge::Start)
@@ -131,12 +128,94 @@ impl Rougarou {
             }
             _ => None,
         };
+        self.resize_operation(&window, (x, y))
+    }
+
+    /// Drag these edges of a floating window or a scratchpad. `None` for a tile
+    /// and for a window of a fixed size.
+    pub(crate) fn resize_operation(
+        &self,
+        window: &Window,
+        (x, y): ResizeEdges,
+    ) -> Option<MouseOperation> {
+        if (x.is_none() && y.is_none()) || window_is_fixed_size(window) {
+            return None;
+        }
+        if let Some(name) = self.scratchpad_name_for_window(window) {
+            let output = self.scroller.scratchpads.get(&name)?.output.as_deref()?;
+            let monitor = self.scroller.monitor(output)?;
+            return Some(MouseOperation::ResizeScratchpad {
+                name,
+                initial_geometry: monitor.space.element_geometry(window)?,
+                x,
+                y,
+            });
+        }
+        let monitor = self.monitor_showing(window)?;
+        let workspace = monitor.active();
+        if workspace.fullscreen.is_some() || !workspace.is_floating(window) {
+            return None;
+        }
         Some(MouseOperation::ResizeFloating {
-            initial_geometry: monitor.space.element_geometry(&window)?,
-            window,
+            window: window.clone(),
+            initial_geometry: monitor.space.element_geometry(window)?,
             x,
             y,
         })
+    }
+
+    /// The floating window or scratchpad whose border is under `position`, and
+    /// the edges a press there drags. Nothing on a maximized one, whose edges
+    /// belong to its buttons and scrollbars.
+    pub(crate) fn resize_handle_at(
+        &self,
+        position: Point<f64, Logical>,
+    ) -> Option<(Window, ResizeEdges)> {
+        self.uncovered_resize_handle_at(position)
+            .filter(|_| !self.shell_covers(position))
+    }
+
+    /// Like [`Rougarou::uncovered_title_bar_at`], for callers that already hold
+    /// Smithay's layer-map lock.
+    pub(super) fn uncovered_resize_handle_at(
+        &self,
+        position: Point<f64, Logical>,
+    ) -> Option<(Window, ResizeEdges)> {
+        if self.session_locked() || self.overview_visible() {
+            return None;
+        }
+        let monitor = self.monitor_at(position)?;
+        let workspace = monitor.active();
+        if workspace.fullscreen.is_some() {
+            return None;
+        }
+        for window in monitor.space.elements().rev() {
+            let Some(client) = monitor.space.element_geometry(window) else {
+                continue;
+            };
+            // A menu may reach past the border.
+            let origin = client.loc - window.geometry().loc;
+            if window
+                .surface_under(position - origin.to_f64(), WindowSurfaceType::POPUP)
+                .is_some()
+            {
+                return None;
+            }
+            let frame = self.window_frame(monitor, window)?;
+            let floats = workspace.windows.contains(window)
+                && workspace.is_floating(window)
+                && !self.scroller.fills_screen(window);
+            if let Some(edges) = border_edges(position, frame)
+                && (floats || self.is_scratchpad_window(window))
+                && !window_is_fixed_size(window)
+            {
+                return Some((window.clone(), edges));
+            }
+            if frame.to_f64().contains(position) {
+                return None;
+            }
+        }
+        None
     }
 
     pub(crate) fn begin_mouse_operation(
@@ -149,14 +228,9 @@ impl Rougarou {
             let output = runtime.output.as_deref()?;
             let monitor = self.scroller.monitor(output)?;
             let geometry = monitor.space.element_geometry(&window)?;
-            let (x, y) = floating_resize_edges(location, geometry, 8);
-            if !window_is_fixed_size(&window) && (x.is_some() || y.is_some()) {
-                return Some(MouseOperation::ResizeScratchpad {
-                    name,
-                    initial_geometry: geometry,
-                    x,
-                    y,
-                });
+            let edges = floating_resize_edges(location, geometry, 8);
+            if let Some(resize) = self.resize_operation(&window, edges) {
+                return Some(resize);
             }
             return Some(MouseOperation::MoveScratchpad {
                 name,
@@ -170,14 +244,9 @@ impl Rougarou {
         }
         if workspace.is_floating(&window) {
             let geometry = monitor.space.element_geometry(&window)?;
-            let (x, y) = floating_resize_edges(location, geometry, 8);
-            if !window_is_fixed_size(&window) && (x.is_some() || y.is_some()) {
-                return Some(MouseOperation::ResizeFloating {
-                    window,
-                    initial_geometry: geometry,
-                    x,
-                    y,
-                });
+            let edges = floating_resize_edges(location, geometry, 8);
+            if let Some(resize) = self.resize_operation(&window, edges) {
+                return Some(resize);
             }
             return Some(MouseOperation::MoveFloating {
                 initial_location: monitor.space.element_location(&window)?,
@@ -422,6 +491,7 @@ impl Rougarou {
             };
             *operation = moving;
         }
+        self.scroller.resize_anchor = None;
         match operation {
             MouseOperation::PressTitle { .. } => {}
             MouseOperation::MoveScratchpad {
@@ -480,7 +550,7 @@ impl Rougarou {
         name: &str,
         initial_location: Point<i32, Logical>,
         initial_geometry: Option<Rectangle<i32, Logical>>,
-        edges: Option<(Option<FloatingEdge>, Option<FloatingEdge>)>,
+        edges: Option<ResizeEdges>,
         delta: Point<f64, Logical>,
     ) {
         let Some(runtime) = self.scroller.scratchpads.get(name) else {
@@ -497,7 +567,8 @@ impl Rougarou {
         };
         let rectangle = match (initial_geometry, edges) {
             (Some(initial), Some((x, y))) => {
-                resized_floating_rectangle(initial, x, y, delta, area, MIN_ROW_HEIGHT)
+                let limits = resize_limits(&window);
+                resized_floating_rectangle(initial, x, y, delta, area, limits)
             }
             _ => {
                 let size = monitor
@@ -516,10 +587,13 @@ impl Rougarou {
             }
         };
         configure_window(&window, rectangle, false);
-        monitor
-            .space
-            .map_element(window.clone(), rectangle.loc, true);
+        let anchor = edges.map(|edges| ResizeAnchor::new(&window, rectangle, edges));
+        let location = anchor
+            .as_ref()
+            .map_or(rectangle.loc, |anchor| anchor.location(rectangle.loc));
+        monitor.space.map_element(window.clone(), location, true);
         monitor.space.raise_element(&window, false);
+        self.scroller.resize_anchor = anchor;
         self.scroller.animations.remove(&window.id());
     }
 
@@ -717,12 +791,21 @@ impl Rougarou {
             return;
         };
         let floats = !monitor.active().tiles(window);
-        let rectangle = resized_floating_rectangle(initial, x, y, delta, area, MIN_ROW_HEIGHT);
+        // The bar has to stay on the screen too.
+        let area = if has_bar(monitor.active(), window, &self.config) {
+            bar_client_rectangle(area, bar_height(&self.config))
+        } else {
+            area
+        };
+        let limits = resize_limits(window);
+        let rectangle = resized_floating_rectangle(initial, x, y, delta, area, limits);
         configure_window(window, rectangle, false);
+        let anchor = ResizeAnchor::new(window, rectangle, (x, y));
         monitor
             .space
-            .map_element(window.clone(), rectangle.loc, true);
+            .map_element(window.clone(), anchor.location(rectangle.loc), true);
         monitor.space.raise_element(window, false);
+        self.scroller.resize_anchor = Some(anchor);
         self.scroller.animations.remove(&window.id());
         let override_ =
             self.scroller
@@ -735,6 +818,26 @@ impl Rougarou {
         override_.snap = None;
         override_.size = Some(rectangle.size);
         override_.location = Some(rectangle.loc);
+    }
+
+    /// A window being resized drew itself at another size: its far edges stay
+    /// where they are, whatever size the app settled on.
+    pub(crate) fn hold_resize_anchor(&mut self, window: &Window) {
+        let Some(anchor) = &self.scroller.resize_anchor else {
+            return;
+        };
+        if anchor.window != *window {
+            return;
+        }
+        for monitor in &mut self.scroller.monitors {
+            if let Some(current) = monitor.space.element_location(window) {
+                let location = anchor.location(current);
+                monitor.space.relocate_element(window, location);
+                if let Some(own) = self.scroller.manual_floating.get_mut(&window.id()) {
+                    own.location = Some(location);
+                }
+            }
+        }
     }
 
     fn drag_tiled_preview(
@@ -954,7 +1057,33 @@ impl Rougarou {
             own.snap = snap;
             own.size.get_or_insert(size);
         }
-        // The layout keeps floating windows inside their monitor's work area.
+        // It may hang off the desktop, but between two monitors it would be cut
+        // off at the seam, so there it goes back inside its own.
+        let monitor = &self.scroller.monitors[owner];
+        if let Some(frame) = self.window_frame(monitor, window)
+            && let Some(client) = monitor.space.element_geometry(window)
+            && let Some(area) = monitor.work_area()
+            && self
+                .scroller
+                .monitors
+                .iter()
+                .enumerate()
+                .any(|(index, other)| {
+                    index != owner
+                        && other
+                            .space
+                            .output_geometry(&other.output)
+                            .is_some_and(|screen| screen.overlaps(frame))
+                })
+        {
+            let area = bar_client_rectangle(area, client.loc.y - frame.loc.y);
+            let location = constrain_window(area, client.size, client.loc);
+            self.scroller
+                .manual_floating
+                .entry(window.id())
+                .or_default()
+                .location = Some(location);
+        }
         self.relayout(true);
     }
 
@@ -1120,6 +1249,48 @@ pub(crate) enum FloatingEdge {
     End,
 }
 
+/// Which side of each axis a resize drags.
+pub(crate) type ResizeEdges = (Option<FloatingEdge>, Option<FloatingEdge>);
+
+/// The pointer that goes with dragging these edges.
+pub(crate) fn resize_cursor(edges: ResizeEdges) -> CursorIcon {
+    match edges {
+        (Some(x), Some(y)) if x == y => CursorIcon::NwseResize,
+        (Some(_), Some(_)) => CursorIcon::NeswResize,
+        (Some(_), None) => CursorIcon::EwResize,
+        (None, Some(_)) => CursorIcon::NsResize,
+        (None, None) => CursorIcon::Default,
+    }
+}
+
+/// The far edges of a window dragged by its left or top one. An app takes a
+/// moment to draw a new size, and may round it; without this those edges
+/// would wobble.
+pub(super) struct ResizeAnchor {
+    window: Window,
+    right: Option<i32>,
+    bottom: Option<i32>,
+}
+
+impl ResizeAnchor {
+    fn new(window: &Window, to: Rectangle<i32, Logical>, (x, y): ResizeEdges) -> Self {
+        Self {
+            window: window.clone(),
+            right: (x == Some(FloatingEdge::Start)).then_some(to.loc.x + to.size.w),
+            bottom: (y == Some(FloatingEdge::Start)).then_some(to.loc.y + to.size.h),
+        }
+    }
+
+    fn location(&self, or: Point<i32, Logical>) -> Point<i32, Logical> {
+        let size = floating_size(&self.window);
+        (
+            self.right.map_or(or.x, |right| right - size.w),
+            self.bottom.map_or(or.y, |bottom| bottom - size.h),
+        )
+            .into()
+    }
+}
+
 pub(crate) enum MouseOperation {
     /// A press on a titlebar: a click until the pointer travels, then a move.
     PressTitle { window: Window },
@@ -1157,6 +1328,18 @@ pub(crate) enum MouseOperation {
         x: Option<AxisResize>,
         y: Option<AxisResize>,
     },
+}
+
+impl MouseOperation {
+    /// The pointer to show for as long as this lasts, if not the usual one.
+    pub(crate) fn cursor(&self) -> Option<CursorIcon> {
+        match self {
+            Self::ResizeScratchpad { x, y, .. } | Self::ResizeFloating { x, y, .. } => {
+                Some(resize_cursor((*x, *y)))
+            }
+            _ => None,
+        }
+    }
 }
 
 pub(crate) enum AxisResize {
@@ -1312,7 +1495,7 @@ pub(super) fn floating_resize_edges(
     pointer: Point<f64, Logical>,
     geometry: Rectangle<i32, Logical>,
     margin: i32,
-) -> (Option<FloatingEdge>, Option<FloatingEdge>) {
+) -> ResizeEdges {
     let edge = |position: f64, start: i32, length: i32| {
         let start_distance = (position - f64::from(start)).abs();
         let end_distance = (position - f64::from(start + length)).abs();
@@ -1332,53 +1515,84 @@ pub(super) fn floating_resize_edges(
     )
 }
 
+/// How far outside a window its border can be grabbed, how far inside, and how
+/// far along an edge from its end still counts as the corner.
+const BORDER_OUTSIDE: f64 = 8.0;
+const BORDER_INSIDE: f64 = 4.0;
+const BORDER_CORNER: f64 = 20.0;
+
+/// The edges of `frame` that `pointer` is on the border of.
+pub(super) fn border_edges(
+    pointer: Point<f64, Logical>,
+    frame: Rectangle<i32, Logical>,
+) -> Option<ResizeEdges> {
+    // How far inside each edge the pointer is; negative is outside.
+    let inside = |position: f64, start: i32, length: i32| {
+        (
+            position - f64::from(start),
+            f64::from(start + length) - position,
+        )
+    };
+    let (left, right) = inside(pointer.x, frame.loc.x, frame.size.w);
+    let (top, bottom) = inside(pointer.y, frame.loc.y, frame.size.h);
+    let nearest = left.min(right).min(top).min(bottom);
+    if !(-BORDER_OUTSIDE..BORDER_INSIDE).contains(&nearest) {
+        return None;
+    }
+    let edge = |start: f64, end: f64| {
+        (start.min(end) < BORDER_CORNER).then_some(if start <= end {
+            FloatingEdge::Start
+        } else {
+            FloatingEdge::End
+        })
+    };
+    Some((edge(left, right), edge(top, bottom)))
+}
+
+/// `limits` are the smallest and the largest size it may take. An edge stops at
+/// the end of `area`, unless it is past that already.
 pub(super) fn resized_floating_rectangle(
     initial: Rectangle<i32, Logical>,
     x: Option<FloatingEdge>,
     y: Option<FloatingEdge>,
     delta: Point<f64, Logical>,
     area: Rectangle<i32, Logical>,
-    requested_minimum: i32,
+    (smallest, largest): (Size<i32, Logical>, Size<i32, Logical>),
 ) -> Rectangle<i32, Logical> {
-    let resize_axis = |start: i32,
-                       length: i32,
-                       area_start: i32,
-                       area_length: i32,
+    let resize_axis = |(start, length): (i32, i32),
+                       (area_start, area_length): (i32, i32),
                        edge: Option<FloatingEdge>,
-                       delta: f64| {
-        let maximum = area_length.max(1);
-        let minimum = requested_minimum.clamp(1, maximum);
-        let length = length.clamp(minimum, maximum);
-        let start = start.clamp(area_start, area_start + maximum - length);
+                       delta: f64,
+                       (minimum, maximum): (i32, i32)| {
+        let delta = delta.round() as i32;
         let end = start + length;
+        // One that is smaller than that already does not jump.
+        let minimum = minimum.min(length);
+        let fit = |wanted: i32, room: i32| wanted.min(maximum).min(room.max(length)).max(minimum);
         match edge {
             Some(FloatingEdge::Start) => {
-                let resized = (start + delta.round() as i32).clamp(area_start, end - minimum);
-                (resized, end - resized)
+                let length = fit(length - delta, end - area_start);
+                (end - length, length)
             }
             Some(FloatingEdge::End) => {
-                let resized =
-                    (end + delta.round() as i32).clamp(start + minimum, area_start + maximum);
-                (start, resized - start)
+                (start, fit(length + delta, area_start + area_length - start))
             }
             None => (start, length),
         }
     };
     let (x, width) = resize_axis(
-        initial.loc.x,
-        initial.size.w,
-        area.loc.x,
-        area.size.w,
+        (initial.loc.x, initial.size.w),
+        (area.loc.x, area.size.w),
         x,
         delta.x,
+        (smallest.w, largest.w),
     );
     let (y, height) = resize_axis(
-        initial.loc.y,
-        initial.size.h,
-        area.loc.y,
-        area.size.h,
+        (initial.loc.y, initial.size.h),
+        (area.loc.y, area.size.h),
         y,
         delta.y,
+        (smallest.h, largest.h),
     );
     Rectangle::new((x, y).into(), (width, height).into())
 }

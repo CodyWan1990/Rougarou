@@ -63,6 +63,8 @@ pub struct Control {
     pending: Vec<u8>,
     /// The last answer about where the windows are.
     pub geometry: Option<Value>,
+    /// The window whose menu was asked for, and where.
+    pub window_menu: Option<Value>,
 }
 impl Drop for Control {
     fn drop(&mut self) {
@@ -95,6 +97,7 @@ impl Control {
             clients: vec![],
             pending: vec![],
             geometry: None,
+            window_menu: None,
         })
     }
     /// What to watch for snapshots and commands.
@@ -131,6 +134,8 @@ impl Control {
                             latest = Some(v)
                         } else if v["type"] == "geometry" {
                             self.geometry = Some(v)
+                        } else if v["type"] == "window-menu" {
+                            self.window_menu = Some(v)
                         }
                     }
                 }

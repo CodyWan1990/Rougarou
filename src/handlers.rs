@@ -201,6 +201,7 @@ impl CompositorHandler for Rougarou {
             && let Some(window) = &window
         {
             window.on_commit();
+            self.hold_resize_anchor(window);
             if let Some(toplevel) = window.toplevel() {
                 self.refresh_wayland_floating_window(window, toplevel);
             }

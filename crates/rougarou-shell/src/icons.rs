@@ -88,6 +88,8 @@ fn active(bases: &[PathBuf]) -> String {
         value(&text, "Settings", "gtk-icon-theme-name").map(str::to_owned)
     };
     [
+        // For the helper that draws icons for titlebars: the desktop's setting may still be on its way.
+        env::var("ROUGAROU_TITLEBAR_ICONS").ok(),
         desktop_theme(),
         ini("3.0"),
         ini("4.0"),

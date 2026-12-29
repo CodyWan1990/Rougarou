@@ -483,7 +483,12 @@ impl Shell {
                 .wl_surface()
                 .set_input_region(Some(region.wl_region()));
         }
-        if menu && let (Some(seat), Some(serial)) = (self.seats.seats().next(), self.serial) {
+        // The menu of a window has a whole surface of its own to notice clicks, and no click to show for a grab.
+        let alone = self
+            .surfaces
+            .iter()
+            .any(|s| s.kind == Kind::Menu && s.layer.wl_surface() == parent);
+        if menu && !alone && let (Some(seat), Some(serial)) = (self.seats.seats().next(), self.serial) {
             popup.xdg_popup().grab(&seat, serial);
         }
         popup.wl_surface().commit();
@@ -513,6 +518,8 @@ impl Shell {
         }
         if keep == 0 {
             self.hover = None;
+            self.window_menu = None;
+            self.surfaces.retain(|s| s.kind != Kind::Menu);
         }
     }
 
@@ -566,6 +573,42 @@ impl Shell {
             least,
             Content::Menu(rows, None, source),
         );
+    }
+
+    /// The compositor asks for the menu of a window. It opens once the surface under it is there.
+    pub fn ask_window_menu(&mut self, asked: Value) {
+        self.close_popups(0);
+        if self.lock.is_some() {
+            return;
+        }
+        let output = self
+            .outputs
+            .outputs()
+            .find(|o| asked["output"] == output_name(&self.outputs, o));
+        if let Some(output) = output {
+            self.window_menu = Some(asked);
+            self.add(output, Kind::Menu);
+        }
+    }
+
+    pub fn open_window_menu(&mut self) {
+        let surface = self.surfaces.iter().find(|s| s.kind == Kind::Menu);
+        let Some((asked, surface)) = self
+            .window_menu
+            .take()
+            .zip(surface.map(|s| s.layer.wl_surface().clone()))
+        else {
+            return;
+        };
+        let rows = taskbar::window_menu(&asked, &self.snapshot, &self.apps);
+        if rows.is_empty() {
+            return self.close_popups(0);
+        }
+        let content = Content::Menu(rows, None, None);
+        // Popups hang from the middle of what they belong to, so this puts the corner at the pointer.
+        let width = content.size(&self.settings, 220.).0;
+        let [x, y] = ["x", "y"].map(|key| asked[key].as_f64().unwrap_or_default());
+        self.popup(&surface, [x, y, width, 1.], Edge::Bottom, 0., 220., content);
     }
 
     /// Shows rows a tray item sent: in the menu waiting for them, or a new one.
@@ -655,7 +698,11 @@ impl Shell {
     /// Handles pointer events on popups, and closes menus on a press anywhere else.
     pub fn popup_pointer(&mut self, event: &PointerEvent) -> bool {
         let Some(i) = self.popups.iter().position(|p| p.is(&event.surface)) else {
-            let away = matches!(event.kind, PointerEventKind::Press { .. }) && self.menu_open();
+            let beside = |s: &Surface| {
+                s.kind == Kind::Menu && s.layer.wl_surface() == &event.surface
+            };
+            let away = matches!(event.kind, PointerEventKind::Press { .. })
+                && (self.menu_open() || self.surfaces.iter().any(beside));
             if away {
                 self.close_popups(0);
             }

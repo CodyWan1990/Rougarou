@@ -229,7 +229,7 @@ fn the_reference_config_parses_to_its_documented_values() {
     assert!(config.appearance.blur_enabled());
     assert_eq!(config.appearance.window_opacity(), 0.95);
     assert!(config.appearance.titlebars);
-    assert_eq!(config.appearance.titlebar_height, 24);
+    assert_eq!(config.appearance.titlebar_height, 28);
     assert_eq!(
         config.appearance.titlebar_color,
         [31.0 / 255.0, 31.0 / 255.0, 36.0 / 255.0, 1.0]
@@ -375,7 +375,7 @@ fn out_of_range_values_are_rejected_and_name_their_key() {
             .contains("corner_radius")
     );
 
-    let invalid_titlebar = EXAMPLE_CONFIG.edited("titlebar_height = 24", "titlebar_height = 12");
+    let invalid_titlebar = EXAMPLE_CONFIG.edited("titlebar_height = 28", "titlebar_height = 12");
     assert!(
         parse(&invalid_titlebar)
             .unwrap_err()

@@ -166,6 +166,7 @@ pub fn cli(args: Vec<OsString>, host: Host) -> Result<()> {
             Ok(())
         }
         Some("check-password") if args.len() == 1 => lock::helper(),
+        Some("app-icon") if args.len() == 3 => apps::write_icon(&args[1], &args[2]),
         Some("--daemon" | "-d") if args.len() == 1 => {
             std::process::Command::new(std::env::current_exe()?)
                 .arg("shell")
@@ -189,6 +190,8 @@ enum Kind {
     Toast,
     Osd,
     Fade,
+    /// Covers a screen, unseen, to hold the menu of a window and to notice a click beside it.
+    Menu,
     /// A rounded screen corner and one that reacts to the pointer, clockwise from the top left.
     Corner(u8),
     Hot(u8),
@@ -304,6 +307,8 @@ struct Shell {
     extras: wayland::Extras,
     /// The output a bar gesture came from, for the panels it opens.
     target: Option<WlOutput>,
+    /// A window menu that waits for the surface it opens on.
+    window_menu: Option<Value>,
     /// Where on its output the bar was clicked, while the command bound to that click runs.
     click: Option<(f64, f64)>,
     inhibit: Option<preferences::Manager>,
@@ -465,6 +470,7 @@ fn run() -> Result<()> {
         selected: 0,
         clock: String::new(),
         menu: None,
+        window_menu: None,
         toasts: vec![],
         status,
         logout: false,
@@ -542,6 +548,9 @@ fn run() -> Result<()> {
             state.switcher_update();
             state.shelf_update();
             state.redraw_surfaces();
+        }
+        if let Some(asked) = state.control.window_menu.take() {
+            state.ask_window_menu(asked);
         }
         if let Some(answer) = state.control.geometry.take() {
             state.capture_windows(answer);
@@ -1011,7 +1020,7 @@ impl Shell {
                 place.zone,
             ),
             // The rest cover the screen: the switchers and a capture.
-            Kind::Panel | Kind::Fade => (Layer::Overlay, Anchor::all(), 0, 0, -1),
+            Kind::Panel | Kind::Fade | Kind::Menu => (Layer::Overlay, Anchor::all(), 0, 0, -1),
             // Placed by whoever adds it, from the corner of the screen.
             Kind::Shelf => (Layer::Overlay, Anchor::TOP | Anchor::LEFT, 1, 1, -1),
             Kind::Corner(i) | Kind::Hot(i) => {
@@ -1063,6 +1072,7 @@ impl Shell {
             {
                 "rougarou-menu".into()
             }
+            Kind::Menu => "rougarou-menu".into(),
             Kind::Panel => "rougarou-panel".into(),
             Kind::Shelf => "rougarou-shelf".into(),
             Kind::Toast => "rougarou-notification".into(),
@@ -1076,7 +1086,7 @@ impl Shell {
             placed.is_some()
                 || !matches!(
                     kind,
-                    Kind::Panel | Kind::Background | Kind::Desk | Kind::Fade | Kind::Corner(_) | Kind::Hot(_)
+                    Kind::Panel | Kind::Background | Kind::Desk | Kind::Fade | Kind::Menu | Kind::Corner(_) | Kind::Hot(_)
                 ),
             &self.qh,
         );
@@ -1098,7 +1108,7 @@ impl Shell {
             let [top, right, bottom, left] = place.margin;
             layer.set_margin(top, right, bottom, left);
         }
-        if kind == Kind::Panel {
+        if matches!(kind, Kind::Panel | Kind::Menu) {
             layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive)
         }
         layer.commit();
@@ -1376,9 +1386,10 @@ impl Shell {
                 continue;
             }
             let s = &self.surfaces[i];
-            if s.kind == Kind::Fade {
+            if matches!(s.kind, Kind::Fade | Kind::Menu) {
+                let fade = s.kind == Kind::Fade;
                 // One pixel, enlarged by the compositor.
-                let dark = self.darkness();
+                let dark = if fade { self.darkness() } else { 0. };
                 let (w, h) = if s.extra.viewport.is_some() {
                     (1, 1)
                 } else {
@@ -1392,13 +1403,15 @@ impl Shell {
                 }
                 let surface = s.layer.wl_surface();
                 // It must not take the pointer from what is below.
-                surface.set_input_region(
-                    Region::new(&self.compositor)
-                        .ok()
-                        .as_ref()
-                        .map(Region::wl_region),
-                );
-                if dark < 1. {
+                if fade {
+                    surface.set_input_region(
+                        Region::new(&self.compositor)
+                            .ok()
+                            .as_ref()
+                            .map(Region::wl_region),
+                    );
+                }
+                if fade && dark < 1. {
                     surface.frame(
     &self.qh,
     smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()),
@@ -1406,6 +1419,9 @@ impl Shell {
                 }
                 s.extra.present(surface, s.size, 1., &buffer)?;
                 self.surfaces[i].dirty = false;
+                if !fade {
+                    self.open_window_menu();
+                }
                 continue;
             }
             let tab = self

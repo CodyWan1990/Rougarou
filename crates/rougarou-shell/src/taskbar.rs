@@ -101,6 +101,46 @@ fn list(item: &Item) -> Vec<Row> {
     item.windows.iter().map(row).collect()
 }
 
+/// The menu of a window's titlebar: `asked` is what the compositor said about it.
+pub fn window_menu(asked: &Value, state: &Value, apps: &[App]) -> Vec<Row> {
+    let id = &asked["id"];
+    let Some(window) = ui::windows(state).iter().find(|w| w["id"] == *id) else {
+        return vec![];
+    };
+    let row = |label: &str, glyph, command| Row {
+        glyph,
+        ..Row::text(label, Some(Action::Command(command)))
+    };
+    let change = |label: &str, glyph, action: &str| {
+        row(label, glyph, json!({"cmd":"window-action","id":id,"action":action}))
+    };
+    let mut rows = vec![
+        row("Minimize", "minus", json!({"cmd":"minimize-window","id":id})),
+        if asked["maximized"] == true {
+            change("Restore", "copy", "maximize")
+        } else {
+            change("Maximize", "square", "maximize")
+        },
+    ];
+    match asked["floating"].as_bool() {
+        Some(true) => rows.push(change("Tile", "layout-columns", "float")),
+        Some(false) => rows.push(change("Float", "app-window", "float")),
+        None => (),
+    }
+    rows.extend([change("Fullscreen", "arrows-maximize", "fullscreen"), Row::rule()]);
+    if let Some(app) = App::for_window(apps, window["app_id"].as_str().unwrap_or_default()) {
+        let own = apps[app].actions().into_iter();
+        let own = own.map(|(action, name)| Row::text(&name, Some(Action::AppAction(app, action))));
+        let before = rows.len();
+        rows.extend(own);
+        if rows.len() > before {
+            rows.push(Row::rule());
+        }
+    }
+    rows.push(row("Close", "x", json!({"cmd":"close-window","id":id})));
+    rows
+}
+
 /// The windows of a task that are still there.
 fn found<'a>(task: &Task, state: &'a Value) -> Item<'a> {
     let windows = ui::windows(state);
@@ -185,6 +225,24 @@ fn windows_are_sorted_grouped_and_filtered() {
     assert_eq!(flat("only_minimized=true"), [4]);
     assert_eq!(flat("only_active_workspace=true"), [1, 2, 4, 5]);
     assert_eq!(flat("hidden_workspaces=['2']"), [1, 2, 4, 5]);
+}
+
+#[test]
+fn a_window_menu_fits_its_window() {
+    let (apps, state) = sample();
+    let labels = |asked: Value| -> Vec<String> {
+        window_menu(&asked, &state, &apps).into_iter().map(|row| row.label).collect()
+    };
+    assert_eq!(
+        labels(json!({"id":2,"maximized":false,"floating":false})),
+        ["Minimize", "Maximize", "Float", "Fullscreen", "", "Close"]
+    );
+    // Everything floats in the floating layout.
+    assert_eq!(
+        labels(json!({"id":2,"maximized":true,"floating":null})),
+        ["Minimize", "Restore", "Fullscreen", "", "Close"]
+    );
+    assert!(labels(json!({"id":99})).is_empty(), "it has closed since");
 }
 
 #[test]

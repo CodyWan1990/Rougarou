@@ -140,6 +140,7 @@ impl Rougarou {
     fn client_at(&self, location: Point<f64, Logical>) -> Option<Client> {
         if self.overview_active()
             || self.pointer().is_grabbed()
+            || self.resize_handle_at(location).is_some()
             || self.title_bar_at(location).is_some()
         {
             return None;

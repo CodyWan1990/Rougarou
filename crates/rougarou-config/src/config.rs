@@ -609,7 +609,7 @@ impl Default for AppearanceConfig {
             transparency: false,
             opacity: 1.0,
             titlebars: false,
-            titlebar_height: 24,
+            titlebar_height: 28,
             titlebar_color: [31.0 / 255.0, 31.0 / 255.0, 36.0 / 255.0, 1.0],
         }
     }

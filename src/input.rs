@@ -5,12 +5,14 @@ use smithay::{
         PointerMotionEvent,
     },
     input::{
+        SeatHandler,
         keyboard::{FilterResult, Keysym, ModifiersState, keysyms},
         pointer::{
-            AxisFrame, ButtonEvent, Focus, GestureHoldBeginEvent, GestureHoldEndEvent,
-            GesturePinchBeginEvent, GesturePinchEndEvent, GesturePinchUpdateEvent,
-            GestureSwipeBeginEvent, GestureSwipeEndEvent, GestureSwipeUpdateEvent, GrabStartData,
-            MotionEvent, PointerGrab, PointerInnerHandle, RelativeMotionEvent,
+            AxisFrame, ButtonEvent, CursorIcon, CursorImageStatus, Focus, GestureHoldBeginEvent,
+            GestureHoldEndEvent, GesturePinchBeginEvent, GesturePinchEndEvent,
+            GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent,
+            GestureSwipeUpdateEvent, GrabStartData, MotionEvent, PointerGrab, PointerInnerHandle,
+            RelativeMotionEvent,
         },
     },
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
@@ -25,11 +27,12 @@ use smithay::{
 use crate::{
     config::{Action, ScrollDirection},
     handlers::KeyboardFocus,
-    layout::MouseOperation,
+    layout::{MouseOperation, resize_cursor},
     state::Rougarou,
 };
 
 pub(crate) const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
 
 fn config_modifiers(modifiers: &ModifiersState) -> crate::config::ModifiersState {
     crate::config::ModifiersState {
@@ -392,8 +395,10 @@ impl Rougarou {
         time: InputTime,
     ) {
         self.send_motion(pointer, location, under.clone(), time);
-        self.hover_bar_button(location, pointer.is_grabbed());
-        if pointer.is_grabbed() {
+        let grabbed = pointer.is_grabbed();
+        let on_border = !grabbed && self.hover_border(pointer, location);
+        self.hover_bar_button(location, grabbed || on_border);
+        if grabbed || on_border {
             return;
         }
         if self.config.input.focus_follows_mouse
@@ -402,6 +407,26 @@ impl Rougarou {
             self.focus_window_on_hover(&window);
         }
         activate_pointer_constraint(pointer, location, under);
+    }
+
+    /// Shows the resize pointer on the border of a window that can be dragged
+    /// by it, and the usual one where no app has the pointer. Says whether it
+    /// is on a border.
+    fn hover_border(
+        &mut self,
+        pointer: &smithay::input::pointer::PointerHandle<Self>,
+        location: Point<f64, Logical>,
+    ) -> bool {
+        let edges = self.resize_handle_at(location).map(|(_, edges)| edges);
+        if edges.is_some() || pointer.current_focus().is_none() {
+            self.show_cursor(edges.map(resize_cursor).unwrap_or_default());
+        }
+        edges.is_some()
+    }
+
+    fn show_cursor(&mut self, icon: CursorIcon) {
+        let seat = self.seat.clone();
+        self.cursor_image(&seat, CursorImageStatus::Named(icon));
     }
 
     /// Pass a button press or release on to the client and close the frame.
@@ -437,6 +462,7 @@ impl Rougarou {
         location: Point<f64, Logical>,
         serial: smithay::utils::Serial,
     ) {
+        let cursor = operation.cursor();
         pointer.set_grab(
             self,
             MouseGrab {
@@ -451,6 +477,10 @@ impl Rougarou {
             serial,
             Focus::Clear,
         );
+        // Taking the pointer from an app brings back the usual one.
+        if let Some(icon) = cursor {
+            self.show_cursor(icon);
+        }
     }
 
     /// Presses paste keys once the panel that asked for it has given the
@@ -514,6 +544,7 @@ impl Rougarou {
                 self.shelf_surface_under(location)
             };
             self.send_motion(&pointer, location, under, time);
+            self.hover_border(&pointer, location);
             return;
         }
         self.focus_output_at(location);
@@ -553,6 +584,7 @@ impl Rougarou {
 
         if state == ButtonState::Pressed && !pointer.is_grabbed() {
             let modifiers = self.keyboard().modifier_state();
+            let handle = self.resize_handle_at(location);
             let title_bar = self.title_bar_at(location);
             let window_at_pointer = || {
                 title_bar
@@ -561,7 +593,7 @@ impl Rougarou {
                     .or_else(|| self.window_under(location))
             };
 
-            if window_at_pointer().is_some() && !self.shell_covers(location) {
+            if (handle.is_some() || window_at_pointer().is_some()) && !self.shell_covers(location) {
                 self.close_shell_menus();
             }
 
@@ -580,6 +612,18 @@ impl Rougarou {
             }
 
             if button == BTN_LEFT
+                && let Some((window, edges)) = handle
+            {
+                self.focus_output_at(location);
+                self.focus_window(&window);
+                if let Some(operation) = self.resize_operation(&window, edges) {
+                    self.start_mouse_grab(&pointer, operation, None, BTN_LEFT, location, serial);
+                    self.forward_button(&pointer, button, state, serial, time);
+                }
+                return;
+            }
+
+            if button == BTN_LEFT
                 && let Some((window, part)) = title_bar
             {
                 self.focus_output_at(location);
@@ -588,6 +632,15 @@ impl Rougarou {
                     self.start_mouse_grab(&pointer, operation, None, BTN_LEFT, location, serial);
                     self.forward_button(&pointer, button, state, serial, time);
                 }
+                return;
+            }
+
+            if button == BTN_RIGHT
+                && let Some((window, _)) = self.title_bar_at(location)
+            {
+                self.focus_output_at(location);
+                self.focus_window(&window);
+                self.open_window_menu(&window, location);
                 return;
             }
 
@@ -737,6 +790,7 @@ impl Rougarou {
                         self.shelf_surface_under(location)
                     };
                     self.send_motion(&pointer, location, under, event.time());
+                    self.hover_border(&pointer, location);
                     return;
                 }
                 let under = self.surface_under(current);

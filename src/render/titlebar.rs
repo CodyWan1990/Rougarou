@@ -3,10 +3,15 @@ use super::*;
 /// What a bar looks like, as far as drawing it goes.
 pub(super) struct BarLook<'a> {
     pub(super) titles: &'a [String],
+    /// In the order of the titles; short or empty where there are none.
+    pub(super) icons: &'a [Option<TitleIcon>],
     pub(super) active: usize,
     pub(super) focused: bool,
     pub(super) buttons: bool,
     pub(super) hovered: Option<BarPart>,
+    pub(super) maximized: bool,
+    /// Of the window with its bar, in physical pixels.
+    pub(super) corner_radius: f32,
     pub(super) focus_color: [f32; 4],
     pub(super) bar_color: [f32; 4],
 }
@@ -43,11 +48,11 @@ fn faded(color: [u8; 3], background: [u8; 3]) -> [u8; 3] {
     mix(color, background, 0.4)
 }
 
-/// The square behind a hovered close button.
+/// The circle behind a hovered close button.
 const CLOSE_HOVER: [u8; 3] = [0xE0, 0x48, 0x4D];
 
-/// The ink a focused titlebar draws in: the focus colour, unless it is too
-/// close to the bar to read, when plain text stands in.
+/// The line under a focused bar's active tab: the focus colour, unless it is
+/// too close to the bar to see, when the text colour stands in.
 pub(super) fn accent_on(accent: [u8; 3], background: [u8; 3]) -> [u8; 3] {
     if (luminance(accent) - luminance(background)).abs() < 0.25 {
         text_on(background)
@@ -55,6 +60,9 @@ pub(super) fn accent_on(accent: [u8; 3], background: [u8; 3]) -> [u8; 3] {
         accent
     }
 }
+
+/// How much of the focus colour a focused titlebar takes on.
+const FOCUS_TINT: f32 = 0.12;
 
 fn fill(
     pixels: &mut [u8],
@@ -116,7 +124,7 @@ pub(super) fn title_buffer(
 }
 
 /// A titlebar - or a tab group's bar - as pixels: each title in its share of
-/// the width, then, on a titlebar, a float/tile square and a close cross.
+/// the width, then, on a titlebar, its buttons. The top corners are cut round.
 pub(super) fn title_pixels(
     font: &Font,
     size: Size<i32, Physical>,
@@ -129,15 +137,18 @@ pub(super) fn title_pixels(
     let font_size = (14.0 * scale).min(size.h as f32 * 0.75);
     let padding = (8.0 * scale).round() as usize;
     let focus = to_bytes(look.focus_color);
-    let plain = to_bytes(look.bar_color);
+    let plain = match to_bytes(look.bar_color) {
+        color if look.buttons && look.focused => mix(color, focus, FOCUS_TINT),
+        color => color,
+    };
     let buttons_width =
         (crate::layout::bar_buttons_width(look.buttons, size.h) as usize).min(width);
     let titles_width = width - buttons_width;
 
-    // A titlebar keeps its own colour and marks the focus in its ink, leaving
-    // the ring to frame the window; a bare tab bar fills its active tab.
+    // A titlebar only takes a hint of the focus colour, leaving the ring to
+    // frame the window; a bare tab bar fills its active tab.
     let ink = if look.focused {
-        accent_on(focus, plain)
+        text_on(plain)
     } else {
         faded(text_on(plain), plain)
     };
@@ -163,19 +174,42 @@ pub(super) fn title_pixels(
                 width,
                 start..end,
                 height.saturating_sub(rule)..height,
-                ink,
+                if look.focused {
+                    accent_on(focus, plain)
+                } else {
+                    ink
+                },
             );
         }
 
-        let available = end.saturating_sub(start + padding * 2) as f32;
+        let icon = look.icons.get(index).and_then(Option::as_ref);
+        // Too narrow a tab keeps its title instead.
+        let icon = icon.filter(|icon| end - start >= icon.side * 3 + padding * 2);
+        if let Some(icon) = icon {
+            let strength = if look.focused && active { 1.0 } else { 0.6 };
+            draw_icon(&mut pixels, width, height, start + padding, icon, strength);
+        }
+        let beside = start + icon.map_or(0, |icon| icon.side + padding);
+
+        // A lone title sits in the middle of the window, unless it is so long
+        // that it needs the room across from the buttons.
+        let room = |start: usize| end.saturating_sub(start + padding * 2) as f32;
+        let middle = beside.max(start + buttons_width);
+        let start = if look.titles.len() == 1 && title_width(font, title, font_size) <= room(middle)
+        {
+            middle
+        } else {
+            beside
+        };
+        let available = room(start);
         let title = fitted_tab_title(font, title, font_size, available);
         let mut layout = Layout::new(CoordinateSystem::PositiveYDown);
         layout.reset(&LayoutSettings {
-            x: (start + padding) as f32,
+            // Centred by hand: given a width, a title that just fits wraps.
+            x: (start + padding) as f32
+                + ((available - title_width(font, &title, font_size)) / 2.0).max(0.0),
             y: 0.0,
-            max_width: Some(available),
             max_height: Some(height as f32),
-            horizontal_align: HorizontalAlign::Center,
             vertical_align: VerticalAlign::Middle,
             ..LayoutSettings::default()
         });
@@ -215,16 +249,58 @@ pub(super) fn title_pixels(
                 } else {
                     mix(plain, text_on(plain), 0.15)
                 };
-                draw_hover_square(&mut pixels, width, left, side, height, scale, backdrop);
+                draw_hover_circle(&mut pixels, width, left, side, height, scale, backdrop);
             }
-            draw_button_icon(&mut pixels, width, left, side, height, scale, ink, part);
+            draw_button_icon(
+                &mut pixels,
+                width,
+                left,
+                side,
+                height,
+                scale,
+                ink,
+                part,
+                look.maximized,
+            );
         }
     }
+    round_top_corners(&mut pixels, width, height, look.corner_radius);
 
     pixels
 }
 
-fn draw_hover_square(
+/// How large the icon in a bar of this height is, both in physical pixels.
+pub(super) fn icon_side(height: i32) -> usize {
+    (f64::from(height) * 0.64).round().max(1.0) as usize
+}
+
+/// Lays an icon over the bar, in the middle of its height.
+fn draw_icon(
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    left: usize,
+    icon: &TitleIcon,
+    strength: f32,
+) {
+    let top = height.saturating_sub(icon.side) / 2;
+    for (y, row) in icon.pixels.chunks_exact(icon.side * 4).enumerate() {
+        for (x, ink) in row.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (left + x, top + y);
+            if x >= width || y >= height {
+                continue;
+            }
+            let pixel = (y * width + x) * 4;
+            let behind = 1.0 - f32::from(ink[3]) / 255.0 * strength;
+            for (channel, ink) in pixels[pixel..pixel + 3].iter_mut().zip(ink) {
+                *channel =
+                    (f32::from(*channel) * behind + f32::from(*ink) * strength).round() as u8;
+            }
+        }
+    }
+}
+
+fn draw_hover_circle(
     pixels: &mut [u8],
     width: usize,
     left: usize,
@@ -233,10 +309,7 @@ fn draw_hover_square(
     scale: f32,
     color: [u8; 3],
 ) {
-    let inset = 3.0 * scale;
-    let radius = 4.0 * scale;
-    let half_w = side as f32 / 2.0 - inset - radius;
-    let half_h = height as f32 / 2.0 - inset - radius;
+    let radius = side.min(height) as f32 / 2.0 - 3.0 * scale;
     let cx = left as f32 + side as f32 / 2.0;
     let cy = height as f32 / 2.0;
     rasterize_sdf(
@@ -245,12 +318,31 @@ fn draw_hover_square(
         left..(left + side).min(width),
         0..height,
         color,
-        |x, y| {
-            let dx = (x - cx).abs() - half_w;
-            let dy = (y - cy).abs() - half_h;
-            0.5 - (dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius)
-        },
+        |x, y| radius + 0.5 - (x - cx).hypot(y - cy),
     );
+}
+
+/// Cuts the same curve out of a bar as the window shader cuts out of a window.
+/// The pixels are premultiplied, so all four channels fade.
+fn round_top_corners(pixels: &mut [u8], width: usize, height: usize, radius: f32) {
+    let radius = radius.min(width as f32 / 2.0);
+    let reach = radius.ceil() as usize;
+    for y in 0..reach.min(height) {
+        for x in 0..reach.min(width) {
+            let (dx, dy) = (radius - x as f32 - 0.5, radius - y as f32 - 0.5);
+            if dx <= 0.0 || dy <= 0.0 {
+                continue;
+            }
+            let outside = (dx.hypot(dy) - radius + 1.0).clamp(0.0, 1.0);
+            let coverage = 1.0 - outside * outside * (3.0 - 2.0 * outside);
+            for x in [x, width - 1 - x] {
+                let pixel = (y * width + x) * 4;
+                for channel in &mut pixels[pixel..pixel + 4] {
+                    *channel = (f32::from(*channel) * coverage).round() as u8;
+                }
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -263,6 +355,7 @@ fn draw_button_icon(
     scale: f32,
     ink: [u8; 3],
     icon: BarPart,
+    maximized: bool,
 ) {
     if icon == BarPart::Title {
         return;
@@ -279,6 +372,18 @@ fn draw_button_icon(
         let (dx, dy) = (x - cx, y - cy);
         let distance = match icon {
             BarPart::Minimize if dx.abs() <= half + stroke => dy.abs(),
+            // Two windows, the back one peeking out behind the front one.
+            BarPart::Float if maximized => {
+                let square = half * 0.75;
+                let shift = half - square;
+                let front = (dx + shift).abs().max((dy - shift).abs()) - square;
+                let back = (dx - shift).abs().max((dy + shift).abs()) - square;
+                if front > stroke {
+                    front.min(back.abs())
+                } else {
+                    front.abs()
+                }
+            }
             BarPart::Float if dx.abs().max(dy.abs()) <= half + stroke => {
                 (dx.abs().max(dy.abs()) - half).abs()
             }
@@ -335,6 +440,13 @@ pub(super) fn system_font(family: &str) -> Option<Font> {
     )
     .inspect_err(|error| tracing::warn!(%error, file, "unusable titlebar font"))
     .ok()
+}
+
+fn title_width(font: &Font, title: &str, size: f32) -> f32 {
+    title
+        .chars()
+        .map(|ch| font.metrics(ch, size).advance_width)
+        .sum()
 }
 
 pub(super) fn fitted_tab_title(font: &Font, title: &str, size: f32, available: f32) -> String {

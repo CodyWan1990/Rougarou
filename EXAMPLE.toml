@@ -123,15 +123,15 @@ blur_radius = 8
 transparency = true
 # From 0.1 to 1.0. Default: 1.0.
 opacity = 0.95
-# Titlebars Rougarou draws above windows: the title, a button that floats or
-# tiles the window, and a close button. Drag one to move its window,
-# double-click it to float or tile. The focused window's bar takes
-# focus_ring_color. Off, windows have no titlebar at all: apps are still told
+# Titlebars Rougarou draws above windows: the app's icon, the title, and buttons that minimize,
+# float or tile, and close the window. Drag one to move its window, double-click
+# it to float or tile; in the floating layout that maximizes instead. The
+# focused window's bar takes a hint of focus_ring_color. Off, windows have no titlebar at all: apps are still told
 # Rougarou decorates them, so kitty, Qt and GTK3 apps drop theirs. Apps with a
 # header bar built in (libadwaita) keep it either way and never get a second
 # bar. Height from 16 to 48. Default: false.
 titlebars = true
-titlebar_height = 24
+titlebar_height = 28
 titlebar_color = "#1f1f24"
 
 # Animations of windows, scratchpads and the overview. The duration is in

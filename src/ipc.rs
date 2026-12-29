@@ -99,6 +99,29 @@ struct Geometry {
     windows: Vec<WindowGeometry>,
 }
 
+/// Asks the shell for the menu of a window, at a point on a monitor.
+#[derive(Serialize)]
+pub struct WindowMenu {
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+    pub id: usize,
+    pub output: String,
+    pub x: f64,
+    pub y: f64,
+    pub maximized: bool,
+    /// Whether it floats; `None` in the floating layout, where all do.
+    pub floating: Option<bool>,
+}
+
+/// What a window's menu can switch on and off.
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum WindowAction {
+    Maximize,
+    Float,
+    Fullscreen,
+}
+
 #[derive(Clone, Serialize, PartialEq)]
 pub struct ScratchpadState {
     pub name: String,
@@ -258,6 +281,13 @@ impl IpcState {
     /// Whether a shell is there to draw the overview's shelf.
     pub fn has_shelf(&self) -> bool {
         self.clients.iter().any(|client| client.shelf)
+    }
+
+    /// Has the shell open a window's menu. Without one there is none.
+    pub fn open_window_menu(&mut self, menu: &WindowMenu) {
+        let message = serialize(menu);
+        self.clients
+            .retain_mut(|client| !client.shelf || send(client, &message));
     }
 
     /// Publish the merged config and any load or mode-application error. A load
@@ -553,6 +583,11 @@ enum Command {
     CloseOverview,
     ToggleScratchpadOverview,
     ToggleOverview,
+    /// Something from a window's menu.
+    WindowAction {
+        id: usize,
+        action: WindowAction,
+    },
     /// Where the windows are right now, for a screenshot tool.
     WindowGeometry,
     /// A bar or lock screen has no other way to switch layouts: it rarely holds
@@ -638,6 +673,17 @@ fn run(state: &mut Rougarou, line: &str, privileged: bool, client: u64) {
         Command::CloseOverview => state.close_overview(),
         Command::ToggleScratchpadOverview => state.toggle_scratchpad_overview(),
         Command::ToggleOverview => state.run_action(Action::ToggleOverview),
+        Command::WindowAction { id, action } => {
+            // The actions are for the window in use.
+            state.focus_window_by_id(id);
+            if state.focused_window_id() == Some(id) {
+                state.run_action(match action {
+                    WindowAction::Maximize => Action::ToggleMaximize,
+                    WindowAction::Float => Action::ToggleFloating,
+                    WindowAction::Fullscreen => Action::ToggleFullscreen,
+                });
+            }
+        }
         Command::WindowGeometry => {
             let (output, windows) = state.window_geometry();
             let message = serialize(&Geometry {
@@ -936,5 +982,16 @@ mod tests {
         pending.extend_from_slice(b"one\ntwo\nthr");
         assert_eq!(take_lines(&mut pending), ["one\n", "two\n"]);
         assert_eq!(pending, b"thr");
+    }
+
+    #[test]
+    fn window_menu_commands_are_understood() {
+        for action in ["maximize", "float", "fullscreen"] {
+            let line = format!(r#"{{"cmd":"window-action","id":3,"action":"{action}"}}"#);
+            assert!(matches!(
+                serde_json::from_str(&line),
+                Ok(Command::WindowAction { id: 3, .. })
+            ));
+        }
     }
 }

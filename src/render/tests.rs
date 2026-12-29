@@ -185,10 +185,13 @@ fn titlebars_mark_focus_and_draw_their_buttons() {
     let titles = ["kitty".to_string()];
     let look = |focused| BarLook {
         titles: &titles,
+        icons: &[],
         active: 0,
         focused,
         buttons: true,
         hovered: None,
+        maximized: false,
+        corner_radius: 0.0,
         focus_color: [1.0, 0.8, 0.0, 1.0],
         bar_color: [0.0, 0.0, 0.2, 1.0],
     };
@@ -198,12 +201,12 @@ fn titlebars_mark_focus_and_draw_their_buttons() {
     };
     let focused = title_pixels(&font, size, 1.0, &look(true));
     let unfocused = title_pixels(&font, size, 1.0, &look(false));
-    // The bar keeps its own colour either way.
-    assert_eq!(pixel(&focused, 1, 1), [0, 0, 51]);
+    // The bar keeps its own colour, with a hint of the focus colour on top.
+    assert_eq!(pixel(&focused, 1, 1), [31, 24, 45]);
     assert_eq!(pixel(&unfocused, 1, 1), [0, 0, 51]);
     // The close button is the last 24 px: ink at its centre, the cross -
-    // the focus colour while focused, faded text otherwise.
-    assert_eq!(pixel(&focused, 300 - 12, 12), [255, 204, 0]);
+    // plain text while focused, faded otherwise.
+    assert_eq!(pixel(&focused, 300 - 12, 12), [255, 255, 255]);
     assert_eq!(pixel(&unfocused, 300 - 12, 12), [153, 153, 173]);
     // The float/tile button before it is an outline, hollow in the middle.
     assert_eq!(pixel(&unfocused, 300 - 36, 12), [0, 0, 51]);
@@ -211,6 +214,53 @@ fn titlebars_mark_focus_and_draw_their_buttons() {
     // falls between two pixel rows, so it only partly covers each.
     assert_ne!(pixel(&unfocused, 300 - 60, 12), [0, 0, 51]);
     assert_eq!(pixel(&unfocused, 300 - 60, 6), [0, 0, 51]);
+
+    // Maximized, that button changes.
+    let maximized = title_pixels(
+        &font,
+        size,
+        1.0,
+        &BarLook {
+            maximized: true,
+            ..look(false)
+        },
+    );
+    assert_ne!(maximized, unfocused);
+
+    // The top corners are cut round, the bottom ones meet the window.
+    let round = title_pixels(
+        &font,
+        size,
+        1.0,
+        &BarLook {
+            corner_radius: 8.0,
+            ..look(false)
+        },
+    );
+    let alpha = |x: usize, y: usize| round[(y * 300 + x) * 4 + 3];
+    assert_eq!((alpha(0, 0), alpha(299, 0)), (0, 0));
+    assert_eq!((alpha(0, 23), alpha(299, 23)), (255, 255));
+    assert_eq!((alpha(150, 0), alpha(8, 8)), (255, 255));
+
+    // An icon goes in front of the title, faded while unfocused.
+    let icons = [Some(TitleIcon {
+        side: 2,
+        pixels: [[200, 0, 0, 255], [0; 4], [0; 4], [0; 4]].concat().into(),
+    })];
+    let with_icon = |focused| {
+        title_pixels(
+            &font,
+            size,
+            1.0,
+            &BarLook {
+                icons: &icons,
+                ..look(focused)
+            },
+        )
+    };
+    assert_eq!(pixel(&with_icon(true), 8, 11), [200, 0, 0]);
+    assert_eq!(pixel(&with_icon(false), 8, 11), [120, 0, 20]);
+    assert_eq!(pixel(&with_icon(false), 9, 11), [0, 0, 51]);
 
     // Hovered: close sits on red with a white cross, the others on the
     // bar lifted a little towards its text colour.

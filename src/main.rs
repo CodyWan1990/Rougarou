@@ -69,6 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 | "theme"
                 | "dmenu"
                 | "check-password"
+                | "app-icon"
                 | "--version"
                 | "-v"
         )

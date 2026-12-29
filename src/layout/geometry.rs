@@ -157,7 +157,7 @@ pub(super) fn floating_rectangle(
         .or(current)
         .map_or_else(
             || centered_rectangle(area, size).loc,
-            |location| constrain_window(area, size, location),
+            |location| reachable_location(area, size, location),
         );
     Rectangle::new(location, size)
 }
