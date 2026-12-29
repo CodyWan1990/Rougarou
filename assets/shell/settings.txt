@@ -110,42 +110,43 @@ theme.sync_color_scheme | appearance.sync-color-scheme | toggle |  |  | gnome gt
 theme.apps | templates.apps | templates |  |  | theme templates apps terminal kitty foot gtk qt starship colors
 # dock general
 ~.enabled | shared.enabled+dock.enabled | toggle |  |  | launcher apps
+~.in_bar | dock.in-bar | toggle |  | ~.enabled | dock to bar widget taskbar move merge
 ~.active_monitor_only | dock.active-monitor-only | toggle | adv |  | monitor
-~.auto_hide | shared.auto-hide+dock.auto-hide | autohide |  |  | autohide smart workspace
-~.reserve_space | shared.reserve-space+dock.reserve-space | toggle | adv |  | exclusive zone
-~.layer | dock.layer | seg settings.options.layer top overlay | adv |  | layer shell z-order
+~.auto_hide | shared.auto-hide+dock.auto-hide | autohide |  | !~.in_bar | autohide smart workspace
+~.reserve_space | shared.reserve-space+dock.reserve-space | toggle | adv | !~.in_bar | exclusive zone
+~.layer | dock.layer | seg settings.options.layer top overlay | adv | !~.in_bar | layer shell z-order
 ~.show_running | dock.show-running | toggle |  |  | windows
 ~.show_dots | dock.show-dots | toggle | adv |  | running dots
-~.show_instance_count | dock.show-instance-count | toggle | adv |  | badge windows
+~.show_instance_count | dock.show-instance-count | toggle | adv | !~.in_bar | badge windows
 ~.launcher_position | dock.launcher-position | seg settings.options.dock-launcher-position none start end |  |  | launcher apps grid
 ~.launcher_icon | dock.launcher-icon | glyph grid-dots | adv | !~.launcher_position=none | launcher apps icon glyph
 ~.launcher_custom_image | dock.launcher-custom-image | file @settings.schema.dock.launcher-custom-image.placeholder | adv | !~.launcher_position=none | launcher apps image picture logo
 ~.launcher_custom_image_colorize | dock.launcher-custom-image-colorize | toggle | adv | !~.launcher_position=none | launcher apps image tint color
-~.position | shared.position+dock.position | seg settings.options.edge top bottom left right |  |  | edge
-~.icon_size | dock.icon-size | slider 16 128 1 int |  |  | apps
-~.main_axis_padding | shared.main-axis-padding+dock.main-axis-padding | slider 0 100 1 int | adv |  | inset
-~.cross_axis_padding | shared.cross-axis-padding+dock.cross-axis-padding | slider 0 100 1 int | adv |  | inset
-~.item_spacing | dock.item-spacing | slider 0 100 1 int | adv |  | gap
-~.margin_ends | shared.ends-margin+dock.ends-margin | slider 0 500 1 int | adv |  | gap inset
-~.margin_edge | shared.edge-margin+dock.edge-margin | slider 0 100 1 int | adv |  | gap inset
-~.magnification | dock.magnification | toggle |  |  | magnify zoom mac
-~.magnification_scale | dock.magnification-scale | slider 1.0 2.0 0.05 | adv | ~.magnification | magnify zoom
+~.position | shared.position+dock.position | seg settings.options.edge top bottom left right |  | !~.in_bar | edge
+~.icon_size | dock.icon-size | slider 16 128 1 int |  | !~.in_bar | apps
+~.main_axis_padding | shared.main-axis-padding+dock.main-axis-padding | slider 0 100 1 int | adv | !~.in_bar | inset
+~.cross_axis_padding | shared.cross-axis-padding+dock.cross-axis-padding | slider 0 100 1 int | adv | !~.in_bar | inset
+~.item_spacing | dock.item-spacing | slider 0 100 1 int | adv | !~.in_bar | gap
+~.margin_ends | shared.ends-margin+dock.ends-margin | slider 0 500 1 int | adv | !~.in_bar | gap inset
+~.margin_edge | shared.edge-margin+dock.edge-margin | slider 0 100 1 int | adv | !~.in_bar | gap inset
+~.magnification | dock.magnification | toggle |  | !~.in_bar | magnify zoom mac
+~.magnification_scale | dock.magnification-scale | slider 1.0 2.0 0.05 | adv | ~.magnification&!~.in_bar | magnify zoom
 # dock shape
-~.radius | shared.corner-radius+dock.corner-radius | slider 0 80 1 int | adv |  | rounded
-~.radius_top_left | shared.corner-top-left+dock.corner-top-left | slider 0 80 1 int | adv |  | rounded corner
-~.radius_top_right | shared.corner-top-right+dock.corner-top-right | slider 0 80 1 int | adv |  | rounded corner
-~.radius_bottom_left | shared.corner-bottom-left+dock.corner-bottom-left | slider 0 80 1 int | adv |  | rounded corner
-~.radius_bottom_right | shared.corner-bottom-right+dock.corner-bottom-right | slider 0 80 1 int | adv |  | rounded corner
-~.concave_edge_corners | dock.concave-edge-corners | toggle | adv | ~.margin_edge=0 | rounded corner carve
-~.border | dock.border | color | adv |  | outline color
-~.border_width | dock.border-width | slider 0.0 20.0 0.5 | adv |  | outline stroke
-~.background_opacity | shared.background-opacity+dock.background-opacity | slider 0.0 1.0 0.01 |  |  | alpha transparency translucent opacity
-~.shadow | shared.shadow+dock.shadow | toggle | adv |  | shadow
-~.shadow_size | dock.shadow-size | maybe 0 64 shell.shadow.size inherit | adv | ~.shadow | shadow size blur reach
-~.shadow_opacity | dock.shadow-opacity | number 0 1 @@shell.shadow.alpha | adv | ~.shadow | shadow opacity alpha
+~.radius | shared.corner-radius+dock.corner-radius | slider 0 80 1 int | adv | !~.in_bar | rounded
+~.radius_top_left | shared.corner-top-left+dock.corner-top-left | slider 0 80 1 int | adv | !~.in_bar | rounded corner
+~.radius_top_right | shared.corner-top-right+dock.corner-top-right | slider 0 80 1 int | adv | !~.in_bar | rounded corner
+~.radius_bottom_left | shared.corner-bottom-left+dock.corner-bottom-left | slider 0 80 1 int | adv | !~.in_bar | rounded corner
+~.radius_bottom_right | shared.corner-bottom-right+dock.corner-bottom-right | slider 0 80 1 int | adv | !~.in_bar | rounded corner
+~.concave_edge_corners | dock.concave-edge-corners | toggle | adv | ~.margin_edge=0&!~.in_bar | rounded corner carve
+~.border | dock.border | color | adv | !~.in_bar | outline color
+~.border_width | dock.border-width | slider 0.0 20.0 0.5 | adv | !~.in_bar | outline stroke
+~.background_opacity | shared.background-opacity+dock.background-opacity | slider 0.0 1.0 0.01 |  | !~.in_bar | alpha transparency translucent opacity
+~.shadow | shared.shadow+dock.shadow | toggle | adv | !~.in_bar | shadow
+~.shadow_size | dock.shadow-size | maybe 0 64 shell.shadow.size inherit | adv | ~.shadow&!~.in_bar | shadow size blur reach
+~.shadow_opacity | dock.shadow-opacity | number 0 1 @@shell.shadow.alpha | adv | ~.shadow&!~.in_bar | shadow opacity alpha
 # dock focus-styling
-~.active_scale | dock.active-icon-scale | slider 0.1 1.75 0.05 | adv |  | focused
-~.inactive_scale | dock.inactive-icon-scale | slider 0.1 1.0 0.05 | adv |  | unfocused
+~.active_scale | dock.active-icon-scale | slider 0.1 1.75 0.05 | adv | !~.in_bar | focused
+~.inactive_scale | dock.inactive-icon-scale | slider 0.1 1.0 0.05 | adv | !~.in_bar | unfocused
 ~.active_opacity | dock.active-icon-opacity | slider 0.0 1.0 0.01 | adv |  | focused alpha
 ~.inactive_opacity | dock.inactive-icon-opacity | slider 0.0 1.0 0.01 | adv |  | unfocused alpha
 # dock pinned-apps

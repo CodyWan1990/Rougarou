@@ -281,6 +281,8 @@ impl Bar {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Dock {
     pub enabled: bool,
+    /// Whether the bar shows it instead of an edge of its own.
+    pub in_bar: bool,
     pub position: Edge,
     pub active_monitor_only: bool,
     pub icon_size: f64,

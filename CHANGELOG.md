@@ -7,6 +7,7 @@ What is new in each version of Rougarou, newest first. [What works, and what doe
 ### New
 
 - **Workspaces slide when you switch.** Choose **Horizontal** or **Vertical** under **Settings → Animations → Workspaces**. It is on if window animations are on.
+- **The dock can live in the bar.** Turn on **Settings → Dock → Dock to Bar** and your pins, open apps and launcher button move there. To have both, leave it off and add the new **Dock** widget to the bar.
 
 ### Changed
 

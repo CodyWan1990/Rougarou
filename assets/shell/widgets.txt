@@ -133,6 +133,10 @@
 ~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.show_label | =settings.widgets.settings.profile-label.label+=settings.widgets.settings.profile-label.description | toggle |  |  | false
 ~.tint | =settings.widgets.settings.profile-tint.label+=settings.widgets.settings.profile-tint.description | toggle | adv |  | false
+@ dock layout-bottombar-inactive
+# widget widget
+~.icon_scale | =settings.widgets.settings.icon-scale.label+=settings.widgets.settings.icon-scale.dock-description | slider 0.1 2 0.05 |  |  | 1.0
+~.item_spacing | =settings.widgets.settings.item-spacing.label+=settings.widgets.settings.item-spacing.dock-description | slider 0 48 1 int |  |  | 4
 @ drives device-usb
 # widget widget
 ~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"

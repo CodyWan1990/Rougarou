@@ -425,6 +425,8 @@ impl Page {
         options.remove("enabled");
         let mut base = v.settings.clone();
         (base.weather.enabled, base.auto_locate) = (true, true);
+        // There are no pins here, only windows.
+        base.docks = super::super::look::dock(None).expect("built-in settings");
         let size = (base.bars.base.scale, base.bars.base.thickness);
         Bench {
             page: self,
@@ -1246,6 +1248,7 @@ impl<'a> Bench<'a> {
             "network" => self.network(v, at),
             "notifications" => self.bell(v, at),
             "power_profile" => self.profile(v, at),
+            "dock" => self.dock(v, at),
             "drives" => self.drives(v, at),
             "privacy" => self.privacy(v, at),
             "spacer" => self.spacer(v, at),
@@ -2602,6 +2605,16 @@ impl<'a> Bench<'a> {
             "rocket",
         ];
         self.gallery(v, "glyph", fallback, &icons, [x, y, w])
+    }
+
+    /// The dock on a piece of the bar, as large and as far apart as it is there.
+    fn dock(&self, v: &mut View, [x, y, w]: [f64; 3]) -> f64 {
+        self.scene(v, [x, y, w, HERO]);
+        self.on_bar(v, "", [x + 12., y + HERO / 2. - 23., w - 24., 46.], 1.4);
+        let at = [x, y + HERO + GAP, w];
+        self.scrubs(v, &["icon_scale", "item_spacing"], at, (240., 100.), &|v, _, rect, _| {
+            self.sample(v, &moment(""), &[], rect, 1.2);
+        })
     }
 
     /// Windows in a row, as solid, as large and as far apart as they are on the bar.

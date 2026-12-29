@@ -24,6 +24,8 @@ pub enum Action {
     PickProvider(&'static str),
     Provider(&'static str),
     Invoke(u64, Option<usize>),
+    /// An item of the dock, in the bar.
+    Dock(usize),
     /// An application to pin to, or take from, the dock of an output.
     Pin(String, String),
     Session(usize),
@@ -231,6 +233,16 @@ impl Shell {
         match action {
             // Settings shows these itself.
             Action::Widget(_) | Action::Tray(_) => (),
+            Action::Dock(i) => {
+                let Some(name) = output.as_ref().map(|o| output_name(&self.outputs, o)) else {
+                    return;
+                };
+                let windows = windows(&self.snapshot);
+                let items = dock::items(&self.settings, &self.apps, windows, &name);
+                if let Some(action) = items.get(i).map(dock::Item::action) {
+                    self.activate(action, output);
+                }
+            }
             Action::TrayMenu(id, entry) => self.tray.open(&id, entry),
             Action::TrayClick(id, entry) => self.tray.click(&id, entry),
             Action::AppAction(i, name) => {

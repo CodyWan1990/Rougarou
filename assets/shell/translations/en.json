@@ -2862,6 +2862,11 @@
           "description": "Size of dock icons in pixels",
           "label": "Icon Size"
         },
+        "in-bar": {
+          "description":
+              "Move everything in the dock into the bar. To have both, leave this off and add the Dock widget on the Bar page. That widget also decides where in the bar the dock goes",
+          "label": "Dock to Bar"
+        },
         "inactive-icon-opacity": {
           "description": "Opacity of unfocused dock icons",
           "label": "Inactive Icon Opacity"
@@ -5238,6 +5243,7 @@
         },
         "icon-scale": {
           "description": "Scale of taskbar application icons relative to their default size",
+          "dock-description": "Scale of the app icons relative to their default size",
           "label": "Icon Scale"
         },
         "icon-size": {
@@ -5272,6 +5278,7 @@
         },
         "item-spacing": {
           "description": "Space between taskbar items when workspace grouping is off",
+          "dock-description": "Space between the apps",
           "label": "Item Spacing"
         },
         "label": {
@@ -5594,6 +5601,7 @@
         "clock": "Clock",
         "control-center": "Control Center",
         "custom-button": "Custom Button",
+        "dock": "Dock",
         "keyboard-layout": "Keyboard Layout",
         "launcher": "Launcher",
         "lock-keys": "Lock Keys",

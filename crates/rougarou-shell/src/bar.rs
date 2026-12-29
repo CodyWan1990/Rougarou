@@ -1168,6 +1168,38 @@ impl<'a> Bar<'a> {
                     });
                 }
             }
+            "dock" => {
+                gap = o.num("item_spacing").unwrap_or(4.).clamp(0., 48.) * scale;
+                let size = GLYPH * scale * o.num("icon_scale").unwrap_or(1.).clamp(0.1, 2.);
+                let dock = settings.docks.get(self.output);
+                let items = dock::items(settings, self.apps, windows, self.output);
+                pieces.extend(items.iter().enumerate().map(|(i, item)| {
+                    let focused = item.windows.iter().any(|w| w["focused"] == true);
+                    let open = !item.windows.is_empty();
+                    let minimized = open && item.windows.iter().all(|w| w["minimized"] == true);
+                    let opacity = if focused { dock.active_opacity } else { dock.inactive_opacity };
+                    let role = if focused { "primary" } else { "secondary" };
+                    Piece {
+                        art: Art::Window(
+                            item.app.and_then(|i| self.apps.get(i)),
+                            opacity * if minimized { 0.5 } else { 1. },
+                            (dock.show_dots && open).then(|| settings.role(role)),
+                        ),
+                        w: size,
+                        h: size,
+                        action: Some(Action::Dock(i)),
+                    }
+                }));
+                let launcher = || Piece {
+                    action: Some(Action::Open("launcher")),
+                    ..glyph(&dock.launcher_icon, icon_ink)
+                };
+                match dock.launcher_position.as_str() {
+                    "start" => pieces.insert(0, launcher()),
+                    "end" => pieces.push(launcher()),
+                    _ => (),
+                }
+            }
             "active_window" => {
                 let Some(w) = windows.iter().find(|w| w["focused"] == true) else {
                     if !o.on("show_empty_label", false) || vertical {
@@ -1972,6 +2004,13 @@ impl<'a> Bar<'a> {
             ids.filter_map(|(id, group)| self.widget(c, id, group))
                 .collect::<Vec<_>>()
         });
+        // A dock that moved here without a widget for it goes before the title, whose length changes.
+        let placed = || cfg.lanes().into_iter().flatten().any(|id| kind(settings, id) == "dock");
+        if settings.dock && settings.dock_in_bar(self.output) && !placed() {
+            let title = |w: &Widget| w.kind == "active_window" && w.group.is_none();
+            let at = lanes[0].iter().position(title).unwrap_or(lanes[0].len());
+            lanes[0].splice(at..at, self.widget(c, "dock", None));
+        }
         let same = |a: &Widget, b: &Widget| match (a.group, b.group) {
             (Some(a), Some(b)) => std::ptr::eq(a, b),
             _ => false,
@@ -2483,7 +2522,7 @@ pub fn gesture(settings: &Settings, output: &str, id: &str, gesture: &str) -> Op
     let mic = kind == "volume" && o.str("device") == "input";
     Some(
         match (kind, gesture) {
-            ("tray", "left" | "right") | ("workspaces" | "taskbar", "left") => return None,
+            ("tray", "left" | "right") | ("workspaces" | "taskbar" | "dock", "left") => return None,
             ("battery", "left") => "panel-toggle control-center power",
             ("bluetooth", "left") => "panel-toggle control-center bluetooth",
             ("bluetooth", "right") => "bluetooth-toggle",
@@ -3203,6 +3242,25 @@ fn widgets_hide_and_change_as_their_options_say() {
     assert_eq!(count("taskbar", "show_all_outputs=true"), 3);
     assert_eq!(count("taskbar", "only_active_workspace=true"), 1);
     assert_eq!(count("taskbar", "hidden_workspaces=['3']"), 1);
+}
+
+#[test]
+fn the_dock_shows_in_the_bar_once() {
+    let state = json!({"windows":[{"id":1,"output":"DP-1","focused":true},{"id":2,"output":"DP-1"}]});
+    let count = |lane: &str, dock: &str| {
+        let text = format!(
+            "[bar.main]\nstart=[{lane}]\ncenter=[]\nend=[]\n[widget.mine]\ntype='dock'\n[dock]\n{dock}"
+        );
+        let (hits, _) = paint(&text, &state, &Status::default(), 600);
+        hits.iter().filter(|h| matches!(h.action, Action::Dock(_))).count()
+    };
+    assert_eq!(count("", ""), 0);
+    assert_eq!(count("", "in_bar=true"), 2);
+    assert_eq!(count("'mine'", "in_bar=true"), 2);
+    // Beside the dock itself, and also while that is off.
+    assert_eq!(count("'mine'", ""), 2);
+    assert_eq!(count("'mine'", "enabled=false"), 2);
+    assert_eq!(count("", "enabled=false\nin_bar=true"), 0);
 }
 
 #[test]

@@ -804,10 +804,14 @@ impl Shell {
             return;
         };
         let target_rect = hit.rect();
-        let tip = if s.kind == Kind::Dock {
+        let item = match hit.action {
+            Action::Dock(i) => Some(i),
+            _ => (s.kind == Kind::Dock).then_some(target),
+        };
+        let tip = if let Some(item) = item {
             let windows = ui::windows(&self.snapshot);
             Some(Tip::Text(dock::tooltip(
-                dock::items(&self.settings, &self.apps, windows, &name).get(target),
+                dock::items(&self.settings, &self.apps, windows, &name).get(item),
                 &self.apps,
             )))
         } else {

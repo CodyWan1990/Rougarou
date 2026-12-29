@@ -713,6 +713,37 @@ impl PointerHandler for Shell {
                         self.tray.press(&id, button == 0x111, (x as i32, y as i32));
                     }
                 }
+                PointerEventKind::Press {
+                    button: 0x111,
+                    serial,
+                    ..
+                } if s.kind == Kind::Dock
+                    || hit.is_some_and(|h| matches!(h.action, ui::Action::Dock(_))) =>
+                {
+                    s.drag = None;
+                    self.serial = Some(serial);
+                    let index = match hit.map(|h| &h.action) {
+                        Some(ui::Action::Dock(i)) => *i,
+                        _ => match s.hits.iter().position(|h| h.contains(x as i32, y as i32)) {
+                            Some(i) => i,
+                            None => continue,
+                        },
+                    };
+                    let docked = s.kind == Kind::Dock;
+                    let output = s.output.clone();
+                    let name = output_name(&self.outputs, &output);
+                    let windows = ui::windows(&self.snapshot);
+                    let items = dock::items(&self.settings, &self.apps, windows, &name);
+                    if let Some(item) = items.get(index) {
+                        let rows = dock::menu(item, &self.settings, &self.apps, &name);
+                        let (cell, gap) = if docked {
+                            (self.settings.docks.get(&name).icon_size, 28.)
+                        } else {
+                            (style::GLYPH, style::SPACE_MD)
+                        };
+                        self.open_menu(&event.surface, (x, y), cell, gap, 240., rows, None);
+                    }
+                }
                 PointerEventKind::Press { button, serial, .. }
                     if s.kind == Kind::Bar
                         && (button != 0x110
@@ -731,27 +762,6 @@ impl PointerHandler for Shell {
                             _ => continue,
                         },
                     );
-                }
-                PointerEventKind::Press {
-                    button: 0x111,
-                    serial,
-                    ..
-                } if s.kind == Kind::Dock => {
-                    s.drag = None;
-                    self.serial = Some(serial);
-                    let Some(index) = s.hits.iter().position(|h| h.contains(x as i32, y as i32))
-                    else {
-                        continue;
-                    };
-                    let output = s.output.clone();
-                    let name = output_name(&self.outputs, &output);
-                    let windows = ui::windows(&self.snapshot);
-                    let items = dock::items(&self.settings, &self.apps, windows, &name);
-                    if let Some(item) = items.get(index) {
-                        let rows = dock::menu(item, &self.settings, &self.apps, &name);
-                        let cell = self.settings.docks.get(&name).icon_size;
-                        self.open_menu(&event.surface, (x, y), cell, 28., 240., rows, None);
-                    }
                 }
                 PointerEventKind::Press {
                     button: 0x110,

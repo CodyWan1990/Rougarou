@@ -32,6 +32,8 @@ Settings › Launcher sets the character and word that ask for each kind of resu
 
 Select a workspace number to switch. The dock combines pins and matching running apps. Clicking an app cycles through its windows, or minimizes its only focused window. Drag a pin along the dock to move it. Right-click a dock app for its pin, windows and extra actions. Right-click a tray icon for its menu. Rest the pointer on a widget or dock app for a tooltip. `rougarou msg window-switcher` lists all windows. A user-writable build receives blank titles and app IDs by design. Those windows have numbered buttons and cannot be matched to pins.
 
+**Settings → Dock → Dock to Bar** moves the dock into the bar, with its pins, open apps and launcher button. It goes before the window title; add the **Dock** widget to the bar yourself to choose another place. With the switch off, that widget and the dock work side by side and share their pins. Pins are moved by dragging on the dock only. On a monitor whose bar is off, the dock stays a dock.
+
 The default bar shows selected readings. The bar hides readings when space is limited. Wi-Fi and Bluetooth switches talk to NetworkManager and BlueZ directly. The network widget names the network you are on and shows a shield while a VPN is up; the Bluetooth widget can name the connected device. Both follow changes as they happen.
 
 Long titles in the media and active window widgets can scroll, always or while you point at them (**Title Scroll**, an advanced setting). The media widget can also fill up as the song plays and turn its album art.

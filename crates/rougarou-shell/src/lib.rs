@@ -1135,7 +1135,10 @@ impl Shell {
         if self.settings.bar && self.settings.bars.get(&name).enabled {
             self.add(output.clone(), Kind::Bar);
         }
-        if self.settings.dock && self.settings.docks.get(&name).enabled {
+        if self.settings.dock
+            && self.settings.docks.get(&name).enabled
+            && !self.settings.dock_in_bar(&name)
+        {
             self.add(output.clone(), Kind::Dock);
         }
         self.corners(&output);
@@ -2228,6 +2231,7 @@ impl Shell {
                 *show=if cmd.ends_with("toggle"){!*show}else{cmd.ends_with("show")};
                 if *show{
                     for o in self.outputs.outputs().collect::<Vec<_>>(){
+                        if kind==Kind::Dock && self.settings.dock_in_bar(&output_name(&self.outputs,&o)){continue}
                         if !self.surfaces.iter().any(|s|s.output==o && s.kind==kind){self.add(o.clone(),kind);self.corners(&o)}
                     }
                     self.update_bars();

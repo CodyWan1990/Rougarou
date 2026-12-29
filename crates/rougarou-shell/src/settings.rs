@@ -778,6 +778,24 @@ fn black_and_contrast_move_only_what_they_should() {
     assert_eq!(role(contrast, "primary"), role("", "primary"));
 }
 
+impl Settings {
+    /// Whether the dock of an output has moved into its bar. Without a bar there it stays where it was.
+    pub fn dock_in_bar(&self, output: &str) -> bool {
+        let dock = self.docks.get(output);
+        dock.enabled && dock.in_bar && self.bars.get(output).enabled
+    }
+}
+
+#[test]
+fn the_dock_only_moves_to_a_bar_that_is_there() {
+    let moved = |text: &str| Settings::read(text).dock_in_bar("DP-1");
+    assert!(!moved(""));
+    assert!(moved("dock.in_bar=true"));
+    assert!(!moved("dock.in_bar=true\nbar.main.enabled=false"));
+    assert!(!moved("dock.in_bar=true\ndock.enabled=false"));
+    assert!(moved("dock.monitor.DP-1.in_bar=true") && !moved("dock.monitor.DP-2.in_bar=true"));
+}
+
 #[test]
 fn overrides_preserve_siblings() {
     let mut v = toml::from_str("dock.enabled=false\ndock.pinned=['kitty']").unwrap();
