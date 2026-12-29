@@ -201,6 +201,11 @@ impl Rougarou {
         names
     }
 
+    /// The window that opened last. Ids only go up.
+    pub(crate) fn newest_toplevel(&self) -> Option<usize> {
+        self.screencopy_state.toplevels.keys().max().copied()
+    }
+
     /// The window behind a foreign-toplevel id, if it is still mapped.
     pub(crate) fn toplevel_window(&self, id: usize) -> Option<Window> {
         self.screencopy_state

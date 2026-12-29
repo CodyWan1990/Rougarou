@@ -123,7 +123,6 @@ impl Rougarou {
             .iter()
             .filter_map(|command| Path::new(command.first()?).file_name()?.to_str())
             .map(str::to_owned)
-            .chain(self.config.scratchpads.iter().map(|s| s.app_id.clone()))
             .collect();
         let apps = apps(&places, &started);
         self.scroller.rules.waiting = places;

@@ -126,7 +126,9 @@ Click a card to open the scratchpad. Point at it for the pencil (its settings), 
 
 **Windows you dragged there** are marked **Temporary** and are gone from the shelf once closed. The pin keeps one as a real scratchpad without restarting it. The arrow puts it back on your workspace. There is room for nine.
 
-**If a card says "Its window has another ID"**, the app started but Rougarou didn't recognize its window. Click that line and pick the right window.
+Only the window a scratchpad starts goes into it. Other windows of the same app stay on your workspaces.
+
+**If a card says "No new window came"**, the app either opened a window Rougarou didn't recognize, or only runs once and showed the window it already had. Click that line and pick the window to use.
 
 ### Size, place and the rest
 

@@ -2277,7 +2277,7 @@
           "app-id": {
             "label": "App ID",
             "description":
-                "The window Rougarou treats as this scratchpad. It must match the app's ID, and no two scratchpads can share one. Terminals usually need one set in the command, such as kitty --class.",
+                "The ID of the window this scratchpad starts. It must match the app's ID, and no two scratchpads can share one. Terminals usually need one set in the command, such as kitty --class.",
             "placeholder": "rougarou-terminal"
           },
           "edge": {

@@ -11,6 +11,10 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 /// a panel says that none came.
 const SCRATCHPAD_PATIENCE: Duration = Duration::from_secs(10);
 
+/// How long a window that opens is still taken for the one a scratchpad started.
+// shortcut: goes by app ID and time, so a window of the same app opened meanwhile can be taken; use activation tokens if that bites.
+const SCRATCHPAD_CLAIM: Duration = Duration::from_secs(60);
+
 /// Whether two versions of a scratchpad are shown at the same place.
 fn same_place(a: &ScratchpadConfig, b: &ScratchpadConfig) -> bool {
     (a.edge, a.size, a.position, a.margin) == (b.edge, b.size, b.position, b.margin)
@@ -284,12 +288,21 @@ impl Rougarou {
             })
     }
 
+    /// The scratchpad that started this window. Other windows of the same app are left alone.
     fn matching_scratchpad(&self, window: &Window) -> Option<String> {
         let (_, app_id) = crate::screencopy::window_metadata(window);
+        let now = self.start_time.elapsed();
         self.config
             .scratchpads
             .iter()
-            .find(|scratchpad| scratchpad.is(&app_id))
+            .find(|scratchpad| {
+                scratchpad.is(&app_id)
+                    && self
+                        .scroller
+                        .scratchpads
+                        .get(&scratchpad.name)
+                        .is_some_and(|runtime| runtime.expects(window.id(), now))
+            })
             .map(|scratchpad| scratchpad.name.clone())
     }
 
@@ -368,54 +381,12 @@ impl Rougarou {
             return;
         }
 
-        // Many applications only run once and would raise the window they have.
-        if let Some(window) = self.open_window_of(&config) {
-            self.stash_window(&window, &config.name);
-            self.show_scratchpad(&config.name);
-            return;
-        }
         self.launch_scratchpad(&config, true);
-    }
-
-    /// The open window `config` is about, the one used last first.
-    fn open_window_of(&self, config: &ScratchpadConfig) -> Option<Window> {
-        let scrollers = &self.scroller;
-        let focused = scrollers.focused_output.as_deref();
-        let mut monitors = scrollers.monitors.iter().collect::<Vec<_>>();
-        monitors.sort_by_key(|monitor| Some(monitor.name.as_str()) != focused);
-        let windows = |workspace: &Workspace| {
-            let first = workspace.focused_window();
-            first
-                .into_iter()
-                .chain(&workspace.windows)
-                .cloned()
-                .collect::<Vec<_>>()
-        };
-        monitors
-            .iter()
-            .flat_map(|monitor| windows(monitor.active()))
-            .chain(
-                monitors
-                    .iter()
-                    .flat_map(|monitor| monitor.workspaces.iter().flat_map(windows)),
-            )
-            .chain(
-                scrollers
-                    .minimized
-                    .iter()
-                    .rev()
-                    .map(|minimized| minimized.window.clone()),
-            )
-            .find(|window| {
-                config.is(&crate::screencopy::window_metadata(window).1)
-                    && !self.is_scratchpad_window(window)
-                    // A dialog goes where its window goes.
-                    && window.toplevel().is_none_or(|surface| surface.parent().is_none())
-            })
     }
 
     fn launch_scratchpad(&mut self, config: &ScratchpadConfig, show: bool) {
         let now = self.start_time.elapsed();
+        let newest = self.newest_toplevel();
         let runtime = self
             .scroller
             .scratchpads
@@ -429,6 +400,7 @@ impl Rougarou {
             return;
         }
         runtime.launching = Some(now);
+        runtime.newest = newest;
         if let Err(error) = crate::spawn(&config.command, &self.cursor_settings(&self.config.theme))
         {
             if let Some(runtime) = self.scroller.scratchpads.get_mut(&config.name) {
@@ -870,6 +842,34 @@ pub(super) struct ScratchpadRuntime {
     pub(super) output: Option<String>,
     pub(super) previous_focus: Option<usize>,
     pub(super) launching: Option<Duration>,
+    /// The newest window there was at that time.
+    newest: Option<usize>,
+}
+
+impl ScratchpadRuntime {
+    /// Whether window `id` can be the one that was started for this scratchpad.
+    fn expects(&self, id: usize, now: Duration) -> bool {
+        self.window.is_none()
+            && Some(id) > self.newest
+            && self
+                .launching
+                .is_some_and(|started| now.saturating_sub(started) < SCRATCHPAD_CLAIM)
+    }
+}
+
+#[test]
+fn a_scratchpad_takes_only_the_window_it_started() {
+    let at = Duration::from_secs;
+    // Never started: the app was opened the usual way.
+    assert!(!ScratchpadRuntime::default().expects(5, at(1)));
+    let started = ScratchpadRuntime {
+        launching: Some(at(10)),
+        newest: Some(4),
+        ..Default::default()
+    };
+    assert!(started.expects(5, at(12)));
+    assert!(!started.expects(4, at(12)), "it was open before");
+    assert!(!started.expects(5, at(71)), "too late to be the one");
 }
 
 

@@ -301,8 +301,8 @@ commands = [
 # Named application scratchpads launch on first use. The overview's shelf and
 # the Scratchpads page in Settings make these for you. `app_id` matches a
 # Wayland app_id or X11 WM_CLASS, ignoring upper and lower case, and may be
-# configured once. A window that is already open is used before a new one is
-# started. The edge is top, bottom, left or right. The size, and the optional
+# configured once. Only the window the scratchpad started is used; others of the
+# same app stay where they are. The edge is top, bottom, left or right. The size, and the optional
 # position, are percentages of the monitor and must fit inside 100 together;
 # without a position Rougarou centres the window against its edge. The margin
 # is at most 256 logical pixels.

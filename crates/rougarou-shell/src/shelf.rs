@@ -628,7 +628,7 @@ impl Shelf {
         let (state, ink) = match entry {
             Entry {
                 unmatched: true, ..
-            } => ("Its window has another ID. Pick it", "error"),
+            } => ("No new window came. Pick one", "error"),
             Entry { starting: true, .. } => ("Starting…", "primary"),
             Entry {
                 slot: Some(_),

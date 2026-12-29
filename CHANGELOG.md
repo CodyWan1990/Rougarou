@@ -14,7 +14,7 @@ What is new in each version of Rougarou, newest first. [What works, and what doe
 ### Changed
 
 - **Animations have a page of their own** in Settings, with separate switches and speeds for workspaces, windows, the shell and the wallpaper. Before, one switch and one speed did windows and shell together, and also turned the wallpaper's transitions off.
-
+- **A scratchpad only takes the window it starts.** Opening the same app the usual way gives you a normal window, and the scratchpad's key no longer pulls in one you already had open. Apps that only run once, such as chat apps, can't open a second window: close the first one, or pick it for the scratchpad on the overview's shelf.
 
 ### Fixed
 
