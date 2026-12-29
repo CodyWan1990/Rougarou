@@ -306,6 +306,12 @@ fn blur_bucket_size(size: Size<i32, Buffer>) -> Size<i32, Buffer> {
 }
 
 impl BlurElement {
+    /// Blurs only inside `area`; `None` when nothing is left.
+    pub(super) fn clipped(mut self, area: Rectangle<i32, Physical>) -> Option<Self> {
+        self.area = self.area.intersection(area).filter(|left| !left.is_empty())?;
+        Some(self)
+    }
+
     fn capture_and_blur(
         &self,
         frame: &mut GlesFrame<'_, '_>,

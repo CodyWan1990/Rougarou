@@ -232,6 +232,14 @@ pub fn effective(doc: &Value) -> Result<Value> {
     }
     let appearance = validated.appearance;
     for (key, value) in [
+        (
+            "animations.workspaces",
+            validated
+                .animations
+                .workspaces
+                .unwrap_or(validated.animations.enabled)
+                .into(),
+        ),
         ("appearance.titlebars", appearance.titlebars.into()),
         (
             "appearance.window_blur",

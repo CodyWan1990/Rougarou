@@ -433,6 +433,17 @@ fn out_of_range_values_are_rejected_and_name_their_key() {
         Duration::from_millis(450)
     );
 
+    // Workspaces follow the windows until they are set, and keep a time of their own.
+    let slide = |text: &str| parse(text).unwrap().animations.workspace_slide();
+    let quarter = Some(Duration::from_millis(250));
+    assert_eq!(slide("[animations]\nenabled = true\nslowdown = 3.0\n"), quarter);
+    assert_eq!(slide("[animations]\nenabled = false\n"), None);
+    assert_eq!(slide("[animations]\nworkspaces = true\n"), quarter);
+    assert_eq!(slide("[animations]\nenabled = true\nworkspaces = false\n"), None);
+    assert_eq!(slide("[animations]\nenabled = true\nworkspace_duration_ms = 0\n"), None);
+    assert!(parse("[animations]\nworkspace_duration_ms = 5001\n").is_err());
+    assert!(parse("[animations]\nworkspace_direction = \"diagonal\"\n").is_err());
+
     // Both switches independently disable their effect.
     let no_blur = EXAMPLE_CONFIG.edited("blur = true", "blur = false");
     assert!(!parse(&no_blur).unwrap().appearance.blur_enabled());

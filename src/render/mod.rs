@@ -1,8 +1,10 @@
 mod blur;
+mod clip;
 mod shaders;
 mod titlebar;
 mod window;
 use blur::*;
+use clip::ClippedElement;
 use shaders::*;
 use titlebar::*;
 use window::*;
@@ -91,6 +93,7 @@ smithay::backend::renderer::element::render_elements! {
     Constrained=ConstrainedWindowElement,
     Cropped=CropRenderElement<SpaceElements>,
     Solid=SolidColorRenderElement,
+    Clipped=ClippedElement,
 }
 
 type ConstrainedWindowElement = CropRenderElement<
@@ -116,6 +119,48 @@ where
     WaylandSurfaceRenderElement<GlesRenderer>: From<T::RenderElement>,
 {
     source.render_elements(renderer, location, scale, 1.0)
+}
+
+/// What `space_render_elements` gives, but with the windows where a slide between
+/// workspaces has them instead of where their space does.
+fn sliding_elements(
+    renderer: &mut GlesRenderer,
+    output: &Output,
+    windows: &[(smithay::desktop::Window, Point<i32, Logical>)],
+    scale: Scale<f64>,
+) -> Vec<SpaceElements> {
+    let layers = layer_map_for_output(output);
+    let (above, below): (Vec<_>, Vec<_>) = layers
+        .layers()
+        .rev()
+        .filter_map(|surface| Some((surface, layers.layer_geometry(surface)?.loc)))
+        .partition(|(surface, _)| matches!(surface.layer(), Layer::Top | Layer::Overlay));
+    let mut elements = Vec::new();
+    for (surface, at) in above {
+        let at = at.to_physical_precise_round(scale);
+        elements.extend(
+            surface_elements(surface, renderer, at, scale)
+                .into_iter()
+                .map(SpaceElements::Surface),
+        );
+    }
+    for (window, at) in windows {
+        let at = at.to_physical_precise_round(scale);
+        elements.extend(
+            surface_elements(window, renderer, at, scale)
+                .into_iter()
+                .map(|element| SpaceElements::Element(element.into())),
+        );
+    }
+    for (surface, at) in below {
+        let at = at.to_physical_precise_round(scale);
+        elements.extend(
+            surface_elements(surface, renderer, at, scale)
+                .into_iter()
+                .map(SpaceElements::Surface),
+        );
+    }
+    elements
 }
 
 /// What a locked output shows: its lock surface, over the black clear colour.
@@ -435,7 +480,10 @@ impl Effects {
         let Some(space) = state.space_for_output(output) else {
             return Ok(Vec::new());
         };
-        let space_elements = space_render_elements(renderer, [space], output, 1.0)?;
+        let space_elements = match state.sliding_windows(output) {
+            Some(windows) => sliding_elements(renderer, output, &windows, scale),
+            None => space_render_elements(renderer, [space], output, 1.0)?,
+        };
         let output_bounds = Rectangle::from_size(
             output
                 .current_transform()
@@ -465,6 +513,7 @@ impl Effects {
         for element in space_elements {
             let window_state = window_states.get(element.id()).copied();
             let root_state = window_state.filter(|window| !window.subsurface);
+            let first = elements.len();
             let blur = blur_elements(
                 &self.appearance,
                 self.blur_programs.as_ref(),
@@ -518,6 +567,17 @@ impl Effects {
             elements.extend(blur.into_iter().map(PawRenderElements::Blur));
             // Last, so it draws first and everything else lands on top of it.
             elements.extend(shadow.map(PawRenderElements::Shader));
+            if let Some(screen) = window_state.and_then(|window| window.clip) {
+                let screen = screen.to_f64().to_physical(scale).to_i32_round();
+                let sliding = elements.split_off(first);
+                elements.extend(sliding.into_iter().filter_map(|element| match element {
+                    PawRenderElements::Blur(blur) => {
+                        blur.clipped(screen).map(PawRenderElements::Blur)
+                    }
+                    element => ClippedElement::new(element, screen, scale)
+                        .map(PawRenderElements::Clipped),
+                }));
+            }
         }
         cache.shadows.retain(|id, _| {
             window_states

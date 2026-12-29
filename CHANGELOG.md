@@ -2,6 +2,24 @@
 
 What is new in each version of Rougarou, newest first. [What works, and what doesn't yet](docs/STATUS.md) has the whole picture.
 
+## Not released yet
+
+### New
+
+- **Workspaces slide when you switch.** Choose **Horizontal** or **Vertical** under **Settings → Animations → Workspaces**. It is on if window animations are on.
+
+### Changed
+
+- **Animations have a page of their own** in Settings, with separate switches and speeds for workspaces, windows, the shell and the wallpaper. Before, one switch and one speed did windows and shell together, and also turned the wallpaper's transitions off.
+
+### Fixed
+
+- Restoring a minimized window from another workspace no longer leaves the windows of the current one on the screen.
+
+### Good to know
+
+- If you had animations turned off, wallpaper transitions are back after this update. Clear all effects under **Settings → Animations → Wallpaper** to turn them off.
+
 ## 0.2.0 alpha 3 (2026-12-27)
 
 One look for the whole desktop, calmer settings and a new Themes page. Your settings stay, though a few things look different after the update.

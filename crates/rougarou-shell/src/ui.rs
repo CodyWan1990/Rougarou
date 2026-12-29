@@ -114,8 +114,12 @@ pub(super) fn rows(
                 ),
                 ("Wallpapers".into(), Action::Open("wallpapers")),
                 (
-                    "Effects, shadows, blur and animations".into(),
+                    "Effects, shadows and blur".into(),
                     Action::Open("effects"),
+                ),
+                (
+                    "Animations of workspaces, windows, shell and wallpaper".into(),
+                    Action::Open("animations"),
                 ),
                 ("Dock and pinned applications".into(), Action::Open("dock")),
                 ("Launcher".into(), Action::Open("launcher")),

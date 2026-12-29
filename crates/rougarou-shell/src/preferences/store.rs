@@ -201,13 +201,6 @@ impl Store {
         {
             return self.draft.as_ref()?.table.get(key).cloned();
         }
-        // This switches the windows' animations too, so it is on only while both are.
-        if path == ["shell", "animation", "enabled"]
-            && !self.on("rougarou.animations.enabled")
-            && self.paw.is_some()
-        {
-            return Some(false.into());
-        }
         self.own(path)
             .filter(|value| !self.blank(path, value))
             .or_else(|| self.get(&inherited(path)?))
@@ -781,12 +774,14 @@ impl Store {
         let to = |key: &str, value: Option<Value>| (path(&format!("rougarou.{key}")), value);
         let n = value.and_then(number);
         match from.join(".").as_str() {
-            "shell.animation.enabled" => vec![to("animations.enabled", value.cloned())],
-            "shell.animation.speed" => vec![to(
-                "animations.slowdown",
-                n.filter(|n| *n > 0.)
-                    .map(|n| (1. / n).clamp(0.1, 100.).into()),
-            )],
+            // Until it is set, the slide between workspaces follows the windows. Here each has its own switch.
+            "rougarou.animations.enabled" => {
+                let slide = path("rougarou.animations.workspaces");
+                match self.own(&slide) {
+                    None => vec![(slide.clone(), self.get(&slide))],
+                    Some(_) => vec![],
+                }
+            }
             "shell.font_family" => {
                 let size = self
                     .key("rougarou.theme.font")
@@ -1008,6 +1003,18 @@ fn compositor_edits_keep_monitors_and_shared_values_in_step() {
         gaps[0],
         (path("appearance.focus_ring_width"), Some(1.into()))
     );
+    let slide = path("rougarou.animations.workspaces");
+    assert_eq!(
+        store.linked(&path("rougarou.animations.enabled"), Some(&true.into())),
+        [(slide.clone(), Some(false.into()))]
+    );
+    let set = Editor::sample(of("[animations]\nworkspaces=true"));
+    let set = Store::new(table(), table(), Some(set));
+    assert!(set.on("rougarou.animations.workspaces"));
+    assert!(set.linked(&path("rougarou.animations.enabled"), Some(&true.into())).is_empty());
+    for own in ["shell.animation.enabled", "shell.animation.speed"] {
+        assert!(store.linked(&path(own), Some(&1.into())).is_empty());
+    }
     assert_eq!(
         store.linked(&path("shell.shadow.direction"), Some(&"down_left".into())),
         [

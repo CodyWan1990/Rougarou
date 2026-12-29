@@ -1361,6 +1361,9 @@
         "system-services": "System"
       },
       "groups": {
+        "workspaces": "Workspaces",
+        "shell": "Shell",
+        "wallpaper": "Wallpaper",
         "rougarou-keys-commands": "Custom Commands",
         "rougarou-keys-file": "Config File",
         "rougarou-keys-focus": "Focus & Move",
@@ -1458,6 +1461,7 @@
         "icons": "Icons"
       },
       "sections": {
+        "animations": "Animations",
         "monitoring": "Monitoring & Hooks",
         "appearance": "Themes & Wallpaper",
         "apps": "Default Apps",
@@ -1615,6 +1619,10 @@
       },
       "panel-position": {
         "auto": "Follow Bar"
+      },
+      "slide-direction": {
+        "horizontal": "Horizontal",
+        "vertical": "Vertical"
       },
       "surface-style": {
         "follow": "Follow the Bar",
@@ -2211,6 +2219,22 @@
           }
         },
         "animations": {
+          "workspaces": {
+            "label": "Slide Workspaces",
+            "description": "Switching pushes one workspace out and the next one in."
+          },
+          "workspace-direction": {
+            "label": "Direction",
+            "description": "Horizontal brings the next workspace in from the right, vertical from below."
+          },
+          "workspace-duration-ms": {
+            "label": "Slide Duration",
+            "description": "In milliseconds."
+          },
+          "enabled": {
+            "label": "Animate Windows",
+            "description": "Windows glide when they move and fade in when they open. Also for scratchpads and the overview."
+          },
           "duration-ms": {
             "label": "Window animation duration",
             "description": "In milliseconds."
@@ -2378,12 +2402,12 @@
       },
       "appearance": {
         "animation-speed": {
-          "description": "Speed multiplier for shell and window animations",
+          "description": "Speed multiplier for the shell",
           "label": "Animation Speed"
         },
         "animations": {
-          "description": "Shell and window animations",
-          "label": "Animations"
+          "description": "Panels, menus, notifications, the bar and the dock",
+          "label": "Animate the Shell"
         },
         "app-icon-color": {
           "description": "Palette color used when colorizing application icons",
@@ -4248,7 +4272,7 @@
           "label": "Animate on Startup"
         },
         "transitions": {
-          "description": "Effects available when changing wallpaper (one is picked at random per change)",
+          "description": "Effects available when changing wallpaper (one is picked at random per change). With none picked it changes at once",
           "label": "Transition Effects"
         }
       }

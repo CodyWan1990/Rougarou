@@ -83,6 +83,68 @@ impl Tween {
     }
 }
 
+/// One workspace pushing another off a monitor. It only changes where they are
+/// drawn: the layout, and what a click lands on, are the new workspace's at once.
+pub(super) struct WorkspaceSlide {
+    pub(super) vertical: bool,
+    /// The workspace that leaves, and where its windows were, back to front.
+    pub(super) from: usize,
+    pub(super) windows: Vec<(Window, Point<i32, Logical>)>,
+    /// From the leaving workspace to the arriving one.
+    span: i32,
+    tween: Tween,
+    /// Where the arriving workspace is drawn. Read once per frame, so that a
+    /// window and its borders cannot land a pixel apart.
+    offset: i32,
+}
+
+impl WorkspaceSlide {
+    /// `offset` is how far off the leaving workspace is drawn already, so that
+    /// switching again mid-slide goes on from there.
+    pub(super) fn new(
+        vertical: bool,
+        from: usize,
+        windows: Vec<(Window, Point<i32, Logical>)>,
+        span: i32,
+        offset: i32,
+        now: Duration,
+        duration: Duration,
+    ) -> Self {
+        Self {
+            vertical,
+            from,
+            windows,
+            span,
+            tween: Tween {
+                start: now,
+                duration,
+                from: f64::from(offset + span),
+                to: 0.0,
+            },
+            offset: offset + span,
+        }
+    }
+
+    /// Moves on to `now`. Returns whether there is still something to show.
+    pub(super) fn advance(&mut self, now: Duration) -> bool {
+        self.offset = self.tween.value(now).round() as i32;
+        !self.tween.finished(now)
+    }
+
+    /// How far off its place the arriving workspace is drawn.
+    pub(super) fn arriving(&self) -> Point<i32, Logical> {
+        self.along(self.offset)
+    }
+
+    pub(super) fn leaving(&self) -> Point<i32, Logical> {
+        self.along(self.offset - self.span)
+    }
+
+    fn along(&self, by: i32) -> Point<i32, Logical> {
+        if self.vertical { (0, by) } else { (by, 0) }.into()
+    }
+}
+
 pub(super) fn ease_out_cubic(t: f64) -> f64 {
     let inverse = 1.0 - t.clamp(0.0, 1.0);
     1.0 - inverse * inverse * inverse

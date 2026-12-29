@@ -91,11 +91,9 @@ impl Rougarou {
         if let Some(output) = &output {
             self.scroller.focused_output = Some(output.clone());
             self.scroller.focused_scratchpad = None;
-            if let Some(monitor) = self.scroller.monitor_mut(output)
-                && minimized.workspace < WORKSPACE_COUNT
-                && monitor.active_workspace != minimized.workspace
+            if let Some(index) = self.scroller.monitor_index(output)
+                && self.switch_workspace(index, minimized.workspace)
             {
-                monitor.active_workspace = minimized.workspace;
                 self.workspace_state.set_active(output, minimized.workspace);
             }
         }

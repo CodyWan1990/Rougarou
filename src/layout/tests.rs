@@ -995,6 +995,28 @@ fn easing_is_bounded_and_monotonic() {
 }
 
 #[test]
+fn workspaces_slide_side_by_side_and_turn_around_without_a_jump() {
+    let duration = Duration::from_millis(200);
+    let slide = |span, offset, now| {
+        WorkspaceSlide::new(false, 0, Vec::new(), span, offset, now, duration)
+    };
+    // The next workspace comes from the right, the one it replaces starts in place.
+    let mut there = slide(1920, 0, Duration::ZERO);
+    assert_eq!((there.arriving(), there.leaving()), ((1920, 0).into(), (0, 0).into()));
+    let turn = Duration::from_millis(80);
+    assert!(there.advance(turn));
+    assert_eq!(there.arriving().x - there.leaving().x, 1920);
+    // Going back halfway, both are drawn where they were.
+    let mut back = slide(-1920, there.arriving().x, turn);
+    assert_eq!((back.arriving(), back.leaving()), (there.leaving(), there.arriving()));
+    assert!(!back.advance(turn + duration));
+    assert_eq!((back.arriving().x, back.leaving().x), (0, 1920));
+
+    let down = WorkspaceSlide::new(true, 0, Vec::new(), 1080, 0, Duration::ZERO, duration);
+    assert_eq!(down.arriving(), (0, 1080).into());
+}
+
+#[test]
 fn animation_interpolates_then_snaps_to_target() {
     let animation = WindowAnimation {
         start: Duration::from_millis(100),

@@ -681,6 +681,19 @@ pub struct AnimationConfig {
     pub slowdown: f64,
     #[serde(skip)]
     pub duration: Duration,
+    /// Slides workspaces when they switch. Unset follows `enabled`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspaces: Option<bool>,
+    pub workspace_direction: SlideDirection,
+    pub workspace_duration_ms: u16,
+}
+
+#[derive(serde::Serialize, Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SlideDirection {
+    #[default]
+    Horizontal,
+    Vertical,
 }
 
 impl Default for AnimationConfig {
@@ -690,6 +703,9 @@ impl Default for AnimationConfig {
             duration_ms: 150,
             slowdown: 1.0,
             duration: Duration::from_millis(150),
+            workspaces: None,
+            workspace_direction: SlideDirection::Horizontal,
+            workspace_duration_ms: 250,
         }
     }
 }
@@ -719,6 +735,12 @@ impl AnimationConfig {
     /// Animations need both the switch and a non-zero duration to be visible.
     pub fn active(&self) -> bool {
         self.enabled && !self.duration.is_zero()
+    }
+
+    /// How long a workspace switch slides, or `None` when it does not.
+    pub fn workspace_slide(&self) -> Option<Duration> {
+        (self.workspaces.unwrap_or(self.enabled) && self.workspace_duration_ms > 0)
+            .then(|| Duration::from_millis(self.workspace_duration_ms.into()))
     }
 }
 
@@ -2021,6 +2043,11 @@ fn parse_value(mut document: toml::Value) -> Result<Config, String> {
     }
     a.shadow_color = premultiply(a.shadow_color, a.shadow_opacity as f32);
     at_most("animations.duration_ms", raw.animations.duration_ms, 5000)?;
+    at_most(
+        "animations.workspace_duration_ms",
+        raw.animations.workspace_duration_ms,
+        5000,
+    )?;
     raw.animations.duration = Duration::from_secs_f64(
         f64::from(raw.animations.duration_ms) / 1000.0 * raw.animations.slowdown,
     );

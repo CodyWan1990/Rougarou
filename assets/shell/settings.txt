@@ -11,8 +11,6 @@ shell.app_icon_color | appearance.app-icon-color | color | adv | shell.app_icon_
 shell.show_close_buttons | appearance.show-close-buttons | toggle |  |  | close button cross dismiss hide panel notification toast popup dialog sheet settings window
 shell.settings_show_advanced | shell.settings-show-advanced | toggle |  |  | advanced expert more hidden all options
 shell.settings_expand_all_groups | shell.settings-expand-all-groups | toggle | adv |  | settings window groups expand collapse expanded
-shell.animation.enabled | appearance.animations | toggle |  |  | motion window
-shell.animation.speed | appearance.animation-speed | slider 0.1 4.0 0.05 | adv |  | motion
 # appearance highlights
 shell.surface_style.settings | appearance.surface-style-settings | select settings.options.surface-style =settings.options.surface-style.follow none capsule tint box underline raised glass solid | adv |  | highlight selected hover button follow bar override style glass capsule settings
 shell.surface_style.control_center | appearance.surface-style-control-center | select settings.options.surface-style =settings.options.surface-style.follow none capsule tint box underline raised glass solid | adv |  | highlight selected hover button follow bar override style glass capsule control center
@@ -72,6 +70,22 @@ shell.panel.border_color | panels.border-color | color | adv |  | outline border
 shell.panel.border_width | panels.border-width | slider 0.0 20.0 0.5 | adv |  | outline border width thickness
 shell.panel.shadow | shared.shadow+panels.shadow | toggle | adv |  | shadow depth
 shell.panel.list_item_background | panels.list-item-background | toggle | adv |  | list item background fill row card launcher clipboard
+# animations workspaces
+rougarou.animations.workspaces | rougarou.animations.workspaces | toggle |  |  | switch slide motion transition desktop
+rougarou.animations.workspace_direction | rougarou.animations.workspace-direction | seg settings.options.slide-direction horizontal vertical |  | rougarou.animations.workspaces | switch slide sideways up down axis
+rougarou.animations.workspace_duration_ms | rougarou.animations.workspace-duration-ms | slider 50 1000 10 int | adv | rougarou.animations.workspaces | switch slide speed
+# animations windows
+rougarou.animations.enabled | rougarou.animations.enabled | toggle |  |  | motion move resize open scratchpad overview
+rougarou.animations.duration_ms | rougarou.animations.duration-ms | slider 50 1000 10 int | adv | rougarou.animations.enabled | motion speed
+rougarou.animations.slowdown | rougarou.animations.slowdown | slider 0.1 10 0.05 | adv | rougarou.animations.enabled | motion speed
+# animations shell
+shell.animation.enabled | appearance.animations | toggle |  |  | motion panels popups
+shell.animation.speed | appearance.animation-speed | slider 0.1 4.0 0.05 | adv |  | motion
+# animations wallpaper
+wallpaper.transition | wallpaper.transitions | multi settings.options.wallpaper.transition disc fade honeycomb stripes wipe zoom |  |  | effects animation pool
+wallpaper.transition_duration | wallpaper.transition-duration | slider 100.0 30000.0 100.0 int | adv |  | fade animation
+wallpaper.edge_smoothness | wallpaper.edge-smoothness | slider 0.0 1.0 0.01 | adv |  | transition feathering
+wallpaper.transition_on_startup | wallpaper.transition-on-startup | toggle | adv |  | startup animation
 # wallpaper general
 wallpaper.enabled | shared.enabled+wallpaper.enabled | toggle |  |  | background image
 wallpaper.fill_mode | wallpaper.fill-mode | seg settings.options.wallpaper.fill center crop fit stretch repeat span |  |  | scale aspect
@@ -80,10 +94,6 @@ wallpaper.directory | wallpaper.directory | folder ~/Pictures |  |  | folder pat
 wallpaper.directory_light | wallpaper.directory-light | folder @settings.schema.wallpaper.directory-light.placeholder | adv |  | folder path light theme
 wallpaper.directory_dark | wallpaper.directory-dark | folder @settings.schema.wallpaper.directory-dark.placeholder | adv |  | folder path dark theme
 wallpaper.per_monitor_directories | wallpaper.per-monitor-directories | toggle | adv |  | per display folder
-wallpaper.transition | wallpaper.transitions | multi settings.options.wallpaper.transition disc fade honeycomb stripes wipe zoom |  |  | effects animation pool
-wallpaper.transition_duration | wallpaper.transition-duration | slider 100.0 30000.0 100.0 int | adv |  | fade animation
-wallpaper.edge_smoothness | wallpaper.edge-smoothness | slider 0.0 1.0 0.01 | adv |  | transition feathering
-wallpaper.transition_on_startup | wallpaper.transition-on-startup | toggle | adv |  | startup animation
 wallpaper.automation.enabled | wallpaper.automation | toggle |  |  | rotate slideshow
 wallpaper.automation.interval_seconds | wallpaper.automation-interval | step 1 86400 1 s |  | wallpaper.automation.enabled | rotate slideshow
 wallpaper.automation.order | wallpaper.automation-order | seg settings.options.wallpaper.order random alphabetical | adv | wallpaper.automation.enabled | rotate slideshow

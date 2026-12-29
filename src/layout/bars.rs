@@ -79,28 +79,8 @@ impl Rougarou {
         monitor: &Scroller,
         mut visit: impl FnMut(&Workspace, BarKey, &[Window], usize) -> std::ops::ControlFlow<T>,
     ) -> Option<T> {
-        let workspace = monitor.active();
-        for group in &workspace.tab_groups {
-            if let std::ops::ControlFlow::Break(value) = visit(
-                workspace,
-                BarKey::TabGroup(group.id),
-                &group.windows,
-                group.active,
-            ) {
-                return Some(value);
-            }
-        }
-        for window in &workspace.windows {
-            if workspace.tab_group_index(window).is_none()
-                && let std::ops::ControlFlow::Break(value) = visit(
-                    workspace,
-                    BarKey::Window(window.id()),
-                    std::slice::from_ref(window),
-                    0,
-                )
-            {
-                return Some(value);
-            }
+        if let Some(value) = Self::visit_workspace_bars(monitor.active(), &mut visit) {
+            return Some(value);
         }
         if let Some((window, home)) = self.dragged_from_elsewhere(monitor) {
             let flow = match home.tab_group_index(window) {
@@ -121,6 +101,35 @@ impl Rougarou {
                 ),
             };
             if let std::ops::ControlFlow::Break(value) = flow {
+                return Some(value);
+            }
+        }
+        None
+    }
+
+    fn visit_workspace_bars<T>(
+        workspace: &Workspace,
+        visit: &mut impl FnMut(&Workspace, BarKey, &[Window], usize) -> std::ops::ControlFlow<T>,
+    ) -> Option<T> {
+        for group in &workspace.tab_groups {
+            if let std::ops::ControlFlow::Break(value) = visit(
+                workspace,
+                BarKey::TabGroup(group.id),
+                &group.windows,
+                group.active,
+            ) {
+                return Some(value);
+            }
+        }
+        for window in &workspace.windows {
+            if workspace.tab_group_index(window).is_none()
+                && let std::ops::ControlFlow::Break(value) = visit(
+                    workspace,
+                    BarKey::Window(window.id()),
+                    std::slice::from_ref(window),
+                    0,
+                )
+            {
                 return Some(value);
             }
         }
@@ -152,11 +161,11 @@ impl Rougarou {
             if title.is_empty() { app_id } else { title }
         };
         let mut bars = Vec::new();
-        self.visit_bars(monitor, |workspace, key, windows, active| {
+        let mut visit = |workspace: &Workspace, key, windows: &[Window], active| {
             if let Some(shown) = windows.get(active)
                 && has_bar(workspace, shown, &self.config)
                 && let Some(surface) = window_surface(shown)
-                && let Some(element_geo) = monitor.space.element_geometry(shown)
+                && let Some(element_geo) = monitor.drawn_geometry(shown)
             {
                 let root = Id::from_wayland_resource(&surface);
                 let mut geometry = bar_outer_rectangle(element_geo, height);
@@ -177,7 +186,11 @@ impl Rougarou {
                 });
             }
             std::ops::ControlFlow::<()>::Continue(())
-        });
+        };
+        self.visit_bars(monitor, &mut visit);
+        if let Some(slide) = &monitor.slide {
+            Self::visit_workspace_bars(&monitor.workspaces[slide.from], &mut visit);
+        }
         bars
     }
 

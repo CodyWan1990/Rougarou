@@ -476,7 +476,11 @@ pub fn navigation(store: &Store) -> Vec<Nav> {
     for (category, pages) in [
         (
             "look-and-feel",
-            &[("appearance", "palette"), ("effects", "sparkles")][..],
+            &[
+                ("appearance", "palette"),
+                ("effects", "sparkles"),
+                ("animations", "transition-right"),
+            ][..],
         ),
         (
             "desktop-shell",

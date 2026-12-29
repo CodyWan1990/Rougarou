@@ -137,9 +137,9 @@ Your monitors are at the top, as they stand on your desk. **Point at anything be
 |---|---|
 | **Looks** | Use a saved look. Each card shows its picture and says which colors and mode it has. The dots on a card rename, update or move it. The bin asks twice. |
 | **Colors** | Choose a palette, take colors **from your wallpaper** (the cards with a picture icon), or make your own. Each card is painted in its own colors. |
-| **Wallpapers** | Browse your folders. The star keeps favorites, together with the colors they had. The gear has the folder, fit, transitions and slideshow. |
+| **Wallpapers** | Browse your folders. The star keeps favorites, together with the colors they had. The gear has the folder, fit and slideshow. Transitions are under **Settings › Animations**. |
 | **Apps** | Choose which other apps get the same colors |
-| **More** | Fonts, corners, borders, motion, icons and accessibility |
+| **More** | Fonts, corners, borders, icons and accessibility |
 
 ### Saved looks
 
@@ -207,11 +207,24 @@ You are reminded 10 minutes before an event, and at 09:00 of what takes the whol
 
 Use the gear in the bar or Control Center or run `rougarou msg settings-open` inside the desktop. Settings opens as an ordinary managed window, so a scrolling or tiling layout places it like any other. Drag its header to move it when it floats.
 
-The sidebar lists the pages: Themes & Wallpaper, Effects, the bar, Dock, Desktop, Launcher, Panels, Windows & Workspaces, Scratchpads, Displays, Keyboard & Shortcuts, Notifications, Power & Session, Lock & Privacy, Screenshots, Calendar & Location, Audio & Media, System and Monitoring & Hooks. Type anywhere to search all of them. The less common settings are hidden until you turn on **Advanced** at the top of any page. Searching finds them either way, and a page says so when a hidden setting was changed. **Overridden** shows only what you changed. A changed setting has an **Override** badge and a **Reset** button. Escape closes a popup or clears the search before it closes the window. Hardware changes can outlast the session.
+The sidebar lists the pages: Themes & Wallpaper, Effects, Animations, the bar, Dock, Desktop, Launcher, Panels, Windows & Workspaces, Scratchpads, Displays, Keyboard & Shortcuts, Notifications, Power & Session, Lock & Privacy, Screenshots, Calendar & Location, Audio & Media, System and Monitoring & Hooks. Type anywhere to search all of them. The less common settings are hidden until you turn on **Advanced** at the top of any page. Searching finds them either way, and a page says so when a hidden setting was changed. **Overridden** shows only what you changed. A changed setting has an **Override** badge and a **Reset** button. Escape closes a popup or clears the search before it closes the window. Hardware changes can outlast the session.
 
 The bar sets the look of the rest. What is selected, hovered or switched on in Settings, the Control Center, the launcher, the dock, menus, notifications and the volume display is drawn in the default style of the first bar, even while that bar is off. A style for one monitor only changes the bar there. With advanced settings on, Themes & Wallpaper → **More** → **Highlights** gives any of these a style of its own; **Follow the Bar** takes it back.
 
 **Settings are cards, a tab for each group.** Point at one, or move to it with Tab, to read what it does. `rougarou msg settings-open "dock shape"` opens a page at a group.
+
+### Animations
+
+**Settings › Animations** has a tab for each kind, and none of them changes another:
+
+| Tab | What it animates |
+|---|---|
+| **Workspaces** | Switching slides one workspace out and the next one in. **Horizontal** brings the next one in from the right, **Vertical** from below. |
+| **Windows** | Windows that move or open, scratchpads and the overview |
+| **Shell** | Panels, menus, notifications, the bar and the dock |
+| **Wallpaper** | The effects for changing pictures. With none picked, the picture changes at once. |
+
+How long each takes is an advanced setting.
 
 ### Keyboard & Shortcuts
 

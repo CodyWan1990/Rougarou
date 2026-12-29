@@ -769,7 +769,7 @@ impl Shell {
                 })
                 .collect();
         let s = &self.settings;
-        let effect = if s.animations && s.transition_ms > 0 {
+        let effect = if s.transition_ms > 0 {
             Effect::pick(&s.wall.transition)
         } else {
             None

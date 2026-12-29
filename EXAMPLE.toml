@@ -134,8 +134,8 @@ titlebars = true
 titlebar_height = 24
 titlebar_color = "#1f1f24"
 
-# Window movement and resize animations. The duration is in milliseconds,
-# at most 5000; the slowdown multiplier runs from 0.1 to 100.0.
+# Animations of windows, scratchpads and the overview. The duration is in
+# milliseconds, at most 5000; the slowdown multiplier runs from 0.1 to 100.0.
 # Default: disabled, at these same timings - so `enabled = true` alone is
 # enough to switch them on.
 [animations]
@@ -143,6 +143,12 @@ enabled = true
 duration_ms = 150
 # Multiplier for watching animations in slow motion; 3.0 runs them 3x slower.
 slowdown = 1.0
+# Slide from one workspace to the next. Leave this out to follow `enabled`.
+workspaces = true
+# horizontal: the next workspace comes from the right. vertical: from below.
+workspace_direction = "horizontal"
+# In milliseconds, at most 5000. The slowdown above does not apply. Default: 250.
+workspace_duration_ms = 250
 
 # How the overview draws itself once you bind toggle_overview; the values
 # below are also its defaults.

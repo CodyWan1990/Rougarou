@@ -70,7 +70,7 @@ use crate::{
     config::{
         Action, Config, DwindleConfig, DwindleSplit, LayoutConfig, LayoutMode, MasterPosition,
         MasterStackConfig, NUMBERED_SCRATCHPAD_COUNT, NUMBERED_SCRATCHPAD_PREFIX, ScratchpadConfig,
-        ScratchpadEdge,
+        ScratchpadEdge, SlideDirection,
     },
     handlers::KeyboardFocus,
     state::Rougarou,
@@ -103,6 +103,9 @@ pub(crate) struct WindowRenderState {
     /// Keyed by one of the window's subsurfaces rather than its root. These
     /// only share the root's clip; blur, shadow and rings belong to the root.
     pub subsurface: bool,
+    /// Where the screen of a workspace that is sliding is drawn. Its windows
+    /// stop there.
+    pub clip: Option<Rectangle<i32, Logical>>,
 }
 
 /// One column of the scrolling layout, and the row it remembers.
@@ -141,6 +144,10 @@ struct Scroller {
     space: Space<Window>,
     workspaces: [Workspace; WORKSPACE_COUNT],
     active_workspace: usize,
+    slide: Option<WorkspaceSlide>,
+    /// Its workspace was just switched: windows take their places at once, as
+    /// they are not new.
+    switched: bool,
 }
 
 impl Scroller {
@@ -153,6 +160,8 @@ impl Scroller {
             space,
             workspaces: Default::default(),
             active_workspace: 0,
+            slide: None,
+            switched: false,
         }
     }
 
@@ -219,17 +228,66 @@ impl Scroller {
         &mut self,
         workspace: usize,
         animations: &mut HashMap<usize, WindowAnimation>,
+        vertical: bool,
+        now: Duration,
+        slide: Option<Duration>,
     ) -> bool {
         if workspace == self.active_workspace || workspace >= WORKSPACE_COUNT {
             return false;
         }
         let active = self.active_workspace;
+        let offset = self
+            .slide
+            .take()
+            .filter(|old| old.vertical == vertical)
+            .map_or(0, |old| old.arriving().x + old.arriving().y);
+        if let Some(duration) = slide
+            && let Some(screen) = self.space.output_geometry(&self.output)
+        {
+            let windows = self
+                .space
+                .elements()
+                .filter(|window| self.workspaces[active].windows.contains(window))
+                .filter_map(|window| Some((window.clone(), self.space.element_location(window)?)))
+                .collect();
+            let length = if vertical { screen.size.h } else { screen.size.w };
+            let span = if workspace > active { length } else { -length };
+            self.slide = Some(WorkspaceSlide::new(
+                vertical, active, windows, span, offset, now, duration,
+            ));
+        }
+        self.switched = true;
         for window in &self.workspaces[active].windows {
             self.space.unmap_elem(window);
             animations.remove(&window.id());
         }
         self.active_workspace = workspace;
         true
+    }
+
+    /// How far from its place a window is drawn, if it slides. Scratchpads stay
+    /// where they are while the workspace under them does.
+    fn slide_of(&self, window: &Window) -> Option<Point<i32, Logical>> {
+        let slide = self.slide.as_ref()?;
+        if self.active().windows.contains(window) {
+            Some(slide.arriving())
+        } else {
+            self.space
+                .element_location(window)
+                .is_none()
+                .then(|| slide.leaving())
+        }
+    }
+
+    /// Where a window is drawn, which during a slide is not where it is.
+    fn drawn_geometry(&self, window: &Window) -> Option<Rectangle<i32, Logical>> {
+        let mut geometry = self.space.element_geometry(window).or_else(|| {
+            let mut left = self.slide.as_ref()?.windows.iter();
+            let (_, location) = left.find(|(left, _)| left == window)?;
+            Some(Rectangle::new(*location, window.geometry().size))
+        })?;
+        geometry.loc += self.slide_of(window).unwrap_or_default();
+        Some(geometry)
     }
 
     fn move_focused_to_workspace(&mut self, workspace: usize) -> bool {
@@ -1543,11 +1601,7 @@ impl Rougarou {
                             .position(|monitor| monitor.name == name)
                     })
                     .unwrap_or(0);
-                let animations = &mut self.scroller.animations;
-                self.scroller
-                    .monitors
-                    .get_mut(idx)
-                    .is_some_and(|scroller| scroller.switch_workspace(workspace, animations))
+                self.switch_workspace(idx, workspace)
             }
             Action::MoveToWorkspace(workspace) => self.move_focused_to_workspace(workspace),
             Action::PreviousWorkspace => self.change_workspace(-1, false),
@@ -1737,6 +1791,24 @@ impl Rougarou {
         self.try_change_monitor(direction, move_window).is_some()
     }
 
+    /// Shows another workspace on a monitor. Returns whether that is a change,
+    /// which the caller then has to lay out.
+    fn switch_workspace(&mut self, monitor_index: usize, workspace: usize) -> bool {
+        // The overview shows a switch in its own way.
+        let slide = (!self.overview_visible())
+            .then(|| self.config.animations.workspace_slide())
+            .flatten();
+        let vertical = self.config.animations.workspace_direction == SlideDirection::Vertical;
+        let now = self.start_time.elapsed();
+        let animations = &mut self.scroller.animations;
+        self.scroller
+            .monitors
+            .get_mut(monitor_index)
+            .is_some_and(|monitor| {
+                monitor.switch_workspace(workspace, animations, vertical, now, slide)
+            })
+    }
+
     fn change_workspace(&mut self, delta: i32, move_window: bool) -> bool {
         let target = {
             let idx = self
@@ -1750,13 +1822,12 @@ impl Rougarou {
                         .position(|monitor| monitor.name == name)
                 })
                 .unwrap_or(0);
-            let animations = &mut self.scroller.animations;
-            let Some(scroller) = self.scroller.monitors.get_mut(idx) else {
+            let Some(scroller) = self.scroller.monitors.get(idx) else {
                 return false;
             };
             let target = workspace_neighbor(scroller.active_workspace, delta);
             if !move_window {
-                return scroller.switch_workspace(target, animations);
+                return self.switch_workspace(idx, target);
             }
             target
         };
@@ -1799,13 +1870,10 @@ impl Rougarou {
                 .map(|monitor| OverviewSelection::new(monitor, workspace));
             self.retarget_overview(true);
         }
-        let animations = &mut self.scroller.animations;
         let changed = self
             .scroller
-            .monitors
-            .iter_mut()
-            .find(|monitor| monitor.name == output)
-            .is_some_and(|monitor| monitor.switch_workspace(workspace, animations));
+            .monitor_index(output)
+            .is_some_and(|index| self.switch_workspace(index, workspace));
         if changed {
             self.scroller.focused_output = Some(output.into());
             self.relayout(true);
@@ -1989,6 +2057,41 @@ impl Rougarou {
             .map(|monitor| &monitor.space)
     }
 
+    /// The windows on `output` while its workspaces slide, front to back, and
+    /// where to draw them on it. `None` while nothing slides.
+    pub(crate) fn sliding_windows(
+        &self,
+        output: &Output,
+    ) -> Option<Vec<(Window, Point<i32, Logical>)>> {
+        let monitor = self.scroller.monitor_for(output)?;
+        let slide = monitor.slide.as_ref()?;
+        let origin = monitor.space.output_geometry(output)?.loc;
+        let gone = slide.windows.iter().rev().map(|(window, _)| window);
+        // A fullscreen window hides the rest of its workspace.
+        let hidden = |window: &Window| {
+            [monitor.active(), &monitor.workspaces[slide.from]]
+                .iter()
+                .any(|workspace| {
+                    workspace.windows.contains(window)
+                        && workspace.fullscreen.as_ref().is_some_and(|full| full != window)
+                })
+        };
+        Some(
+            monitor
+                .space
+                .elements()
+                .rev()
+                // One that came along to the new workspace is drawn there.
+                .chain(gone.filter(|window| monitor.space.element_location(window).is_none()))
+                .filter(|window| !hidden(window))
+                .filter_map(|window| {
+                    let drawn = monitor.drawn_geometry(window)?.loc;
+                    Some((window.clone(), drawn - origin - window.geometry().loc))
+                })
+                .collect(),
+        )
+    }
+
     /// Computes the visible overview workspace cards for `monitor` / `output`.
     /// Every window an output draws or previews.
     fn windows_on(&self, output: &Output) -> impl Iterator<Item = Window> {
@@ -2041,7 +2144,8 @@ impl Rougarou {
             return None;
         }
         let window = self.focused_window_on(monitor)?;
-        let frame = self.window_frame(monitor, window)?;
+        let mut frame = self.window_frame(monitor, window)?;
+        frame.loc += monitor.slide_of(window).unwrap_or_default();
         Some((frame, Id::from_wayland_resource(&window_surface(window)?)))
     }
 
@@ -2135,7 +2239,7 @@ impl Rougarou {
         let Some(monitor) = self.scroller.monitor_for(output) else {
             return false;
         };
-        if monitor.active().fullscreen.is_none() {
+        if monitor.active().fullscreen.is_none() || monitor.slide.is_some() {
             return false;
         }
         let name = monitor.name.as_str();
@@ -2193,16 +2297,21 @@ impl Rougarou {
         let Some(monitor) = self.scroller.monitor_for(output) else {
             return HashMap::new();
         };
-        let Some(output_location) = monitor.space.output_geometry(output).map(|value| value.loc)
-        else {
+        let Some(screen) = monitor.space.output_geometry(output) else {
             return HashMap::new();
         };
+        let output_location = screen.loc;
         let now = self.start_time.elapsed();
         let opacity = self.config.appearance.window_opacity();
         let workspace = monitor.active();
 
-        // Three kinds of window can be on screen here: the active workspace's
-        // own, a scratchpad shown on this output, and a window being dragged.
+        // Four kinds of window can be on screen here: the active workspace's
+        // own, those of one sliding away, a scratchpad shown on this output,
+        // and a window being dragged.
+        let leaving = monitor.slide.iter().flat_map(|slide| {
+            let home = &monitor.workspaces[slide.from];
+            slide.windows.iter().map(move |(window, _)| (window, home))
+        });
         let scratchpads = self
             .scroller
             .scratchpads
@@ -2218,6 +2327,7 @@ impl Rougarou {
             .windows
             .iter()
             .map(|window| (window, workspace))
+            .chain(leaving)
             .chain(scratchpads.map(|window| (window, workspace)))
             .chain(dragged)
         {
@@ -2225,7 +2335,7 @@ impl Rougarou {
                 continue;
             };
             let element = Id::from_wayland_resource(&root);
-            let Some(mut client) = monitor.space.element_geometry(window) else {
+            let Some(mut client) = monitor.drawn_geometry(window) else {
                 continue;
             };
             client.loc -= output_location;
@@ -2239,11 +2349,17 @@ impl Rougarou {
                 .animations
                 .get(&window.id())
                 .map_or(1.0, |animation| animation.opacity(now));
+            let clip = monitor
+                .slide_of(window)
+                .map(|by| Rectangle::new(by, screen.size));
+            // Fullscreen windows are opaque, and sliding does not change that.
+            let solid = clip.is_some() && home.fullscreen.as_ref() == Some(window);
             let state = WindowRenderState {
                 client,
                 frame,
-                opacity: opacity * fade,
+                opacity: if solid { 1.0 } else { opacity * fade },
                 subsurface: false,
+                clip,
             };
             states.insert(element, state);
             let subsurface = WindowRenderState {
@@ -2581,6 +2697,7 @@ impl Rougarou {
             };
             let reveal_output =
                 should_reveal_output(reveal_focus, focused_output.as_deref(), &monitor.name);
+            let duration = duration.filter(|_| !std::mem::take(&mut monitor.switched));
             let Scroller {
                 space,
                 workspaces,
@@ -2906,10 +3023,13 @@ impl Rougarou {
     /// frame - once per output, and again per screencopy capture - is a no-op
     /// beyond the first.
     pub fn advance_animations(&mut self) {
+        let now = self.start_time.elapsed();
+        for monitor in &mut self.scroller.monitors {
+            monitor.slide.take_if(|slide| !slide.advance(now));
+        }
         if self.scroller.animations.is_empty() {
             return;
         }
-        let now = self.start_time.elapsed();
         let mut animations = std::mem::take(&mut self.scroller.animations);
         for monitor in &mut self.scroller.monitors {
             let moved = monitor.workspaces[monitor.active_workspace]
@@ -2985,6 +3105,7 @@ impl Rougarou {
     pub fn animations_active(&self) -> bool {
         let now = self.start_time.elapsed();
         !self.scroller.animations.is_empty()
+            || self.scroller.monitors.iter().any(|m| m.slide.is_some())
             || !self.scroller.overview_zoom.finished(now)
             || !self.scroller.overview_scroll.finished(now)
             || !self.scroller.overview_pan.finished(now)
@@ -3000,12 +3121,15 @@ impl Rougarou {
         {
             return true;
         }
-        if self.scroller.animations.is_empty() {
-            return false;
-        }
         let Some(monitor) = self.scroller.monitor_for(output) else {
             return false;
         };
+        if monitor.slide.is_some() {
+            return true;
+        }
+        if self.scroller.animations.is_empty() {
+            return false;
+        }
         if monitor.workspaces[monitor.active_workspace]
             .windows
             .iter()
