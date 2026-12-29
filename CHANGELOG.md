@@ -2,7 +2,9 @@
 
 What is new in each version of Rougarou, newest first. [What works, and what doesn't yet](docs/STATUS.md) has the whole picture.
 
-## Not released yet
+## 0.2.0 alpha 4 (2026-12-29)
+
+Floating windows and titlebars that work the way you expect, an applications menu, and a taskbar and dock for the bar.
 
 ### New
 
