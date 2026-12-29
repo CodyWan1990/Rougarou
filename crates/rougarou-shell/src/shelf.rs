@@ -1153,6 +1153,8 @@ impl Shell {
                 if let (Some(manager), Some(seat), Some(surface)) =
                     (&self.inhibit, self.seats.seats().next(), surface)
                 {
+                    // A surface may hold only one inhibitor, so the old one goes first.
+                    self.shelf.recording = None;
                     self.shelf.recording =
                         Some((name, Recording::start(manager, surface, &seat, &self.qh)));
                 }

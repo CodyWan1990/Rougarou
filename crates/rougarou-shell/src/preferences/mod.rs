@@ -1907,6 +1907,8 @@ impl Shell {
                 ) else {
                     return;
                 };
+                // A surface may hold only one inhibitor, so the old one goes first.
+                w.page.recording = None;
                 w.page.recording = Some((
                     record,
                     Some(Recording::start(

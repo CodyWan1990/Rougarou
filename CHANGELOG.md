@@ -15,8 +15,10 @@ What is new in each version of Rougarou, newest first. [What works, and what doe
 
 - **Animations have a page of their own** in Settings, with separate switches and speeds for workspaces, windows, the shell and the wallpaper. Before, one switch and one speed did windows and shell together, and also turned the wallpaper's transitions off.
 
+
 ### Fixed
 
+- Settings and the bar no longer crash when you click to add a scratchpad key, or any other shortcut, while one is already being recorded. The same goes for **Set a key** in the overview.
 - Restoring a minimized window from another workspace no longer leaves the windows of the current one on the screen.
 
 ### Good to know
