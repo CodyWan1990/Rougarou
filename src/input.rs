@@ -561,6 +561,10 @@ impl Rougarou {
                     .or_else(|| self.window_under(location))
             };
 
+            if window_at_pointer().is_some() && !self.shell_covers(location) {
+                self.close_shell_menus();
+            }
+
             if self
                 .config
                 .tab_group_drag(&config_modifiers(&modifiers), button)

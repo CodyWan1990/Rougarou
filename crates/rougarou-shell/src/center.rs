@@ -753,7 +753,7 @@ impl Page<'_> {
         opened: f64,
         switched: f64,
     ) {
-        frame::chrome(c, self.settings, body, self.edge, opened, || {
+        frame::chrome(c, self.settings, body, self.edge, (opened, 1.), || {
             self.content(c, panel, body, pointer, hits, switched)
         });
     }

@@ -463,7 +463,7 @@ impl Shell {
     /// Pointer events on panels that draw their own controls.
     fn sheet_pointer(&mut self, event: &PointerEvent) -> bool {
         let Some(
-            panel @ ("clipboard" | auth::PANEL | "session" | "windows" | "launcher" | "dmenu" | "bar"
+            panel @ ("clipboard" | auth::PANEL | "session" | "windows" | "launcher" | "den" | "dmenu" | "bar"
             | "keyboard" | "looks" | "bars"),
         ) = self.panel.as_deref()
         else {
@@ -473,7 +473,7 @@ impl Shell {
             panel == "clipboard",
             panel == "windows",
             picker::is(Some(panel)),
-            matches!(panel, "launcher" | "dmenu" | "bar" | "keyboard"),
+            matches!(panel, "launcher" | "den" | "dmenu" | "bar" | "keyboard"),
         );
         let Some(s) = self
             .surfaces
@@ -492,7 +492,14 @@ impl Shell {
                 let entered = matches!(event.kind, PointerEventKind::Enter { .. });
                 s.pointer = Some((x, y));
                 s.dirty |= entered || prev != target;
+                let follow = target
+                    .filter(|_| panel == "den" && prev != target)
+                    .map(|i| s.hits[i].action.clone())
+                    .filter(|action| self.status.den.follows(action));
                 self.hover(&event.surface, target);
+                if let Some(action) = follow {
+                    self.activate(action, None);
+                }
             }
             PointerEventKind::Leave { .. } => {
                 (s.pointer, s.dirty) = (None, true);

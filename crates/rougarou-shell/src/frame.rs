@@ -13,6 +13,8 @@ pub fn spot<'a>(panel: &str, settings: &'a Settings) -> (bool, &'a str) {
     let look = &settings.shell.panel;
     let (placement, position) = match panel {
         "launcher" => (&look.launcher_placement, &look.launcher_position),
+        // It always opens at its button.
+        "den" => return (look.control_center_placement == "attached", "auto"),
         "clipboard" => (&look.clipboard_placement, &look.clipboard_position),
         super::auth::PANEL => (&look.polkit_placement, &look.polkit_position),
         "session" => (&look.session_placement, &look.session_position),
@@ -37,6 +39,7 @@ fn follows(settings: &Settings, panel: &str) -> bool {
     let look = &settings.shell.panel;
     match panel {
         "launcher" => look.open_near_click_launcher,
+        "den" => true,
         "clipboard" => look.open_near_click_clipboard,
         "session" => look.open_near_click_session,
         _ => center::tab(panel).is_some() && look.open_near_click_control_center,
@@ -212,20 +215,20 @@ pub fn glow(c: &Canvas, settings: &Settings, [x, y, w, h]: Rect, round: [f64; 4]
     );
 }
 
-/// The panel behind what `draw` paints, with `opened` running from 0 to 1 as it appears.
+/// The panel behind what `draw` paints, with `opened` running from 0 to 1 as it appears. `dense` is how much of its usual opacity it has.
 pub fn chrome(
     c: &Canvas,
     settings: &Settings,
     body: Rect,
     edge: Option<(Edge, f64)>,
-    opened: f64,
+    (opened, dense): (f64, f64),
     draw: impl FnOnce(),
 ) {
     let [x, y, w, h] = body;
     let round = [settings.radius(12.); 4];
     let Some((edge, opacity)) = edge else {
         let look = &settings.shell.panel;
-        let opacity = look.opacity();
+        let opacity = look.opacity() * dense;
         return c.transition(opened, || {
             bar::chrome(
                 c,
@@ -253,6 +256,7 @@ pub fn chrome(
             draw();
         });
     };
+    let opacity = opacity * dense;
     let hidden = 1. - opened;
     let shift = match edge {
         Edge::Top => (0., -h * hidden),

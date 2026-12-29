@@ -23447,6 +23447,10 @@
     "category": "Vehicles",
     "codepoint": "U+ECAA"
   },
+  "wolf": {
+    "category": "Animals",
+    "codepoint": "U+1018B"
+  },
   "woman": {
     "category": "Uncategorized",
     "codepoint": "U+EB53"

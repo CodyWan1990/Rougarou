@@ -58,6 +58,46 @@ unsafe extern "C" {
         compile: i32,
         how: i32,
     ) -> i32;
+    fn g_regex_new(pattern: *const c_char, compile: i32, how: i32, error: *mut Ptr) -> Ptr;
+    fn g_regex_unref(regex: Ptr);
+    fn g_regex_match(regex: Ptr, text: *const c_char, how: i32, found: *mut Ptr) -> i32;
+    fn g_match_info_get_match_count(found: Ptr) -> i32;
+    fn g_match_info_fetch(found: Ptr, group: i32) -> *mut c_char;
+    fn g_match_info_free(found: Ptr);
+}
+
+type Ptr = *mut std::ffi::c_void;
+use std::ffi::c_char;
+
+/// What a regular expression finds in a text: all of it, then its groups. Nothing if it has a mistake.
+pub fn groups(pattern: &str, text: &str) -> Option<Vec<String>> {
+    let (pattern, text) = (CString::new(pattern).ok()?, CString::new(text).ok()?);
+    let null: Ptr = std::ptr::null_mut();
+    // SAFETY: the text outlives the match, what is fetched is ours to free, and so are the match and the expression.
+    unsafe {
+        let regex = g_regex_new(pattern.as_ptr(), 0, 0, null.cast());
+        if regex.is_null() {
+            return None;
+        }
+        let mut found: Ptr = null;
+        let any = g_regex_match(regex, text.as_ptr(), 0, &mut found) != 0;
+        let groups = any.then(|| {
+            (0..g_match_info_get_match_count(found))
+                .map(|i| {
+                    let raw = g_match_info_fetch(found, i);
+                    if raw.is_null() {
+                        return String::new();
+                    }
+                    let text = std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned();
+                    draw::g_free(raw.cast());
+                    text
+                })
+                .collect()
+        });
+        g_match_info_free(found);
+        g_regex_unref(regex);
+        groups
+    }
 }
 
 /// Whether a regular expression is found in a text, ignoring case. One with a mistake never is.

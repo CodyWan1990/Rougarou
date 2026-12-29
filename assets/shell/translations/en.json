@@ -4326,6 +4326,16 @@
       }
     },
     "widgets": {
+      "search-action": {
+        "add": "Add Search Action",
+        "name": "Name",
+        "pattern": "Typed first",
+        "pattern-placeholder": "Such as ? or !w",
+        "command": "Command",
+        "command-placeholder": "%s is what you typed, %u the same for a web address",
+        "regex": "Regular expression, with \\0 to \\9 in the command",
+        "terminal": "Run in a terminal"
+      },
       "actions": {
         "command-placeholder": "Shell command",
         "commands": {
@@ -4813,6 +4823,24 @@
         "value": "Value"
       },
       "options": {
+        "den-icon": "Icon",
+        "den-text": "Title",
+        "den-both": "Icon and title",
+        "den-icons": "Icons",
+        "den-list": "List",
+        "den-tree": "Tree",
+        "den-favorites": "Favorites",
+        "den-recent": "Recently used",
+        "den-all": "All",
+        "den-left": "Left",
+        "den-right": "Right",
+        "den-top": "Top",
+        "den-bottom": "Bottom",
+        "den-round": "Round",
+        "den-square": "Square",
+        "den-hidden": "Hidden",
+        "den-profile": "With the profile",
+        "den-search": "With the search",
         "pills": "Pills",
         "after": "After",
         "always": "Always",
@@ -4903,6 +4931,194 @@
         "middle-minimize": "Minimizes"
       },
       "settings": {
+        "den-display": {
+          "label": "Button Shows",
+          "description": "What the button in the bar shows. A bar at the side always shows the icon"
+        },
+        "den-label": {
+          "label": "Title",
+          "description": "The text on the button"
+        },
+        "den-view": {
+          "label": "Show Applications As",
+          "description": "Icons side by side, one long list, or a tree with the categories in it"
+        },
+        "den-default-section": {
+          "label": "Open On",
+          "description": "What the menu shows first. While that is empty it shows all applications"
+        },
+        "den-recent-count": {
+          "label": "Recently Used Items",
+          "description": "How many applications are under Recently Used. 0 takes it out of the menu"
+        },
+        "den-recent-favorites": {
+          "label": "Favorites in Recently Used",
+          "description": "Also list favorites there"
+        },
+        "den-hover-categories": {
+          "label": "Switch by Pointing",
+          "description": "Open a category by pointing at it, without a click"
+        },
+        "den-stay-open": {
+          "label": "Stay Open",
+          "description": "Keep the menu open when you click somewhere else. Escape and its button still close it"
+        },
+        "den-sort-categories": {
+          "label": "Sort Categories",
+          "description": "List the categories by name"
+        },
+        "den-show-generic-names": {
+          "label": "Generic Names",
+          "description": "Name applications by what they are, such as Web Browser"
+        },
+        "den-show-descriptions": {
+          "label": "Descriptions",
+          "description": "A line below each application that says what it does. Icons have no room for it"
+        },
+        "den-show-tooltips": {
+          "label": "Tooltips",
+          "description": "Say what an application does when you rest the pointer on it"
+        },
+        "den-show-category-names": {
+          "label": "Category Names",
+          "description": "Name the categories. Without names there are only icons"
+        },
+        "den-category-position": {
+          "label": "Categories At",
+          "description": "Where the categories are, beside or across the list"
+        },
+        "den-profile-position": {
+          "label": "Profile At",
+          "description": "Which end your name and picture are at"
+        },
+        "den-profile-shape": {
+          "label": "Profile Picture",
+          "description": "The shape of your picture, or no profile at all"
+        },
+        "den-search-position": {
+          "label": "Search At",
+          "description": "Which end the search field is at"
+        },
+        "den-commands-position": {
+          "label": "Command Buttons",
+          "description": "Which row the buttons for settings, locking and so on are in"
+        },
+        "den-app-icon-size": {
+          "label": "Application Icons",
+          "description": "How large they are. 0 hides them"
+        },
+        "den-category-icon-size": {
+          "label": "Category Icons",
+          "description": "How large they are. 0 hides them"
+        },
+        "den-menu-width": {
+          "label": "Menu Width",
+          "description": "How wide the menu is"
+        },
+        "den-menu-height": {
+          "label": "Menu Height",
+          "description": "How high the menu is"
+        },
+        "den-menu-opacity": {
+          "label": "Background Opacity",
+          "description": "How solid the background is, compared with other panels"
+        },
+        "den-confirm-session": {
+          "label": "Ask First",
+          "description": "Ask before logging out, restarting, shutting down, suspending or hibernating. After a minute without an answer it goes ahead"
+        },
+        "den-command-settings": {
+          "label": "Settings",
+          "description": "A button in the menu"
+        },
+        "den-run-settings": {
+          "label": "Settings Runs",
+          "description": "A command of your own instead. Leave it empty for the usual one"
+        },
+        "den-command-lock": {
+          "label": "Lock Screen",
+          "description": "A button in the menu"
+        },
+        "den-run-lock": {
+          "label": "Lock Screen Runs",
+          "description": "A command of your own instead. Leave it empty for the usual one"
+        },
+        "den-command-switch-user": {
+          "label": "Switch User",
+          "description": "Goes to the login screen. Your login manager has to support that"
+        },
+        "den-run-switch-user": {
+          "label": "Switch User Runs",
+          "description": "A command of your own instead. Leave it empty for the usual one"
+        },
+        "den-command-logout": {
+          "label": "Log Out",
+          "description": "A button in the menu"
+        },
+        "den-run-logout": {
+          "label": "Log Out Runs",
+          "description": "A command of your own instead. Leave it empty for the usual one"
+        },
+        "den-command-restart": {
+          "label": "Restart",
+          "description": "A button in the menu"
+        },
+        "den-run-restart": {
+          "label": "Restart Runs",
+          "description": "A command of your own instead. Leave it empty for the usual one"
+        },
+        "den-command-shutdown": {
+          "label": "Shut Down",
+          "description": "A button in the menu"
+        },
+        "den-run-shutdown": {
+          "label": "Shut Down Runs",
+          "description": "A command of your own instead. Leave it empty for the usual one"
+        },
+        "den-command-suspend": {
+          "label": "Suspend",
+          "description": "A button in the menu"
+        },
+        "den-run-suspend": {
+          "label": "Suspend Runs",
+          "description": "A command of your own instead. Leave it empty for the usual one"
+        },
+        "den-command-hibernate": {
+          "label": "Hibernate",
+          "description": "A button in the menu"
+        },
+        "den-run-hibernate": {
+          "label": "Hibernate Runs",
+          "description": "A command of your own instead. Leave it empty for the usual one"
+        },
+        "den-command-session": {
+          "label": "Session Menu",
+          "description": "Opens the menu with all ways to leave"
+        },
+        "den-run-session": {
+          "label": "Session Menu Runs",
+          "description": "A command of your own instead. Leave it empty for the usual one"
+        },
+        "den-command-edit-apps": {
+          "label": "Edit Applications",
+          "description": "Opens MenuLibre, or the program you choose below"
+        },
+        "den-run-edit-apps": {
+          "label": "Edit Applications Runs",
+          "description": "A command of your own instead. Leave it empty for the usual one"
+        },
+        "den-command-profile": {
+          "label": "Edit Profile",
+          "description": "Also what a click on your name does"
+        },
+        "den-run-profile": {
+          "label": "Edit Profile Runs",
+          "description": "A command of your own instead. Leave it empty for the usual one"
+        },
+        "den-search-actions": {
+          "label": "Search Actions",
+          "description": "What else the search does. ?wolves searches the web for wolves"
+        },
         "notification-badge": {
           "description": "How the bell says that something is waiting",
           "label": "Unread Badge"
@@ -5634,6 +5850,7 @@
         }
       },
       "types": {
+        "den": "Den",
         "active-window": "Active Window",
         "audio-visualizer": "Audio Visualizer",
         "battery": "Battery",

@@ -5,6 +5,7 @@
 Commands such as `rougarou msg settings-open` run in a terminal inside the desktop.
 
 - [Launcher](#launcher)
+- [Den](#den)
 - [Bar, dock and calendar](#bar-dock-and-calendar)
 - [Control Center](#control-center)
 - [Screenshots and drawing](#screenshots-and-drawing)
@@ -27,6 +28,14 @@ Settings › Launcher sets the character and word that ask for each kind of resu
 **Starting applications.** A custom command goes around the program where it says `$CMD`, or before it. Applications can also run as systemd services of their own.
 
 **Settings → Launcher** controls layout, pins, toolbar shortcuts and history. With **Track Usage** enabled (the default), application and wallpaper activations update `usage_counts.json` and `recently_used.json` in the shell state directory. Disabling frequency sorting still records launches. Disable **Track Usage** to stop reading and recording history.
+
+## Den
+
+Den is an applications menu that opens from its button in the bar. Add the **Den** widget under **Settings → Bar**. Everything about it is in the settings of that widget, so two of them can be set up differently. `rougarou msg panel-toggle den` opens it too, for a shortcut; put the name of a widget behind it to choose one of several.
+
+It shares favorites, history and search with the launcher. Right-click an application, or press **Shift+Enter**, to add it to the favorites. Recently Used stays empty while **Track Usage** is off in Settings → Launcher. **Tab** goes to the next category. A click on another window closes the menu unless **Stay Open** is on. Buttons that end the session ask first, and go ahead after a minute without an answer.
+
+**Search actions** run a command with what you type after a pattern: `?wolves` searches the web, `!w wolves` Wikipedia, `#ls` opens a man page, `-notes` looks for files in your home folder, `!htop` runs in a terminal. Add your own under **More**. In the command `%s` is the text and `%u` the text for a web address. With a regular expression, `\0` is all that matched and `\1` to `\9` are its groups. `%s` and the groups are quoted already, so do not put quotes around them.
 
 ## Bar, dock and calendar
 

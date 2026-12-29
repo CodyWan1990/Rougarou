@@ -261,6 +261,13 @@ pub fn section(kind: &str, row: &Row) -> usize {
     if catalog::common(kind, &key) {
         return MORE;
     }
+    if kind == "den" {
+        return match row.group.as_str() {
+            "den.button" | "den.list" => BASICS,
+            "den.layout" => LOOK,
+            _ => MORE,
+        };
+    }
     match (kind, key.as_str()) {
         // For these it is what they are about.
         ("workspaces", "style") => BASICS,
@@ -1266,7 +1273,7 @@ impl<'a> Bench<'a> {
             "volume" => self.volume(v, at),
             "weather" => self.weather(v, at),
             "workspaces" => self.workspaces(v, at),
-            "control-center" | "clipboard" | "launcher" | "screenshot" | "session" | "settings"
+            "control-center" | "clipboard" | "den" | "launcher" | "screenshot" | "session" | "settings"
             | "themes" | "wallpaper" => self.opener(v, at),
             // One that this shell does not know.
             _ => return None,
@@ -3073,6 +3080,43 @@ impl<'a> Bench<'a> {
                     "wand",
                     "zoom-in",
                     "category",
+                ]
+            }
+            "den" => {
+                self.plate(v, [ax, ay, aw, ah]);
+                disc(v, ax + 26., ay + 24., 12., accent);
+                bar(ax + 46., ay + 21., aw * 0.2, style::alpha(ink, 0.6));
+                for (i, glyph) in ["settings", "lock", "door-exit"].into_iter().enumerate() {
+                    let at = ax + aw - 72. + 24. * i as f64;
+                    v.c.glyph(style::glyph(glyph), 16., at, ay + 24., quiet);
+                }
+                let split = ax + aw * 0.62;
+                for (i, glyph) in ["star", "history", "apps", "world"].into_iter().enumerate() {
+                    let top = ay + 44. + 24. * i as f64;
+                    v.badge([ax + 16., top, 18.], ["world", "photo", "code", "player-play"][i], accent, true);
+                    bar(ax + 42., top + 7., aw * [0.3, 0.42, 0.24, 0.36][i], style::alpha(ink, 0.4));
+                    let (_, tint) = v.pick([split, top - 2., ax + aw - split - 10., 22.], i == 0, false);
+                    v.c.glyph(style::glyph(glyph), 14., split + 18., top + 9., tint);
+                    bar(split + 32., top + 7., aw * [0.16, 0.2, 0.13, 0.18][i], style::alpha(ink, 0.4));
+                }
+                &[
+                    "wolf",
+                    "paw",
+                    "menu-2",
+                    "apps",
+                    "category",
+                    "layout-grid",
+                    "grid-dots",
+                    "home",
+                    "moon-stars",
+                    "campfire",
+                    "tent",
+                    "trees",
+                    "ghost",
+                    "star",
+                    "command",
+                    "rocket",
+                    "compass",
                 ]
             }
             "clipboard" => {

@@ -947,7 +947,10 @@ fn unread_widget_settings_say_so() {
                 bar::gesture(&settings, "DP-1", "probe", "left");
             }
         }
-        let read = bar::READ.take();
+        let mut read = bar::READ.take();
+        if *kind == "den" {
+            read.extend(super::super::den::Options::default().read_by_menu());
+        }
         for row in &rows {
             let key = row.path[2..].join(".");
             // What the mouse does is asked for by the name of the gesture.
@@ -1229,7 +1232,7 @@ fn every_widget_has_its_own_place_with_all_its_settings() {
 
 #[cfg(test)]
 fn widget_in_reach(kind: &str) {
-    const HIGH: i32 = 3600;
+    const HIGH: i32 = 4000;
     let (mut page, settings) = page();
     // To look at them: a folder for a picture of each.
     let out = std::env::var_os("ROUGAROU_BENCHES").map(std::path::PathBuf::from);

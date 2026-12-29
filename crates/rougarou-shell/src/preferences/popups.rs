@@ -1513,8 +1513,12 @@ impl Page {
     }
 }
 
-/// Whether an entry says enough to be added: a filter must look for something.
+/// Whether an entry says enough to be added: a filter must look for something, a search action do something.
 pub fn ready(draft: &store::Draft) -> bool {
+    let empty = |key| draft.table.get(key).is_some_and(|t| store::text(t).trim().is_empty());
+    if draft.table.contains_key("pattern") && (empty("pattern") || empty("command")) {
+        return false;
+    }
     !draft.table.contains_key("match_content")
         || ["match", "match_content"].iter().any(|key| {
             draft
@@ -1561,6 +1565,16 @@ fn entry(control: &Control, new: bool) -> Vec<Row> {
         joined: false,
     };
     match control {
+        Control::Searches => {
+            let name = |end: &str| format!("settings.widgets.search-action.{end}");
+            vec![
+                plain("name", &name("name"), line(""), ""),
+                plain("pattern", &name("pattern"), line(&name("pattern-placeholder")), ""),
+                plain("command", &name("command"), line(&name("command-placeholder")), ""),
+                plain("regex", &name("regex"), Control::Toggle, ""),
+                plain("terminal", &name("terminal"), Control::Toggle, ""),
+            ]
+        }
         Control::Session => {
             let mut custom = pick(
                 "session.actions",
@@ -1813,6 +1827,9 @@ fn groups() -> Vec<Row> {
 /// The settings a new entry starts with.
 pub fn blank(control: &Control) -> toml::Table {
     let text = match control {
+        Control::Searches => {
+            "enabled=true\nname=''\npattern=''\ncommand=''\nregex=false\nterminal=false"
+        }
         Control::Session => {
             "action='command'\nenabled=true\ncommand=\"notify-send 'Rougarou' 'Custom session entry'\"\nlabel=''\nglyph=''\nshortcut=''\ncountdown_seconds=0.0\nvariant='default'"
         }
@@ -1862,7 +1879,7 @@ fn colours_survive_the_picker_and_lists_can_be_searched() {
             .collect::<Vec<_>>(),
         ["Sans Serif", "Fira Sans", "sans"]
     );
-    for control in [Control::Session, Control::Idle, Control::Filters] {
+    for control in [Control::Session, Control::Idle, Control::Filters, Control::Searches] {
         let table = blank(&control);
         for row in entry(&control, true) {
             assert!(!row.title.starts_with("settings."), "{}", row.title);

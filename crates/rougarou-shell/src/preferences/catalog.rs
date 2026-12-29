@@ -147,6 +147,8 @@ pub enum Control {
     Session,
     Idle,
     Filters,
+    /// What else the search of a Den can do.
+    Searches,
     Gesture,
     Lanes,
     Hook,
@@ -384,6 +386,7 @@ fn control(spec: &str, root: &[String]) -> Control {
         "session" => Control::Session,
         "idle" => Control::Idle,
         "filters" => Control::Filters,
+        "searches" => Control::Searches,
         "gesture" => Control::Gesture,
         "lanes" => Control::Lanes,
         "bar-presets" => Control::BarPresets,
@@ -1384,9 +1387,18 @@ pub fn widget_default(kind: &str, key: &str) -> Option<Value> {
         .remove("v")
 }
 
+/// The built-in values of all settings that are special to a kind of widget.
+pub fn widget_defaults(kind: &str) -> toml::Table {
+    let own = kinds().iter().filter(|k| k.id == kind).flat_map(|k| &k.rows);
+    own.filter_map(|(_, line)| line.split(' ').next()?.strip_prefix("~."))
+        .filter_map(|key| Some((key.into(), widget_default(kind, key)?)))
+        .collect()
+}
+
 /// What a widget's setting is called in its panel, where the bundled name takes some decoding.
 fn plain(kind: &str, key: &str) -> Option<&'static str> {
     Some(match key {
+        "display" if kind == "den" => return None,
         "display" if kind != "active_window" => "Names",
         "display" => "What to show",
         "display_mode" => "Symbol",

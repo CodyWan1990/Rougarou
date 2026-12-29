@@ -69,6 +69,9 @@ pub struct App {
     pub id: String,
     pub path: String,
     pub subtitle: String,
+    /// What kind of application it is, such as "Web Browser", and what it says about itself.
+    pub generic: String,
+    pub about: String,
     pub category: Option<usize>,
     startup_wm_class: Option<String>,
     icon_name: String,
@@ -286,17 +289,20 @@ impl App {
                 CStr::from_ptr(display_name).to_string_lossy().into_owned()
             };
             let mut subtitle = String::new();
+            let (mut generic, mut about) = (String::new(), String::new());
             let mut path = id.clone();
             let mut category = None;
             let mut startup_wm_class = None;
             if g_type_check_instance_is_a(info, g_desktop_app_info_get_type()) != 0 {
-                let mut desc = g_desktop_app_info_get_generic_name(info);
-                if desc.is_null() {
-                    desc = g_app_info_get_description(info);
-                }
-                if !desc.is_null() {
-                    subtitle = CStr::from_ptr(desc).to_string_lossy().into_owned();
-                }
+                let text = |raw: *const c_char| {
+                    if raw.is_null() {
+                        return String::new();
+                    }
+                    CStr::from_ptr(raw).to_string_lossy().into_owned()
+                };
+                generic = text(g_desktop_app_info_get_generic_name(info));
+                about = text(g_app_info_get_description(info));
+                subtitle = if generic.is_empty() { &about } else { &generic }.clone();
                 let file = g_desktop_app_info_get_filename(info);
                 if !file.is_null() {
                     path = CStr::from_ptr(file).to_string_lossy().into_owned();
@@ -329,6 +335,8 @@ impl App {
                 path,
                 category,
                 subtitle,
+                generic,
+                about,
                 startup_wm_class,
                 icon_name,
                 icon: OnceCell::new(),
@@ -651,6 +659,8 @@ impl App {
             path: SHELL.into(),
             category: None,
             subtitle: String::new(),
+            generic: String::new(),
+            about: String::new(),
             startup_wm_class: None,
             icon_name: String::new(),
             icon: OnceCell::new(),
@@ -699,6 +709,8 @@ impl App {
             path: format!("/apps/{id}.desktop"),
             category: None,
             subtitle: String::new(),
+            generic: String::new(),
+            about: String::new(),
             startup_wm_class: None,
             icon_name: String::new(),
             icon: OnceCell::from(Icon::load(&super::settings::asset("rougarou.png"))),

@@ -49,7 +49,7 @@ use wayland_client::{Proxy, protocol::wl_pointer::WlPointer};
 pub(super) type Manager = ZwpKeyboardShortcutsInhibitManagerV1;
 wayland_client::delegate_noop!(Shell: ignore Manager);
 
-pub use catalog::on_path;
+pub use catalog::{on_path, widget_defaults};
 pub use keys::{caps_width, draw_caps};
 
 pub struct Recording {
@@ -893,6 +893,7 @@ impl Page {
                 let control = match list.last().map(String::as_str) {
                     Some("behavior") => Control::Idle,
                     Some("filter") => Control::Filters,
+                    Some("search_actions") => Control::Searches,
                     _ => Control::Session,
                 };
                 let table = match index {

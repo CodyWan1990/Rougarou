@@ -1741,7 +1741,7 @@ impl Page {
                     + catalog::templates().len().div_ceil(across) as f64 * (tall + SPACE_SM)
                     - SPACE_SM
             }
-            Control::Session | Control::Idle | Control::Filters => self.entries(v, row, x, y, w),
+            Control::Session | Control::Idle | Control::Filters | Control::Searches => self.entries(v, row, x, y, w),
             Control::Lanes => self.lanes(v, path, x, y, w),
             Control::BarPresets => self.bar_presets(v, [x, y, w]),
             Control::Styles => self.bar_styles(v, path, [x, y, w]),
@@ -2177,6 +2177,7 @@ impl Page {
         let label = tr(match row.control {
             Control::Session => "settings.session-actions.add",
             Control::Idle => "settings.idle.behavior.add",
+            Control::Searches => "settings.widgets.search-action.add",
             _ => "settings.notifications.filter.add",
         });
         // A new button works as it is; the others are set up first.
@@ -2355,6 +2356,7 @@ fn hiding() -> Vec<(Value, String)> {
 pub fn summary(control: &Control, (name, entry): &(String, toml::Table)) -> String {
     let word = |key: &str| entry.get(key).map(text).unwrap_or_default();
     match control {
+        Control::Searches => [word("name"), word("pattern")].join("   "),
         Control::Session => {
             let (action, label) = (word("action"), word("label"));
             if !label.is_empty() {

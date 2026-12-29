@@ -30,6 +30,7 @@ pub enum Action {
     Pin(String, String),
     Task(taskbar::Task),
     Session(usize),
+    Den(den::Act),
     Auth(auth::Act),
     Window(u64),
     Lock(lock::Act),
@@ -96,6 +97,10 @@ pub(super) fn rows(
     menu: Option<&menu::Menu>,
     status: &Status,
 ) -> Vec<(String, Action)> {
+    if panel == "den" {
+        // What it hands to other programs keeps its capitals.
+        return den::results(query, apps, state, status);
+    }
     let query = query.to_lowercase();
     let mut rows: Vec<(String, Action)> = vec![];
     match panel {
@@ -249,7 +254,7 @@ impl Shell {
             Action::AppAction(i, name) => {
                 let Some(app) = self.apps.get(i) else { return };
                 app.launch_action(&name, &self.settings.shell);
-                if self.panel.as_deref() == Some("launcher") {
+                if self.browsing() {
                     if self.settings.launcher.track_usage {
                         launcher::record("Applications", &app.path);
                     }
@@ -302,6 +307,7 @@ impl Shell {
             }
             Action::Auth(act) => self.auth_act(act),
             Action::Session(i) => self.session_act(i),
+            Action::Den(act) => self.den_act(act),
             Action::Shot(act) => self.shot_act(act),
             Action::Shelf(act) => self.shelf_act(act),
             Action::Picker(act) => self.picker_act(act),
@@ -317,7 +323,7 @@ impl Shell {
             }
             Action::Settings(act) => self.preference_act(act),
             Action::Open(page)
-                if self.panel.as_deref() == Some("launcher")
+                if self.browsing()
                     && self.status.launcher.target(&self.query).0 == "/settings" =>
             {
                 self.open_preferences(page)
@@ -355,8 +361,7 @@ impl Shell {
                 self.close();
             }
             Action::Launch(i) => {
-                let track =
-                    self.panel.as_deref() == Some("launcher") && self.settings.launcher.track_usage;
+                let track = self.browsing() && self.settings.launcher.track_usage;
                 self.close();
                 if self.launch(i)
                     && track
@@ -373,7 +378,7 @@ impl Shell {
                 let result = self.message(&cmd);
                 if result.starts_with("error:") {
                     self.notify("Appearance".into(), result);
-                } else if self.panel.as_deref() == Some("launcher")
+                } else if self.browsing()
                     && let Some(path) = cmd.strip_prefix("wallpaper-set ")
                 {
                     if self.settings.launcher.track_usage {
@@ -429,6 +434,12 @@ impl Shell {
         if picker::is(Some(panel)) {
             return self.picker_key(key);
         }
+        if panel == "den" && self.den_key(key) {
+            return;
+        }
+        let Some(panel) = self.panel.as_deref() else {
+            return;
+        };
         let choices = rows(
             panel,
             &self.query,
@@ -440,7 +451,7 @@ impl Shell {
         match key {
             xkb::Keysym::Escape => self.close(),
             xkb::Keysym::Return | xkb::Keysym::KP_Enter
-                if panel == "launcher"
+                if self.browsing()
                     && self.keys.as_ref().is_some_and(|k| {
                         k.mod_name_is_active(xkb::MOD_NAME_SHIFT, xkb::STATE_MODS_EFFECTIVE)
                     })
@@ -462,7 +473,7 @@ impl Shell {
                 }
             }
             xkb::Keysym::Left | xkb::Keysym::Right | xkb::Keysym::Up | xkb::Keysym::Down
-                if panel == "launcher" && self.status.launcher.shown.get().0 > 1 =>
+                if self.browsing() && self.status.launcher.shown.get().0 > 1 =>
             {
                 let across = self.status.launcher.shown.get().0 as isize;
                 let delta = match key {
@@ -496,7 +507,7 @@ impl Shell {
                 self.query.pop();
                 self.selected = 0
             }
-            _ if matches!(panel, "launcher" | "settings" | "dmenu")
+            _ if matches!(panel, "launcher" | "den" | "settings" | "dmenu")
                 && !text.chars().any(char::is_control)
                 && self.query.len() < 256 =>
             {
@@ -510,7 +521,7 @@ impl Shell {
             }
             _ => (),
         }
-        if self.panel.as_deref() == Some("launcher") {
+        if self.browsing() {
             self.launcher_typed();
         }
         self.redraw();

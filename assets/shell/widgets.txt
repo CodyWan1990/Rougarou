@@ -133,6 +133,64 @@
 ~.look | =settings.widgets.settings.look.label+=settings.widgets.settings.look.description | seg settings.widgets.options drawn=settings.widgets.options.look-drawn icon=settings.widgets.options.look-icon | adv |  | "drawn"
 ~.show_label | =settings.widgets.settings.profile-label.label+=settings.widgets.settings.profile-label.description | toggle |  |  | false
 ~.tint | =settings.widgets.settings.profile-tint.label+=settings.widgets.settings.profile-tint.description | toggle | adv |  | false
+@ den wolf
+# widget den.button
+~.display | =settings.widgets.settings.den-display.label+=settings.widgets.settings.den-display.description | seg settings.widgets.options icon=settings.widgets.options.den-icon text=settings.widgets.options.den-text both=settings.widgets.options.den-both |  |  | "icon"
+~.label | =settings.widgets.settings.den-label.label+=settings.widgets.settings.den-label.description | text |  | !~.display=icon | "Menu"
+~.glyph | =settings.widgets.settings.glyph.label+=settings.widgets.settings.glyph.description | glyph |  |  | "wolf"
+~.custom_image | =settings.widgets.settings.custom-image.label+=settings.widgets.settings.custom-image.description | file |  |  | ""
+~.custom_image_colorize | =settings.widgets.settings.custom-image-colorize.label+=settings.widgets.settings.custom-image-colorize.description | toggle | adv |  | false
+~.follow_bar_height | =settings.widgets.settings.follow-bar-height.label+=settings.widgets.settings.follow-bar-height.description | toggle |  | !~.display=text | true
+~.icon_size | =settings.widgets.settings.icon-size.label+=settings.widgets.settings.icon-size.description | slider 8 64 1 int |  | !~.follow_bar_height&!~.display=text | 16
+# widget den.list
+~.view | =settings.widgets.settings.den-view.label+=settings.widgets.settings.den-view.description | seg settings.widgets.options icons=settings.widgets.options.den-icons list=settings.widgets.options.den-list tree=settings.widgets.options.den-tree |  |  | "list"
+~.default_section | =settings.widgets.settings.den-default-section.label+=settings.widgets.settings.den-default-section.description | seg settings.widgets.options favorites=settings.widgets.options.den-favorites recent=settings.widgets.options.den-recent all=settings.widgets.options.den-all |  |  | "favorites"
+~.recent_count | =settings.widgets.settings.den-recent-count.label+=settings.widgets.settings.den-recent-count.description | slider 0 100 1 int |  |  | 10
+~.recent_favorites | =settings.widgets.settings.den-recent-favorites.label+=settings.widgets.settings.den-recent-favorites.description | toggle |  | !~.recent_count=0 | false
+~.hover_categories | =settings.widgets.settings.den-hover-categories.label+=settings.widgets.settings.den-hover-categories.description | toggle |  |  | false
+~.stay_open | =settings.widgets.settings.den-stay-open.label+=settings.widgets.settings.den-stay-open.description | toggle |  |  | false
+~.sort_categories | =settings.widgets.settings.den-sort-categories.label+=settings.widgets.settings.den-sort-categories.description | toggle |  |  | true
+~.show_generic_names | =settings.widgets.settings.den-show-generic-names.label+=settings.widgets.settings.den-show-generic-names.description | toggle |  |  | false
+~.show_descriptions | =settings.widgets.settings.den-show-descriptions.label+=settings.widgets.settings.den-show-descriptions.description | toggle |  |  | true
+~.show_tooltips | =settings.widgets.settings.den-show-tooltips.label+=settings.widgets.settings.den-show-tooltips.description | toggle |  |  | true
+~.show_category_names | =settings.widgets.settings.den-show-category-names.label+=settings.widgets.settings.den-show-category-names.description | toggle |  |  | true
+# widget den.layout
+~.category_position | =settings.widgets.settings.den-category-position.label+=settings.widgets.settings.den-category-position.description | select settings.widgets.options left=settings.widgets.options.den-left right=settings.widgets.options.den-right top=settings.widgets.options.den-top bottom=settings.widgets.options.den-bottom |  |  | "right"
+~.profile_position | =settings.widgets.settings.den-profile-position.label+=settings.widgets.settings.den-profile-position.description | seg settings.widgets.options top=settings.widgets.options.den-top bottom=settings.widgets.options.den-bottom |  | !~.profile_shape=hidden,~.commands_position=profile | "top"
+~.profile_shape | =settings.widgets.settings.den-profile-shape.label+=settings.widgets.settings.den-profile-shape.description | seg settings.widgets.options round=settings.widgets.options.den-round square=settings.widgets.options.den-square hidden=settings.widgets.options.den-hidden |  |  | "round"
+~.search_position | =settings.widgets.settings.den-search-position.label+=settings.widgets.settings.den-search-position.description | seg settings.widgets.options top=settings.widgets.options.den-top bottom=settings.widgets.options.den-bottom |  |  | "top"
+~.commands_position | =settings.widgets.settings.den-commands-position.label+=settings.widgets.settings.den-commands-position.description | seg settings.widgets.options profile=settings.widgets.options.den-profile search=settings.widgets.options.den-search |  |  | "profile"
+~.app_icon_size | =settings.widgets.settings.den-app-icon-size.label+=settings.widgets.settings.den-app-icon-size.description | slider 0 128 4 int px |  |  | 32
+~.category_icon_size | =settings.widgets.settings.den-category-icon-size.label+=settings.widgets.settings.den-category-icon-size.description | slider 0 128 2 int px |  |  | 18
+~.menu_width | =settings.widgets.settings.den-menu-width.label+=settings.widgets.settings.den-menu-width.description | slider 300 1600 10 int px |  |  | 520
+~.menu_height | =settings.widgets.settings.den-menu-height.label+=settings.widgets.settings.den-menu-height.description | slider 300 1400 10 int px |  |  | 560
+~.menu_opacity | =settings.widgets.settings.den-menu-opacity.label+=settings.widgets.settings.den-menu-opacity.description | slider 0 1 0.01 |  |  | 1.0
+# widget den.commands
+~.confirm_session | =settings.widgets.settings.den-confirm-session.label+=settings.widgets.settings.den-confirm-session.description | toggle |  |  | true
+~.command_settings | =settings.widgets.settings.den-command-settings.label+=settings.widgets.settings.den-command-settings.description | toggle |  |  | true
+~.run_settings | =settings.widgets.settings.den-run-settings.label+=settings.widgets.settings.den-run-settings.description | command | adv | ~.command_settings | ""
+~.command_lock | =settings.widgets.settings.den-command-lock.label+=settings.widgets.settings.den-command-lock.description | toggle |  |  | true
+~.run_lock | =settings.widgets.settings.den-run-lock.label+=settings.widgets.settings.den-run-lock.description | command | adv | ~.command_lock | ""
+~.command_switch_user | =settings.widgets.settings.den-command-switch-user.label+=settings.widgets.settings.den-command-switch-user.description | toggle |  |  | false
+~.run_switch_user | =settings.widgets.settings.den-run-switch-user.label+=settings.widgets.settings.den-run-switch-user.description | command | adv | ~.command_switch_user | ""
+~.command_logout | =settings.widgets.settings.den-command-logout.label+=settings.widgets.settings.den-command-logout.description | toggle |  |  | false
+~.run_logout | =settings.widgets.settings.den-run-logout.label+=settings.widgets.settings.den-run-logout.description | command | adv | ~.command_logout | ""
+~.command_restart | =settings.widgets.settings.den-command-restart.label+=settings.widgets.settings.den-command-restart.description | toggle |  |  | false
+~.run_restart | =settings.widgets.settings.den-run-restart.label+=settings.widgets.settings.den-run-restart.description | command | adv | ~.command_restart | ""
+~.command_shutdown | =settings.widgets.settings.den-command-shutdown.label+=settings.widgets.settings.den-command-shutdown.description | toggle |  |  | false
+~.run_shutdown | =settings.widgets.settings.den-run-shutdown.label+=settings.widgets.settings.den-run-shutdown.description | command | adv | ~.command_shutdown | ""
+~.command_suspend | =settings.widgets.settings.den-command-suspend.label+=settings.widgets.settings.den-command-suspend.description | toggle |  |  | false
+~.run_suspend | =settings.widgets.settings.den-run-suspend.label+=settings.widgets.settings.den-run-suspend.description | command | adv | ~.command_suspend | ""
+~.command_hibernate | =settings.widgets.settings.den-command-hibernate.label+=settings.widgets.settings.den-command-hibernate.description | toggle |  |  | false
+~.run_hibernate | =settings.widgets.settings.den-run-hibernate.label+=settings.widgets.settings.den-run-hibernate.description | command | adv | ~.command_hibernate | ""
+~.command_session | =settings.widgets.settings.den-command-session.label+=settings.widgets.settings.den-command-session.description | toggle |  |  | true
+~.run_session | =settings.widgets.settings.den-run-session.label+=settings.widgets.settings.den-run-session.description | command | adv | ~.command_session | ""
+~.command_edit_apps | =settings.widgets.settings.den-command-edit-apps.label+=settings.widgets.settings.den-command-edit-apps.description | toggle |  |  | false
+~.run_edit_apps | =settings.widgets.settings.den-run-edit-apps.label+=settings.widgets.settings.den-run-edit-apps.description | command | adv | ~.command_edit_apps | ""
+~.command_profile | =settings.widgets.settings.den-command-profile.label+=settings.widgets.settings.den-command-profile.description | toggle |  |  | false
+~.run_profile | =settings.widgets.settings.den-run-profile.label+=settings.widgets.settings.den-run-profile.description | command | adv | ~.command_profile | ""
+# widget den.search
+~.search_actions | =settings.widgets.settings.den-search-actions.label+=settings.widgets.settings.den-search-actions.description | searches |  |  | [{ enabled = true, regex = false, terminal = true, name = 'Man Pages', pattern = '#', command = 'man %s' }, { enabled = true, regex = false, terminal = false, name = 'Search the Web', pattern = '?', command = 'xdg-open https://duckduckgo.com/?q=%u' }, { enabled = true, regex = false, terminal = true, name = 'Search for Files', pattern = '-', command = 'find ~ -iname "*"%s"*" 2>/dev/null; exec "${SHELL:-sh}"' }, { enabled = true, regex = false, terminal = false, name = 'Wikipedia', pattern = '!w', command = 'xdg-open https://en.wikipedia.org/wiki/%u' }, { enabled = true, regex = false, terminal = true, name = 'Run in Terminal', pattern = '!', command = 'eval %s; exec "${SHELL:-sh}"' }, { enabled = true, regex = true, terminal = false, name = 'Open Address', pattern = '^\w+://.+', command = 'xdg-open \0' }]
 @ dock layout-bottombar-inactive
 # widget widget
 ~.follow_bar_height | =settings.widgets.settings.follow-bar-height.label+=settings.widgets.settings.follow-bar-height.description | toggle |  |  | true

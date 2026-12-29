@@ -135,6 +135,33 @@ impl Rougarou {
         }
     }
 
+    /// Whether a panel or bar above the windows takes clicks at this place.
+    pub(crate) fn shell_covers(&self, position: Point<f64, Logical>) -> bool {
+        let Some(monitor) = self.monitor_at(position) else { return false };
+        let Some(geometry) = monitor.space.output_geometry(&monitor.output) else { return false };
+        let local = position - geometry.loc.to_f64();
+        let layers = layer_map_for_output(&monitor.output);
+        [Layer::Overlay, Layer::Top].into_iter().any(|level| {
+            layers.layers_on(level).any(|layer| {
+                layers.layer_geometry(layer).is_some_and(|place| {
+                    let inside = local - place.loc.to_f64();
+                    layer.surface_under(inside, WindowSurfaceType::ALL).is_some()
+                })
+            })
+        })
+    }
+
+    /// Asks menus of the shell to close, because something else was clicked. The shell sees its own clicks itself.
+    pub(crate) fn close_shell_menus(&self) {
+        for monitor in &self.scroller.monitors {
+            for layer in layer_map_for_output(&monitor.output).layers() {
+                if layer.namespace() == "rougarou-menu" {
+                    layer.layer_surface().send_close();
+                }
+            }
+        }
+    }
+
     pub(crate) fn has_exclusive_keyboard_layer(&self) -> bool {
         self.exclusive_keyboard_surface().is_some()
     }

@@ -1403,6 +1403,28 @@ impl<'a> Bar<'a> {
             }
             "control-center" => pieces.push(button("paw")),
             "launcher" => pieces.push(button("search")),
+            "den" => {
+                let display = o.str("display");
+                let words = o.str("label").trim();
+                let words = if words.is_empty() { "Menu" } else { words };
+                // There is no room for a title at the side.
+                let text = !vertical && ["text", "both"].contains(&display);
+                if display != "text" || !text {
+                    let mut icon = button("wolf");
+                    let own = o.num("icon_size").unwrap_or(16.).clamp(8., 64.);
+                    let size = fit(o.on("follow_bar_height", true), own);
+                    (icon.w, icon.h) = (size, size);
+                    if let Art::Glyph(ch, color) = icon.art {
+                        icon.art = Art::Own(Box::new(move |c, [x, y, w, h]| {
+                            c.glyph(ch, w, x + w / 2., y + h / 2., color);
+                        }));
+                    }
+                    pieces.push(icon);
+                }
+                if text {
+                    pieces.push(label(words, ink, None));
+                }
+            }
             "session" => pieces.push(button("shutdown")),
             "settings" => pieces.push(button("settings")),
             "themes" if own("palette") =>
@@ -2701,6 +2723,9 @@ pub fn gesture(settings: &Settings, output: &str, id: &str, gesture: &str) -> Op
         .and_then(toml::Value::as_str)
     {
         return (!command.is_empty()).then(|| command.into());
+    }
+    if (kind, gesture) == ("den", "left") {
+        return Some(format!("panel-toggle den {id}"));
     }
     let mic = kind == "volume" && o.str("device") == "input";
     Some(

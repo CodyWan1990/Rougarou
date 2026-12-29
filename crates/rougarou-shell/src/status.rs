@@ -208,6 +208,7 @@ pub struct Wanted {
 pub struct Status {
     pub direct: bool,
     pub launcher: super::launcher::Browser,
+    pub den: super::den::Menu,
     pub player: String,
     pub devices: [String; 3],
     pub alerts: std::collections::BTreeSet<usize>,

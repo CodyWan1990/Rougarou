@@ -816,6 +816,9 @@ impl Shell {
             )))
         } else {
             match &hit.action {
+                action if s.kind == Kind::Panel && self.panel.as_deref() == Some("den") => {
+                    self.status.den.hint(action, &self.apps).map(Tip::Text)
+                }
                 action if s.kind == Kind::Panel => super::center::tip(action)
                     .or_else(|| match self.panel.as_deref() {
                         Some("launcher") => super::launcher::hint(action, &self.settings),
