@@ -8,6 +8,7 @@ What is new in each version of Rougarou, newest first. [What works, and what doe
 
 - **Workspaces slide when you switch.** Choose **Horizontal** or **Vertical** under **Settings → Animations → Workspaces**. It is on if window animations are on.
 - **The dock can live in the bar.** Turn on **Settings → Dock → Dock to Bar** and your pins, open apps and launcher button move there. To have both, leave it off and add the new **Dock** widget to the bar.
+- **A taskbar with everything on it.** The **Taskbar** widget can show titles, combine the windows of an app and list them on a click, sort them, and follow the bar's height. Right-click a window for its menu. Windows stay in the order they were opened, also while minimized. Clicking the window in use now minimizes it; turn that off with **Click to Minimize**. The window in use has the accent color, other open ones a quiet tile, and minimized ones are faded without a tile.
 
 ### Changed
 

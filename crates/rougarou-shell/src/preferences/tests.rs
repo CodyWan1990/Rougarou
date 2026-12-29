@@ -970,6 +970,27 @@ fn unread_widget_settings_say_so() {
 }
 
 #[test]
+fn a_dock_in_the_bar_is_listed_and_can_be_moved_and_taken_off() {
+    let (mut page, _) = page();
+    page.go("bar:default");
+    let lists = |page: &Page| page.layout().lanes.map(|l| l.iter().filter(|id| *id == "dock").count());
+    assert_eq!(lists(&page), [0; 3]);
+    page.store = page.store.saved_with("dock.in_bar", true.into());
+    assert_eq!(lists(&page), [1, 0, 0]);
+    let mut next = page.layout();
+    let index = next.lanes[0].iter().position(|id| id == "dock").unwrap();
+    next.lanes[0].remove(index);
+    let off = page.arrange(&next);
+    assert!(off.iter().any(|(path, v)| path.join(".") == "dock.in_bar" && *v == Some(false.into())));
+    next.lanes[1].push("dock".into());
+    for (path, value) in page.arrange(&next) {
+        assert_ne!(path[0], "dock");
+        page.store = page.store.saved_with(&path.join("."), value.unwrap());
+    }
+    assert_eq!(lists(&page), [0, 1, 0]);
+}
+
+#[test]
 fn grouped_widgets_stay_on_the_bar() {
     let settings = Settings::read(
         "[bar.main]\nstart=['clock','group:g','volume']\n[[bar.main.capsule_group]]\nid='g'\nmembers=['cpu','ram']",

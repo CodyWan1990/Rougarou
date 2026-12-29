@@ -18,6 +18,15 @@ pub struct Item<'a> {
 }
 
 impl Item<'_> {
+    /// Whether a window of this application belongs here. Private ones have no `id` and stay apart.
+    pub fn holds(&self, app: Option<usize>, id: &str) -> bool {
+        if app.is_some() {
+            self.app == app
+        } else {
+            !id.is_empty() && self.windows.first().is_some_and(|w| w["app_id"] == id)
+        }
+    }
+
     pub fn action(&self) -> Action {
         let focused = self.windows.iter().position(|w| w["focused"] == true);
         if self.windows.is_empty() {
@@ -58,14 +67,7 @@ pub fn items<'a>(
         {
             let id = window["app_id"].as_str().unwrap_or_default();
             let app = App::for_window(apps, id);
-            let existing = items.iter_mut().find(|item| {
-                if app.is_some() {
-                    item.app == app
-                } else {
-                    !id.is_empty() && item.windows.first().is_some_and(|w| w["app_id"] == id)
-                }
-            });
-            if let Some(item) = existing {
+            if let Some(item) = items.iter_mut().find(|item| item.holds(app, id)) {
                 item.windows.push(window);
             } else {
                 items.push(Item {
@@ -578,18 +580,26 @@ fn pins_merge_with_running_windows_but_private_windows_stay_separate() {
     assert!(matches!(pins[0].action(), Action::Launch(0)));
 }
 
-/// The menu of a dock item: pin, windows, the application's own actions, then window controls.
-pub fn menu(item: &Item<'_>, settings: &Settings, apps: &[App], output: &str) -> Vec<Row> {
+/// The menu of an item: pin, windows, the application's own actions, then window controls.
+/// Only the dock of an `output` has pins.
+pub fn menu(
+    item: &Item<'_>,
+    settings: &Settings,
+    apps: &[App],
+    output: Option<&str>,
+) -> Vec<Row> {
     let command = |cmd: &str, w: &Value| json!({"cmd":cmd,"id":w["id"]});
     let app = item.app.and_then(|i| apps.get(i).map(|app| (i, app)));
     let mut groups = vec![vec![], vec![], vec![], vec![]];
     if let Some((index, app)) = app {
-        let pins = &settings.docks.get(output).pinned;
-        let pinned = pins.iter().any(|pin| App::find(apps, pin) == Some(index));
-        groups[0].push(Row::text(
-            if pinned { "Unpin" } else { "Pin" },
-            Some(Action::Pin(app.id.clone(), output.into())),
-        ));
+        if let Some(output) = output {
+            let pins = &settings.docks.get(output).pinned;
+            let pinned = pins.iter().any(|pin| App::find(apps, pin) == Some(index));
+            groups[0].push(Row::text(
+                if pinned { "Unpin" } else { "Pin" },
+                Some(Action::Pin(app.id.clone(), output.into())),
+            ));
+        }
         groups[2].extend(
             app.actions()
                 .into_iter()
@@ -657,10 +667,12 @@ fn context_actions_target_individual_windows_and_keep_unknown_pins() {
     let apps = [App::fixture("demo")];
     let windows = [json!({"id":9,"app_id":"demo","minimized":true})];
     let entries = items(&settings, &apps, &windows, "DP-1");
-    let rows = menu(&entries[0], &settings, &apps, "DP-1");
+    let rows = menu(&entries[0], &settings, &apps, Some("DP-1"));
     let labels = |rows: &[Row]| rows.iter().map(|r| r.label.clone()).collect::<Vec<_>>();
     // Nothing to minimize twice.
     assert_eq!(labels(&rows), ["Unpin", "", "demo", "", "Close"]);
+    let bare = menu(&entries[0], &settings, &apps, None);
+    assert_eq!(labels(&bare), ["demo", "", "Close"]);
     assert!(
         matches!(&rows[4].action,Some(Action::Command(cmd)) if cmd["cmd"]=="close-window" && cmd["id"]==9)
     );
@@ -669,7 +681,7 @@ fn context_actions_target_individual_windows_and_keep_unknown_pins() {
         json!({"id":2,"app_id":"other","title":"B"}),
     ];
     let entries = items(&settings, &apps, &windows, "DP-1");
-    let rows = menu(&entries[1], &settings, &apps, "DP-1");
+    let rows = menu(&entries[1], &settings, &apps, Some("DP-1"));
     assert_eq!(labels(&rows), ["A", "B", "", "Close All"]);
     assert!(
         matches!(&rows[3].action,Some(Action::Commands(list)) if list.len()==2 && list[1]["id"]==2)
@@ -715,7 +727,7 @@ fn a_window_named_by_its_launcher_joins_the_pin() {
         let windows = [json!({"id":1,"app_id":"com.example.Demo","output":output})];
         let entries = items(&settings, &apps, &windows, output);
         assert_eq!((entries.len(), entries[0].windows.len()), (1, 1));
-        let row = menu(&entries[0], &settings, &apps, output).swap_remove(0);
+        let row = menu(&entries[0], &settings, &apps, Some(output)).swap_remove(0);
         assert!(matches!(row.action, Some(Action::Pin(id, on)) if *id == name && on == output));
         row.label
     };

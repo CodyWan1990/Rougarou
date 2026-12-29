@@ -822,6 +822,9 @@ impl Shell {
                         _ => None,
                     })
                     .map(|t| Tip::Text(t.into())),
+                Action::Task(task) => {
+                    taskbar::tooltip(&self.settings, &self.snapshot, &name, task).map(Tip::Text)
+                }
                 Action::Tray(id) => self.tray.find(id).map(|i| Tip::Text(i.tooltip())),
                 Action::Widget(id) => {
                     bar::tooltip(&self.settings, &self.status, &self.snapshot, &name, id)

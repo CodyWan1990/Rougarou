@@ -135,7 +135,8 @@
 ~.tint | =settings.widgets.settings.profile-tint.label+=settings.widgets.settings.profile-tint.description | toggle | adv |  | false
 @ dock layout-bottombar-inactive
 # widget widget
-~.icon_scale | =settings.widgets.settings.icon-scale.label+=settings.widgets.settings.icon-scale.dock-description | slider 0.1 2 0.05 |  |  | 1.0
+~.follow_bar_height | =settings.widgets.settings.follow-bar-height.label+=settings.widgets.settings.follow-bar-height.description | toggle |  |  | true
+~.icon_size | =settings.widgets.settings.icon-size.label+=settings.widgets.settings.icon-size.description | slider 8 64 1 int |  | !~.follow_bar_height | 16
 ~.item_spacing | =settings.widgets.settings.item-spacing.label+=settings.widgets.settings.item-spacing.dock-description | slider 0 48 1 int |  |  | 4
 @ drives device-usb
 # widget widget
@@ -190,18 +191,25 @@
 @ taskbar apps
 # widget taskbar.windows
 ~.show_all_outputs | =settings.widgets.settings.show-all-outputs.label+=settings.widgets.settings.show-all-outputs.description | toggle |  |  | false
+~.sort | =settings.widgets.settings.sort.label+=settings.widgets.settings.sort.description | select settings.widgets.options opened=settings.widgets.options.sort-opened desktop=settings.widgets.options.sort-desktop app=settings.widgets.options.sort-app title=settings.widgets.options.sort-title |  |  | "opened"
+~.only_minimized | =settings.widgets.settings.only-minimized.label+=settings.widgets.settings.only-minimized.description | toggle | adv |  | false
 ~.show_active_indicator | =settings.widgets.settings.show-active-indicator.label+=settings.widgets.settings.show-active-indicator.description | toggle |  |  | true
 ~.active_indicator_color | =settings.widgets.settings.active-indicator-color.label+=settings.widgets.settings.active-indicator-color.description | color | adv | ~.show_active_indicator | "primary"
 ~.active_opacity | =settings.widgets.settings.active-opacity.label+=settings.widgets.settings.active-opacity.description | slider 0.1 1 0.01 | adv |  | 1.0
 ~.inactive_opacity | =settings.widgets.settings.inactive-opacity.label+=settings.widgets.settings.inactive-opacity.description | slider 0.1 1 0.01 | adv |  | 1.0
-~.icon_scale | =settings.widgets.settings.icon-scale.label+=settings.widgets.settings.icon-scale.description | slider 0.1 2 0.05 | adv |  | 1.0
-~.item_spacing | =settings.widgets.settings.item-spacing.label+=settings.widgets.settings.item-spacing.description | slider 0 48 1 int | adv | !~.group_by_workspace | 4
-~.pinned | =settings.widgets.settings.pinned.label+=settings.widgets.settings.pinned.taskbar-description | list | adv | !~.group_by_workspace | []
-~.pinned_opacity | =settings.widgets.settings.pinned-opacity.label+=settings.widgets.settings.pinned-opacity.description | slider 0 1 0.01 | adv | ~.pinned&!~.group_by_workspace | 0.5
-~.show_window_title | =settings.widgets.settings.show-window-title.label+=settings.widgets.settings.show-window-title.description | toggle | adv | !~.group_by_workspace | false
-~.window_title_max_width | =settings.widgets.settings.window-title-max-width.label+=settings.widgets.settings.window-title-max-width.description | slider 10 200 1 int | adv | ~.show_window_title&!~.group_by_workspace | 100
-~.taskbar_max_width | =settings.widgets.settings.taskbar-max-width.label+=settings.widgets.settings.taskbar-max-width.description | slider 10 8192 1 int | adv | ~.show_window_title&!~.group_by_workspace | 8192
-~.show_running | =settings.widgets.settings.show-running.label+=settings.widgets.settings.show-running.description | toggle | adv | !~.group_by_workspace | true
+~.follow_bar_height | =settings.widgets.settings.follow-bar-height.label+=settings.widgets.settings.follow-bar-height.description | toggle |  |  | false
+~.icon_scale | =settings.widgets.settings.icon-scale.label+=settings.widgets.settings.icon-scale.description | slider 0.1 2 0.05 | adv | !~.follow_bar_height | 1.0
+~.item_spacing | =settings.widgets.settings.item-spacing.label+=settings.widgets.settings.item-spacing.description | slider 0 48 1 int | adv |  | 4
+# widget taskbar.titles
+~.show_window_title | =settings.widgets.settings.show-window-title.label+=settings.widgets.settings.show-window-title.description | toggle |  |  | false
+~.window_title_max_width | =settings.widgets.settings.window-title-max-width.label+=settings.widgets.settings.window-title-max-width.description | slider 10 400 1 int |  | ~.show_window_title | 100
+~.same_width | =settings.widgets.settings.same-width.label+=settings.widgets.settings.same-width.description | toggle |  | ~.show_window_title | false
+~.taskbar_max_width | =settings.widgets.settings.taskbar-max-width.label+=settings.widgets.settings.taskbar-max-width.description | slider 10 8192 1 int | adv | ~.show_window_title | 8192
+# widget taskbar.clicks
+~.group_apps | =settings.widgets.settings.group-apps.label+=settings.widgets.settings.group-apps.description | toggle |  |  | false
+~.group_click | =settings.widgets.settings.group-click.label+=settings.widgets.settings.group-click.description | seg settings.widgets.options list=settings.widgets.options.group-list cycle=settings.widgets.options.group-cycle |  | ~.group_apps | "list"
+~.click_minimizes | =settings.widgets.settings.click-minimizes.label+=settings.widgets.settings.click-minimizes.description | toggle |  |  | true
+~.middle_click | =settings.widgets.settings.middle-click.label+=settings.widgets.settings.middle-click.description | select settings.widgets.options none=settings.widgets.options.middle-none launch=settings.widgets.options.middle-launch close=settings.widgets.options.middle-close minimize=settings.widgets.options.middle-minimize |  |  | "none"
 # widget taskbar.grouping
 ~.only_active_workspace | =settings.widgets.settings.only-active-workspace.label+=settings.widgets.settings.only-active-workspace.description | toggle |  |  | false
 ~.group_by_workspace | =settings.widgets.settings.group-by-workspace.label+=settings.widgets.settings.group-by-workspace.description | toggle | adv |  | false

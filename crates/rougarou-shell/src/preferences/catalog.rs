@@ -1255,8 +1255,8 @@ pub const IDLE: &str = "bar.concave_edge_corners bar.contact_shadow dock.concave
 /// The same for the settings of bar widgets, by their kind; `*` stands for every kind.
 const WIDGET_IDLE: &str = "*.anchor *.scroll_repeat battery.device
     taskbar.empty_color taskbar.focused_color taskbar.focused_output_only taskbar.group_by_workspace taskbar.group_single_icon_per_app taskbar.hide_empty_workspaces
-    taskbar.minimal taskbar.occupied_color taskbar.pinned taskbar.pinned_opacity taskbar.show_running taskbar.show_window_title taskbar.show_workspace_label
-    taskbar.taskbar_max_width taskbar.urgent_color taskbar.window_title_max_width taskbar.workspace_group_capsule taskbar.workspace_group_content
+    taskbar.minimal taskbar.occupied_color taskbar.show_workspace_label
+    taskbar.urgent_color taskbar.workspace_group_capsule taskbar.workspace_group_content
     taskbar.workspace_label_placement tray.detached_panel tray.drawer tray.drawer_columns tray.drawer_item_size tray.match_adjacent_spacing tray.pinned
     volume.effects_profile_glyphs workspaces.label_source workspaces.max_label_chars workspaces.show_icons";
 

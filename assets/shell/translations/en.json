@@ -1272,6 +1272,8 @@
             "runtime": "Runtime",
             "taskbar": {
               "grouping": "Grouping",
+              "titles": "Titles",
+              "clicks": "Clicks",
               "windows": "Windows",
               "workspace-labels": "Workspace Labels"
             },
@@ -2864,7 +2866,7 @@
         },
         "in-bar": {
           "description":
-              "Move everything in the dock into the bar. To have both, leave this off and add the Dock widget on the Bar page. That widget also decides where in the bar the dock goes",
+              "Move everything in the dock into the bar. Drag the Dock widget on the Bar page to choose its place. To have both, leave this off and add that widget",
           "label": "Dock to Bar"
         },
         "inactive-icon-opacity": {
@@ -4888,7 +4890,17 @@
         "symbol-contrast": "Half Circle",
         "symbol-sun-moon": "Sun and Moon",
         "mark-line": "Line",
-        "mark-dot": "Dot"
+        "mark-dot": "Dot",
+        "sort-desktop": "As on the Desktop",
+        "sort-opened": "Oldest First",
+        "sort-app": "By App",
+        "sort-title": "By Title",
+        "group-list": "Lists Them",
+        "group-cycle": "Takes Turns",
+        "middle-none": "Widget Settings",
+        "middle-launch": "Opens a New Window",
+        "middle-close": "Closes",
+        "middle-minimize": "Minimizes"
       },
       "settings": {
         "notification-badge": {
@@ -5243,8 +5255,39 @@
         },
         "icon-scale": {
           "description": "Scale of taskbar application icons relative to their default size",
-          "dock-description": "Scale of the app icons relative to their default size",
           "label": "Icon Scale"
+        },
+        "sort": {
+          "description": "The order of the windows. As on the desktop, minimized ones go last",
+          "label": "Sort Windows"
+        },
+        "only-minimized": {
+          "description": "Leave out every window that is not minimized",
+          "label": "Only Minimized"
+        },
+        "same-width": {
+          "description": "Every title takes the same room, so nothing moves when one changes",
+          "label": "Same Width"
+        },
+        "group-apps": {
+          "description": "Several windows of an app share one icon that says how many there are",
+          "label": "Combine Windows"
+        },
+        "group-click": {
+          "description": "What clicking several windows of an app does: show a list to choose from, or go to the next one",
+          "label": "Clicking Combined Windows"
+        },
+        "click-minimizes": {
+          "description": "Clicking the window that is in use minimizes it",
+          "label": "Click to Minimize"
+        },
+        "middle-click": {
+          "description": "What the middle mouse button does to a window",
+          "label": "Middle Click"
+        },
+        "follow-bar-height": {
+          "description": "Icons grow and shrink with the bar instead of having a size of their own",
+          "label": "Follow Bar Height"
         },
         "icon-size": {
           "description": "Icon size in pixels",
@@ -5277,7 +5320,7 @@
           "label": "Interface"
         },
         "item-spacing": {
-          "description": "Space between taskbar items when workspace grouping is off",
+          "description": "Space between taskbar items",
           "dock-description": "Space between the apps",
           "label": "Item Spacing"
         },
@@ -5380,7 +5423,7 @@
           "description": "Tray item IDs that stay visible in the bar when drawer mode is enabled",
           "label": "Pinned Items",
           "taskbar-description":
-              "Desktop apps that stay on the taskbar when not running; ignored while Group by Workspace is on",
+              "Desktop apps that stay on the taskbar when not running",
           "taskbar-label": "Pinned Apps"
         },
         "pinned-opacity": {

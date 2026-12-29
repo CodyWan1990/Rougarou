@@ -28,6 +28,7 @@ pub enum Action {
     Dock(usize),
     /// An application to pin to, or take from, the dock of an output.
     Pin(String, String),
+    Task(taskbar::Task),
     Session(usize),
     Auth(auth::Act),
     Window(u64),
@@ -232,7 +233,7 @@ impl Shell {
     pub fn activate(&mut self, action: Action, output: Option<WlOutput>) {
         match action {
             // Settings shows these itself.
-            Action::Widget(_) | Action::Tray(_) => (),
+            Action::Widget(_) | Action::Tray(_) | Action::Task(_) => (),
             Action::Dock(i) => {
                 let Some(name) = output.as_ref().map(|o| output_name(&self.outputs, o)) else {
                     return;

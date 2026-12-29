@@ -198,7 +198,7 @@ impl Page {
                 .chain([key.to_string()])
                 .collect::<Path>()
         };
-        Layout {
+        let mut layout = Layout {
             lanes: LANES.map(|lane| self.store.strings(&at(lane))),
             groups: self
                 .store
@@ -206,7 +206,27 @@ impl Page {
                 .into_iter()
                 .map(|(_, table)| table)
                 .collect(),
+        };
+        // A dock that moved to the bar by itself is where the bar draws it.
+        if self.store.holds("~.enabled&~.in_bar", &self.dock()) && !self.has_dock(&layout) {
+            let start = &mut layout.lanes[0];
+            let title = |id: &String| self.store.kind(id) == "active_window";
+            let at = start.iter().position(title).unwrap_or(start.len());
+            start.insert(at, "dock".into());
         }
+        layout
+    }
+
+    /// The root of the dock on the monitors of this bar.
+    fn dock(&self) -> Path {
+        let monitor = self.page.split_once('/').map(|(_, name)| name);
+        catalog::root(&monitor.map_or("dock".into(), |name| format!("dock/{name}")))
+    }
+
+    fn has_dock(&self, layout: &Layout) -> bool {
+        let grouped = layout.groups.iter().flat_map(members);
+        let mut ids = layout.lanes.iter().flatten().cloned().chain(grouped);
+        ids.any(|id| self.store.kind(&id) == "dock")
     }
 
     /// The changes that turn the bar into `next`.
@@ -229,6 +249,12 @@ impl Page {
                     next.groups.iter().cloned().map(Value::Table).collect(),
                 )),
             ));
+        }
+        // Taken off the bar, it is a dock again.
+        let docked = self.store.holds("~.enabled&~.in_bar", &self.dock());
+        if docked && self.has_dock(&now) && !self.has_dock(next) {
+            let path = self.dock().into_iter().chain(["in_bar".into()]).collect();
+            out.push((path, Some(false.into())));
         }
         out
     }

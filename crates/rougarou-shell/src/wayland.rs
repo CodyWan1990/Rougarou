@@ -714,6 +714,29 @@ impl PointerHandler for Shell {
                     }
                 }
                 PointerEventKind::Press {
+                    button: button @ 0x110..=0x112,
+                    serial,
+                    ..
+                } if let Some(ui::Hit {
+                    action: ui::Action::Task(task),
+                    ..
+                }) = hit
+                    && match button {
+                        0x110 => true,
+                        // Commands of the user's own come first.
+                        0x111 => {
+                            let name = output_name(&self.outputs, &s.output);
+                            bar::gesture(&self.settings, &name, &task.widget, "right").is_none()
+                        }
+                        _ => !task.middle.is_empty(),
+                    } =>
+                {
+                    let task = task.clone();
+                    self.serial = Some(serial);
+                    self.hover(&event.surface, None);
+                    self.press_task(&event.surface, (x, y), button, &task);
+                }
+                PointerEventKind::Press {
                     button: 0x111,
                     serial,
                     ..
@@ -735,7 +758,7 @@ impl PointerHandler for Shell {
                     let windows = ui::windows(&self.snapshot);
                     let items = dock::items(&self.settings, &self.apps, windows, &name);
                     if let Some(item) = items.get(index) {
-                        let rows = dock::menu(item, &self.settings, &self.apps, &name);
+                        let rows = dock::menu(item, &self.settings, &self.apps, Some(&name));
                         let (cell, gap) = if docked {
                             (self.settings.docks.get(&name).icon_size, 28.)
                         } else {

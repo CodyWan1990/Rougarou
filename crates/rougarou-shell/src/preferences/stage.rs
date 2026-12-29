@@ -612,7 +612,7 @@ impl Page {
             0.85,
         );
         if docked {
-            return "The dock is in the bar. Add the Dock widget on the Bar page to choose its place."
+            return "The dock is in the bar. Drag the Dock widget on the Bar page to choose its place."
                 .into();
         }
         let what = if dock { "dock" } else { "bar" };

@@ -143,7 +143,7 @@ fn moment(what: &str) -> Moment {
     let mut windows = json!([
         {"id": 1, "title": "Field notes", "app_id": "", "output": SAMPLE, "workspace": 0, "focused": true},
         {"id": 2, "title": "Music", "app_id": "", "output": SAMPLE, "workspace": 0, "focused": false},
-        {"id": 3, "title": "Mail", "app_id": "", "output": SAMPLE, "workspace": 1, "focused": false}]);
+        {"id": 3, "title": "Mail", "app_id": "", "output": SAMPLE, "workspace": 1, "focused": false, "minimized": true}]);
     let mut out = Moment {
         night: true,
         light: false,
@@ -188,6 +188,11 @@ fn moment(what: &str) -> Moment {
             }
         }
         "no window" => windows = json!([]),
+        "one app" => {
+            for i in 0..3 {
+                windows[i]["app_id"] = "app".into();
+            }
+        }
         "light" => out.light = true,
         "side" => out.side = true,
         _ => (),
@@ -277,6 +282,7 @@ pub fn section(kind: &str, row: &Row) -> usize {
             | "custom_image_colorize"
             | "glyph_position"
             | "icon_size"
+            | "follow_bar_height"
             | "art_size"
             | "icon_scale"
             | "item_spacing"
@@ -2611,8 +2617,9 @@ impl<'a> Bench<'a> {
     fn dock(&self, v: &mut View, [x, y, w]: [f64; 3]) -> f64 {
         self.scene(v, [x, y, w, HERO]);
         self.on_bar(v, "", [x + 12., y + HERO / 2. - 23., w - 24., 46.], 1.4);
-        let at = [x, y + HERO + GAP, w];
-        self.scrubs(v, &["icon_scale", "item_spacing"], at, (240., 100.), &|v, _, rect, _| {
+        let y = y + HERO + GAP;
+        let y = self.flips(v, &[part("follow_bar_height", "")], [x, y, w], (170., 88.));
+        self.scrubs(v, &["icon_size", "item_spacing"], [x, y, w], (240., 100.), &|v, _, rect, _| {
             self.sample(v, &moment(""), &[], rect, 1.2);
         })
     }
@@ -2656,6 +2663,9 @@ impl<'a> Bench<'a> {
         y = self.flips(
             v,
             &[
+                part("show_window_title", ""),
+                part("group_apps", "one app"),
+                part("follow_bar_height", ""),
                 part("show_active_indicator", ""),
                 part("only_active_workspace", ""),
                 Flip {

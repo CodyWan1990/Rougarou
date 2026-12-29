@@ -49,6 +49,7 @@ mod shot;
 mod spectrum;
 mod style;
 mod switcher;
+mod taskbar;
 pub(crate) use rougarou_config::{
     config, dirs,
     process::{
