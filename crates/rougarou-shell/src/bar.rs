@@ -866,6 +866,7 @@ impl<'a> Bar<'a> {
         c: &Canvas,
         id: &'a str,
         group: Option<&'a look::Group>,
+        title_limit: f64,
     ) -> Option<Widget<'a>> {
         let (settings, status, cfg) = (self.settings, self.status, self.cfg());
         let (o, kind) = options(settings, id);
@@ -1339,7 +1340,7 @@ impl<'a> Bar<'a> {
                 let size = o.num("icon_size").unwrap_or(FONT_BODY) * scale;
                 let (min, max) = (
                     o.num("min_length").unwrap_or(80.) * scale,
-                    o.num("max_length").unwrap_or(260.) * scale,
+                    (o.num("max_length").unwrap_or(260.) * scale).min(title_limit),
                 );
                 let display = o.str("display");
                 if display != "text_only" || vertical {
@@ -1897,7 +1898,7 @@ impl<'a> Bar<'a> {
                     });
                     let (min, max) = (
                         o.num("min_length").unwrap_or(80.) * scale,
-                        o.num("max_length").unwrap_or(220.) * scale,
+                        (o.num("max_length").unwrap_or(220.) * scale).min(title_limit),
                     );
                     let room = max - pieces.first().map_or(0., |p| p.w + SPACE_XS);
                     pieces.push(title(&text, color, room));
@@ -2151,7 +2152,7 @@ impl<'a> Bar<'a> {
 
         let vertical = cfg.position.vertical();
         let mut lanes = cfg.capsules().map(|ids| {
-            ids.filter_map(|(id, group)| self.widget(c, id, group))
+            ids.filter_map(|(id, group)| self.widget(c, id, group, f64::MAX))
                 .collect::<Vec<_>>()
         });
         // A dock that moved here without a widget for it goes before the title, whose length changes.
@@ -2159,7 +2160,7 @@ impl<'a> Bar<'a> {
         if settings.dock && settings.dock_in_bar(self.output) && !placed() {
             let title = |w: &Widget| w.kind == "active_window" && w.group.is_none();
             let at = lanes[0].iter().position(title).unwrap_or(lanes[0].len());
-            lanes[0].splice(at..at, self.widget(c, "dock", None));
+            lanes[0].splice(at..at, self.widget(c, "dock", None, f64::MAX));
         }
         let same = |a: &Widget, b: &Widget| match (a.group, b.group) {
             (Some(a), Some(b)) => std::ptr::eq(a, b),
@@ -2222,9 +2223,65 @@ impl<'a> Bar<'a> {
             false => 1.,
         };
         // Capsules open under the pointer, which is where they were until now.
-        let placed = lanes
+        let mut placed = lanes
             .each_ref()
             .map(|lane| arrange(lane, &|g| now(motion, g)));
+        // Give up optional titles before the clock cuts into a neighbouring widget.
+        if !vertical && placed[1].1 > 0. {
+            let middle = starts(placed.each_ref().map(|p| p.1))[1];
+            let spacing = cfg.widget_spacing * cfg.scale;
+            for (i, room) in [
+                (0, middle - first),
+                (2, from + total - cfg.padding - middle - placed[1].1),
+            ] {
+                let mut excess = placed[i].1 + spacing - room;
+                if excess <= 0. {
+                    continue;
+                }
+                for widget in &mut lanes[i] {
+                    if !matches!(widget.kind, "active_window" | "media") || widget.group.is_some() {
+                        continue;
+                    }
+                    let old = widget.main;
+                    let limit = (old - excess).floor();
+                    let readable = 4. * FONT_BODY * widget.scale;
+                    if widget.pieces.len() == 2 && limit < widget.pieces[0].w + readable {
+                        widget.pieces.truncate(1);
+                        widget.main = widget.pieces[0].w;
+                    } else if limit >= readable
+                        && let Some(short) = self.widget(c, widget.id, None, limit)
+                    {
+                        *widget = short;
+                    }
+                    excess -= old - widget.main;
+                    if excess <= 0. {
+                        break;
+                    }
+                }
+                // Tighten workspace spacing without cutting into the numbers.
+                for w in lanes[i].iter_mut().filter(|w| w.kind == "workspaces" && w.group.is_none()) {
+                    if excess <= 0. {
+                        break;
+                    }
+                    let count = w.pieces.len() as f64;
+                    let gap = (excess / (count - 1.).max(1.)).min(w.gap / 2.);
+                    w.gap -= gap;
+                    w.main -= gap * (count - 1.);
+                    excess -= gap * (count - 1.);
+                    let trim = (excess / count).ceil();
+                    for p in &mut w.pieces {
+                        if let Art::Pill { text, .. } = &p.art {
+                            let min = (text.w + 4. * w.scale).max(FONT_MINI * w.scale);
+                            let cut = trim.min((p.w - min).max(0.));
+                            p.w -= cut;
+                            w.main -= cut;
+                            excess -= cut;
+                        }
+                    }
+                }
+                placed[i] = arrange(&lanes[i], &|g| now(motion, g));
+            }
+        }
         let origins = starts(placed.each_ref().map(|p| p.1));
         for ((lane, (spots, _)), origin) in lanes.iter().zip(&placed).zip(origins) {
             for (run, (at, length)) in lane.chunk_by(same).zip(spots) {
@@ -2268,6 +2325,13 @@ impl<'a> Bar<'a> {
                 let count = placed[i].0.len();
                 for (n, (run, (at, length))) in lane.chunk_by(same).zip(&placed[i].0).enumerate() {
                     let (at, pad) = (origins[i] + at, padding(run));
+                    if center > 0.
+                        && ((i == 0 && at + length > hi) || (i == 2 && at < lo))
+                        && run[0].group.is_none()
+                        && run[0].pieces.iter().all(|p| p.action.is_none())
+                    {
+                        continue;
+                    }
                     let ends = (i == 0 && n == 0, i == 2 && n + 1 == count);
                     let Some(group) = run[0].group else {
                         self.item(c, &run[0], at, body, motion, &mut targets, ends, (i, n, 0));
@@ -2308,12 +2372,12 @@ impl<'a> Bar<'a> {
 
     /// How long a widget is along the bar, if it shows at all.
     pub fn length(&self, c: &Canvas, id: &'a str) -> Option<f64> {
-        self.widget(c, id, None).as_ref().map(extent)
+        self.widget(c, id, None, f64::MAX).as_ref().map(extent)
     }
 
     /// Draws one widget in the middle of a place, for the settings.
     pub fn sample(&self, c: &Canvas, id: &'a str, [x, y, w, h]: Rect) {
-        let Some(widget) = self.widget(c, id, None) else {
+        let Some(widget) = self.widget(c, id, None, f64::MAX) else {
             return;
         };
         let (thick, long) = (self.cfg().thickness, extent(&widget));
@@ -3517,6 +3581,32 @@ fn every_click_on_the_taskbar_lands_on_a_window_and_each_state_looks_its_own() {
         let (used, gone) = (show("focused").1, show("minimized").1);
         assert!(open != used && open != gone && used != gone, "{style}");
     }
+}
+
+#[test]
+fn crowded_bar_keeps_the_title_icons_whole() {
+    let config = "[bar.main]\nstart=['active_window']\ncenter=['clock']\nend=['media']\n[widget.clock]\nformat='12:34'";
+    let state = json!({"windows":[{"focused":true,"output":"DP-1","title":"Rougarou Settings"}]});
+    let widths = |width| {
+        let (hits, _) = paint(config, &state, &Status::default(), width);
+        ["active_window", "media"].map(|id| {
+            hits.iter().find(|h| matches!(&h.action, Action::Widget(w) if w == id)).unwrap().w
+        })
+    };
+    let small = widths(200);
+    assert_eq!(small, widths(240));
+    assert!(small.into_iter().zip(widths(900)).all(|(icon, full)| icon > 12 && icon < full));
+
+    let state = json!({"outputs":[{"name":"DP-1","active":0,"occupied":vec![true;9]}]});
+    let (hits, _) = paint(
+        "[widget.clock]\nformat='Wednesday, December 30 2026, 5:33 PM'",
+        &state,
+        &Status::default(),
+        800,
+    );
+    let spaces = hits.iter().filter(|h| matches!(&h.action,
+        Action::Command(cmd) if cmd["cmd"] == "focus-workspace"));
+    assert_eq!(spaces.filter(|h| h.w >= 11).count(), 9);
 }
 
 #[test]

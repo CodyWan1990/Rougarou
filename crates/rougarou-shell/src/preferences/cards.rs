@@ -41,13 +41,17 @@ impl Page {
             .unwrap_or(first)
     }
 
+    fn short_page(&self) -> bool {
+        !self.changed_only && !self.advanced() && matches!(self.page.as_str(), "animations" | "monitoring")
+    }
+
     pub fn everything(&self) -> bool {
-        self.changed_only || self.store.on("shell.settings_expand_all_groups")
+        self.changed_only || self.short_page() || self.store.on("shell.settings_expand_all_groups")
     }
 
     /// The groups to choose from, a line for each section. Returns where they end.
     pub fn tab_row(&self, v: &mut View, groups: &Groups, [x, mut y, w]: [f64; 3]) -> f64 {
-        if groups.iter().map(|s| s.2.len()).sum::<usize>() < 2 {
+        if self.short_page() || groups.iter().map(|s| s.2.len()).sum::<usize>() < 2 {
             return y;
         }
         let settings = v.settings;

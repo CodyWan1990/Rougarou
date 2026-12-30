@@ -1177,6 +1177,47 @@ fn links_lead_to_their_tab() {
 }
 
 #[test]
+fn previews_follow_the_selected_tab_and_leave_room_for_navigation() {
+    let (mut page, settings) = page();
+    page.go("panels");
+    for (tab, panel) in [
+        ("panels|clipboard", "clipboard"),
+        ("control-center|layout", "control_center"),
+    ] {
+        page.run(Act::Tab(tab.into()));
+        let hits = draw(&page, &settings, (1280, 800));
+        let spots: Vec<_> = hits.iter().filter_map(|h| match &h.action {
+            Action::Settings(Act::Set(changes)) if changes.len() == 2 => Some(changes[1].0.join(".")),
+            _ => None,
+        }).collect();
+        assert!(!spots.is_empty());
+        assert!(spots.iter().all(|p| p == &format!("shell.panel.{panel}_position")));
+    }
+    for (tab, path) in [("power|session-panel", "shell.session.actions"), ("power|idle", "idle.behavior")] {
+        page.go("power");
+        page.run(Act::Tab(tab.into()));
+        let hits = draw(&page, &settings, (800, 480));
+        assert!(hits.iter().any(|h| matches!(&h.action,
+            Action::Settings(Act::Entry(p, ..)) if p.join(".") == path)));
+    }
+    let mut filter = None;
+    for name in ["power", "screenshot", "dock", "rougarou-shortcuts"] {
+        page.go(name);
+        let hits = draw(&page, &settings, (900, 480));
+        let y = hits.iter().find(|h| matches!(h.action, Action::Settings(Act::ChangedOnly))).unwrap().y;
+        assert_eq!(*filter.get_or_insert(y), y);
+        if matches!(name, "power" | "screenshot") {
+            assert!(hits.iter().any(|h| matches!(h.action, Action::Settings(Act::Tab(_))) && h.h == 32));
+        }
+    }
+    for name in ["animations", "monitoring"] {
+        page.go(name);
+        draw(&page, &settings, (1280, 800));
+        assert!(page.shown().iter().all(|r| page.top(&page::key(r)).is_some()));
+    }
+}
+
+#[test]
 fn pictures_show_real_settings_and_change_them() {
     let (mut page, settings) = page();
     for name in page
@@ -1220,6 +1261,9 @@ fn pictures_show_real_settings_and_change_them() {
         ("screenshot", "shell.screenshot.ask_name", "false"),
     ] {
         page.go(name);
+        if name == "panels" {
+            page.run(Act::Tab("control-center|layout".into()));
+        }
         assert!(sets(&page, key, value), "{name}: {key}");
     }
 }

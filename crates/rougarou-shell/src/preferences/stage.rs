@@ -1,6 +1,6 @@
 //! The picture at the top of a page: what its settings do, drawn small, with places to click.
 use super::super::{
-    bar,
+    bar, clipboard,
     draw::Rect,
     style::{self, *},
     view::View,
@@ -448,6 +448,7 @@ impl Page {
         [x, y, w]: [f64; 3],
         most: f64,
         beside: bool,
+        tab: &str,
     ) -> (f64, String) {
         let page = self
             .page
@@ -456,8 +457,9 @@ impl Page {
             .unwrap_or_default()
             .to_string();
         let tall = match page.as_str() {
-            "power" => 2. * TALL,
-            "screenshot" if w - 2. * SPACE_LG < 740. => 2. * TALL,
+            "power" if tab == "power|battery" => return (y, String::new()),
+            "power" => 180.,
+            "screenshot" if w - 2. * SPACE_LG < 740. => 160.,
             "rougarou" | "screenshot" => TALL,
             "effects" | "bar" | "dock" | "launcher" | "panels" | "notifications" | "security"
             | "calendar" | "scratchpads" => TALL + 28.,
@@ -480,6 +482,7 @@ impl Page {
             "effects" => self.show_effects(v, area),
             "bar" | "dock" => self.show_edges(v, area),
             "launcher" => self.show_panel(v, area, "launcher"),
+            "panels" if tab == "panels|clipboard" => self.show_panel(v, area, "clipboard"),
             "panels" => self.show_panel(v, area, "control_center"),
             "notifications" => self.show_popups(v, area),
             "security" => self.show_lock(v, area),
@@ -487,10 +490,8 @@ impl Page {
             "scratchpads" => self.show_pads(v, area),
             "rougarou" => self.show_layouts(v, area),
             "screenshot" => self.show_shot(v, area),
-            _ => {
-                self.show_session(v, [area[0], area[1], area[2], TALL]);
-                self.show_away(v, [area[0], area[1] + TALL, area[2], TALL])
-            }
+            "power" if tab == "power|idle" => self.show_away(v, area),
+            _ => self.show_session(v, area),
         };
         (y + tall + 2. * SPACE_LG + SPACE_MD, said)
     }
@@ -642,7 +643,7 @@ impl Page {
         said
     }
 
-    /// The launcher or the control center: click where it should open.
+    /// Click where the panel should open.
     fn show_panel(&self, v: &mut View, area: Rect, name: &str) -> String {
         let (settings, launcher) = (v.settings, name == "launcher");
         let screen = self.monitor(v, area, self.outputs.first());
@@ -654,14 +655,11 @@ impl Page {
         } else {
             place
         };
-        let wide = self.num(
-            if launcher {
-                "shell.launcher.width"
-            } else {
-                "control_center.width"
-            },
-            760.,
-        ) * screen.k;
+        let wide = match name {
+            "clipboard" => clipboard::SIZE.0,
+            "launcher" => self.num("shell.launcher.width", 760.),
+            _ => self.num("control_center.width", 760.),
+        } * screen.k;
         let max_wide = (rest[2] * 0.8).max(0.);
         let panel = put(
             rest,
@@ -682,7 +680,7 @@ impl Page {
         v.c.fill(panel, round, role("surface"));
         v.c.border(panel, round, 1.5, role("primary"));
         v.c.clip(shrink(panel, 5.), [0.; 4], || {
-            if launcher {
+            if name != "control_center" {
                 v.c.fill(
                     [x + 6., y + 6., w - 12., 10.],
                     [3.; 4],
@@ -695,7 +693,7 @@ impl Page {
                     y + 11.,
                     role("primary"),
                 );
-                let (grid, cell) = (self.store.on("shell.launcher.app_grid"), 17.);
+                let (grid, cell) = (launcher && self.store.on("shell.launcher.app_grid"), 17.);
                 for i in 0..24 {
                     let (col, line) = if grid {
                         (
@@ -763,11 +761,7 @@ impl Page {
                 (at("position"), Some(to.into())),
             ])
         });
-        let what = if launcher {
-            "launcher"
-        } else {
-            "control center"
-        };
+        let what = if name == "control_center" { "control center" } else { name };
         match hot {
             Some(to) => format!("Open the {what} here: {}", label("screen-position", to)),
             None if floats => format!("Click a spot to open the {what} there."),
@@ -903,7 +897,8 @@ impl Page {
             y + h * 0.14,
             role("on_surface"),
         );
-        let size = [(w * 0.42).min(210.), (h * 0.24).max(30.)];
+        let high = (h * 0.24).max(30.);
+        let size = [(w * 0.42).min(210.).max(high + 68.).min(w), high];
         let card = put(screen.area, "bottom_center", size, h * 0.12);
         v.c.fill(
             card,
@@ -918,11 +913,14 @@ impl Page {
         let field = [
             card[0] + size[1] + 2.,
             card[1] + size[1] / 2. - 7.,
-            size[0] - size[1] - 12.,
+            (size[0] - size[1] - 12.).max(0.),
             14.,
         ];
         v.c.fill(field, [v.settings.radius(5.); 4], role("surface"));
         for i in 0..5 {
+            if 20. + 9. * f64::from(i) > field[2] {
+                break;
+            }
             v.c.fill(
                 [field[0] + 8. + 9. * f64::from(i), field[1] + 5., 4., 4.],
                 [2.; 4],
@@ -1033,7 +1031,7 @@ impl Page {
             ));
         }
         if known.is_some() { "Sunrise and sunset, and where the sun is now. Night light follows these." }
-        else { "Night light can't tell when the sun sets yet. Turn on Custom Schedule and fill in both times below." }.into()
+        else { "Open Location and turn on Custom Schedule to set sunrise and sunset for Night Light." }.into()
     }
 
     /// The layouts, each with its windows. Click one to start in it.
@@ -1204,17 +1202,11 @@ impl Page {
             ("device-floppy", "Save", "Press Ctrl+S", ""),
             ("cursor-text", "Ask for a name", "Before saving", "ask_name"),
         ];
-        let gap = 34.;
-        let across = if h > TALL { 3 } else { 5 };
-        let each = (w - gap * (across - 1) as f64) / across as f64;
+        let compact = h < TALL;
+        let gap = if compact { 18. } else { 34. };
+        let each = (w - gap * 4.) / 5.;
         for (i, (glyph, title, note, key)) in steps.into_iter().enumerate() {
-            let y = y + (i / across) as f64 * TALL;
-            let card = [
-                x + (i % across) as f64 * (each + gap),
-                y + 6.,
-                each,
-                TALL - 12.,
-            ];
+            let card = [x + i as f64 * (each + gap), y + 6., each, h - 12.];
             let lit = key.is_empty() || on(key);
             let hot = !key.is_empty() && v.over(card);
             let ink = settings.role("primary");
@@ -1237,9 +1229,10 @@ impl Page {
                     style::alpha(settings.role("outline"), 0.6)
                 },
             );
-            let (centre, size) = (card[0] + each / 2., 56.);
+            let centre = card[0] + each / 2.;
+            let (size, top) = if compact { (36., y + 18.) } else { (56., y + 30.) };
             v.c.fill(
-                [centre - size / 2., y + 30., size, size],
+                [centre - size / 2., top, size, size],
                 [size / 2.; 4],
                 if lit {
                     ink
@@ -1249,9 +1242,9 @@ impl Page {
             );
             v.c.glyph(
                 style::glyph(glyph),
-                28.,
+                size / 2.,
                 centre,
-                y + 30. + size / 2.,
+                top + size / 2.,
                 settings.role(if lit {
                     "on_primary"
                 } else {
@@ -1268,12 +1261,12 @@ impl Page {
                 })
             };
             for (words, size, weight, down, role) in [
-                (title, FONT_BODY, 700, 108., "on_surface"),
-                (note, FONT_MINI, 400, 130., "on_surface_variant"),
-                (state, FONT_CAPTION, 700, 164., "on_surface_variant"),
+                (title, FONT_CAPTION, 700, if compact { 80. } else { 108. }, "on_surface"),
+                (note, FONT_MINI, 400, if compact { 114. } else { 134. }, "on_surface_variant"),
+                (state, FONT_CAPTION, 700, h - 32., if lit { "primary" } else { "on_surface_variant" }),
             ] {
                 // In a narrow window the note gives way to a longer title.
-                if role == "on_surface_variant" && size == FONT_MINI && each < 140. {
+                if size == FONT_MINI && (each < 100. || compact && !key.is_empty()) {
                     continue;
                 }
                 let line = v.c.block(v.font(size, weight), words, each - 12., 2);
@@ -1282,19 +1275,15 @@ impl Page {
                     card[0] + 6.,
                     y + down - line.h / 2.,
                     each - 12.,
-                    if down > 150. && lit {
-                        ink
-                    } else {
-                        settings.role(role)
-                    },
+                    settings.role(role),
                 );
             }
-            if i % across > 0 {
+            if i > 0 {
                 v.c.glyph(
                     style::glyph(if i == 3 { "plus" } else { "arrow-right" }),
-                    18.,
+                    16.,
                     card[0] - gap / 2.,
-                    y + TALL / 2.,
+                    y + h / 2.,
                     settings.role("on_surface_variant"),
                 );
             }
@@ -1542,8 +1531,7 @@ impl Page {
         let count = entries.len().max(1) as f64;
         let each = ((w - (count - 1.) * SPACE_MD) / count).min(190.);
         let from = x + (w - each * count - SPACE_MD * (count - 1.)) / 2.;
-        let mut said =
-            "The session panel's buttons, in order. Click one to show or hide it.".to_string();
+        let mut said = "Choose which buttons appear on the session panel.".to_string();
         for (i, entry) in entries.iter().enumerate() {
             let word = |key: &str| entry.1.get(key).map(text).unwrap_or_default();
             let on = entry
@@ -1551,10 +1539,9 @@ impl Page {
                 .get("enabled")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true);
-            let card = [from + i as f64 * (each + SPACE_MD), y + 20., each, h - 40.];
+            let card = [from + i as f64 * (each + SPACE_MD), y + 6., each, h - 12.];
             let hot = v.over(card);
-            let risky = matches!(word("action").as_str(), "shutdown" | "reboot");
-            let ink = settings.role(if risky { "error" } else { "primary" });
+            let ink = settings.role("primary");
             let round = [settings.radius(14.); 4];
             v.c.fill(
                 card,
@@ -1587,9 +1574,9 @@ impl Page {
                 });
             v.c.glyph(
                 style::glyph(&glyph),
-                40.,
+                32.,
                 card[0] + each / 2.,
-                card[1] + card[3] * 0.4,
+                card[1] + card[3] * 0.21,
                 if on {
                     ink
                 } else {
@@ -1601,7 +1588,7 @@ impl Page {
             v.c.centred(
                 &line,
                 card[0] + 6.,
-                card[1] + card[3] * 0.74 - line.h / 2.,
+                card[1] + card[3] * 0.52 - line.h / 2.,
                 each - 12.,
                 settings.role(if on {
                     "on_surface"
@@ -1610,12 +1597,13 @@ impl Page {
                 }),
             );
             if hot {
-                said = format!("{title}: click to {} it.", if on { "hide" } else { "show" });
+                said = format!("{} {title} on the session panel.", if on { "Hide" } else { "Show" });
             }
-            v.hits.push(bar::hit(
-                card,
-                act(Act::Entry(path.clone(), i, "enabled".into(), (!on).into())),
-            ));
+            let toggle = act(Act::Entry(path.clone(), i, "enabled".into(), (!on).into()));
+            v.toggle(card[0] + each / 2. + 16., card[1] + card[3] * 0.82, true, on, Some(toggle));
+            if let Some(hit) = v.hits.last_mut() {
+                *hit = bar::hit(card, hit.action.clone());
+            }
         }
         said
     }

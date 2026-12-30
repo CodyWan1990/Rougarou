@@ -315,18 +315,11 @@ impl Page {
             v.c.line(v.font(FONT_BODY, 400), tr(label), None).w + 40. + SPACE_SM + SPACE_MD
         };
         let filters = wide("settings.badges.advanced") + wide("settings.window.filter-overridden");
-        let reset = if resets {
-            [
-                "settings.window.reset-page",
-                "settings.window.reset-page-confirm",
-            ]
+        let reset = ["settings.window.reset-page", "settings.window.reset-page-confirm"]
             .map(|key| v.button_width("", tr(key)))
             .into_iter()
             .fold(0., f64::max)
-                + SPACE_MD
-        } else {
-            0.
-        };
+            + SPACE_MD;
         let start = split + SPACE_LG + SPACE_MD;
         let heading = self
             .rows
@@ -341,10 +334,17 @@ impl Page {
                 |row| catalog::heading(row, &self.nav),
             )
         };
-        let title = v.c.line(v.font(22., 700), &name, None);
-        let wrap = end - start < title.w + TALL + SPACE_MD + filters + reset;
+        // Keep the filters in place across pages and when Reset appears.
+        let title = self
+            .nav
+            .iter()
+            .filter(|n| n.level == 1)
+            .map(|n| v.c.line(v.font(22., 700), &n.label, None).w)
+            .fold(0., f64::max);
+        let wrap = end - start < title + TALL + SPACE_MD + filters + reset;
+        let extra = if wrap { TALL + SPACE_XS } else { 0. };
         v.c.gradient(
-            [split + 1., 0., w - split - 1., TALL + 2. * SPACE_MD],
+            [split + 1., 0., w - split - 1., TALL + 2. * SPACE_MD + extra],
             [0.; 4],
             false,
             &[
@@ -363,11 +363,11 @@ impl Page {
             (22., 700),
             start + TALL,
             middle,
-            end - start - TALL,
+            end - start - TALL - if wrap { 0. } else { filters + reset },
             settings.role("on_surface"),
         );
         if wrap {
-            y += TALL + SPACE_XS;
+            y += extra;
             end = right;
         }
         let middle = y + TALL / 2.;
@@ -666,6 +666,7 @@ impl Page {
             }
             y += SPACE_SM;
             if plain {
+                let (now, all) = (self.tab(&sections), self.everything());
                 let top = y;
                 let wide = if beside { (w * 0.42).floor() } else { w };
                 // Beside the cards it stays in view while they scroll.
@@ -673,7 +674,7 @@ impl Page {
                 let (end, said) = if self.page == "rougarou-displays" && !self.outputs.is_empty() {
                     (self.arrangement(v, x, at, wide) + SPACE_SM, String::new())
                 } else {
-                    self.stage(v, [x, at, wide], area[3] - 4. * SPACE_LG, beside)
+                    self.stage(v, [x, at, wide], area[3] - 4. * SPACE_LG, beside, &now)
                 };
                 if beside {
                     (x, w) = (
@@ -695,14 +696,13 @@ impl Page {
                         said
                     },
                 );
-                let (now, all) = (self.tab(&sections), self.everything());
                 for group in sections.iter().flat_map(|s| &s.2) {
                     let id = key(group[0]);
                     if !all && id != now {
                         continue;
                     }
                     self.tops.borrow_mut().push((id, y - start));
-                    if all {
+                    if all && (group.len() > 1 || self.named(&group[0].group) != group[0].title) {
                         let line = v.height(FONT_TITLE);
                         v.text(
                             &self.named(&group[0].group),

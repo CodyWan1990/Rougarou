@@ -1475,11 +1475,7 @@ impl Page {
             "Favorites come first, and bring back the colors they were kept with.",
             Do::Look(Act::Star(None)),
         );
-        let label = v.c.line(
-            v.font(FONT_CAPTION, 400),
-            if w < TIGHT { "" } else { "Subfolders" },
-            None,
-        );
+        let label = v.c.line(v.font(FONT_CAPTION, 400), "Subfolders", None);
         let used = v.toggle(
             end,
             y + h / 2.,
