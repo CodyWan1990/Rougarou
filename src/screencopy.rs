@@ -65,10 +65,17 @@ pub(crate) struct PendingCapture {
 impl ScreencopyState {
     pub fn new(display: &smithay::reexports::wayland_server::DisplayHandle) -> Self {
         Self {
-            // Whole-output capture stays open to every client: gating it would
-            // break `grim` and `wf-recorder`, which is not what this buys.
-            output_capture_source: OutputCaptureSourceState::new::<Rougarou>(display),
-            image_copy_capture: ImageCopyCaptureState::new::<Rougarou>(display),
+            // Whole-output capture stays open to unsandboxed clients (so `grim`
+            // and `wf-recorder` keep working), while sandboxed apps must go
+            // through the XDG desktop portal.
+            output_capture_source: OutputCaptureSourceState::new_with_filter::<Rougarou, _>(
+                display,
+                crate::state::is_unsandboxed,
+            ),
+            image_copy_capture: ImageCopyCaptureState::new_with_filter::<Rougarou, _>(
+                display,
+                crate::state::is_unsandboxed,
+            ),
             // Seeing *which* windows exist, and capturing one of them, is
             // another matter: an ordinary application has no business
             // enumerating every window title on the desktop.

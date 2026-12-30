@@ -2250,7 +2250,7 @@ impl<'a> Bar<'a> {
             // The outer lanes give way right at the centre one.
             [(low, middle), (from, from + total), (middle + center, high)]
         } else {
-            let split = last.clamp(low, high);
+            let split = last.clamp(low, high.max(low));
             [(low, split), (from, from), (split, high)]
         };
         for (i, lane) in lanes.iter().enumerate() {
@@ -2270,7 +2270,7 @@ impl<'a> Bar<'a> {
                     let (at, pad) = (origins[i] + at, padding(run));
                     let ends = (i == 0 && n == 0, i == 2 && n + 1 == count);
                     let Some(group) = run[0].group else {
-                        self.item(c, &run[0], at, body, motion, &mut targets, ends);
+                        self.item(c, &run[0], at, body, motion, &mut targets, ends, (i, n, 0));
                         continue;
                     };
                     self.shell(c, group, at, *length, body);
@@ -2278,25 +2278,25 @@ impl<'a> Bar<'a> {
                     let folded = all - room > 0.5;
                     let closed = folded && now(motion, group) == 0.;
                     let mut inner = vec![];
-                    let mut row = |run: &[Widget], mut at: f64| {
-                        for (n, w) in run.iter().enumerate() {
-                            let ends = (ends.0 && n == 0, ends.1 && n + 1 == run.len());
-                            self.item(c, w, at, body, motion, &mut inner, ends);
-                            at += extent(w) + run.get(n + 1).map_or(0., |next| gap(w, next));
+                    let mut row = |run: &[Widget], mut at: f64, base: usize| {
+                        for (sub, w) in run.iter().enumerate() {
+                            let ends = (ends.0 && sub == 0, ends.1 && sub + 1 == run.len());
+                            self.item(c, w, at, body, motion, &mut inner, ends, (i, n, base + sub));
+                            at += extent(w) + run.get(sub + 1).map_or(0., |next| gap(w, next));
                         }
                     };
                     let back = backwards(group);
                     if closed {
                         let lone = if back { run.len() - 1 } else { 0 };
-                        row(&run[lone..=lone], at + pad);
+                        row(&run[lone..=lone], at + pad, lone);
                     } else if folded {
                         // The others come out from behind the first one.
                         let area = turn(vertical, body, at + pad, 0., room, cfg.thickness);
                         let from = if back { at + pad + room - all } else { at + pad };
-                        c.clip(area, [0.; 4], || row(run, from));
+                        c.clip(area, [0.; 4], || row(run, from, 0));
                         inner = trim(inner, area).collect();
                     } else {
-                        row(run, at + pad);
+                        row(run, at + pad, 0);
                     }
                     targets.append(&mut inner);
                 }
@@ -2325,7 +2325,7 @@ impl<'a> Bar<'a> {
         };
         c.clip([x, y, w, h], [0.; 4], || {
             let (mut motion, mut hits) = (Motion::default(), vec![]);
-            self.item(c, &widget, at, body, &mut motion, &mut hits, (false, false));
+            self.item(c, &widget, at, body, &mut motion, &mut hits, (false, false), (0, 0, 0));
         });
     }
 
@@ -2357,6 +2357,7 @@ impl<'a> Bar<'a> {
         motion: &mut Motion,
         hits: &mut Vec<Hit>,
         (leading, trailing): (bool, bool),
+        slot: (usize, usize, usize),
     ) {
         let (settings, cfg) = (self.settings, self.cfg());
         let vertical = cfg.position.vertical();
@@ -2428,7 +2429,7 @@ impl<'a> Bar<'a> {
         }
         if cfg.hover_highlight && !matches!(w.kind, "workspaces" | "tray") && w.tiles.is_none() {
             let glow = motion.ease(
-                &format!("{}/hover/{at}", w.id),
+                &format!("{}/hover/{}/{}/{}", w.id, slot.0, slot.1, slot.2),
                 f64::from(u8::from(inside(zone))),
                 style::ANIM_FAST,
             );

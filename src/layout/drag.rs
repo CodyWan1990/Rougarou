@@ -886,9 +886,16 @@ impl Rougarou {
             return;
         };
         let Some(source) = self.scroller.monitor_index(origin_output) else {
-            self.scroller.drag_preview = None;
+            self.clear_dragged_window(window);
             return;
         };
+        if !self.scroller.monitors[source].workspaces[*origin_workspace]
+            .windows
+            .contains(window)
+        {
+            self.clear_dragged_window(window);
+            return;
+        }
         if *tab_group {
             self.finish_tab_group_drag(window, source, *origin_workspace, pointer);
             return;
@@ -917,6 +924,7 @@ impl Rougarou {
                 if let Some(index) = workspace.tiled_slots().iter().position(|&(column, row)| {
                     workspace.columns[column].windows[row] == target_window
                 }) {
+                    workspace.focus_window(window);
                     workspace.swap_tiled_at(index);
                 }
             }
@@ -973,9 +981,18 @@ impl Rougarou {
         }
         self.unmap_dragged_window(window, target);
         self.relayout(true);
-        if source != target {
-            self.sync_focus();
+        self.sync_focus();
+    }
+
+    /// Removes stray preview mappings across all monitors when a dragged window
+    /// closed, moved away, or lost its origin monitor mid-drag.
+    fn clear_dragged_window(&mut self, window: &Window) {
+        for monitor in &mut self.scroller.monitors {
+            monitor.space.unmap_elem(window);
         }
+        self.scroller.drag_preview = None;
+        self.relayout(true);
+        self.sync_focus();
     }
 
     fn finish_tab_group_drag(
@@ -1043,7 +1060,7 @@ impl Rougarou {
     fn finish_floating_move(&mut self, window: &Window) {
         let snap = self.scroller.snap_preview.take().map(|(_, snap)| snap);
         let Some(owner) = self.scroller.monitor_index_holding(window) else {
-            self.scroller.drag_preview = None;
+            self.clear_dragged_window(window);
             return;
         };
         self.unmap_dragged_window(window, owner);
@@ -1441,7 +1458,8 @@ pub(super) fn resized_row_weights(
     let available = initial_heights.iter().sum::<f64>();
     let minimum = f64::from(requested_minimum).min(available / initial_heights.len() as f64);
     let pair_height = initial_heights[boundary] + initial_heights[boundary + 1];
-    let upper = (initial_heights[boundary] + delta).clamp(minimum, pair_height - minimum);
+    let floor = minimum.min(pair_height.max(0.0) / 2.0);
+    let upper = (initial_heights[boundary] + delta).clamp(floor, pair_height - floor);
     let mut heights = initial_heights.to_vec();
     heights[boundary] = upper;
     heights[boundary + 1] = pair_height - upper;

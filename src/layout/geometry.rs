@@ -638,7 +638,8 @@ pub(super) fn column_dimensions(
 }
 
 pub(super) fn column_width(output_width: i32, fraction: f64, gap: i32) -> i32 {
-    (((output_width - gap) as f64 * fraction).round() as i32).clamp(gap + 1, output_width - gap)
+    let max = (output_width - gap).max(gap + 1);
+    (((output_width - gap) as f64 * fraction).round() as i32).clamp(gap + 1, max)
 }
 
 /// Rows stacked down an output, with a gap above the first and below the last

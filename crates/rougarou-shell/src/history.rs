@@ -408,19 +408,82 @@ impl Dispatch<Source, Bytes> for Shell {
     ) {
         match event {
             source::Event::Send { fd, .. } => {
-                // Readers that never finish must not pile up threads.
+                // Readers that never finish must not pile up threads across entries.
+                static WRITERS: std::sync::atomic::AtomicUsize =
+                    std::sync::atomic::AtomicUsize::new(0);
+                const MAX_WRITERS: usize = 32;
                 if Arc::strong_count(data) > 12 {
                     return;
                 }
+                let prev = WRITERS.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                if prev >= MAX_WRITERS {
+                    WRITERS.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                    return;
+                }
+                struct Guard;
+                impl Drop for Guard {
+                    fn drop(&mut self) {
+                        WRITERS.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                    }
+                }
+                let guard = Guard;
                 let data = data.clone();
-                std::thread::spawn(move || {
-                    let _ = File::from(fd).write_all(&data);
+                // `Builder::spawn` drops the closure (and `guard`) on error, releasing `WRITERS`.
+                let _ = std::thread::Builder::new().spawn(move || {
+                    let _guard = guard;
+                    write_with_timeout(File::from(fd), &data, Duration::from_secs(5));
                 });
             }
             source::Event::Cancelled => source.destroy(),
             _ => (),
         }
     }
+}
+
+/// Writes `data` to a selection pipe without blocking forever on a stalled reader.
+fn write_with_timeout(mut pipe: File, data: &[u8], timeout: Duration) -> bool {
+    use std::os::fd::AsRawFd;
+    let fd = pipe.as_raw_fd();
+    // SAFETY: valid owned fd; sets O_NONBLOCK so partial writes never stall past `poll`.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        return false;
+    }
+    let mut deadline = Instant::now() + timeout;
+    let mut offset = 0;
+    while offset < data.len() {
+        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            return false;
+        };
+        let wait_ms = remaining.as_millis().clamp(1, i32::MAX as u128) as i32;
+        let mut ready = libc::pollfd {
+            fd,
+            events: libc::POLLOUT,
+            revents: 0,
+        };
+        // SAFETY: one valid descriptor for the length of the call.
+        let rc = unsafe { libc::poll(&mut ready, 1, wait_ms) };
+        if rc < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return false;
+        }
+        if rc == 0 {
+            return false;
+        }
+        match pipe.write(&data[offset..]) {
+            Ok(0) => return false,
+            Ok(n) => {
+                offset += n;
+                deadline = Instant::now() + timeout;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+            Err(_) => return false,
+        }
+    }
+    true
 }
 
 #[test]

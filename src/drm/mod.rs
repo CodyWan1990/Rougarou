@@ -404,6 +404,9 @@ pub fn init(
                         output.repaint_scheduled = false;
                         output.copy_again();
                     }
+                    if let Err(error) = backend.rescan(state) {
+                        error!(?error, "failed to rescan DRM connectors after resume");
+                    }
                     state.redraw_needed = true;
                     // Whoever held the VT may have loaded its own gamma ramp.
                     for output in &backend.outputs {

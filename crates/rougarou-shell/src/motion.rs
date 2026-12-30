@@ -19,11 +19,13 @@ struct Track {
     to: f64,
     value: f64,
     start: Instant,
+    seen: u64,
 }
 
 #[derive(Default)]
 pub struct Motion {
     tracks: HashMap<String, Track>,
+    frame: u64,
     last: Option<Instant>,
     /// What runs on its own, what it is about and since when.
     runs: HashMap<String, (String, Instant)>,
@@ -37,12 +39,17 @@ pub struct Motion {
 
 impl Motion {
     pub fn begin(&mut self, pace: f64) {
+        self.frame = self.frame.wrapping_add(1);
         self.moving = false;
         self.next = None;
         self.pace = pace;
     }
     pub fn end(&mut self) {
         self.last = self.moving.then(Instant::now);
+        // Keep transiently skipped tracks (e.g. a briefly collapsed group) for
+        // a couple of frames, then drop stale keys so long sessions stay bounded.
+        let frame = self.frame;
+        self.tracks.retain(|_, t| frame.wrapping_sub(t.seen) <= 2);
     }
 
     /// Asks to be drawn again after `wait`.
@@ -82,6 +89,7 @@ impl Motion {
     /// Eases towards `to` over `ms`. The first call for a key starts at the target.
     pub fn ease(&mut self, key: &str, to: f64, ms: u64) -> f64 {
         let now = Instant::now();
+        let frame = self.frame;
         let Some(track) = self.tracks.get_mut(key) else {
             self.tracks.insert(
                 key.into(),
@@ -90,16 +98,19 @@ impl Motion {
                     to,
                     value: to,
                     start: now,
+                    seen: frame,
                 },
             );
             return to;
         };
+        track.seen = frame;
         if track.to != to {
             *track = Track {
                 from: track.value,
                 to,
                 value: track.value,
                 start: now,
+                seen: frame,
             };
         }
         let length = Duration::from_millis(ms).as_secs_f64() * self.pace;
@@ -129,12 +140,15 @@ impl Motion {
             1.
         };
         let now = Instant::now();
+        let frame = self.frame;
         let track = self.tracks.entry(key.into()).or_insert(Track {
             from: to,
             to,
             value: to,
             start: now,
+            seen: frame,
         });
+        track.seen = frame;
         track.value += (to - track.value) * step;
         if (track.value - to).abs() < 0.002 {
             track.value = to
@@ -160,4 +174,17 @@ fn values_start_at_rest_and_settle_on_the_target() {
     assert!((1.0..2.0).contains(&m.follow("z", 2.)));
     m.begin(0.);
     assert_eq!((m.ease("a", 1., 40), m.follow("z", 3.)), (1., 3.));
+    m.end();
+    assert!(m.at("a").is_some() && m.at("z").is_some());
+    // Stale keys survive brief skips (2 frames), then get pruned on the 3rd.
+    for _ in 0..2 {
+        m.begin(1.);
+        m.ease("a", 1., 40);
+        m.end();
+        assert!(m.at("z").is_some());
+    }
+    m.begin(1.);
+    m.ease("a", 1., 40);
+    m.end();
+    assert!(m.at("a").is_some() && m.at("z").is_none());
 }

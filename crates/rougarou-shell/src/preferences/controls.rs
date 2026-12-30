@@ -578,7 +578,7 @@ impl Page {
                     } else {
                         36. + SPACE_SM
                     };
-                let (track, room) = (x + 2., long - 4.);
+                let (track, room) = (x + 2., (long - 4.).max(0.));
                 let part = |n: f64| ((n - min) / (max - min)).clamp(0., 1.) * room;
                 let round = [4.; 4];
                 if path[..path.len().min(2)] == ["system", "monitor"] {
@@ -615,7 +615,7 @@ impl Page {
                 }
                 for n in [low, top] {
                     let at = [
-                        (track + part(n) - 9.).clamp(track, track + room - 18.),
+                        (track + part(n) - 9.).clamp(track, (track + room - 18.).max(track)),
                         middle - 9.,
                         18.,
                         18.,

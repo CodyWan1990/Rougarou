@@ -196,6 +196,9 @@ pub struct Slide {
 
 impl Slide {
     fn at(&self, x: f64) -> f64 {
+        if self.wide <= 4. || self.step <= 0. {
+            return self.min.max(self.floor);
+        }
         let part = ((x - self.left - 2.) / (self.wide - 4.)).clamp(0., 1.);
         let n = self.min + ((part * (self.max - self.min)) / self.step).round() * self.step;
         // Steps such as 0.05 have no exact form.

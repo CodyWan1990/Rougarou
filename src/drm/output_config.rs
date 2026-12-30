@@ -193,6 +193,9 @@ impl DirectBackend {
     }
 
     pub(super) fn rescan(&mut self, state: &mut Rougarou) -> Result<(), Box<dyn std::error::Error>> {
+        if !self.manager.device().is_active() {
+            return Ok(());
+        }
         let scan = self.scanner.scan_connectors(self.manager.device())?;
         // A changed connector keeps its layout; a disconnected one hands it over.
         for (connectors, preserve_layout) in [(&scan.disconnected, false), (&scan.changed, true)] {

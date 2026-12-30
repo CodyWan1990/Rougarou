@@ -1142,6 +1142,9 @@ impl Shell {
     }
 
     fn install_updates(&mut self) {
+        if self.machine_now.updating {
+            return;
+        }
         let script = format!(
             "{} && if command -v flatpak >/dev/null; then flatpak update -y --noninteractive; fi",
             Family::here().update()

@@ -186,9 +186,6 @@ impl PointerGrab<Rougarou> for MouseGrab {
     ) {
         handle.button(data, event);
         if !handle.current_pressed().contains(&self.start_data.button) {
-            // PointerGrab callbacks already hold Smithay's pointer lock. Use
-            // the location delivered by motion instead of locking it again.
-            data.finish_mouse_operation(&self.operation, self.location);
             handle.unset_grab(self, data, event.serial, event.time, true);
         }
     }
@@ -282,17 +279,28 @@ impl PointerGrab<Rougarou> for MouseGrab {
         &self.start_data
     }
 
-    fn unset(&mut self, _data: &mut Rougarou) {}
+    fn unset(&mut self, data: &mut Rougarou) {
+        // Runs on both normal button release and grab preemption (e.g. session
+        // lock), while Smithay holds the pointer lock. Use the tracked motion
+        // location instead of re-locking the pointer.
+        data.finish_mouse_operation(&self.operation, self.location);
+    }
 }
 
 fn activate_pointer_constraint(
     pointer: &smithay::input::pointer::PointerHandle<Rougarou>,
+    focused_keyboard: Option<&WlSurface>,
     location: Point<f64, Logical>,
     under: Option<(WlSurface, Point<f64, Logical>)>,
 ) {
     let Some((surface, surface_location)) = under else {
         return;
     };
+    // Require keyboard focus on the owning toplevel so hovering an unfocused game
+    // cannot trap the pointer, while still allowing constraints on subsurfaces.
+    if focused_keyboard != Some(&crate::handlers::root_surface(&surface)) {
+        return;
+    }
     with_pointer_constraint(&surface, pointer, |constraint| {
         if let Some(constraint) = constraint.filter(|value| !value.is_active()) {
             let point = (location - surface_location).to_i32_round();
@@ -406,7 +414,8 @@ impl Rougarou {
         {
             self.focus_window_on_hover(&window);
         }
-        activate_pointer_constraint(pointer, location, under);
+        let focused_keyboard = self.focused_keyboard_surface();
+        activate_pointer_constraint(pointer, focused_keyboard.as_ref(), location, under);
     }
 
     /// Shows the resize pointer on the border of a window that can be dragged
@@ -794,13 +803,21 @@ impl Rougarou {
                     return;
                 }
                 let under = self.surface_under(current);
+                let focused_keyboard = self.focused_keyboard_surface();
                 let mut locked = false;
+                let mut is_confined = false;
                 let mut confined = None;
                 if let Some((surface, surface_location)) = &under {
+                    let has_keyboard =
+                        focused_keyboard.as_ref() == Some(&crate::handlers::root_surface(surface));
                     with_pointer_constraint(surface, &pointer, |constraint| {
                         let Some(constraint) = constraint.filter(|value| value.is_active()) else {
                             return;
                         };
+                        if !has_keyboard {
+                            constraint.deactivate();
+                            return;
+                        }
                         if !constraint.region().is_none_or(|region| {
                             region.contains((current - *surface_location).to_i32_round())
                         }) {
@@ -809,7 +826,8 @@ impl Rougarou {
                         match &*constraint {
                             PointerConstraint::Locked(_) => locked = true,
                             PointerConstraint::Confined(value) => {
-                                confined = value.region().cloned()
+                                is_confined = true;
+                                confined = value.region().cloned();
                             }
                         }
                     });
@@ -844,7 +862,7 @@ impl Rougarou {
                 }
                 let location = current + delta;
                 let new_under = self.surface_under(location);
-                if confined.is_some()
+                if is_confined
                     && under.as_ref().map(|(surface, _)| surface)
                         != new_under.as_ref().map(|(surface, _)| surface)
                 {
@@ -948,6 +966,9 @@ pub(crate) fn constrain_pointer(
 ) -> Point<f64, Logical> {
     let mut best: Option<(f64, Point<f64, Logical>)> = None;
     for geometry in geometries {
+        if geometry.size.w <= 0 || geometry.size.h <= 0 {
+            continue;
+        }
         if geometry.to_f64().contains(point) {
             return point;
         }
@@ -1053,5 +1074,19 @@ mod tests {
         assert_eq!(wheel_detents(&mut remainder, 60.0), 0);
         assert_eq!(wheel_detents(&mut remainder, -120.0), 1);
         assert_eq!(remainder, 0.0);
+    }
+
+    #[test]
+    fn constrain_pointer_ignores_empty_output_rects() {
+        let empty = Rectangle::new((0, 0).into(), (0, 0).into());
+        let valid = Rectangle::new((100, 0).into(), (800, 600).into());
+        assert_eq!(
+            constrain_pointer((50.0, 50.0).into(), [empty].into_iter()),
+            Point::from((50.0, 50.0))
+        );
+        assert_eq!(
+            constrain_pointer((50.0, 50.0).into(), [empty, valid].into_iter()),
+            Point::from((100.0, 50.0))
+        );
     }
 }

@@ -763,7 +763,8 @@ impl Shelf {
     /// Scrolls to what the keyboard is on.
     fn reveal(&mut self, height: f64) {
         if let Some((top, high)) = self.tops.borrow().get(self.chosen) {
-            self.scroll = self.scroll.clamp((top + high - height).max(0.), *top);
+            let low = (top + high - height).max(0.).min(*top);
+            self.scroll = self.scroll.clamp(low, *top);
         }
     }
 }

@@ -590,13 +590,21 @@ impl Rougarou {
     }
 
     pub fn output_removed(&mut self, name: &str, destination: Option<&str>) {
-        let scratchpads = self
-            .scroller
-            .scratchpads
-            .iter()
-            .filter(|(_, runtime)| runtime.visible && runtime.output.as_deref() == Some(name))
-            .map(|(scratchpad, _)| scratchpad.clone())
-            .collect::<Vec<_>>();
+        let mut scratchpads = Vec::new();
+        for (scratchpad, runtime) in &mut self.scroller.scratchpads {
+            if runtime.output.as_deref() != Some(name) {
+                continue;
+            }
+            if runtime.visible && !runtime.hiding {
+                scratchpads.push(scratchpad.clone());
+            }
+            runtime.visible = false;
+            runtime.hiding = false;
+            runtime.output = None;
+            if self.scroller.focused_scratchpad.as_deref() == Some(scratchpad.as_str()) {
+                self.scroller.focused_scratchpad = None;
+            }
+        }
         let Some(index) = self.scroller.monitor_index(name) else {
             return;
         };
@@ -3116,19 +3124,6 @@ impl Rougarou {
         if visibility_changed {
             self.ipc.touch();
         }
-    }
-
-    /// Whether anything on screen is still moving, so the backend keeps queueing
-    /// repaints. The overview tweens count: without them the transition would
-    /// stall on the first frame that produced no damage.
-    #[allow(dead_code)]
-    pub fn animations_active(&self) -> bool {
-        let now = self.start_time.elapsed();
-        !self.scroller.animations.is_empty()
-            || self.scroller.monitors.iter().any(|m| m.slide.is_some())
-            || !self.scroller.overview_zoom.finished(now)
-            || !self.scroller.overview_scroll.finished(now)
-            || !self.scroller.overview_pan.finished(now)
     }
 
     /// Whether anything visible on `output` is still animating. Scoping this per

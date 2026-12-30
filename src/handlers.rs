@@ -228,7 +228,7 @@ impl CompositorHandler for Rougarou {
     }
 }
 
-fn root_surface(surface: &WlSurface) -> WlSurface {
+pub(crate) fn root_surface(surface: &WlSurface) -> WlSurface {
     let mut root = surface.clone();
     while let Some(parent) = get_parent(&root) {
         root = parent;
@@ -731,7 +731,9 @@ impl TabletSeatHandler for Rougarou {
 
 impl PointerConstraintsHandler for Rougarou {
     fn new_constraint(&mut self, surface: &WlSurface, pointer: &PointerHandle<Self>) {
-        if pointer.current_focus().as_ref() == Some(surface) {
+        if pointer.current_focus().as_ref() == Some(surface)
+            && self.focused_keyboard_surface().as_ref() == Some(&root_surface(surface))
+        {
             with_pointer_constraint(surface, pointer, |constraint| {
                 if let Some(constraint) = constraint {
                     constraint.activate();

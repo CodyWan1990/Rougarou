@@ -760,7 +760,12 @@ impl View<'_> {
         if value.is_none() {
             return;
         }
-        let knob = [(x + w * level - 2.5).clamp(x, x + w - 5.), middle - high / 2. - 4., 5., high + 8.];
+        let knob = [
+            (x + w * level - 2.5).clamp(x, (x + w - 5.).max(x)),
+            middle - high / 2. - 4.,
+            5.,
+            high + 8.,
+        ];
         self.c.fill(knob, [2.5; 4], settings.role("on_surface"));
         self.c.border([knob[0] - 1.5, knob[1] - 1.5, 8., high + 11.], [4.; 4], 1.5, settings.role("surface"));
         self.hits.push(bar::hit([x, middle - 16., w, 32.], action));

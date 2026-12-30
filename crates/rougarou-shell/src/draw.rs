@@ -263,6 +263,11 @@ unsafe extern "C" {
 }
 
 pub fn png_pixels(file: &std::ffi::CStr) -> Option<super::wallpaper::Image> {
+    use std::os::unix::ffi::OsStrExt;
+    if !super::wallpaper::png_header_valid(Path::new(std::ffi::OsStr::from_bytes(file.to_bytes())))
+    {
+        return None;
+    }
     unsafe {
         let mut image = Icon(cairo_image_surface_create_from_png(file.as_ptr()));
         let (w, h) = (
@@ -351,7 +356,12 @@ impl Icon {
                 .and_then(|e| e.to_str())
                 .unwrap_or_default()
             {
-                "png" => Self(cairo_image_surface_create_from_png(file.as_ptr())),
+                "png" => {
+                    if !super::wallpaper::png_header_valid(path) {
+                        return None;
+                    }
+                    Self(cairo_image_surface_create_from_png(file.as_ptr()))
+                }
                 "svg" => {
                     let handle = rsvg_handle_new_from_file(file.as_ptr(), std::ptr::null_mut());
                     if handle.is_null() {

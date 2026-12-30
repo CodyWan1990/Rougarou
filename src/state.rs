@@ -185,7 +185,8 @@ impl Rougarou {
             smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration_manager::Mode::Server,
         );
         let xwayland_shell_state = XWaylandShellState::new::<Self>(&display_handle);
-        let layer_shell_state = WlrLayerShellState::new::<Self>(&display_handle);
+        let layer_shell_state =
+            WlrLayerShellState::new_with_filter::<Self, _>(&display_handle, is_unsandboxed);
         let shm_state = ShmState::new::<Self>(&display_handle, vec![]);
         OutputManagerState::new_with_xdg_output::<Self>(&display_handle);
         IdleInhibitManagerState::new::<Self>(&display_handle);
@@ -493,8 +494,9 @@ impl ClientData for ClientState {
 /// Client filter for the globals that expose other clients' windows: the
 /// foreign-toplevel list, per-window capture, and workspace control.
 ///
-/// Whole-output capture is deliberately not gated on this, so `grim` and
-/// `wf-recorder` keep working for everyone.
+/// Whole-output capture is filtered by [`is_unsandboxed`] instead, so
+/// unsandboxed tools like `grim` and `wf-recorder` keep working while
+/// sandboxed apps must go through the portal.
 pub fn is_privileged(client: &Client) -> bool {
     client
         .get_data::<ClientState>()
@@ -502,8 +504,8 @@ pub fn is_privileged(client: &Client) -> bool {
 }
 
 /// Client filter for globals no sandboxed app may see: the security-context
-/// global itself (or it could open a fresh socket that looks unsandboxed), and
-/// session locking and idle reporting.
+/// global itself (or it could open a fresh socket that looks unsandboxed),
+/// session locking, layer-shell overlays, gamma control, and screen capture.
 pub(crate) fn is_unsandboxed(client: &Client) -> bool {
     !client
         .get_data::<ClientState>()

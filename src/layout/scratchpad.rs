@@ -723,13 +723,22 @@ impl Rougarou {
             return;
         };
         let previous_focus = runtime.previous_focus;
+        let Some(monitor_index) = self.scroller.monitor_index(&output) else {
+            if let Some(runtime) = self.scroller.scratchpads.get_mut(name) {
+                runtime.visible = false;
+                runtime.hiding = false;
+                runtime.output = None;
+            }
+            if self.scroller.focused_scratchpad.as_deref() == Some(name) {
+                self.scroller.focused_scratchpad = None;
+            }
+            self.ipc.touch();
+            return;
+        };
         let Some(rectangle) = self.scratchpad_rectangle(name, &output) else {
             return;
         };
         let Some(edge) = self.scratchpad_edge(name) else {
-            return;
-        };
-        let Some(monitor_index) = self.scroller.monitor_index(&output) else {
             return;
         };
         let (area, current) = {

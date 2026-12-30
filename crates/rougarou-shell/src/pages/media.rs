@@ -72,7 +72,9 @@ impl Page<'_> {
             );
             v.c.border(track, [6.; 4], 1., self.role("outline"));
             if let Some(level) = level.map(|n| n.clamp(0., 1.)) {
-                let at = (track[0] + track[2] * level).clamp(track[0] + 13., track[0] + track[2] - 13.);
+                let low = track[0] + 13.;
+                let at = (track[0] + track[2] * level)
+                    .clamp(low, (track[0] + track[2] - 13.).max(low));
                 art::disc(v.c, at, middle, 15., self.role("surface"));
                 art::sun(v.c, at, middle, 13., level, 0xffff_c24d);
                 let hit = [track[0], middle - 16., track[2], 32.];

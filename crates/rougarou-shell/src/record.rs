@@ -2,7 +2,6 @@
 //! neither the bar nor the panels wait for them, and ffmpeg turns them into a file.
 // shortcut: pictures go through shared memory, fine for 1440p at 30; hand ffmpeg dmabufs when 4K at 60 is wanted
 use super::{shot::Area, *};
-use std::io::Read;
 use smithay_client_toolkit::reexports::protocols::ext::{
     image_capture_source::v1::client::{
         ext_image_capture_source_v1::ExtImageCaptureSourceV1 as Source,
@@ -15,10 +14,11 @@ use smithay_client_toolkit::reexports::protocols::ext::{
     },
 };
 use std::{
-    fs::File,
+    fs::{File, OpenOptions},
+    io::Read,
     os::{
         fd::{AsFd, FromRawFd},
-        unix::fs::FileExt,
+        unix::fs::{FileExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -89,10 +89,10 @@ fn encoder(list: &str) -> Option<&'static [&'static str]> {
     .find(|e| list.lines().any(|l| l.split_whitespace().nth(1) == Some(e[0])))
 }
 
-/// The words after `ffmpeg` that turn raw pictures on its input into `file`.
-fn words(size: (u32, u32), area: Option<Area>, cfg: &Config, encoder: &[&str], file: &Path) -> Vec<String> {
+/// The words after `ffmpeg` that turn raw pictures on its input into fragmented MP4 on stdout.
+fn words(size: (u32, u32), area: Option<Area>, cfg: &Config, encoder: &[&str]) -> Vec<String> {
     let fps = cfg.frames_per_second.clamp(5, 120).to_string();
-    let mut out = feed::args(&["-hide_banner", "-loglevel", "error", "-y", "-thread_queue_size", "64"]);
+    let mut out = feed::args(&["-hide_banner", "-loglevel", "error", "-thread_queue_size", "64"]);
     let raw = format!("{}x{}", size.0, size.1);
     out.extend(feed::args(&[
         "-use_wallclock_as_timestamps", "1", "-f", "rawvideo", "-pix_fmt", "bgr0", "-s", &raw, "-r", &fps, "-i", "pipe:0",
@@ -111,9 +111,29 @@ fn words(size: (u32, u32), area: Option<Area>, cfg: &Config, encoder: &[&str], f
     out.extend(feed::args(&["-vf", &crop, "-r", &fps, "-c:v"]));
     out.extend(feed::args(encoder));
     // Written in pieces that stand alone, so a crash loses seconds rather than everything.
-    out.extend(feed::args(&["-pix_fmt", "yuv420p", "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-f", "mp4"]));
-    out.push(file.to_string_lossy().into_owned());
+    out.extend(feed::args(&["-pix_fmt", "yuv420p", "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]));
     out
+}
+
+fn create_recording_file(folder: &Path, name: &str) -> std::io::Result<(PathBuf, File)> {
+    for n in 1u32.. {
+        let candidate = folder.join(if n == 1 {
+            format!("{name}.mp4")
+        } else {
+            format!("{name}-{n}.mp4")
+        });
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&candidate)
+        {
+            Ok(file) => return Ok((candidate, file)),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Err(std::io::Error::other("No free file name"))
 }
 
 fn memory(bytes: u64) -> std::io::Result<File> {
@@ -155,7 +175,14 @@ fn finish(mut child: Child) -> std::result::Result<(), Fail> {
     Ok(())
 }
 
-fn record(output: &str, area: Option<Area>, cfg: &Config, file: &Path, stop: &AtomicBool) -> std::result::Result<(), Fail> {
+fn record(
+    output: &str,
+    area: Option<Area>,
+    cfg: &Config,
+    file: File,
+    stop: &AtomicBool,
+    frames: &mut u64,
+) -> std::result::Result<(), Fail> {
     let list = Command::new("ffmpeg")
         .args(["-hide_banner", "-encoders"])
         .output()
@@ -197,18 +224,54 @@ fn record(output: &str, area: Option<Area>, cfg: &Config, file: &Path, stop: &At
     let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Xrgb8888, &qh, ());
 
     let mut child = Command::new("ffmpeg")
-        .args(words(size, area, cfg, encoder, file))
+        .args(words(size, area, cfg, encoder))
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::from(file))
         .stderr(Stdio::piped())
         .spawn()?;
     let mut input = child.stdin.take().ok_or("no pipe to ffmpeg")?;
-    // It only prints errors, which are few.
-    let mut errors = child.stderr.take().ok_or("no pipe from ffmpeg")?;
+    // Drain stderr continuously in bounded chunks so warnings (even non-UTF-8 or
+    // newline-free) cannot fill the pipe buffer, grow RAM, or SIGPIPE ffmpeg.
+    let mut stderr = child.stderr.take().ok_or("no pipe from ffmpeg")?;
+    let errors = std::thread::spawn(move || {
+        let mut chunk = [0u8; 4096];
+        let mut line = Vec::new();
+        let mut last = String::new();
+        let mut record_line = |bytes: &mut Vec<u8>| {
+            let text = String::from_utf8_lossy(bytes);
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                last = trimmed.chars().take(300).collect();
+            }
+            bytes.clear();
+        };
+        loop {
+            match stderr.read(&mut chunk) {
+                Ok(0) => {
+                    record_line(&mut line);
+                    break;
+                }
+                Ok(n) => {
+                    for &b in &chunk[..n] {
+                        if b == b'\n' {
+                            record_line(&mut line);
+                        } else if line.len() < 1024 {
+                            line.push(b);
+                        }
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+        last
+    });
     let mut picture = vec![0; bytes];
     let step = Duration::from_secs_f64(1. / cfg.frames_per_second.clamp(5, 120) as f64);
     let mut next = Instant::now();
     let mut piped = Ok(());
+    let mut read_err = None;
+    let mut capture_err = None;
     while !stop.load(Relaxed) {
         tape.ready = false;
         let frame = session.create_frame(&qh, ());
@@ -218,26 +281,46 @@ fn record(output: &str, area: Option<Area>, cfg: &Config, file: &Path, stop: &At
         let taken = wait(&mut queue, &mut tape, |t| t.ready);
         frame.destroy();
         // A monitor that was unplugged or changed its mode ends the recording, and what there is stays.
-        if taken.is_err() || tape.size != size {
+        if let Err(err) = taken {
+            if *frames == 0 {
+                capture_err = Some(err);
+            }
             break;
         }
-        memory.read_exact_at(&mut picture, 0)?;
+        if tape.size != size {
+            break;
+        }
+        if let Err(err) = memory.read_exact_at(&mut picture, 0) {
+            read_err = Some(err);
+            break;
+        }
         piped = input.write_all(&picture);
         if piped.is_err() {
             break;
         }
+        *frames += 1;
         // Behind by more than a picture: carry on from here instead of catching up.
         next = (next + step).max(Instant::now() - step);
         std::thread::sleep(next.saturating_duration_since(Instant::now()));
     }
     drop(input);
     let done = finish(child);
+    let last_error = errors.join().unwrap_or_default();
+    if let Some(err) = read_err {
+        return Err(err.into());
+    }
     if piped.is_err() {
-        let mut text = String::new();
-        let _ = errors.read_to_string(&mut text);
-        return Err(text.lines().last().unwrap_or("ffmpeg stopped early").to_owned().into());
+        return Err(if last_error.is_empty() {
+            "ffmpeg stopped early".to_owned()
+        } else {
+            last_error
+        }
+        .into());
     }
     done?;
+    if *frames == 0 {
+        return Err(capture_err.unwrap_or_else(|| "No video frames were recorded.".into()));
+    }
     Ok(())
 }
 
@@ -301,12 +384,29 @@ impl Shell {
             move || -> std::result::Result<PathBuf, String> {
                 let folder = cfg.folder().ok_or("No home directory")?;
                 std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-                // ffmpeg overwrites what is there, so the name has to be free.
-                let file = (1..)
-                    .map(|n| folder.join(if n == 1 { format!("{name}.mp4") } else { format!("{name}-{n}.mp4") }))
-                    .find(|p| !p.exists())
-                    .ok_or("No free file name")?;
-                record(&output, area, &cfg, &file, &stop).map(|()| file).map_err(|e| e.to_string())
+                let (file, out) = create_recording_file(&folder, &name).map_err(|e| e.to_string())?;
+                let mut frames = 0;
+                match record(&output, area, &cfg, out, &stop, &mut frames) {
+                    Ok(()) => {
+                        if file.metadata().is_ok_and(|m| m.len() == 0) {
+                            let _ = std::fs::remove_file(&file);
+                            return Err("No video frames were recorded.".into());
+                        }
+                        Ok(file)
+                    }
+                    Err(error) => {
+                        if frames == 0 || file.metadata().is_ok_and(|m| m.len() == 0) {
+                            let _ = std::fs::remove_file(&file);
+                            return Err(error.to_string());
+                        }
+                        let text = error.to_string();
+                        Err(format!(
+                            "{}. Partial recording kept at {}.",
+                            text.trim_end_matches('.'),
+                            file.display()
+                        ))
+                    }
+                }
             },
             |shell, result| {
                 shell.status.recording = None;
@@ -362,7 +462,7 @@ fn ffmpeg_gets_an_even_area_and_an_encoder_it_has() {
     assert_eq!(found[0], "libopenh264");
     assert!(encoder("").is_none());
     let cfg = Config { frames_per_second: 30, audio: "system".into(), ..Default::default() };
-    let line = words((1920, 1080), Some([10, 20, 111, 221]), &cfg, found, Path::new("/tmp/a b.mp4")).join("|");
+    let line = words((1920, 1080), Some([10, 20, 111, 221]), &cfg, found).join("|");
     assert!(line.contains("-s|1920x1080|") && line.contains("crop=100:200:10:20") && line.contains("|@DEFAULT_MONITOR@|"));
-    assert!(line.ends_with("|/tmp/a b.mp4"));
+    assert!(line.ends_with("|pipe:1"));
 }

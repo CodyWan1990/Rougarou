@@ -64,7 +64,7 @@ fn picture(value: &bus::Value) -> Option<wallpaper::Image> {
         || bits != 8
         || !(3..=4).contains(&channels)
         || stride < w * channels
-        || data.len() < stride.checked_mul(h - 1)? + w * channels
+        || data.len() < stride.checked_mul(h - 1)?.checked_add(w * channels)?
     {
         return None;
     }
@@ -509,4 +509,19 @@ fn markup_is_removed_and_other_brackets_stay() {
         "Hi &lt; you\né < 3 <you@example> &c"
     );
     assert_eq!(plain("a <b"), "a <b");
+}
+
+#[test]
+fn picture_rejects_overflowing_stride() {
+    use bus::Value::{Bytes, List, Number};
+    let overflow = List(vec![
+        Number(1),
+        Number(3),
+        Number(i64::MAX),
+        Number(1),
+        Number(8),
+        Number(4),
+        Bytes(vec![0; 4]),
+    ]);
+    assert!(picture(&overflow).is_none());
 }

@@ -258,6 +258,11 @@ fn every_page_and_popup_draws_with_its_controls_in_the_window() {
             .any(|r| r.path.join(".") == "rougarou.appearance.gaps")
     );
     draw(&page, &settings, (1538, 950));
+    // Narrow Settings windows must not panic on range sliders or preview panels.
+    for tab in ["launcher", "panels", "system"] {
+        page.go(tab);
+        draw(&page, &settings, (300, 500));
+    }
 }
 
 #[test]

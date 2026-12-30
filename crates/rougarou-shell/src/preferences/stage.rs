@@ -662,10 +662,11 @@ impl Page {
             },
             760.,
         ) * screen.k;
+        let max_wide = (rest[2] * 0.8).max(0.);
         let panel = put(
             rest,
             &place,
-            [wide.clamp(60., rest[2] * 0.8), rest[3] * 0.62],
+            [wide.clamp(60.0_f64.min(max_wide), max_wide), rest[3] * 0.62],
             if floats { 6. } else { 0. },
         );
         let [x, y, w, _] = panel;

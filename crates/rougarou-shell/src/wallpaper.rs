@@ -30,8 +30,31 @@ pub struct Image {
     pub h: i32,
 }
 
-fn valid(w: i32, h: i32) -> bool {
+pub(crate) fn valid(w: i32, h: i32) -> bool {
     w > 0 && h > 0 && w <= 32767 && h <= 32767 && i64::from(w) * i64::from(h) <= 40_000_000
+}
+
+/// Checks a PNG file's 24-byte header before handing it to Cairo, so a crafted
+/// IHDR cannot trigger a multi-gigabyte decompression allocation.
+pub(crate) fn png_header_valid(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut header = [0u8; 24];
+    if file.read_exact(&mut header).is_err() {
+        return false;
+    }
+    if !header.starts_with(b"\x89PNG\r\n\x1a\n") || &header[12..16] != b"IHDR" {
+        return false;
+    }
+    let Ok(w) = i32::try_from(u32::from_be_bytes([header[16], header[17], header[18], header[19]])) else {
+        return false;
+    };
+    let Ok(h) = i32::try_from(u32::from_be_bytes([header[20], header[21], header[22], header[23]])) else {
+        return false;
+    };
+    valid(w, h)
 }
 
 impl Image {
@@ -168,24 +191,25 @@ fn reduce(image: Image, room: (i32, i32)) -> Image {
 impl Image {
     /// Box-downsamples an ARGB `Image` by integer factor `by`, averaging all channels.
     pub fn downsample(self, by: usize) -> Self {
+        let (iw, ih) = (self.w.max(1) as usize, self.h.max(1) as usize);
+        let by = by.min(iw).min(ih);
         if by <= 1 {
             return self;
         }
-        let (iw, ih) = (self.w.max(1) as usize, self.h.max(1) as usize);
         let (w, h) = ((iw / by).max(1), (ih / by).max(1));
-        let block = (by * by) as u32;
+        let block = (by as u64) * (by as u64);
         let mut pixels = Vec::with_capacity(w * h);
         for y in 0..h {
             let y0 = y * by;
             for x in 0..w {
                 let x0 = x * by;
-                let mut sum = [0u32; 4];
+                let mut sum = [0u64; 4];
                 for dy in 0..by {
                     let row = (y0 + dy) * iw + x0;
                     for dx in 0..by {
                         let b = self.pixels[row + dx].to_be_bytes();
                         for i in 0..4 {
-                            sum[i] += u32::from(b[i]);
+                            sum[i] += u64::from(b[i]);
                         }
                     }
                 }
@@ -985,4 +1009,25 @@ fn compacted_wallpaper_keeps_preview_and_restores_from_raw_bytes() {
     }
     let restored = background.current.as_ref().unwrap();
     assert_eq!((restored.w, restored.h, restored.pixels[0]), (40, 20, 0xff224466));
+}
+
+#[test]
+fn png_header_rejects_oversized_dimensions_and_downsample_handles_narrow_images() {
+    let dir = crate::dirs::Tree::new("png-guard");
+    let bomb = dir.join("bomb.png");
+    let mut header = [0u8; 24];
+    header[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+    header[12..16].copy_from_slice(b"IHDR");
+    header[16..20].copy_from_slice(&30_000u32.to_be_bytes());
+    header[20..24].copy_from_slice(&30_000u32.to_be_bytes());
+    std::fs::write(&bomb, header).unwrap();
+    assert!(!png_header_valid(&bomb));
+
+    let narrow = Image {
+        pixels: vec![0xff112233; 720],
+        w: 1,
+        h: 720,
+    };
+    let down = narrow.downsample(2);
+    assert_eq!((down.w, down.h, down.pixels.len()), (1, 720, 720));
 }
