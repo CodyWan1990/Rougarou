@@ -59,6 +59,10 @@ unsafe extern "C" {
     fn g_desktop_app_info_get_action_name(info: Ptr, action: *const c_char) -> *mut c_char;
     fn g_desktop_app_info_launch_action(info: Ptr, action: *const c_char, context: Ptr);
     fn g_list_free(list: *mut List);
+    fn g_app_launch_context_new() -> Ptr;
+    fn g_app_launch_context_setenv(context: Ptr, name: *const c_char, value: *const c_char);
+    #[cfg(test)]
+    fn g_app_launch_context_get_environment(context: Ptr) -> *mut *mut c_char;
 }
 
 const SHELL: &str = "rougarou";
@@ -169,10 +173,15 @@ impl App {
                 None => tracing::warn!(app = self.id, "this application has no command to change"),
             }
         }
-        if unsafe {
-            g_app_info_launch(self.info, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
-        } == 0
-        {
+        // SAFETY: both objects are valid, and the context is ours to free.
+        let launched = unsafe {
+            let context = launch_context(&super::templates::environment());
+            let launched =
+                g_app_info_launch(self.info, ptr::null_mut(), context, ptr::null_mut()) != 0;
+            g_object_unref(context);
+            launched
+        };
+        if !launched {
             tracing::warn!(app = self.id, "could not launch application");
             return false;
         }
@@ -251,7 +260,12 @@ impl App {
                 self.start(&exec, how);
                 return;
             }
-            unsafe { g_desktop_app_info_launch_action(self.info, name.as_ptr(), ptr::null_mut()) }
+            // SAFETY: both objects are valid, and the context is ours to free.
+            unsafe {
+                let context = launch_context(&super::templates::environment());
+                g_desktop_app_info_launch_action(self.info, name.as_ptr(), context);
+                g_object_unref(context);
+            }
         }
     }
 
@@ -746,6 +760,40 @@ impl App {
             icon: OnceCell::from(Icon::load(&super::settings::asset("rougarou.png"))),
             packaged: OnceCell::new(),
         }
+    }
+}
+
+/// Adds variables to what GIO starts. The caller frees it.
+fn launch_context(env: &[(String, std::path::PathBuf)]) -> Ptr {
+    use std::os::unix::ffi::OsStrExt;
+    // SAFETY: GIO copies the strings.
+    unsafe {
+        let context = g_app_launch_context_new();
+        for (name, value) in env {
+            if let (Ok(name), Ok(value)) = (
+                CString::new(name.as_str()),
+                CString::new(value.as_os_str().as_bytes()),
+            ) {
+                g_app_launch_context_setenv(context, name.as_ptr(), value.as_ptr());
+            }
+        }
+        context
+    }
+}
+
+#[test]
+fn apps_started_by_gio_get_the_variables() {
+    let context = launch_context(&[("KITTY_CONFIG_DIRECTORY".into(), "/own/kitty".into())]);
+    // SAFETY: the list ends with a null and is ours to free, as is the context.
+    unsafe {
+        let env = g_app_launch_context_get_environment(context);
+        let found = (0..)
+            .map(|i| *env.add(i))
+            .take_while(|entry| !entry.is_null())
+            .any(|entry| CStr::from_ptr(entry) == c"KITTY_CONFIG_DIRECTORY=/own/kitty");
+        g_strfreev(env);
+        g_object_unref(context);
+        assert!(found);
     }
 }
 

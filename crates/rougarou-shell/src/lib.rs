@@ -2107,6 +2107,7 @@ impl Shell {
     fn open_file(&mut self, path: &std::path::Path) {
         match std::process::Command::new("xdg-open")
             .arg(path)
+            .envs(templates::environment())
             .stdin(std::process::Stdio::null())
             .spawn()
         {
