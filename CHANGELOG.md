@@ -2,6 +2,13 @@
 
 What is new in each version of Rougarou, newest first. [What works, and what doesn't yet](docs/STATUS.md) has the whole picture.
 
+## Unreleased
+
+### Fixed
+
+- **Settings respects your primary monitor.** The pictures of scratchpads, the lock screen, panels, notifications, the bar and the dock showed whichever monitor came first by name, such as a vertical one on the side. They now show the primary one, and with several monitors you can pick another above the picture.
+- **Primary monitor**, under **Settings → Displays**, was called **Focus at startup** and hidden among the advanced settings.
+
 ## 0.2.0 alpha 5 (2027-01-01)
 
 A welcome screen that walks you through four kinds of desktop, profiles for your settings, and a big round of fixes.

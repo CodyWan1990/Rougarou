@@ -118,6 +118,36 @@ fn draw(page: &Page, settings: &Settings, (w, h): (i32, i32)) -> Vec<ui::Hit> {
 }
 
 #[test]
+fn previews_show_the_primary_monitor_or_the_one_picked() {
+    let (mut page, settings) = page();
+    assert_eq!(page.previewed().unwrap().name, "DP-1");
+    let paw = |name: &str| {
+        let text = format!("[[monitors]]\nconnector='{name}'\nfocus_at_startup=true");
+        Some(crate::config::editor::Editor::sample(toml::from_str(&text).unwrap()))
+    };
+    let empty = || Toml::Table(Default::default());
+    page.store = Store::new(empty(), empty(), paw("DP-2"));
+    assert_eq!(page.previewed().unwrap().name, "DP-2");
+    page.store = Store::new(empty(), empty(), paw("DP-9"));
+    assert_eq!(page.previewed().unwrap().name, "DP-1", "it is not connected");
+    page.run(Act::Preview("DP-2".into()));
+    assert_eq!(page.previewed().unwrap().name, "DP-2");
+    let offers = |page: &Page| {
+        draw(page, &settings, (1152, 900))
+            .iter()
+            .filter(|hit| {
+                matches!(&hit.action, Action::Settings(Act::Ask(popups::Ask::Menu { items, .. }))
+                    if items.iter().map(|i| i.value.as_str()).eq(["DP-1", "DP-2"]))
+            })
+            .count()
+    };
+    page.go("security");
+    assert_eq!(offers(&page), 1);
+    page.outputs.truncate(1);
+    assert_eq!(offers(&page), 0, "there is nothing to pick");
+}
+
+#[test]
 fn switching_pages_keeps_targets_in_place_and_respects_disabled_motion() {
     let (mut page, mut settings) = page();
     page.run(Act::Page("services".into()));

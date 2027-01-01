@@ -273,6 +273,7 @@ pub enum Act {
     Hex(String),
     Category(String),
     Choose(String),
+    Preview(String),
     Inspect,
     Copy(String),
     Record(Record),
@@ -416,6 +417,8 @@ pub struct Page {
     zones: RefCell<Vec<([f64; 4], lanes::Drop)>>,
     picked: Vec<Spot>,
     chosen: Option<String>,
+    /// The monitor picked for the previews, until Settings closes.
+    preview: Option<String>,
     moved: Vec<(String, [i64; 2])>,
     placing: Option<pads::Placing>,
     /// The control the keyboard is on.
@@ -775,6 +778,7 @@ impl Page {
                     (*category, open.scroll) = (name, 0.);
                 }
             }
+            Act::Preview(name) => self.preview = Some(name),
             Act::Choose(name) => {
                 if let Some(Open {
                     ask: Ask::Glyphs { chosen, .. },

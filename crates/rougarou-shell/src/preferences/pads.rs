@@ -122,7 +122,7 @@ impl Page {
             v.blank(area, "stack-2", "No scratchpads yet", "Add an app below. It then slides in over whatever you're doing, at the press of a key.");
             return String::new();
         };
-        let [_, _, wide, high] = self.outputs.first().map_or([0, 0, 1920, 1080], |o| o.area);
+        let [_, _, wide, high] = self.previewed().map_or([0, 0, 1920, 1080], |o| o.area);
         let (wide, high) = (wide.max(1) as f64, high.max(1) as f64);
         let k = ((w - 2. * RIM) / wide).min((h - 2. * RIM) / high);
         let screen = [

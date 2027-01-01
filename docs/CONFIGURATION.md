@@ -60,7 +60,7 @@ vrr = "automatic"
 # color_profile = "/home/me/.local/share/icc/monitor.icc"
 ```
 
-Each connector may appear once, only one monitor may take the startup focus, and the scale must be positive. `EXAMPLE.toml` lists the values for `transform` and `vrr`. Position, VRR and startup focus need a restart of the session.
+Each connector may appear once, only one monitor may take the startup focus, and the scale must be positive. `EXAMPLE.toml` lists the values for `transform` and `vrr`. Position, VRR and startup focus need a restart of the session. Settings calls `focus_at_startup` **Primary monitor** and shows that monitor in its previews, unless you pick another above the picture.
 
 ## Window rules
 

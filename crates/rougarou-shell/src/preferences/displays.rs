@@ -39,6 +39,20 @@ pub fn snap(area: [i64; 4], others: &[[i64; 4]], reach: f64) -> [i64; 2] {
 }
 
 impl Page {
+    /// The monitor the previews show: the one picked there, the one the session starts on, or the first.
+    pub(super) fn previewed(&self) -> Option<&Output> {
+        self.outputs
+            .iter()
+            .find(|o| self.preview.as_ref() == Some(&o.name))
+            .or_else(|| {
+                self.outputs.iter().find(|o| {
+                    self.store
+                        .on(&format!("rougarou.monitors.{}.focus_at_startup", o.name))
+                })
+            })
+            .or(self.outputs.first())
+    }
+
     /// Where a display is now, counting moves that are not applied.
     pub fn standing(&self, output: &Output) -> [i64; 4] {
         let [mut x, mut y, w, h] = output.area;

@@ -329,7 +329,7 @@ impl Page {
             .is_some_and(|t| t.starts_with("wallpaper|"))
     }
 
-    fn say(&self, at: Rect, title: &str, text: &str) {
+    pub(super) fn say(&self, at: Rect, title: &str, text: &str) {
         self.tips.borrow_mut().push(Tip {
             at,
             title: title.into(),

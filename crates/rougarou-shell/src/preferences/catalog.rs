@@ -1088,7 +1088,7 @@ fn display_rows(store: &Store, outputs: &[Output], rows: &mut Vec<Row>) {
                 },
                 true,
             ),
-            ("focus-at-startup", Control::Toggle, true),
+            ("focus-at-startup", Control::Toggle, false),
             (
                 "mirror",
                 Control::Pick {

@@ -1,4 +1,6 @@
 //! The picture at the top of a page: what its settings do, drawn small, with places to click.
+use std::rc::Rc;
+
 use super::super::{
     bar, clipboard,
     draw::Rect,
@@ -8,7 +10,8 @@ use super::super::{
 use super::{
     Act, Page,
     catalog::{self, Control, Output, Row, tr},
-    controls::{act, set, summary},
+    controls::{SMALL, act, set, summary},
+    popups::Item,
     store::{self, number, text},
 };
 
@@ -476,8 +479,45 @@ impl Page {
         } else {
             tall
         };
-        let area = [x + SPACE_LG, y + SPACE_LG, w - 2. * SPACE_LG, tall];
+        let mut area = [x + SPACE_LG, y + SPACE_LG, w - 2. * SPACE_LG, tall];
         v.card([x, y, w, tall + 2. * SPACE_LG], 0.68);
+        // A page for one monitor shows that one, and a page without scratchpads shows none.
+        let screens = match page.as_str() {
+            "bar" | "dock" => !self.page.contains('/'),
+            "launcher" | "panels" | "notifications" | "security" => true,
+            "scratchpads" => !self.store.table("rougarou.scratchpads").is_empty(),
+            _ => false,
+        };
+        if screens
+            && self.outputs.len() > 1
+            && let Some(now) = self.previewed()
+        {
+            let label = |o: &Output| match o.title() {
+                title if title == o.name => o.name.clone(),
+                title => format!("{title} · {}", o.name),
+            };
+            let items = self
+                .outputs
+                .iter()
+                .map(|o| Item::new(&o.name, &label(o)))
+                .collect();
+            let rect = [area[0], area[1], area[2].min(240.), SMALL];
+            self.dropdown(
+                v,
+                rect,
+                &label(now),
+                items,
+                &now.name,
+                Rc::new(|name| Act::Preview(name.into())),
+            );
+            self.say(
+                rect,
+                "Monitor in the picture",
+                "Only changes what the picture shows, not the settings.",
+            );
+            area[1] += SMALL + SPACE_SM;
+            area[3] -= SMALL + SPACE_SM;
+        }
         let said = match page.as_str() {
             "effects" => self.show_effects(v, area),
             "bar" | "dock" => self.show_edges(v, area),
@@ -591,7 +631,7 @@ impl Page {
             .page
             .split_once('/')
             .and_then(|(_, name)| self.outputs.iter().find(|o| o.name == name))
-            .or(self.outputs.first());
+            .or(self.previewed());
         let screen = self.monitor(v, area, output);
         let now = self.edge(&self.page);
         let docked = self.docked(&self.page);
@@ -646,7 +686,7 @@ impl Page {
     /// Click where the panel should open.
     fn show_panel(&self, v: &mut View, area: Rect, name: &str) -> String {
         let (settings, launcher) = (v.settings, name == "launcher");
-        let screen = self.monitor(v, area, self.outputs.first());
+        let screen = self.monitor(v, area, self.previewed());
         let rest = self.furnish(v, screen);
         let floats = self.word(&format!("shell.panel.{name}_placement")) == "floating";
         let place = self.word(&format!("shell.panel.{name}_position"));
@@ -821,7 +861,7 @@ impl Page {
             let screen = self.monitor(
                 v,
                 [left, y + line + SPACE_SM, half, high - line - SPACE_SM],
-                self.outputs.first(),
+                self.previewed(),
             );
             let rest = self.furnish(v, screen);
             let now = self.word(path);
@@ -878,7 +918,7 @@ impl Page {
     }
 
     fn show_lock(&self, v: &mut View, area: Rect) -> String {
-        let screen = self.monitor(v, area, self.outputs.first());
+        let screen = self.monitor(v, area, self.previewed());
         let role = |name| v.settings.role(name);
         let [x, y, w, h] = screen.area;
         v.c.fill(

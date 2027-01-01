@@ -2023,9 +2023,9 @@
             "placeholder": "Automatic"
           },
           "focus-at-startup": {
-            "label": "Focus at startup",
+            "label": "Primary monitor",
             "description":
-                "Start the session with the keyboard focus on this monitor. Only one monitor can. Rougarou applies it the next time it starts."
+                "Gets the focus at startup, and previews in Settings show it. Only one monitor can be it. The focus changes the next time Rougarou starts."
           },
           "mirror": {
             "label": "Mirror",
