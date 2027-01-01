@@ -1340,6 +1340,7 @@ fn scratchpad_geometry_uses_percentages_and_each_edge() {
         command: vec!["kitty".into()],
         app_id: "rougarou-term".into(),
         edge: ScratchpadEdge::Top,
+        center: false,
         size: [50.0, 50.0],
         position: None,
         margin: 20,

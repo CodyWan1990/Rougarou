@@ -310,6 +310,9 @@ commands = [
 #command = ["kitty", "--class", "rougarou-terminal"]
 #app_id = "rougarou-terminal"
 #edge = "top"
+# Center the scratchpad in the work area instead of anchoring it to its edge.
+# `edge` still controls which side it slides in from. Default: false.
+#center = false
 #size = [75, 60]
 #position = [12.5, 5]
 #margin = 24

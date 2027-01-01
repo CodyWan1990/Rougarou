@@ -309,6 +309,8 @@ pub struct ScratchpadConfig {
     pub command: Vec<String>,
     pub app_id: String,
     pub edge: ScratchpadEdge,
+    /// Centers the scratchpad in the work area instead of anchoring it to its edge.
+    pub center: bool,
     pub size: [f64; 2],
     pub position: Option<[f64; 2]>,
     pub margin: i32,
@@ -325,6 +327,7 @@ impl Default for ScratchpadConfig {
             command: Vec::new(),
             app_id: String::new(),
             edge: ScratchpadEdge::Top,
+            center: false,
             size: [75.0, 60.0],
             position: None,
             margin: 24,
