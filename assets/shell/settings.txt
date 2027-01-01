@@ -521,6 +521,7 @@ rougarou.window_rules | rougarou.window-rules | map @settings.schema.rougarou.wi
 rougarou.session.restore_apps | rougarou.session.restore-apps | toggle |  |  | reopen restore apps login session startup
 # rougarou rougarou-input
 rougarou.input.focus_follows_mouse | rougarou.input.focus-follows-mouse | toggle |  |  | 
+rougarou.input.super_right_click_resize | rougarou.input.super-right-click-resize | toggle |  |  | resize right click super mouse drag window
 rougarou.input.middle_click_paste | rougarou.input.middle-click-paste | toggle |  |  | 
 rougarou.input.touchpad_gestures | rougarou.input.touchpad-gestures | toggle |  |  | touchpad swipe fingers laptop
 rougarou.input.touch_monitor | rougarou.input.touch-monitor | text | adv |  | touchscreen
