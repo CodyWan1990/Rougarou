@@ -4,9 +4,9 @@ What is new in each version of Rougarou, newest first. [What works, and what doe
 
 ## 0.2.0 alpha 5.2 (2027-01-01)
 
-A small update for people with several monitors, with a few things you asked for. Thank you to [PrinceOfDarkness98](https://github.com/PrinceOfDarkness98), who wrote everything under New.
+A small update that fixes Settings with several monitors, fills in some standard things that were missing, and adds a way to install on Nix. Thank you to [PrinceOfDarkness98](https://github.com/PrinceOfDarkness98), who wrote everything under Filled in.
 
-### New
+### Filled in
 
 - **Resize with Super and the right mouse button.** Hold them anywhere on a window and drag. It works on tiles, floating windows and scratchpads. Turn on **Super + right-click resize** under **Settings → Mouse, Touch & Pen**. While it is on, Super and a right-click on a titlebar resize the window instead of opening its menu.
 - **Scratchpads in the middle of the screen.** Turn on **Center on screen** for a scratchpad. It still slides in from the side you chose.
