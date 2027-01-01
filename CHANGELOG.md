@@ -2,13 +2,45 @@
 
 What is new in each version of Rougarou, newest first. [What works, and what doesn't yet](docs/STATUS.md) has the whole picture.
 
-## Unreleased
+## 0.2.0 alpha 5 (2027-01-01)
+
+A welcome screen that walks you through four kinds of desktop, profiles for your settings, and a big round of fixes.
+
+### The last stop before beta
+
+Alpha 5 is the precursor to the beta, so now is the time to shake out what is broken.
+
+- **Please report bugs, breakage and concerns.** [Open an issue](https://github.com/CodyWan1990/Rougarou/issues) for anything that doesn't work, broke with an update or worries you. [Found a bug?](README.md#found-a-bug) says what to include.
+- **Please hold feature requests until beta testing starts.** That goes for issues and for pull requests that add features.
+- **Pull requests are open for two things right now:** fixes, and ways to install Rougarou on other distributions. For a new distribution, please also write down any problems you ran into on it.
+
+Thank you to everyone who tries Rougarou, reports something or sends a fix. All of your input helps.
 
 ### New
 
-- **A welcome screen.** On a new install, pick one of four styles: **KISS**, bare bones like dwm; **Desktop**, floating windows and a panel like KDE; **Rice Me Softly**, gaps and round corners without a dock; or **Full Moon**, Rougarou in full. It takes up to four short steps: the style and the thinking behind it, how it arranges your windows, with pictures, your keys and a list to start in another layout instead, the colors, and a last look before anything changes. You can skip it, tick a box to not see it again, and open it any time with `rougarou msg welcome`.
+- **A welcome screen.** On a new install, pick one of four styles: **KISS**, bare bones like dwm; **Desktop**, floating windows and a panel like KDE; **Rice Me Softly**, gaps and round corners without a dock; or **Full Moon**, Rougarou in full. Four short steps explain the thinking behind each style, show how it arranges windows and with which keys, let you start in another layout instead, and help you pick colors. Nothing changes before the last one. You can skip it, tick a box to not see it again, and open it any time with `rougarou msg welcome`.
 - **Danger Zone**, at the bottom of Settings, resets to one of the four. Each has a picture. Pick one to see what it replaces and what stays, then say yes twice. You can also choose there whether the welcome screen shows when you log in, or open it. It only changes looks: your key binds, window rules, scratchpads, monitors, widget actions, pinned apps, wallpapers and saved bars stay.
 - **Profiles** save what your desktop does, apart from how it looks: key binds, window rules, autostart, scratchpads, input, pinned apps, hooks and what widgets do. Save as many as you like under **Settings → Profiles** and switch between them. You see every change first, with the commands at the top, and can undo it. Each profile is one plain file in `~/.config/rougarou/profiles/`, ready for git or your dotfiles. In a terminal, use `rougarou msg profile-save`, `profile-list`, `profile-show` and `profile-use`.
+
+### Changed
+
+- **Settings is steadier and easier to read.** The switches at the top stay in place from page to page, short pages show everything at once, and the previews for the session panel, idle, the clipboard and the lock screen fit small windows.
+- **Apps in a sandbox, such as Flatpaks, can no longer record the whole screen or draw over it by themselves.** They have to ask through the desktop portal. Tools such as `grim` and `wf-recorder` work as before.
+
+### Fixed
+
+- **Apps keep Rougarou's colors however you start them.** Kitty, Starship and WezTerm used your own colors when they came from the launcher, the dock or an app key.
+- **A crowded bar stays readable.** Window and media titles get shorter, or make way for their icon, before the clock runs into them.
+- **Recordings are safer.** One that is cut short is kept, an empty one is not, recording no longer hangs when ffmpeg has a lot to say, and the files can only be read by you.
+- **Unplugging a monitor or waking up** no longer leaves half-finished drags or lost scratchpads behind, and monitors are looked for again when you come back to the session.
+- Games and other apps only hold on to the pointer while they have the keyboard, and let go when they lose it.
+- Several crashes: resizing very short windows in a column, very narrow Settings windows, and broken pictures in notifications or wallpapers.
+- Clearing an optional value of a named entry in Settings, such as a notification filter, now sticks.
+- Pasting into an app that stopped responding no longer piles up work in the background, and system updates can't be started twice at once.
+
+### Good to know
+
+- If you already have your own settings, the welcome screen doesn't open by itself after the update. Open it with `rougarou msg welcome` or from **Settings → Danger Zone**.
 
 ## 0.2.0 alpha 4 (2026-12-29)
 

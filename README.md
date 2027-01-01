@@ -28,6 +28,7 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 
 ## What's in the den
 
+- **Four desktops to start from.** A short walkthrough on the first login: bare bones like dwm, familiar like KDE, softly riced, or the full moon. Each one explains itself, and you can switch later.
 - **Five ways to arrange windows.** Scrolling, dwindle, master-stack, monocle or plain floating windows that snap to the edges.
 - **Apps that come when called.** Turn any app into a scratchpad that slides in when you press a key. They sit on a shelf in the overview, next to all your workspaces. Drag a window there to put it away.
 - **A keyboard you can see.** The shortcuts page draws your keyboard and lights up every key that does something. Click a key to change it.
@@ -35,6 +36,7 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 - **Screenshots without a second app.** Freeze the screen, pick a window or drag an area, scribble on it, then copy or save.
 - **Themes you can try on.** Point at a palette, a wallpaper or a saved look, and see it on a small copy of your own monitors before you click. Take colors from a picture, make your own, and share them with your terminal and other apps.
 - **One look for everything.** Pick one of eight styles for the bar, and the launcher, dock, menus and Settings follow it.
+- **Profiles for how it works.** Save your key binds, window rules, startup apps and more as one plain file, switch between them, and keep them in git.
 - **Settings for nearly everything.** All in one searchable window, with a reset button on whatever you changed. The finer ones stay out of the way until you turn on **Advanced**.
 
 ## Take a look
@@ -93,7 +95,9 @@ On Arch, want to build it yourself, or just try it in a window first? See [Devel
 
 ## First night out
 
-These keys work from the start on a new install. **Super** is the Windows key.
+The welcome screen opens on a new install and takes you through four steps: a style, how its windows work, colors and a last look. Skip it if you like. `rougarou msg welcome` brings it back.
+
+These keys work from the start, too. **Super** is the Windows key.
 
 | Press | To |
 | --- | --- |
@@ -132,6 +136,16 @@ This is an alpha, so some of it is still missing:
 | LightDM | `~/.xsession-errors` |
 
 Read through the log before you post it, since it can mention your files and apps. If the desktop freezes, **Ctrl + Alt + F3** opens a text login where you can get at it.
+
+### Want to help?
+
+Alpha 5 is the precursor to the beta, so right now it's all about finding what is broken:
+
+- **Yes, please:** bugs, breakage and concerns as [issues](https://github.com/CodyWan1990/Rougarou/issues), and pull requests with fixes.
+- **Also yes:** ways to install Rougarou on other distributions. Please include any problems you ran into on that distribution. [Development](docs/DEVELOPMENT.md#packages) shows how the Fedora and Arch packages are made.
+- **Not yet:** feature requests, and pull requests that add features. Please save them for the beta.
+
+Thank you for any input. It all helps.
 
 ## Roadmap
 
