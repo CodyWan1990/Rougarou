@@ -44,6 +44,8 @@ In fish, use `set profile (mktemp -d)` for the first line and put `env` in front
 
 **A nested session still controls your real machine.** Its Wi-Fi, Bluetooth, sound, media and power controls act on the host and can disconnect devices. Saved screenshots go to your real home directory.
 
+A new profile opens the welcome screen. Press Escape, or run `rougarou msg panel-close` inside, to skip it.
+
 For a screenshot without the clipboard, run `cargo run --locked --release -- --capture-preview` from the root of the repository. The preview saves one private `rougarou-preview-<pid>.png` in the current directory five seconds after rendering starts. It captures all visible content inside the nested desktop. Existing files are never replaced.
 
 ## Commands to try

@@ -168,6 +168,7 @@ impl Shell {
 
     fn sync_panel_closed(&mut self) {
         if !self.surfaces.iter().any(|s| s.kind == Kind::Panel) {
+            self.welcome_leave();
             self.panel = None;
             self.menu = None;
             self.capture.clear();
@@ -464,7 +465,7 @@ impl Shell {
     fn sheet_pointer(&mut self, event: &PointerEvent) -> bool {
         let Some(
             panel @ ("clipboard" | auth::PANEL | "session" | "windows" | "launcher" | "den" | "dmenu" | "bar"
-            | "keyboard" | "looks" | "bars"),
+            | "keyboard" | "looks" | "bars" | welcome::PANEL),
         ) = self.panel.as_deref()
         else {
             return false;
@@ -523,6 +524,9 @@ impl Shell {
             }
             PointerEventKind::Axis { vertical, .. } if launcher => {
                 self.launcher_scroll(scroll_pixels(vertical, 56.));
+            }
+            PointerEventKind::Axis { vertical, .. } if panel == welcome::PANEL => {
+                self.welcome_scroll(scroll_pixels(vertical, 42.));
             }
             PointerEventKind::Axis { vertical, .. } if clip => {
                 self.clip_scroll(x, scroll_pixels(vertical, 52.));

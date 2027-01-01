@@ -176,6 +176,11 @@ fn files(path: Option<&Path>) -> io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+/// Whether nothing was ever set, by hand or in Settings, for the shell or the compositor.
+pub fn untouched() -> bool {
+    files(None).is_ok_and(|files| files.is_empty()) && crate::config::editor::untouched()
+}
+
 pub fn revision() -> io::Result<Vec<(PathBuf, SystemTime)>> {
     files(None)?
         .into_iter()
@@ -385,7 +390,10 @@ pub fn export(full: bool) -> super::Result<String> {
     let user = read_values(None)?;
     Settings::from_values(&user)?;
     let mut doc = if full {
-        defaults(&user)
+        let mut all = defaults(&user);
+        // Written out, it would ask for the welcome screen at every login.
+        crate::config::editor::put(&mut all, &["shell", "setup_wizard_enabled"], None)?;
+        all
     } else {
         Value::Table(Default::default())
     };

@@ -821,6 +821,18 @@ impl View<'_> {
         w
     }
 
+    /// The box of a checkbox, on `middle`.
+    pub fn tick(&self, x: f64, middle: f64, on: bool) {
+        let settings = self.settings;
+        let (rect, round) = ([x, middle - 10., 20., 20.], [settings.radius(3.); 4]);
+        let [fill, edge] = if on { ["primary", "on_primary"] } else { ["surface", "outline"] };
+        self.c.fill(rect, round, settings.role(fill));
+        self.c.border(rect, round, 1., settings.role(edge));
+        if on {
+            self.c.glyph(style::glyph("check"), 14., x + 10., middle, settings.role("on_primary"));
+        }
+    }
+
     /// Draws content taller than `area`, moved up by `offset`. `draw` gets the left edge, top and
     /// width and returns where it ended. Returns how far the content can scroll.
     pub fn scroll(

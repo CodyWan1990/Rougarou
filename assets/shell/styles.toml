@@ -1,0 +1,268 @@
+# The styles of the welcome screen, which Settings can go back to.
+# `windows` is for the compositor: `appearance`, `animations` and `layout` are replaced whole.
+# The first sentence of `about` goes under its picture, all of it into the Danger Zone.
+# All layouts are on in every style, as keys may ask for any of them.
+# The rest is for the shell. What one style sets and another does not is a default there (defaults.toml).
+
+[[style]]
+id = "kiss"
+name = "KISS"
+about = "Bare bones, like dwm. Tiles, a plain bar and nothing that moves."
+
+[style.bar]
+background_opacity = 1.0
+center = []
+compositor_blur = false
+end = [ "volume", "network", "tray", "clock", "settings" ]
+hover_highlight = false
+margin_ends = 0
+radius = 0
+shadow = false
+start = [ "workspaces", "rougarou_layout", "active_window" ]
+thickness = 24
+widget_look = "icon"
+widget_style = "none"
+
+[style.widget.clock]
+format = "{:%a %b %-d  %-I:%M %p}"
+
+[style.dock]
+enabled = false
+
+[style.shell]
+corner_radius_scale = 0.0
+popup_shadows = false
+
+[style.shell.animation]
+enabled = false
+
+[style.shell.panel]
+transparency_mode = "solid"
+
+[style.shell.shadow]
+alpha = 0.0
+size = 0
+
+[style.theme]
+builtin = "Nord"
+source = "builtin"
+
+[style.wallpaper]
+transition = []
+transition_duration = 1500
+
+[style.windows.animations]
+enabled = false
+workspaces = false
+
+[style.windows.appearance]
+focus_ring_width = 1
+gaps = 1
+overview_shadows = false
+shadow = false
+smart_gaps = true
+
+[style.windows.layout]
+default = "master_stack"
+enabled_layouts = [ "master_stack", "floating", "monocle", "scrolling", "dwindle" ]
+
+[[style]]
+id = "desktop"
+name = "Desktop"
+about = "Familiar, like KDE. Floating windows with titlebars, and a panel with a menu, apps and tray."
+
+[style.bar]
+background_opacity = 1.0
+capsule_padding = 4.0
+capsule_radius = 0
+capsule_thickness = 1.0
+center = []
+end = [ "media", "spacer", "privacy", "tray", "notifications", "clipboard", "bluetooth", "network", "drives", "volume", "clock", "control-center" ]
+margin_ends = 0
+padding = 10
+position = "bottom"
+radius = 0
+start = [ "den", "spacer", "dock", "spacer", "taskbar" ]
+thickness = 48
+widget_spacing = 12
+widget_style = "none"
+
+[style.widget.clock]
+format = "{:%a %b %-d  %-I:%M %p}"
+look = "icon"
+
+[style.widget.taskbar]
+follow_bar_height = true
+show_window_title = true
+
+[style.desktop_icons]
+enabled = true
+
+[style.dock]
+in_bar = true
+
+[style.shell.animation]
+speed = 1.0
+
+[style.shell.panel]
+transparency_mode = "soft"
+
+[style.theme]
+builtin = "One"
+source = "builtin"
+
+[style.wallpaper]
+transition = [ "fade" ]
+transition_duration = 1500
+
+[style.windows.animations]
+enabled = true
+
+[style.windows.appearance]
+blur = true
+blur_radius = 20
+corner_radius = 5
+focus_ring_width = 1
+gaps = 6
+shadow = true
+shadow_offset_x = 4
+shadow_offset_y = 4
+shadow_opacity = 0.8
+shadow_radius = 20
+titlebars = true
+
+[style.windows.layout]
+default = "floating"
+enabled_layouts = [ "floating", "scrolling", "dwindle", "master_stack", "monocle" ]
+
+[[style]]
+id = "rice"
+name = "Rice Me Softly"
+about = "Nice, not over the top. Even gaps, round corners, a floating bar and no dock."
+
+[style.bar]
+background_opacity = 0.85
+center = [ "clock" ]
+end = [ "media", "tray", "privacy", "notifications", "bluetooth", "network", "volume", "session" ]
+margin_edge = 8
+margin_ends = 12
+padding = 8
+radius = 10
+radius_bottom_left = 10
+radius_bottom_right = 10
+radius_top_left = 10
+radius_top_right = 10
+start = [ "launcher", "workspaces", "active_window" ]
+thickness = 34
+widget_look = "icon"
+widget_spacing = 8
+widget_style = "none"
+
+[style.widget.clock]
+format = "{:%a %b %-d  %-I:%M %p}"
+
+[style.dock]
+enabled = false
+
+[style.shell]
+corner_radius_scale = 1.1
+
+[style.shell.animation]
+speed = 1.0
+
+[style.theme]
+builtin = "Catppuccin"
+source = "builtin"
+
+[style.wallpaper]
+transition = [ "fade" ]
+transition_duration = 1500
+
+[style.windows.animations]
+enabled = true
+duration_ms = 200
+
+[style.windows.appearance]
+blur = true
+blur_radius = 24
+corner_radius = 10
+focus_ring_width = 2
+gaps = 12
+shadow = true
+shadow_offset_x = 4
+shadow_offset_y = 4
+shadow_opacity = 0.8
+shadow_radius = 20
+
+[style.windows.layout]
+default = "dwindle"
+enabled_layouts = [ "dwindle", "master_stack", "scrolling", "monocle", "floating" ]
+
+[[style]]
+id = "moon"
+name = "Full Moon"
+about = "Rougarou in full. Glass widgets, a dock, scrolling tiles and your wallpaper's colors."
+
+[style.bar]
+background_opacity = 1.0
+capsule_thickness = 0.78
+end = [ "media", "audio_visualizer", "ram", "themes", "volume", "spacer", "notifications", "clipboard", "tray", "bluetooth", "network", "drives", "spacer", "settings", "session" ]
+widget_style = "glass"
+
+[style.widget.ram]
+visualization = "none"
+
+[style.widget.workspaces]
+focused_output_only = true
+scale = 1.2
+style = "regular"
+underline_width = 1.5
+
+[style.dock]
+auto_hide = false
+reserve_space = true
+smart_auto_hide = false
+
+[style.shell.animation]
+speed = 1.0
+
+[style.theme]
+source = "wallpaper"
+wallpaper_monitor = ""
+wallpaper_scheme = "vivid"
+
+[style.wallpaper]
+transition_duration = 1000
+
+[style.windows.animations]
+duration_ms = 200
+enabled = true
+slowdown = 1.5
+workspace_direction = "vertical"
+workspace_duration_ms = 300
+
+[style.windows.appearance]
+blur = true
+blur_radius = 43
+corner_radius = 5
+focus_ring_width = 4
+gaps = 15
+shadow = true
+shadow_offset_x = 4
+shadow_offset_y = 4
+shadow_opacity = 0.8
+shadow_radius = 20
+smart_gaps = true
+transparency = true
+
+[style.windows.layout]
+default = "scrolling"
+enabled_layouts = [ "scrolling", "dwindle", "master_stack", "monocle", "floating" ]
+
+[style.windows.layout.master_stack]
+master_ratio = 0.5
+
+[style.windows.layout.scrolling]
+column_width = 0.5
+lone_window_full_width = true
+preset_column_widths = [ 0.33333, 0.5, 0.66667, 1.0 ]

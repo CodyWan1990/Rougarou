@@ -80,6 +80,8 @@ pub enum Act {
     /// A command about the look, such as `theme-apply NAME`.
     Apply(String),
     Mode(&'static str),
+    /// One of the styles of the welcome screen.
+    Style(&'static str),
     Undo,
     /// Naming the look there is now, or a saved one.
     Name(Option<String>),
@@ -1731,6 +1733,7 @@ impl Shell {
             Act::Mode(mode) => {
                 return self.restyle(&[(path("theme.mode"), Some(mode.into()))], None, vec![]);
             }
+            Act::Style(id) => return self.use_style(id, None),
             Act::Undo => return self.undo_look(),
             Act::Lead(name) => {
                 return self.restyle(

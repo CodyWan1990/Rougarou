@@ -142,6 +142,7 @@ impl Shell {
         // Drawing again also asks again for those there was no room for.
         if self.pictures.poll() {
             self.picker.repaint();
+            self.welcome.repaint();
             self.panel_dirty();
             self.desk_dirty();
             self.bar_status_dirty |= bar::shows(&self.settings, &["wallpaper"]);

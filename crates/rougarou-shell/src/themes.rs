@@ -151,14 +151,32 @@ fn kept(saved: &toml::Value, changes: &[Change]) -> Vec<Change> {
 
 impl Shell {
     /// Saves settings that belong to a look together with a change to the saved looks and to files, if any, and remembers how it was.
+    /// Those under `rougarou` are whole sections of the compositor's.
     pub fn restyle(
         &mut self,
         changes: &[Change],
         themes: Option<&dyn Fn(&mut Value)>,
         files: Vec<File>,
     ) -> Result<()> {
+        let (windows, shell): (Vec<Change>, Vec<Change>) =
+            changes.iter().cloned().partition(|(path, _)| path[0] == "rougarou");
+        let bare = |changes: &[Change]| -> Vec<Change> {
+            let own = changes.iter().filter(|(path, _)| path[0] == "rougarou");
+            own.map(|(path, value)| (path[1..].to_vec(), value.clone())).collect()
+        };
+        let mut before = kept(&settings::layers()?.1, &shell);
+        let mut compositor = None;
+        if !windows.is_empty() {
+            let editor = crate::config::editor::Editor::open()?;
+            let own = editor.own()?;
+            // Whole sections. One that was not there goes away again, so that the user's own file counts.
+            before.extend(
+                windows.iter().map(|(path, _)| (path[..2].to_vec(), own.get(&path[1]).cloned())),
+            );
+            compositor = Some(editor);
+        }
         let mut undo = Undo {
-            changes: kept(&settings::layers()?.1, changes),
+            changes: before,
             themes: None,
             files: files
                 .iter()
@@ -185,20 +203,26 @@ impl Shell {
                 }),
             }
         };
+        if let Some(editor) = &mut compositor {
+            editor.change(&bare(&windows))?;
+        }
         // The files come first, for settings may need them, and saved looks last: one is only marked as in use when it is.
         let done = files
             .iter()
             .try_for_each(|(path, data)| write(path, data.as_ref()))
             .and_then(|()| {
-                if changes.is_empty() {
+                if shell.is_empty() {
                     Ok(())
                 } else {
-                    settings::edit(changes)
+                    settings::edit(&shell)
                 }
             });
         if done.is_err() {
-            for (path, before) in &undo.files {
-                write(path, before.as_ref())?;
+            // All of it is tried, and what went wrong first is what gets reported.
+            let windows = compositor.map(|mut editor| editor.change(&bare(&undo.changes)));
+            let files = undo.files.iter().map(|(path, before)| write(path, before.as_ref()));
+            for err in windows.into_iter().chain(files).filter_map(Result::err) {
+                tracing::warn!(%err, "could not put the look back");
             }
         }
         done?;
@@ -209,7 +233,10 @@ impl Shell {
         if let Some(w) = &mut self.preferences {
             w.can_undo();
         }
-        if changes.iter().any(|(path, _)| path[0] == "wallpaper") {
+        if changes
+            .iter()
+            .any(|(path, _)| path[0] == "wallpaper" && !path[1].starts_with("transition"))
+        {
             self.rotated = None;
         }
         let reply = self.message("config-reload");

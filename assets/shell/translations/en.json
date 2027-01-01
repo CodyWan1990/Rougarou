@@ -1360,6 +1360,7 @@
         "look-and-feel": "Look",
         "desktop-shell": "Desktop",
         "compositor-input": "Windows & Input",
+        "reset": "Reset",
         "system-services": "System"
       },
       "groups": {
@@ -1408,6 +1409,7 @@
         "widget-defaults": "Widget Defaults",
         "clipboard": "Clipboard",
         "presets": "Presets",
+        "styles": "Start over with a style",
         "dead-zone": "Dead Zone",
         "desktop-theme": "Desktop Theme",
         "highlights": "Highlights",
@@ -1463,6 +1465,7 @@
         "icons": "Icons"
       },
       "sections": {
+        "danger": "Danger Zone",
         "animations": "Animations",
         "monitoring": "Monitoring & Hooks",
         "appearance": "Themes & Wallpaper",
@@ -1851,6 +1854,7 @@
             "annotate": "Screen drawing overlay",
             "bar-switcher": "Switch between saved bars",
             "bar-toggle": "Toggle bar",
+            "welcome": "Open the welcome screen",
             "bluetooth-toggle": "Toggle Bluetooth",
             "brightness-down": "Brightness down",
             "brightness-up": "Brightness up",
@@ -2400,6 +2404,12 @@
         "high-contrast": {
           "description": "Increase contrast by pushing surface and background colors towards extreme values",
           "label": "High Contrast"
+        }
+      },
+      "danger": {
+        "styles": {
+          "description": "It asks twice first. Key binds, window rules, scratchpads, monitors, pins, wallpapers and what widgets do stay",
+          "label": "Tick one to replace how your bar, dock, windows, effects and colors look"
         }
       },
       "appearance": {

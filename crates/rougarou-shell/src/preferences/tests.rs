@@ -1433,3 +1433,32 @@ fn widgets_follow_the_bar_until_they_have_a_look_of_their_own() {
     page.run(Act::ChangedOnly);
     assert!(page.asks[0].changed && !page.changed_only);
 }
+
+#[test]
+fn a_style_is_only_used_after_a_tick_and_two_yeses() {
+    let mut page = Page::default();
+    // The box of the first style, or the button that comes with a tick.
+    let press = |page: &mut Page, yes: bool| {
+        let (mut data, mut hits) = (vec![0; 600 * 400 * 4], vec![]);
+        let settings = Settings::read("");
+        Canvas::paint(&mut data, 600, 400, 1, |c| {
+            let v = &mut View { c, settings: &settings, pointer: None, hits: &mut hits };
+            page.desktops(v, [0., 0., 600.]);
+        });
+        ui::assert_separate(&hits, 600, 400);
+        assert_eq!(hits.len(), styles::all().len() + page.confirm.as_ref().map_or(0, |id| if id.ends_with('2') { 2 } else { 1 }));
+        hits.sort_by_key(|h| (h.y > 50, h.x));
+        let Action::Settings(act) = hits.swap_remove(usize::from(yes)).action else {
+            panic!("a box")
+        };
+        page.run(act)
+    };
+    assert!(press(&mut page, false).is_none() && page.confirm.is_some());
+    assert!(press(&mut page, false).is_none() && page.confirm.is_none(), "taken back");
+    assert!(press(&mut page, false).is_none(), "the tick");
+    assert!(press(&mut page, true).is_none(), "the first yes");
+    assert!(matches!(
+        press(&mut page, true),
+        Some(Effect::Look(looks::Act::Style("kiss")))
+    ));
+}

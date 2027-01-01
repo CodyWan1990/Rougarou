@@ -1,12 +1,14 @@
 //! Saved bars: `bar_presets.NAME` holds a bar's `settings` and those of the `widgets` on it.
 use super::super::{
-    settings,
+    bar, settings,
     style::*,
+    styles,
     view::{Variant, View},
 };
 use super::{
     Act, Change, Effect, Page, catalog,
     controls::{TALL, act},
+    looks,
 };
 use std::rc::Rc;
 use toml::{Table, Value};
@@ -216,6 +218,52 @@ impl Page {
             );
         }
         y + TALL
+    }
+
+    /// The styles of the welcome screen, each to tick and then to say yes to twice. Returns where they end.
+    pub(super) fn desktops(&self, v: &mut View, [x, mut y, w]: [f64; 3]) -> f64 {
+        let tall = v.height(FONT_BODY) + v.height(FONT_CAPTION) + SPACE_SM;
+        for style in styles::all() {
+            let [once, twice] = [1, 2].map(|n| format!("style {} {n}", style.id));
+            let last = Act::Confirm(twice.clone(), Rc::new(Act::Look(looks::Act::Style(&style.id))));
+            let ask = Act::Confirm(once.clone(), Rc::new(last.clone()));
+            let yes = match &self.confirm {
+                Some(id) if *id == once => Some((format!("Yes, reset to {}", style.name), ask.clone())),
+                Some(id) if *id == twice => Some(("Yes, I'm sure".into(), last)),
+                _ => None,
+            };
+            let (middle, ticked) = (y + tall / 2., yes.is_some());
+            let mut end = x + w;
+            if let Some((label, run)) = yes {
+                if self.confirm.as_ref() == Some(&twice) {
+                    // Where the first yes was, for clicks in a hurry.
+                    let wide = v.button_width("", &format!("Yes, reset to {}", style.name));
+                    end -= wide;
+                    let rect = [end, middle - TALL / 2., wide, TALL];
+                    v.button(rect, "", "Cancel", Variant::Outline, act(Act::Nothing));
+                    end -= SPACE_SM;
+                }
+                let wide = v.button_width("", &label);
+                end -= wide;
+                let rect = [end, middle - TALL / 2., wide, TALL];
+                v.button(rect, "", &label, Variant::Destructive, act(run));
+                end -= SPACE_MD;
+            }
+            v.tick(x, middle, ticked);
+            let from = x + 20. + SPACE_MD;
+            for (text, font, at, role) in [
+                (&style.name, (FONT_BODY, 700), v.height(FONT_BODY) / 2., "on_surface"),
+                (&style.about, (FONT_CAPTION, 400), tall - SPACE_SM - v.height(FONT_CAPTION) / 2., "on_surface_variant"),
+            ] {
+                let ink = v.settings.role(role);
+                v.text(text, font, from, y + SPACE_XS + at, end - from, ink);
+            }
+            // Ticked again, it is taken back, also before the yes shows.
+            let tick = if ticked { Act::Nothing } else { Act::Confirm(once, Rc::new(Act::Nothing)) };
+            v.hits.push(bar::hit([x, y, end - x, tall], act(tick)));
+            y += tall + SPACE_SM;
+        }
+        y - SPACE_SM
     }
 }
 

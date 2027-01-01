@@ -137,7 +137,6 @@ Read through the log before you post it, since it can mention your files and app
 
 Where the wolf is headed next, in no particular order:
 
-- **A welcome screen.** The first time you log in, it helps you set things up: pick one of a few popular looks, each a ready-made mix of colors, bar and feel, and go. You can skip it, open it again later and change everything afterwards.
 - **More distros.** Fedora is the main one today, and Arch has a basic package recipe. Others come next.
 - **A Nix flake**, for NixOS and anyone using Nix.
 - **A fuller calendar.** The built-in one keeps your own events on this computer and reminds you of them. Online accounts (Google, iCloud, Outlook, CalDAV), syncing, invitations and several calendars come later.

@@ -19,6 +19,7 @@ const SHELL: &[(&str, &[(&str, &str)])] = &[
             ("window-switcher", ""),
             ("look-switcher", ""),
             ("bar-switcher", ""),
+            ("welcome", ""),
             ("panel-close", ""),
             ("bar-toggle", ""),
             ("dock-toggle", ""),

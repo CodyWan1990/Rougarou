@@ -954,6 +954,21 @@ fn compositor_editor_claims_only_changed_sections_and_validates_edits() {
 }
 
 #[test]
+fn a_section_the_editor_gives_back_is_the_users_own_again() {
+    let root = config_tree("give-back");
+    let path = root.join("config.toml");
+    let mut editor = editor::Editor::read(path.clone()).unwrap();
+    let before = editor.document.clone();
+    assert!(editor.own().unwrap().get("appearance").is_none());
+    let look: toml::Value = toml::from_str("gaps = 1").unwrap();
+    editor.save("appearance", Some(look)).unwrap();
+    assert_ne!(editor.document, before);
+    editor.save("appearance", None).unwrap();
+    assert!(editor.own().unwrap().get("appearance").is_none());
+    assert_eq!(editor.document, before);
+}
+
+#[test]
 fn shortcut_editor_preserves_layers_and_rejects_conflicts_and_stale_saves() {
     let root = config_tree("shortcuts");
     let path = root.join("config.toml");

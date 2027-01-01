@@ -81,6 +81,18 @@ pub fn put(doc: &mut Value, path: &[impl AsRef<str>], value: Option<Value>) -> R
     Ok(())
 }
 
+/// Whether the configuration is still the one a first run wrote. The shell adds `theme.toml` by itself.
+pub fn untouched() -> bool {
+    config_path().is_ok_and(|path| {
+        fs::read_to_string(&path).is_ok_and(|text| text == first_run_config())
+            && ConfigWatcher::new(path)
+                .layers()
+                .iter()
+                .skip(1)
+                .all(|layer| layer.ends_with("theme.toml"))
+    })
+}
+
 pub struct Editor {
     path: PathBuf,
     pub document: Value,
@@ -111,6 +123,17 @@ impl Editor {
         let (document, _) = ConfigWatcher::read(&layers)?;
         parse_value(document.clone())?;
         Ok(Self { path, document })
+    }
+
+    /// What this editor's own file has, to put it back later.
+    pub fn own(&self) -> Result<Value> {
+        match fs::read_to_string(overlay_path(&self.path, "shell.toml")?) {
+            Ok(text) => Ok(toml::from_str(&text)?),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                Ok(Value::Table(Default::default()))
+            }
+            Err(err) => Err(err.into()),
+        }
     }
 
     /// The configuration as it would be without this editor's own file.

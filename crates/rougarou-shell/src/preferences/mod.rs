@@ -421,6 +421,7 @@ fn target(context: &str, bar: &str) -> Option<(String, Option<&'static str>)> {
         "bar-presets" => (format!("bar:{bar}"), Some("bar|presets")),
         "settings" => (looks::PAGE.into(), None),
         "themes" => (looks::PAGE.into(), Some("looks")),
+        "styles" => ("danger".into(), None),
         "wallpapers" | "wallpaper" => (looks::PAGE.into(), Some("walls")),
         "shortcuts" | "keybinds" => ("rougarou-shortcuts".into(), None),
         "shell-shortcuts" => (
@@ -440,8 +441,9 @@ fn target(context: &str, bar: &str) -> Option<(String, Option<&'static str>)> {
 }
 
 impl Page {
-    /// Reads everything again. What is open and typed stays.
+    /// Reads everything again. What is open and typed stays, but not a yes to what may be something else by now.
     fn reload(&mut self) {
+        self.confirm = None;
         let (draft, live) = (self.store.draft.take(), self.store.live.take());
         self.store = Store::load();
         (self.store.draft, self.store.live) = (draft, live);

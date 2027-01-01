@@ -245,7 +245,7 @@ impl Panel {
                         let size = [full.rect[2], full.rect[3]].map(|n| n - 2. * SPACE_XS);
                         let mut art = saved.art.borrow_mut();
                         if art.is_none() {
-                            *art = saved.paint(v, size, pictures, live);
+                            *art = paint(v, size, |v, rect| saved.draw(v, rect, pictures, live));
                         }
                         if let Some(art) = &*art {
                             c.clip(view, [round; 4], || c.glide(art, view));
@@ -358,69 +358,142 @@ impl Panel {
 }
 
 impl Saved {
-    fn paint(
-        &self,
-        v: &View,
-        [w, h]: [f64; 2],
-        pictures: &pictures::Pictures,
-        live: &bar::Bar,
-    ) -> Option<draw::Icon> {
-        let (pw, ph) = ((w * v.c.scale).ceil() as i32, (h * v.c.scale).ceil() as i32);
-        let mut data = vec![0; pw as usize * ph as usize * 4];
-        Canvas::paint(&mut data, pw, ph, v.c.scale, |c| {
-            let v = View {
-                c,
-                settings: v.settings,
-                pointer: None,
-                hits: &mut vec![],
-            };
-            self.draw(&v, [0., 0., w, h], pictures, live)
-        });
-        let pixels = data.as_chunks::<4>().0;
-        draw::Icon::from_image(&wallpaper::Image {
-            w: pw,
-            h: ph,
-            pixels: pixels.iter().map(|p| u32::from_ne_bytes(*p)).collect(),
-        })
-    }
-
     fn draw(&self, v: &View, rect: Rect, pictures: &pictures::Pictures, live: &bar::Bar) {
-        let c = v.c;
-        let settings = match &self.what {
-            What::Look { shades, .. } => {
-                return themes::scene(v, rect, *shades, &[&self.wall], pictures);
-            }
-            What::Bar { settings, .. } => settings,
+        match &self.what {
+            What::Look { shades, .. } => themes::scene(v, rect, *shades, &[&self.wall], pictures),
+            What::Bar { settings, .. } => desk(v, rect, settings, &self.wall, None, pictures, live),
+        }
+    }
+}
+
+/// A picture, this large, of what `draw` draws.
+pub fn paint(v: &View, [w, h]: [f64; 2], draw: impl FnOnce(&View, Rect)) -> Option<draw::Icon> {
+    let (pw, ph) = ((w * v.c.scale).ceil() as i32, (h * v.c.scale).ceil() as i32);
+    let mut data = vec![0; pw as usize * ph as usize * 4];
+    Canvas::paint(&mut data, pw, ph, v.c.scale, |c| {
+        let v = View {
+            c,
+            settings: v.settings,
+            pointer: None,
+            hits: &mut vec![],
         };
-        let [x, y, w, h] = rect;
-        let k = w / DESK;
-        let room = (DESK, h / k);
-        c.scaled(x, y, k, || {
+        draw(&v, [0., 0., w, h])
+    });
+    let pixels = data.as_chunks::<4>().0;
+    draw::Icon::from_image(&wallpaper::Image {
+        w: pw,
+        h: ph,
+        pixels: pixels.iter().map(|p| u32::from_ne_bytes(*p)).collect(),
+    })
+}
+
+/// A small desktop with the bar of these settings, and with `style` the windows of it.
+pub fn desk(
+    v: &View,
+    [x, y, w, h]: Rect,
+    settings: &Settings,
+    wall: &Path,
+    style: Option<&toml::Table>,
+    pictures: &pictures::Pictures,
+    live: &bar::Bar,
+) {
+    let c = v.c;
+    let k = w / DESK;
+    let room = (DESK, h / k);
+    c.scaled(x, y, k, || {
+        c.shift(x, y, || {
+            let screen = [0., 0., room.0, room.1];
+            c.gradient(
+                screen,
+                [0.; 4],
+                true,
+                &[
+                    (0., settings.role("surface_variant")),
+                    (1., settings.role("surface")),
+                ],
+            );
+            pictures.draw(c, wall, screen, [0.; 4]);
+            let cfg = settings.bars.get(live.output);
+            let place = bar::place(cfg, &settings.shadow, true, false);
+            let ((x, y), place) = settle(&place, room);
+            if let Some(style) = style {
+                windows(c, settings, style, room, [y, place.body[1], place.body[3]]);
+            }
             c.shift(x, y, || {
-                let screen = [0., 0., room.0, room.1];
-                c.gradient(
-                    screen,
-                    [0.; 4],
-                    true,
-                    &[
-                        (0., settings.role("surface_variant")),
-                        (1., settings.role("surface")),
-                    ],
-                );
-                pictures.draw(c, &self.wall, screen, [0.; 4]);
-                let cfg = settings.bars.get(live.output);
-                let place = bar::place(cfg, &settings.shadow, true, false);
-                let ((x, y), place) = settle(&place, room);
-                c.shift(x, y, || {
-                    bar::Bar { settings, ..*live }.draw(
-                        c,
-                        &place,
-                        &mut Default::default(),
-                        &mut vec![],
-                    )
-                });
-            })
-        });
+                bar::Bar { settings, ..*live }.draw(
+                    c,
+                    &place,
+                    &mut Default::default(),
+                    &mut vec![],
+                )
+            });
+        })
+    });
+}
+
+/// Windows the way a style places them, in the room its bar leaves. They show what they are, not what is in them.
+fn windows(c: &Canvas, settings: &Settings, style: &toml::Table, room: (f64, f64), [y, top, high]: [f64; 3]) {
+    let look = &style["appearance"];
+    let n = |key: &str| look.get(key).and_then(toml::Value::as_integer).unwrap_or(0) as f64;
+    let (gap, ring, round) = (n("gaps"), n("focus_ring_width"), n("corner_radius"));
+    let titled = look.get("titlebars").and_then(toml::Value::as_bool) == Some(true);
+    // The bar is at the top or the bottom in all of them.
+    let low = settings.bars.base.position == look::Edge::Bottom;
+    let (from, to) = if low { (0., y + top) } else { (y + top + high, room.1) };
+    let dock = settings.dock && !settings.docks.base.in_bar;
+    let to = if dock { to - 64. } else { to };
+    let [x, y, w, h] = [gap, from + gap, room.0 - 2. * gap, to - from - 2. * gap];
+    let (half, tall) = ((w - gap) / 2., (h - gap) / 2.);
+    let layout = style["layout"]["default"].as_str().unwrap_or_default();
+    // The one in use comes last, on top.
+    let all: Vec<Rect> = match layout {
+        "floating" => vec![
+            [x + 0.3 * w, y + 0.08 * h, 0.58 * w, 0.62 * h],
+            [x + 0.12 * w, y + 0.26 * h, 0.56 * w, 0.64 * h],
+        ],
+        "scrolling" => vec![[x + half + gap, y, half, h], [x, y, half, h]],
+        "dwindle" => vec![
+            [x + half + gap, y, half, tall],
+            [x + half + gap, y + tall + gap, (half - gap) / 2., tall],
+            [x + half + gap + (half + gap) / 2., y + tall + gap, (half - gap) / 2., tall],
+            [x, y, half, h],
+        ],
+        _ => {
+            let main = 0.6 * (w - gap);
+            vec![
+                [x + main + gap, y, w - gap - main, tall],
+                [x + main + gap, y + tall + gap, w - gap - main, tall],
+                [x, y, main, h],
+            ]
+        }
+    };
+    let role = |name| settings.role(name);
+    let ink = style::alpha(role("on_surface"), 0.35);
+    for (i, rect @ [x, y, w, _]) in all.iter().copied().enumerate() {
+        let on = i + 1 == all.len();
+        let head = if titled { 30. } else { 0. };
+        c.fill(rect, [round; 4], role("surface"));
+        if titled {
+            c.fill([x, y, w, head], [round, round, 0., 0.], role("surface_variant"));
+            c.fill([x + w - 24., y + 9., 12., 12.], [6.; 4], role("error"));
+        }
+        for (line, part) in [0.5, 0.75, 0.35, 0.6].into_iter().enumerate() {
+            let at = y + head + 24. + 26. * line as f64;
+            c.fill([x + 24., at, (w - 48.) * part, 10.], [5.; 4], ink);
+        }
+        let edge = role(if on { "primary" } else { "outline" });
+        // Thinner lines would be gone once the picture is small.
+        c.border(rect, [round; 4], ring.max(2.), edge);
+    }
+    if dock {
+        let size = 48.;
+        let wide = 5. * size + 16.;
+        let left = (room.0 - wide) / 2.;
+        c.fill([left, to, wide, size + 8.], [settings.docks.base.radius; 4], role("surface"));
+        for (i, name) in ["primary", "secondary", "tertiary", "error", "primary"].into_iter().enumerate() {
+            let at = left + 16. + size * i as f64;
+            c.fill([at, to + 12., 32., 32.], [settings.radius(8.); 4], role(name));
+        }
     }
 }
 
@@ -440,16 +513,17 @@ impl Shell {
         self.picker_load();
     }
 
+    /// The wallpaper on a monitor.
+    pub fn front_picture(&self, output: &str) -> PathBuf {
+        let settings = &self.settings;
+        let own = settings.walls.get(output).or(settings.wallpaper.as_ref());
+        own.cloned().unwrap_or_else(wallpaper::default_asset)
+    }
+
     /// Reads what there is to choose from. The one in use comes to the front.
     pub fn picker_load(&mut self) {
         let output = std::mem::take(&mut self.picker.output);
-        let wall = self
-            .settings
-            .walls
-            .get(&output)
-            .or(self.settings.wallpaper.as_ref())
-            .cloned()
-            .unwrap_or_else(wallpaper::default_asset);
+        let wall = self.front_picture(&output);
         let saved = if self.panel.as_deref() == Some("looks") {
             looks(&self.settings, &output, &wall)
         } else {

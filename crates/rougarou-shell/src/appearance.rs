@@ -99,10 +99,8 @@ impl Colors {
         match self.source.as_str() {
             "wallpaper" => all.extend([
                 set("wallpaper_scheme", Some(&self.name)),
-                set(
-                    "wallpaper_monitor",
-                    Some(&*self.lead).filter(|l| !l.is_empty()),
-                ),
+                // Also when it is empty, as the user's own file may name one.
+                set("wallpaper_monitor", Some(&self.lead)),
             ]),
             "custom" => all.push(set("custom_palette", Some(&self.name))),
             _ => all.push(set("builtin", Some(&self.name))),
@@ -733,7 +731,11 @@ impl Settings {
 
     /// The picture that colours are taken from.
     pub fn leading(&self) -> PathBuf {
-        let lead = &self.theme.wallpaper_monitor;
+        self.lead(&self.theme.wallpaper_monitor)
+    }
+
+    /// The same if this monitor was the one whose picture leads.
+    pub fn lead(&self, lead: &str) -> PathBuf {
         // With a picture on every monitor, the general one may not show anywhere.
         let first = if self.wallpaper.is_none() {
             self.walls.values().next()

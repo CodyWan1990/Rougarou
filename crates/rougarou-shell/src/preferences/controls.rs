@@ -1695,7 +1695,7 @@ impl Page {
                         },
                     );
                     let soft = if checked { ink } else { style::alpha(ink, 0.75) };
-                    self.tick(v, rect[0] + SPACE_SM, rect[1] + tall / 2., checked);
+                    v.tick(rect[0] + SPACE_SM, rect[1] + tall / 2., checked);
                     let (left, room) = (
                         rect[0] + SPACE_SM + 20. + SPACE_SM,
                         each - 20. - 3. * SPACE_SM,
@@ -1744,34 +1744,9 @@ impl Page {
             Control::Session | Control::Idle | Control::Filters | Control::Searches => self.entries(v, row, x, y, w),
             Control::Lanes => self.lanes(v, path, x, y, w),
             Control::BarPresets => self.bar_presets(v, [x, y, w]),
+            Control::Desktops => self.desktops(v, [x, y, w]),
             Control::Styles => self.bar_styles(v, path, [x, y, w]),
             _ => y,
-        }
-    }
-
-    /// The box of a checkbox, on `middle`.
-    pub fn tick(&self, v: &mut View, x: f64, middle: f64, on: bool) {
-        let settings = v.settings;
-        let (rect, round) = ([x, middle - 10., 20., 20.], [settings.radius(3.); 4]);
-        v.c.fill(
-            rect,
-            round,
-            settings.role(if on { "primary" } else { "surface" }),
-        );
-        v.c.border(
-            rect,
-            round,
-            1.,
-            settings.role(if on { "on_primary" } else { "outline" }),
-        );
-        if on {
-            v.c.glyph(
-                style::glyph("check"),
-                14.,
-                x + 10.,
-                middle,
-                settings.role("on_primary"),
-            );
         }
     }
 
@@ -1792,7 +1767,7 @@ impl Page {
             if left > x && left + wide > x + w {
                 (left, top) = (x, top + SMALL + SPACE_XS);
             }
-            self.tick(v, left + 6., top + SMALL / 2., *on);
+            v.tick(left + 6., top + SMALL / 2., *on);
             v.c.write(
                 &line,
                 left + SMALL + SPACE_XS,

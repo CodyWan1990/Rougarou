@@ -176,6 +176,23 @@ Click the palette button in the bar to see your saved looks as large cards over 
 
 If the bar you have now isn't saved, using another one asks first. The undo arrow next to **Save this look** takes back a switch.
 
+### Starting over with a style
+
+On a new install, the welcome screen opens when you log in, until you tick it off. If you skip it, it also stops once you change a setting. It offers four styles and the colors to go with them, with Rougarou’s own first. Everything on it shows the colors you pick. Use the mouse, or ← → for the style, ↑ ↓ for the colors, Space for the box and Enter to use them. Click the chosen style again to keep the desktop you have and only change the colors. Tick **Don’t show this again when I log in** to keep it away. `rougarou msg welcome` opens it at any time.
+
+**Settings → Danger Zone**, at the bottom of the list, resets to one of the same four. Tick a style, then say yes twice. Nothing is ticked until you do.
+
+| Style | What you get |
+|---|---|
+| **KISS** | Bare bones, like dwm: a master window and a stack, a plain bar and no animations |
+| **Desktop** | Like KDE: floating windows with titlebars, desktop icons, and a panel at the bottom with a menu, pinned apps, taskbar and tray |
+| **Rice Me Softly** | Even gaps, round corners, a floating bar and no dock |
+| **Full Moon** | Rougarou in full: scrolling tiles, glass widgets, a dock and colors from your wallpaper |
+
+A style replaces what things look like and where they are: the bar and which widgets are on it, the dock, effects, animations, tiling and colors, also where single monitors had their own. What you set up to do something stays: key binds, window rules, scratchpads, startup apps, mouse and touchpad settings, monitors, and what widgets show and do, such as clicks, commands and hidden tray icons. Pinned apps, wallpapers, the interface font and saved bars stay too. A widget that is not on the new bar keeps its settings for when you add it again. If you changed anything before, the welcome screen asks twice too, unless you only pick other colors. The undo arrow next to **Save this look** takes it back until the shell restarts. To keep the bar you have, save it under **Settings → Bar → Presets** first. Windows that are already open stay where they are, and workspaces with a layout you picked keep it.
+
+Rougarou never edits your own files in `~/.config/rougarou/shell/`. What they set for single monitors, or beyond what a style sets, still counts after choosing one.
+
 ### Your own colors
 
 **New theme** starts from the colors on screen. The pencil on a card starts from that one. The bundled palettes themselves never change: you edit a copy. A theme has dark and light colors, and text that's hard to read gets a warning with a **Fix** button. Your themes are saved in `~/.config/rougarou/shell/palettes/`.
