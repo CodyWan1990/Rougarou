@@ -1410,6 +1410,7 @@
         "clipboard": "Clipboard",
         "presets": "Presets",
         "styles": "Start over with a style",
+        "profiles": "Your profiles",
         "dead-zone": "Dead Zone",
         "desktop-theme": "Desktop Theme",
         "highlights": "Highlights",
@@ -1466,6 +1467,7 @@
       },
       "sections": {
         "danger": "Danger Zone",
+        "profiles": "Profiles",
         "animations": "Animations",
         "monitoring": "Monitoring & Hooks",
         "appearance": "Themes & Wallpaper",
@@ -2404,6 +2406,12 @@
         "high-contrast": {
           "description": "Increase contrast by pushing surface and background colors towards extreme values",
           "label": "High Contrast"
+        }
+      },
+      "profiles": {
+        "list": {
+          "description": "Key binds, window rules, autostart, scratchpads, input, pinned apps and what widgets do. Looks, monitors and your location are not part of it",
+          "label": "Save what your desktop does, and switch between such sets"
         }
       },
       "danger": {

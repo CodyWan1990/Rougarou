@@ -1745,6 +1745,7 @@ impl Page {
             Control::Lanes => self.lanes(v, path, x, y, w),
             Control::BarPresets => self.bar_presets(v, [x, y, w]),
             Control::Desktops => self.desktops(v, [x, y, w]),
+            Control::Profiles => self.profiles(v, [x, y, w]),
             Control::Styles => self.bar_styles(v, path, [x, y, w]),
             _ => y,
         }

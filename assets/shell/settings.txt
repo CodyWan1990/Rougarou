@@ -569,5 +569,7 @@ hooks.battery_discharging | hooks.events.battery-discharging | hook | adv |  | h
 hooks.battery_plugged | hooks.events.battery-plugged | hook | adv |  | hook command event battery plugged
 hooks.battery_percentage_changed | hooks.events.battery-percentage-changed | hook | adv |  | hook command event battery percentage changed
 hooks.power_profile_changed | hooks.events.power-profile-changed | hook | adv |  | hook command event power profile changed
+# profiles profiles
+- | profiles.list | profiles |  |  | profile preset save switch backup restore git version dotfiles work gaming key binds window rules autostart
 # danger styles
 - | danger.styles | desktops |  |  | danger zone welcome reset restore default revert start style kiss dwm kde desktop rice hyprland full moon

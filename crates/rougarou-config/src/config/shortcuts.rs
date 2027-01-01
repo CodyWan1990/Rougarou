@@ -145,6 +145,38 @@ fn normalized(value: &Value) -> Result<Value> {
     Ok(Value::try_from(raw)?)
 }
 
+/// Leaves out the keys that are at their default, so that only real choices show as changed.
+fn chosen(bindings: &Value) -> Result<Value> {
+    let mut written = bindings.clone();
+    for (name, keys) in default_bindings() {
+        if super::editor::get(&written, name) == Some(&Value::try_from(keys)?) {
+            super::editor::set(&mut written, name, None)?;
+        }
+    }
+    Ok(written)
+}
+
+/// Bindings in the short form that says the same on every computer, wherever Rougarou is installed.
+pub fn portable(bindings: &Value) -> Result<Value> {
+    let mut all = chosen(&normalized(bindings)?)?;
+    for argv in map(&mut all, "commands")?.iter_mut() {
+        // Another program of the user's may have the name.
+        let of_ours = argv.1.get(1).and_then(Value::as_str) == Some("msg");
+        if let Some(Value::String(program)) = argv.1.as_array_mut().and_then(|argv| argv.first_mut())
+            && of_ours
+            && Path::new(program).file_name().is_some_and(|name| name == "rougarou")
+        {
+            *program = "rougarou".into();
+        }
+    }
+    let plain = chosen(&normalized(&Value::Table(Default::default()))?)?;
+    if let Value::Table(all) = &mut all {
+        // The commands always say what they are, for there is one by default.
+        all.retain(|name, value| name == "commands" || plain.get(name) != Some(value));
+    }
+    Ok(all)
+}
+
 /// `written` is what the config files say, `bindings` the same with the defaults filled in.
 fn read(path: PathBuf, written: &Value, bindings: Value) -> Result<Editor> {
     let mut rows = vec![];
@@ -459,13 +491,7 @@ impl Editor {
         }
         let mut next = self.bindings.clone();
         change(&mut next)?;
-        // A key left at its default is not written, so that only real choices show as changed.
-        let mut written = next.clone();
-        for (name, keys) in default_bindings() {
-            if super::editor::get(&written, name) == Some(&Value::try_from(keys)?) {
-                super::editor::set(&mut written, name, None)?;
-            }
-        }
+        let written = chosen(&next)?;
         let overlay = toml::Table::from_iter([("bindings".into(), written.clone())]);
         let text = toml::to_string_pretty(&overlay)?;
         replace_sections(&mut doc, toml::from_str(&text)?);

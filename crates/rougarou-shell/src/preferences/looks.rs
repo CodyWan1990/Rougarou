@@ -82,6 +82,8 @@ pub enum Act {
     Mode(&'static str),
     /// One of the styles of the welcome screen.
     Style(&'static str),
+    /// One of the user's profiles.
+    Profile(String),
     Undo,
     /// Naming the look there is now, or a saved one.
     Name(Option<String>),
@@ -1734,6 +1736,16 @@ impl Shell {
                 return self.restyle(&[(path("theme.mode"), Some(mode.into()))], None, vec![]);
             }
             Act::Style(id) => return self.use_style(id, None),
+            Act::Profile(name) => {
+                let shown = page.profiles.iter().find(|(n, _)| *n == name);
+                let seen = shown.and_then(|(_, plan)| Some(plan.as_ref().ok()?.lines.clone()));
+                let seen = seen.ok_or("Look at what this profile does first.")?;
+                let done = self.use_profile(&name, Some(&seen));
+                if done.is_err() && let Some(w) = &mut self.preferences {
+                    w.page.reload();
+                }
+                return done;
+            }
             Act::Undo => return self.undo_look(),
             Act::Lead(name) => {
                 return self.restyle(

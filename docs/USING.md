@@ -189,7 +189,7 @@ On a new install, the welcome screen opens when you log in, until you tick it of
 | **Rice Me Softly** | Even gaps, round corners, a floating bar and no dock |
 | **Full Moon** | Rougarou in full: scrolling tiles, glass widgets, a dock and colors from your wallpaper |
 
-A style replaces what things look like and where they are: the bar and which widgets are on it, the dock, effects, animations, tiling and colors, also where single monitors had their own. What you set up to do something stays: key binds, window rules, scratchpads, startup apps, mouse and touchpad settings, monitors, and what widgets show and do, such as clicks, commands and hidden tray icons. Pinned apps, wallpapers, the interface font and saved bars stay too. A widget that is not on the new bar keeps its settings for when you add it again. If you changed anything before, the welcome screen asks twice too, unless you only pick other colors. The undo arrow next to **Save this look** takes it back until the shell restarts. To keep the bar you have, save it under **Settings → Bar → Presets** first. Windows that are already open stay where they are, and workspaces with a layout you picked keep it.
+A style replaces what things look like and where they are: the bar and which widgets are on it, the dock, effects, animations, tiling and colors, also where single monitors had their own. What you set up to do something stays: key binds, window rules, scratchpads, startup apps, mouse and touchpad settings, monitors, and what widgets show and do, such as clicks, commands and hidden tray icons. The format of a clock and window titles in the taskbar are looks, so a style sets those. Pinned apps, wallpapers, the interface font and saved bars stay too. A widget that is not on the new bar keeps its settings for when you add it again. If you changed anything before, the welcome screen asks twice too, unless you only pick other colors. The undo arrow next to **Save this look** takes it back until the shell restarts. To keep the bar you have, save it under **Settings → Bar → Presets** first. Windows that are already open stay where they are, and workspaces with a layout you picked keep it.
 
 Rougarou never edits your own files in `~/.config/rougarou/shell/`. What they set for single monitors, or beyond what a style sets, still counts after choosing one.
 
@@ -239,11 +239,37 @@ You are reminded 10 minutes before an event, and at 09:00 of what takes the whol
 
 Use the gear in the bar or Control Center or run `rougarou msg settings-open` inside the desktop. Settings opens as an ordinary managed window, so a scrolling or tiling layout places it like any other. Drag its header to move it when it floats.
 
-The sidebar lists the pages: Themes & Wallpaper, Effects, Animations, the bar, Dock, Desktop, Launcher, Panels, Windows & Workspaces, Scratchpads, Displays, Keyboard & Shortcuts, Notifications, Power & Session, Lock & Privacy, Screenshots, Calendar & Location, Audio & Media, System and Monitoring & Hooks. Type anywhere to search all of them. The less common settings are hidden until you turn on **Advanced** at the top of any page. Searching finds them either way, and a page says so when a hidden setting was changed. **Overridden** shows only what you changed. A changed setting has an **Override** badge and a **Reset** button. Escape closes a popup or clears the search before it closes the window. Hardware changes can outlast the session.
+The sidebar lists the pages: Themes & Wallpaper, Effects, Animations, the bar, Dock, Desktop, Launcher, Panels, Windows & Workspaces, Scratchpads, Displays, Keyboard & Shortcuts, Notifications, Power & Session, Lock & Privacy, Screenshots, Calendar & Location, Audio & Media, System, Monitoring & Hooks and Profiles. Type anywhere to search all of them. The less common settings are hidden until you turn on **Advanced** at the top of any page. Searching finds them either way, and a page says so when a hidden setting was changed. **Overridden** shows only what you changed. A changed setting has an **Override** badge and a **Reset** button. Escape closes a popup or clears the search before it closes the window. Hardware changes can outlast the session.
 
 The bar sets the look of the rest. What is selected, hovered or switched on in Settings, the Control Center, the launcher, the dock, menus, notifications and the volume display is drawn in the default style of the first bar, even while that bar is off. A style for one monitor only changes the bar there. With advanced settings on, Themes & Wallpaper → **More** → **Highlights** gives any of these a style of its own; **Follow the Bar** takes it back.
 
 **Settings are cards, a tab for each group.** Point at one, or move to it with Tab, to read what it does. `rougarou msg settings-open "dock shape"` opens a page at a group.
+
+### Profiles
+
+A profile holds what your desktop does: key binds, window rules, autostart, scratchpads, input, pinned apps, hooks, idle and lock timing, and what widgets do. How it looks, your monitors and your location are not in it. The format of a clock and window titles in the taskbar count as looks. So you can use one with any theme or style and on any computer.
+
+Under **Settings → Profiles**, give it a name and press **Save my settings**. **Use** lists every change, with what can run programs at the top, and switches when you say yes. **Update** saves your settings over it. **Undo the last change** takes back a switch until the shell restarts, unless you changed the same settings since. Programs in autostart start at the next login.
+
+In a terminal:
+
+```sh
+rougarou msg profile-save Work   # also replaces one with this name
+rougarou msg profile-list
+rougarou msg profile-show Work   # what using it would change
+rougarou msg profile-use Work    # switches without asking
+```
+
+To keep your profiles in git:
+
+```sh
+cd ~/.config/rougarou/profiles
+git init
+git add .
+git commit -m "My settings"
+```
+
+After changing settings, save the profile again and commit. After a `git pull`, use it again. Commands are saved the way you wrote them, so check that no password is in one before you share it. [Configuration](CONFIGURATION.md#profiles) has the details.
 
 ### Animations
 

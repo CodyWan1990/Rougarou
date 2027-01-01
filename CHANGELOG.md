@@ -8,6 +8,7 @@ What is new in each version of Rougarou, newest first. [What works, and what doe
 
 - **A welcome screen.** On a new install, pick one of four styles: **KISS**, bare bones like dwm; **Desktop**, floating windows and a panel like KDE; **Rice Me Softly**, gaps and round corners without a dock; or **Full Moon**, Rougarou in full. Then pick your colors, with Rougarou’s own at the top. You can skip it, tick a box to not see it again, and open it any time with `rougarou msg welcome`.
 - **Danger Zone**, at the bottom of Settings, resets to one of the four. Tick one, then say yes twice. It only changes looks: your key binds, window rules, scratchpads, monitors, widget actions, pinned apps, wallpapers and saved bars stay.
+- **Profiles** save what your desktop does, apart from how it looks: key binds, window rules, autostart, scratchpads, input, pinned apps, hooks and what widgets do. Save as many as you like under **Settings → Profiles** and switch between them. You see every change first, with the commands at the top, and can undo it. Each profile is one plain file in `~/.config/rougarou/profiles/`, ready for git or your dotfiles. In a terminal, use `rougarou msg profile-save`, `profile-list`, `profile-show` and `profile-use`.
 
 ## 0.2.0 alpha 4 (2026-12-29)
 

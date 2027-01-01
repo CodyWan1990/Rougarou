@@ -164,6 +164,8 @@ pub enum Control {
     BarPresets,
     /// Whole desktops to go back to.
     Desktops,
+    /// What the desktop does, saved to switch between.
+    Profiles,
     /// What widgets look like, each choice drawn on a bar.
     Styles,
 }
@@ -393,6 +395,7 @@ fn control(spec: &str, root: &[String]) -> Control {
         "lanes" => Control::Lanes,
         "bar-presets" => Control::BarPresets,
         "desktops" => Control::Desktops,
+        "profiles" => Control::Profiles,
         "styles" => Control::Styles,
         "hook" => Control::Hook,
         other => unreachable!("unknown control {other}"),
@@ -519,6 +522,7 @@ pub fn navigation(store: &Store) -> Vec<Nav> {
                 ("calendar", "calendar"),
                 ("system", "tools"),
                 ("monitoring", "activity-heartbeat"),
+                ("profiles", "stack-2"),
             ],
         ),
         ("reset", &[("danger", "alert-triangle")]),

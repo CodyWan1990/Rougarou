@@ -21,7 +21,7 @@ fn at(name: &str) -> Vec<String> {
     vec!["bar_presets".into(), name.into()]
 }
 
-fn tidy(name: &str) -> String {
+pub fn tidy(name: &str) -> String {
     name.trim().chars().take(LONGEST).collect()
 }
 

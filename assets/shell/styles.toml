@@ -213,7 +213,6 @@ widget_style = "glass"
 visualization = "none"
 
 [style.widget.workspaces]
-focused_output_only = true
 scale = 1.2
 style = "regular"
 underline_width = 1.5

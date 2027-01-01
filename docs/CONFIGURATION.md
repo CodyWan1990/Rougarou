@@ -70,9 +70,21 @@ Each connector may appear once, only one monitor may take the startup focus, and
 
 Saving validates the configuration and rewrites the bindings section in `$XDG_CONFIG_HOME/rougarou/config.d/keybinds.toml` (normally under `~/.config`). The file owns the complete set of bindings. It does not retain comments or formatting. The base `config.toml` and other drop-ins stay untouched. New app and shell bindings reference the running executable’s absolute path. Reassign them if you move the binary.
 
+## Profiles
+
+A profile is `$XDG_CONFIG_HOME/rougarou/profiles/NAME.toml`. Shell settings are at the top level, the compositor's under `[rougarou.…]`. You can write one by hand, but **Update** and `profile-save` replace the whole file, comments included. A profile that is a symbolic link is written through it, so Stow setups keep working.
+
+Using one works like this:
+
+- Shell settings go to `settings.toml`, the keys to `config.d/keybinds.toml`, and the other compositor sections to `config.d/shell.toml`. All of it is checked first, the way your own files are, and a profile that fails changes nothing. As in your own files, some mistakes inside a widget, such as a click that is not text, are not noticed.
+- Your own files are never edited. What a profile does not mention goes back to what they say, or to the default.
+- A section it wrote wins over the same one in `config.toml`, also when you edit that later. To go back to `config.toml`, delete the section from `config.d/shell.toml`, or delete `config.d/keybinds.toml` for the keys.
+- `bindings`, `window_rules`, `scratchpads`, `autostart` and `session` are replaced whole.
+- Looks, monitors, the location, `[security]`, `[backend]`, the lock screen's empty password and reading the clipboard from commands are never saved, and are ignored if a profile has them. Widgets you made stay, also if the profile doesn't know them.
+
 ## Settings pages by name
 
-Pages open by name: `appearance` (also `themes`, and `wallpaper` or `templates` for those tabs of it), `effects`, `bar`, `dock`, `desktop`, `launcher`, `panels`, `rougarou`, `scratchpads`, `rougarou-displays`, `rougarou-shortcuts` (also `shortcuts`), `notifications`, `power`, `security`, `screenshot`, `calendar`, `services` (audio and media), `system` (the clock, formats, users, printers and updates) and `monitoring`. Names of sections such as `control-center`, `osd`, `location` and `hooks` open the page they are on. `settings-open-widget [bar] <widget>` opens the settings of one bar widget, for example `settings-open-widget clock`. The commands `settings-toggle` and `settings-close` apply to this window. The `status` response reports its presence in `settings` and the active quick panel in `panel`.
+Pages open by name: `appearance` (also `themes`, and `wallpaper` or `templates` for those tabs of it), `effects`, `bar`, `dock`, `desktop`, `launcher`, `panels`, `rougarou`, `scratchpads`, `rougarou-displays`, `rougarou-shortcuts` (also `shortcuts`), `notifications`, `power`, `security`, `screenshot`, `calendar`, `services` (audio and media), `system` (the clock, formats, users, printers and updates), `monitoring` and `profiles`. Names of sections such as `control-center`, `osd`, `location` and `hooks` open the page they are on. `settings-open-widget [bar] <widget>` opens the settings of one bar widget, for example `settings-open-widget clock`. The commands `settings-toggle` and `settings-close` apply to this window. The `status` response reports its presence in `settings` and the active quick panel in `panel`.
 
 ## Themes and looks
 

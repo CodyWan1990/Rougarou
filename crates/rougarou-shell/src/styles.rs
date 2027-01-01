@@ -37,7 +37,7 @@ pub fn all() -> &'static [Style] {
 }
 
 /// The path of every single value in a table.
-fn leaves(table: &Table, at: &[String], out: &mut Vec<Vec<String>>) {
+pub fn leaves(table: &Table, at: &[String], out: &mut Vec<Vec<String>>) {
     for (key, value) in table {
         let path = [at, std::slice::from_ref(key)].concat();
         match value {
@@ -47,15 +47,15 @@ fn leaves(table: &Table, at: &[String], out: &mut Vec<Vec<String>>) {
     }
 }
 
-fn at<'a>(doc: &'a Value, path: &[String]) -> Option<&'a Value> {
+pub fn at<'a>(doc: &'a Value, path: &[String]) -> Option<&'a Value> {
     path.iter().try_fold(doc, |v, k| v.get(k))
 }
 
 /// Whether a setting of a widget says how it looks. The others are what it shows and does, such as clicks and commands.
-fn visual(key: &str) -> bool {
+pub fn visual(key: &str) -> bool {
     ["capsule", "font_", "color"].iter().any(|start| key.starts_with(start))
-        || ["_color", "_opacity", "_scale", "_size", "_spacing"].iter().any(|end| key.ends_with(end))
-        || ["look", "style", "scale", "underline", "underline_width", "visualization"].contains(&key)
+        || ["_color", "_format", "_opacity", "_scale", "_size", "_spacing"].iter().any(|end| key.ends_with(end))
+        || ["follow_bar_height", "format", "length", "look", "max_length", "min_length", "scale", "show_window_title", "style", "underline", "underline_width", "visualization", "width"].contains(&key)
 }
 
 impl Style {
@@ -68,10 +68,25 @@ impl Style {
             all
         };
         let mut bar = over(get(built_in(), "bar.default"), &self.bar);
-        // Clicks beside the widgets.
-        if let Some(clicks) = get(user, bar_id).and_then(|b| b.get("dead_zone")?.get("actions")).and_then(Value::as_table) {
-            let own = Table::from_iter([("dead_zone".into(), Table::from_iter([("actions".into(), clicks.clone().into())]).into())]);
-            merge(&mut bar, own.into());
+        // Clicks on all its widgets and beside them stay.
+        let clicks = |from: &Value| {
+            let mut own = Value::Table(Table::new());
+            for path in [&["actions"][..], &["dead_zone", "actions"]] {
+                if let Some(clicks) = path.iter().try_fold(from, |v, k| v.get(k)).filter(|v| v.is_table()) {
+                    put(&mut own, path, Some(clicks.clone())).expect("a table");
+                }
+            }
+            own
+        };
+        if let Some(from) = get(user, bar_id) {
+            merge(&mut bar, clicks(from));
+            for (name, from) in from.get("monitor").and_then(Value::as_table).into_iter().flatten() {
+                let mut own = clicks(from);
+                if own.as_table().is_some_and(|own| !own.is_empty()) {
+                    put(&mut own, &["match"], from.get("match").cloned()).expect("a table");
+                    put(&mut bar, &["monitor", name], Some(own)).expect("a table");
+                }
+            }
         }
         let widgets: Table = settings::widgets_on(&bar)
             .into_iter()
@@ -159,12 +174,16 @@ impl Shell {
     }
 }
 
+#[cfg(test)]
+use super::profiles::{Part, part};
+
 #[test]
 fn a_style_replaces_the_look_and_nothing_else() {
     let user: Value = toml::from_str(
         "shell.font_family='Mine'\nshell.panel.transparency_mode='soft'\nlocation.address='Home'\nwidget.clock.color='error'
+widget.clock.format='{:%H}'
         widget.clock.timezone='Asia/Tokyo'\nwidget.clock.actions.left='exec mine'\nwidget.tray.hidden=['spam']\n
-        [bar.default]\nposition='left'\ndead_zone.actions.left='exec beside'\n[bar.default.monitor.DP-1]\nthickness=90
+        [bar.default]\nposition='left'\ndead_zone.actions.left='exec beside'\nactions.left='exec all'\n[bar.default.monitor.DP-1]\nthickness=90\n[bar.default.monitor.DP-2]\nthickness=90\nmatch='DP-4'\nactions.left='exec there'
         [dock]\npinned=['kitty']\nshadow_size=3\n[dock.monitor.DP-1]\npinned=['foot']\nmatch='DP-3'\nauto_hide=true
         [bar_presets.Mine.settings]\nposition='right'",
     )
@@ -178,6 +197,16 @@ fn a_style_replaces_the_look_and_nothing_else() {
             // Keys, rules, scratchpads, monitors and the like are in other sections.
             assert!(path[0] != "rougarou" || ["appearance", "animations", "layout"].contains(&path[1].as_str()));
             put(&mut now, &path, value).unwrap();
+        }
+        // Styles and profiles share no setting.
+        let mut changed = vec![];
+        for doc in [&now, &user] {
+            leaves(doc.as_table().unwrap(), &[], &mut changed);
+        }
+        // A default that is written out changes nothing.
+        let full = [&now, &user].map(|doc| settings::all(doc.clone()));
+        for path in changed.iter().filter(|path| path[0] != "rougarou" && at(&full[0], path) != at(&full[1], path)) {
+            assert!(part(path) != Part::Function, "{} {path:?}", style.id);
         }
         let windows = now.as_table_mut().unwrap().remove("rougarou").unwrap();
         for other in all() {
@@ -193,6 +222,7 @@ fn a_style_replaces_the_look_and_nothing_else() {
             ("widget.clock.timezone", "Asia/Tokyo"),
             ("widget.clock.actions.left", "exec mine"),
             ("bar.default.dead_zone.actions.left", "exec beside"),
+            ("bar.default.actions.left", "exec all"),
             ("bar_presets.Mine.settings.position", "right"),
         ] {
             assert_eq!(get(&now, path).and_then(Value::as_str), Some(kept));
@@ -205,8 +235,11 @@ fn a_style_replaces_the_look_and_nothing_else() {
         let monitor = now["dock"]["monitor"]["DP-1"].as_table().unwrap();
         assert_eq!(monitor.keys().collect::<Vec<_>>(), ["match", "pinned"]);
         assert!(now["dock"].get("shadow_size").is_none());
-        assert!(now["bar"]["default"].get("monitor").is_none());
+        let bars = now["bar"]["default"]["monitor"].as_table().unwrap();
+        assert_eq!(bars.keys().collect::<Vec<_>>(), ["DP-2"]);
+        assert_eq!(bars["DP-2"], toml::from_str("match='DP-4'\nactions.left='exec there'").unwrap());
         assert!(now["widget"]["clock"].get("color").is_none());
+        assert!(get(&now, "widget.clock.format").and_then(Value::as_str) != Some("{:%H}"));
         // A name that is spelled wrong would be ignored without a word.
         let known = |base: &str, own: &Table| {
             let base = get(built_in(), base).unwrap();

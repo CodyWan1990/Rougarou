@@ -41,6 +41,7 @@ mod popup;
 mod popups;
 mod preferences;
 mod privacy;
+mod profiles;
 mod rates;
 mod record;
 mod screen_time;
@@ -2255,6 +2256,11 @@ impl Shell {
             ["window-switcher"] | ["window-switcher","hold"] => self.switch_windows(words.len() == 2),
             ["look-switcher"] => self.switch_saved("looks"),
             ["bar-switcher"] => self.switch_saved("bars"),
+            ["profile-list"] => {
+                let names = profiles::all();
+                return if names.is_empty() { "(no profiles)\n".into() } else { names.join("\n") + "\n" };
+            }
+            [verb @ ("profile-save"|"profile-show"|"profile-use"), ..] => return self.profile_message(verb, line.trim().strip_prefix(verb).unwrap_or_default().trim()).unwrap_or_else(|err| format!("error: {err}")),
             ["welcome"] => self.open(welcome::PANEL, "", None),
             ["config-reload"|"dock-reload"]=>{
                 self.revision = settings::revision().ok();

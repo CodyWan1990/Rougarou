@@ -3,6 +3,7 @@ use super::{
     appearance::{Plan, Themes},
     draw::Rect,
     preferences::Change,
+    profiles::working,
     view::View,
     *,
 };
@@ -131,6 +132,8 @@ pub struct Undo {
     changes: Vec<Change>,
     themes: Option<Value>,
     files: Vec<File>,
+    /// What the change left, of the settings that do something.
+    left: Vec<Change>,
 }
 
 /// A file and what goes into it, or nothing for one that goes away.
@@ -149,6 +152,19 @@ fn kept(saved: &toml::Value, changes: &[Change]) -> Vec<Change> {
         .collect()
 }
 
+/// The values these settings have now in what was saved here. Those of the compositor are whole sections, and
+/// one that is not there goes away again, so that the user's own file counts.
+fn standing(changes: &[Change]) -> Result<Vec<Change>> {
+    let (windows, shell): (Vec<Change>, Vec<Change>) =
+        changes.iter().cloned().partition(|(path, _)| path[0] == "rougarou");
+    let mut all = kept(&settings::layers()?.1, &shell);
+    if !windows.is_empty() {
+        let own = crate::config::editor::Editor::open()?.own()?;
+        all.extend(windows.iter().map(|(path, _)| (path[..2].to_vec(), own.get(&path[1]).cloned())));
+    }
+    Ok(all)
+}
+
 impl Shell {
     /// Saves settings that belong to a look together with a change to the saved looks and to files, if any, and remembers how it was.
     /// Those under `rougarou` are whole sections of the compositor's.
@@ -164,20 +180,18 @@ impl Shell {
             let own = changes.iter().filter(|(path, _)| path[0] == "rougarou");
             own.map(|(path, value)| (path[1..].to_vec(), value.clone())).collect()
         };
-        let mut before = kept(&settings::layers()?.1, &shell);
+        // Files that come along may be what makes them valid.
+        if files.is_empty() && !shell.is_empty() {
+            settings::check(&shell)?;
+        }
         let mut compositor = None;
         if !windows.is_empty() {
-            let editor = crate::config::editor::Editor::open()?;
-            let own = editor.own()?;
-            // Whole sections. One that was not there goes away again, so that the user's own file counts.
-            before.extend(
-                windows.iter().map(|(path, _)| (path[..2].to_vec(), own.get(&path[1]).cloned())),
-            );
-            compositor = Some(editor);
+            compositor = Some(crate::config::editor::Editor::open()?);
         }
         let mut undo = Undo {
-            changes: before,
+            changes: standing(changes)?,
             themes: None,
+            left: vec![],
             files: files
                 .iter()
                 .map(|(path, _)| (path.clone(), std::fs::read(path).ok()))
@@ -229,6 +243,7 @@ impl Shell {
         if let Some(change) = themes {
             undo.themes = Some(Themes::edit(change)?);
         }
+        undo.left = working(&standing(&undo.changes)?);
         self.look_undo = Some(undo);
         if let Some(w) = &mut self.preferences {
             w.can_undo();
@@ -247,17 +262,27 @@ impl Shell {
 
     /// Puts back what the last change of the look replaced. Doing it twice brings the change back.
     pub fn undo_look(&mut self) -> Result<()> {
-        let Some(undo) = self.look_undo.take() else {
+        let Some(undo) = &self.look_undo else {
             return Ok(());
         };
+        if working(&standing(&undo.changes)?) != undo.left {
+            return Err("You changed some of these settings since, such as key binds, and undoing would lose that.".into());
+        }
+        let undo = self.look_undo.take().expect("it was there");
         let themes = undo
             .themes
+            .clone()
             .map(|before| move |doc: &mut Value| *doc = before.clone());
-        self.restyle(
+        let done = self.restyle(
             &undo.changes,
             themes.as_ref().map(|t| t as &dyn Fn(&mut Value)),
-            undo.files,
-        )
+            undo.files.clone(),
+        );
+        // Still there to try again.
+        if done.is_err() && self.look_undo.is_none() {
+            self.look_undo = Some(undo);
+        }
+        done
     }
 
     /// Does what a command about the look says, and saves it.

@@ -93,6 +93,9 @@ pub fn untouched() -> bool {
     })
 }
 
+/// The files an editor writes: one for the keys, and one for the rest.
+const OWN: [&str; 2] = ["keybinds.toml", "shell.toml"];
+
 pub struct Editor {
     path: PathBuf,
     pub document: Value,
@@ -125,25 +128,27 @@ impl Editor {
         Ok(Self { path, document })
     }
 
-    /// What this editor's own file has, to put it back later.
+    /// What this editor's own files have, to put it back later.
     pub fn own(&self) -> Result<Value> {
-        match fs::read_to_string(overlay_path(&self.path, "shell.toml")?) {
-            Ok(text) => Ok(toml::from_str(&text)?),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                Ok(Value::Table(Default::default()))
+        let mut own = Value::Table(Default::default());
+        for name in OWN {
+            match fs::read_to_string(overlay_path(&self.path, name)?) {
+                Ok(text) => merge(&mut own, toml::from_str(&text)?),
+                Err(err) if err.kind() == io::ErrorKind::NotFound => (),
+                Err(err) => return Err(err.into()),
             }
-            Err(err) => Err(err.into()),
         }
+        Ok(own)
     }
 
-    /// The configuration as it would be without this editor's own file.
+    /// The configuration as it would be without this editor's own files.
     pub fn base(&self) -> Result<Value> {
         let watcher = ConfigWatcher::new(self.path.clone());
-        let target = overlay_path(&self.path, "shell.toml")?;
+        let own = [overlay_path(&self.path, OWN[0])?, overlay_path(&self.path, OWN[1])?];
         let layers: Vec<_> = watcher
             .layers()
             .into_iter()
-            .filter(|layer| *layer != target)
+            .filter(|layer| !own.contains(layer))
             .collect();
         Ok(ConfigWatcher::read(&layers)?.0)
     }
@@ -153,7 +158,7 @@ impl Editor {
         self.change(&[(key.split('.').map(String::from).collect(), value)])
     }
 
-    /// Saves several values together, or none of them.
+    /// Saves several values together, or none of them. `bindings` are only taken whole.
     pub fn change(&mut self, changes: &[(Vec<String>, Option<Value>)]) -> Result<()> {
         let mut groups: Vec<&str> = changes
             .iter()
@@ -174,6 +179,10 @@ impl Editor {
                     | "backend"
                     | "monitors"
                     | "scratchpads"
+                    | "window_rules"
+                    | "autostart"
+                    | "session"
+                    | "bindings"
             )
         }) {
             return Err("Unsupported compositor section".into());
@@ -185,45 +194,80 @@ impl Editor {
         if groups.iter().any(|g| doc.get(g) != self.document.get(g)) {
             return Err("Configuration changed. Reopen this page.".into());
         }
-        let target = overlay_path(&self.path, "shell.toml")?;
-        let mut overlay = Value::Table(Default::default());
-        let mut slot = 1;
-        for (i, path) in layers.iter().enumerate().skip(1) {
-            if path <= &target {
-                slot = i + 1;
-            }
-            if path == &target {
-                if path.is_symlink() {
-                    return Err("Cannot replace a symbolic link".into());
-                }
-                overlay = parsed[i].clone();
-                if overlay.get("bindings").is_some() {
-                    return Err("Unexpected bindings in shell.toml".into());
-                }
-                slot = i;
-            } else if path > &target {
-                if let Some(group) = groups.iter().find(|g| parsed[i].get(**g).is_some()) {
-                    return Err(format!("{} overrides {group}", path.display()).into());
-                }
-            }
-        }
         for (path, value) in changes {
             put(&mut doc, path, value.clone())?;
         }
-        for group in groups {
-            set(&mut overlay, group, doc.get(group).cloned())?;
-        }
-        let text = toml::to_string_pretty(&overlay)?;
-        let reparsed: Value = toml::from_str(&text)?;
-        if layers.get(slot) != Some(&target) {
-            layers.insert(slot, target.clone());
-            parsed.insert(slot, reparsed);
-        } else {
-            parsed[slot] = reparsed;
+        let (keys, rest): (Vec<&str>, Vec<&str>) =
+            groups.into_iter().partition(|g| *g == "bindings");
+        let mut files = vec![];
+        for (name, groups) in OWN.into_iter().zip([keys, rest]) {
+            if groups.is_empty() {
+                continue;
+            }
+            let keys = name == OWN[0];
+            let target = overlay_path(&self.path, name)?;
+            let mut overlay = toml::Table::new();
+            let mut slot = 1;
+            for (i, path) in layers.iter().enumerate().skip(1) {
+                if path <= &target {
+                    slot = i + 1;
+                }
+                if path == &target {
+                    if path.is_symlink() {
+                        return Err(format!("{name} is a symbolic link, which Settings does not replace").into());
+                    }
+                    overlay = parsed[i].clone().try_into()?;
+                    if overlay.keys().any(|k| (k == "bindings") != keys) {
+                        return Err(format!("{name} has sections that do not belong there").into());
+                    }
+                    slot = i;
+                } else if path > &target
+                    && let Some(group) = groups.iter().find(|g| parsed[i].get(**g).is_some())
+                {
+                    return Err(format!("{} overrides {group}", path.display()).into());
+                }
+            }
+            for group in groups {
+                match doc.get(group) {
+                    Some(value) => overlay.insert(group.into(), value.clone()),
+                    None => overlay.remove(group),
+                };
+            }
+            if layers.get(slot) == Some(&target) {
+                layers.remove(slot);
+                parsed.remove(slot);
+            }
+            // With nothing in it there is no use for the file.
+            let text = (!overlay.is_empty())
+                .then(|| toml::to_string_pretty(&overlay))
+                .transpose()?;
+            if let Some(text) = &text {
+                layers.insert(slot, target.clone());
+                parsed.insert(slot, toml::from_str(text)?);
+            }
+            files.push((target, text));
         }
         let merged = ConfigWatcher::merge_values(&parsed);
         parse_value(merged.clone())?;
-        write(&target, &text)?;
+        let place = |target: &Path, text: Option<&str>| match text {
+            Some(text) => write(target, text),
+            None => fs::remove_file(target).or_else(|err| {
+                if err.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(err) }
+            }),
+        };
+        let mut done: Vec<(&Path, Option<String>)> = vec![];
+        for (target, text) in &files {
+            let before = fs::read_to_string(target).ok();
+            if let Err(err) = place(target, text.as_deref()) {
+                for (target, before) in done {
+                    if let Err(err) = place(target, before.as_deref()) {
+                        tracing::warn!(%err, ?target, "could not put the configuration back");
+                    }
+                }
+                return Err(err.into());
+            }
+            done.push((target, before));
+        }
         self.document = merged;
         Ok(())
     }
