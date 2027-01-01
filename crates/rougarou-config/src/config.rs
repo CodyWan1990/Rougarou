@@ -251,6 +251,7 @@ pub enum Action {
     MoveToPreviousWorkspace,
     MoveToNextWorkspace,
     LaunchCommand(usize),
+    Restart,
     Quit,
 }
 
@@ -1650,6 +1651,7 @@ const DEFAULT_BINDINGS: &[(&str, &str, Action, &[&str])] = &[
     ("tabs",     "tab_group_drag",             Action::TabGroupDrag,                          &[]),
     ("session",  "toggle_overview",            Action::ToggleOverview,                        &[]),
     ("session",  "toggle_scratchpad_overview", Action::ToggleScratchpadOverview,              &[]),
+    ("session",  "restart",                    Action::Restart,                               &[]),
     ("session",  "quit",                       Action::Quit,                                  &["Super+Shift+Escape"]),
 ];
 

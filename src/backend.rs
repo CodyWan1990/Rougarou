@@ -104,7 +104,6 @@ pub fn init(
     let capture_ready = Rc::new(Cell::new(false));
     let timer_armed = Rc::new(Cell::new(false));
     let mut last_frame = Instant::now();
-    let loop_handle = event_loop.handle();
     event_loop
         .handle()
         .insert_source(source, move |event, _, state| match event {
@@ -143,7 +142,7 @@ pub fn init(
                 if capture_preview && !capture_armed {
                     capture_armed = true;
                     let ready = capture_ready.clone();
-                    let _ = loop_handle.insert_source(
+                    let _ = state.loop_handle.insert_source(
                         Timer::from_duration(Duration::from_secs(5)),
                         move |_, _, state| {
                             ready.set(true);

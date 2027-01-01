@@ -1977,6 +1977,7 @@
             "move-to-monitor-down": "Move window to monitor below",
             "toggle-overview": "Overview",
             "toggle-scratchpad-overview": "Scratchpad overview",
+            "restart": "Restart Rougarou",
             "quit": "Log out"
           }
         },
