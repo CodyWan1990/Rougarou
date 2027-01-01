@@ -391,6 +391,8 @@ move_to_monitor_left = ["Super+Shift+comma"]
 move_to_monitor_right = ["Super+Shift+period"]
 move_to_monitor_up = ["Super+Ctrl+Shift+Up"]
 move_to_monitor_down = ["Super+Ctrl+Shift+Down"]
+# Restart Rougarou in place without logging out of the session.
+restart = []
 quit = ["Super+Shift+Escape"]
 
 # Triggers mapped to argv arrays, launched on press. These must not

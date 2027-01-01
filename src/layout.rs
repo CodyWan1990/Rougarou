@@ -1645,6 +1645,10 @@ impl Rougarou {
                 }
                 false
             }
+            Action::Restart => {
+                self.begin_restart();
+                false
+            }
             Action::Quit => {
                 self.begin_shutdown();
                 false

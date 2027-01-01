@@ -120,6 +120,7 @@ fn take_name() {
 }
 
 fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let restart_args: Vec<OsString> = std::env::args_os().skip(1).collect();
     take_name();
     let clock = Instant::now();
     restrict_process_memory();
@@ -282,9 +283,35 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
         drm::flush_redraw(state);
         let _ = state.display_handle.flush_clients();
     });
+    let restart = state.restart_requested;
     shutdown(state, event_loop, &mode);
     result?;
+    if restart {
+        reexec(&restart_args)?;
+    }
     Ok(())
+}
+
+/// Replace this process with a fresh Rougarou instance after [`shutdown`] has
+/// handed DRM, libseat, and the session environment back cleanly.
+fn reexec(args: &[OsString]) -> io::Result<()> {
+    use std::os::unix::process::CommandExt;
+    let exe = strip_deleted_suffix(std::env::current_exe()?);
+    tracing::info!(?exe, ?args, "restarting Rougarou");
+    Err(std::process::Command::new(exe).args(args).exec())
+}
+
+/// Linux appends `" (deleted)"` to `/proc/self/exe` when the binary was
+/// replaced on disk; stripping it re-execs the updated binary at that path.
+fn strip_deleted_suffix(path: std::path::PathBuf) -> std::path::PathBuf {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let bytes = path.as_os_str().as_bytes();
+    match bytes.strip_suffix(b" (deleted)") {
+        Some(stripped) if !stripped.is_empty() => {
+            std::path::PathBuf::from(OsString::from_vec(stripped.to_vec()))
+        }
+        _ => path,
+    }
 }
 
 /// Hand the machine back the way Rougarou found it.
@@ -1070,6 +1097,18 @@ mod tests {
             "status".into()
         ]));
         assert!(!shell_startup(&["waybar".into()]));
+    }
+
+    #[test]
+    fn strip_deleted_suffix_handles_replaced_binaries() {
+        assert_eq!(
+            strip_deleted_suffix(std::path::PathBuf::from("/usr/bin/rougarou (deleted)")),
+            std::path::PathBuf::from("/usr/bin/rougarou")
+        );
+        assert_eq!(
+            strip_deleted_suffix(std::path::PathBuf::from("/usr/bin/rougarou")),
+            std::path::PathBuf::from("/usr/bin/rougarou")
+        );
     }
 
     #[test]

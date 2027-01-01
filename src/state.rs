@@ -135,6 +135,8 @@ pub struct Rougarou {
     pub ipc: IpcState,
     /// The desktop shell this compositor started and has not yet reaped.
     pub shell: Option<u32>,
+    /// Re-exec Rougarou after shutdown completes instead of exiting the session.
+    pub restart_requested: bool,
     pub clipboard: crate::clipboard::ClipboardState,
     pub session: crate::session::SessionState,
     pub gamma: crate::gamma::GammaState,
@@ -301,6 +303,7 @@ impl Rougarou {
             screencopy_state,
             ipc: IpcState::default(),
             shell: None,
+            restart_requested: false,
             clipboard: Default::default(),
             session,
             gamma,
@@ -386,6 +389,12 @@ impl Rougarou {
         self.save_session();
         start_shutdown();
         self.loop_signal.stop();
+    }
+
+    /// Tear down the compositor and re-exec Rougarou in place without logging out.
+    pub fn begin_restart(&mut self) {
+        self.restart_requested = true;
+        self.begin_shutdown();
     }
 
     /// Follow `[input] middle_click_paste` after a reload.
