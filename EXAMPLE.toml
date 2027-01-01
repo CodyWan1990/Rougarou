@@ -179,6 +179,9 @@ scratchpad_position = "centered"
 # Focus windows as the pointer enters them without moving the workspace
 # viewport. Default: false.
 focus_follows_mouse = false
+# Hold Super and drag with the right mouse button anywhere on a window to
+# resize it. Default: false.
+super_right_click_resize = false
 # Expose Wayland primary selection for middle-click paste. Default: true.
 # Turning it off applies on save for new clients and for XWayland; a clipboard
 # manager that already bound ext-data-control keeps its access until restart.

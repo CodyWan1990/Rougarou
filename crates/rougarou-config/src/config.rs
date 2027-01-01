@@ -748,6 +748,8 @@ impl AnimationConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct InputConfig {
     pub focus_follows_mouse: bool,
+    /// Super + right-click drags the nearest edges of a window to resize it.
+    pub super_right_click_resize: bool,
     pub middle_click_paste: bool,
     /// Highlighted text goes on the clipboard as well as the primary selection.
     pub copy_on_select: bool,
@@ -764,6 +766,7 @@ impl Default for InputConfig {
     fn default() -> Self {
         Self {
             focus_follows_mouse: false,
+            super_right_click_resize: false,
             // Primary selection is what every other desktop does; a session
             // that silently lost middle-click paste reads as broken, not as
             // minimal. It sits with `direct_scanout` on the short list of
