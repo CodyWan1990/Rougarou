@@ -644,6 +644,24 @@ impl Rougarou {
                 return;
             }
 
+            if self.config.input.super_right_click_resize
+                && button == BTN_RIGHT
+                && modifiers.logo
+                && let Some(window) = self
+                    .title_bar_at(location)
+                    .map(|(window, _)| window)
+                    .or_else(|| self.window_under(location))
+            {
+                self.focus_output_at(location);
+                self.focus_window(&window);
+                if let Some(operation) = self.begin_mouse_resize(window, location) {
+                    let focus = self.surface_under(location);
+                    self.start_mouse_grab(&pointer, operation, focus, BTN_RIGHT, location, serial);
+                    self.forward_button(&pointer, button, state, serial, time);
+                    return;
+                }
+            }
+
             if button == BTN_RIGHT
                 && let Some((window, _)) = self.title_bar_at(location)
             {

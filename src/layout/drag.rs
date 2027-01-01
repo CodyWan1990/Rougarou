@@ -262,7 +262,7 @@ impl Rougarou {
         }
         if workspace.layout != LayoutMode::Scrolling {
             if let Some(operation) =
-                self.begin_layout_resize(monitor, workspace, window.clone(), location)
+                self.begin_layout_resize(monitor, workspace, window.clone(), location, 8)
             {
                 return Some(operation);
             }
@@ -309,6 +309,80 @@ impl Rougarou {
             return Some(MouseOperation::ResizeTiled { window, x, y });
         }
         self.begin_tiled_drag(window, location, false)
+    }
+
+    /// Resize `window` from anywhere inside it (used by Super+right-click),
+    /// picking the nearest corner for floating/scratchpad windows or the
+    /// nearest tile edges/dividers for tiled windows.
+    pub(crate) fn begin_mouse_resize(
+        &mut self,
+        window: Window,
+        location: Point<f64, Logical>,
+    ) -> Option<MouseOperation> {
+        if let Some(name) = self.scratchpad_name_for_window(&window) {
+            let runtime = self.scroller.scratchpads.get(&name)?;
+            let output = runtime.output.as_deref()?;
+            let monitor = self.scroller.monitor(output)?;
+            let geometry = monitor.space.element_geometry(&window)?;
+            let edges = quadrant_resize_edges(location, geometry);
+            return self.resize_operation(&window, edges);
+        }
+        let monitor = self.monitor_showing(&window)?;
+        let workspace = monitor.active();
+        if workspace.fullscreen.is_some() {
+            return None;
+        }
+        if workspace.is_floating(&window) {
+            let geometry = monitor.space.element_geometry(&window)?;
+            let edges = quadrant_resize_edges(location, geometry);
+            return self.resize_operation(&window, edges);
+        }
+        if workspace
+            .maximized(&self.scroller.manual_floating)
+            .is_some()
+        {
+            return None;
+        }
+        if workspace.layout != LayoutMode::Scrolling {
+            return self.begin_layout_resize(monitor, workspace, window, location, i32::MAX);
+        }
+        let geometry = monitor.space.element_geometry(&window)?;
+        let column = workspace
+            .columns
+            .iter()
+            .find(|column| column.windows.contains(&window))?;
+        let row = column.windows.iter().position(|item| item == &window)?;
+        let column_edge = column_edge(location.x, geometry, i32::MAX);
+        let row_edge = row_boundary(location.y, geometry, row, column.windows.len(), i32::MAX);
+        let full_width = lone_full_width(&self.config) && is_lone_window(&workspace.columns);
+        let x = column_edge
+            .filter(|_| !full_width)
+            .map(|(edge, _)| AxisResize::Column {
+                edge,
+                initial_width: column
+                    .width
+                    .unwrap_or(self.config.layout.scrolling.column_width),
+                initial_offset: workspace.offset,
+            });
+        let y = row_edge.and_then(|(boundary, _)| {
+            let initial_heights = column
+                .windows
+                .iter()
+                .map(|window| {
+                    monitor
+                        .space
+                        .element_geometry(window)
+                        .map(|geometry| f64::from(geometry.size.h))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(AxisResize::Rows {
+                master: false,
+                start: 0,
+                boundary,
+                initial_heights,
+            })
+        });
+        (x.is_some() || y.is_some()).then_some(MouseOperation::ResizeTiled { window, x, y })
     }
 
     fn begin_tiled_drag(
@@ -373,6 +447,7 @@ impl Rougarou {
         workspace: &Workspace,
         window: Window,
         location: Point<f64, Logical>,
+        margin: i32,
     ) -> Option<MouseOperation> {
         let area = monitor.work_area()?;
         let tiled = workspace
@@ -391,7 +466,7 @@ impl Rougarou {
             LayoutMode::Dwindle => {
                 let config = &self.config.layout.dwindle;
                 let cuts = dwindle_cuts(inner, tiled.len(), gap, &workspace.dwindle_ratios, config);
-                let (vertical, horizontal) = dwindle_dividers_at(&cuts, location, 8);
+                let (vertical, horizontal) = dwindle_dividers_at(&cuts, location, margin);
                 let split = |hit: DividerHit| AxisResize::Split {
                     target: LayoutResizeTarget::Dwindle(hit.split),
                     initial_ratio: workspace
@@ -421,7 +496,7 @@ impl Rougarou {
                 let split = (master_count < tiled.len())
                     .then(|| {
                         let (master, stack) = split_rectangle(inner, true, ratio, gap);
-                        divider_distance(pointer, master, stack, true, 8).map(|_| {
+                        divider_distance(pointer, master, stack, true, margin).map(|_| {
                             AxisResize::Split {
                                 target: LayoutResizeTarget::Master,
                                 initial_ratio: ratio,
@@ -445,7 +520,7 @@ impl Rougarou {
                         .map(|geometry| frame.to_frame(geometry))
                 };
                 let row = frame_geometry(&window).and_then(|geometry| {
-                    row_boundary(pointer.y, geometry, index - range.start, range.len(), 8)
+                    row_boundary(pointer.y, geometry, index - range.start, range.len(), margin)
                 });
                 let rows = row.and_then(|(boundary, _)| {
                     let initial_heights = tiled[range.clone()]
@@ -1509,6 +1584,23 @@ pub(super) fn drag_grab_offset(
     (offset.x * 0.75, offset.y * 0.75).into()
 }
 
+pub(super) fn quadrant_resize_edges(
+    pointer: Point<f64, Logical>,
+    geometry: Rectangle<i32, Logical>,
+) -> ResizeEdges {
+    let x = if pointer.x < f64::from(geometry.loc.x) + f64::from(geometry.size.w) / 2.0 {
+        FloatingEdge::Start
+    } else {
+        FloatingEdge::End
+    };
+    let y = if pointer.y < f64::from(geometry.loc.y) + f64::from(geometry.size.h) / 2.0 {
+        FloatingEdge::Start
+    } else {
+        FloatingEdge::End
+    };
+    (Some(x), Some(y))
+}
+
 pub(super) fn floating_resize_edges(
     pointer: Point<f64, Logical>,
     geometry: Rectangle<i32, Logical>,
@@ -1665,5 +1757,47 @@ pub(super) fn insertion_index(centers: &[i32], x: f64) -> usize {
         .iter()
         .position(|center| x < f64::from(*center))
         .unwrap_or(centers.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quadrant_resize_edges_pick_nearest_corner() {
+        let geometry = Rectangle::new((100, 200).into(), (400, 300).into());
+        assert_eq!(
+            quadrant_resize_edges((150.0, 250.0).into(), geometry),
+            (Some(FloatingEdge::Start), Some(FloatingEdge::Start))
+        );
+        assert_eq!(
+            quadrant_resize_edges((350.0, 250.0).into(), geometry),
+            (Some(FloatingEdge::End), Some(FloatingEdge::Start))
+        );
+        assert_eq!(
+            quadrant_resize_edges((150.0, 400.0).into(), geometry),
+            (Some(FloatingEdge::Start), Some(FloatingEdge::End))
+        );
+        assert_eq!(
+            quadrant_resize_edges((350.0, 400.0).into(), geometry),
+            (Some(FloatingEdge::End), Some(FloatingEdge::End))
+        );
+    }
+
+    #[test]
+    fn unconstrained_margins_find_nearest_tiled_edges_from_interior() {
+        let geometry = Rectangle::new((100, 100).into(), (400, 300).into());
+        assert_eq!(
+            column_edge(250.0, geometry, i32::MAX),
+            Some((ColumnEdge::Left, 150.0))
+        );
+        assert_eq!(
+            column_edge(350.0, geometry, i32::MAX),
+            Some((ColumnEdge::Right, 150.0))
+        );
+        assert_eq!(row_boundary(200.0, geometry, 0, 2, i32::MAX), Some((0, 200.0)));
+        assert_eq!(row_boundary(200.0, geometry, 1, 2, i32::MAX), Some((0, 100.0)));
+        assert_eq!(row_boundary(200.0, geometry, 0, 1, i32::MAX), None);
+    }
 }
 

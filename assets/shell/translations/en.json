@@ -2346,6 +2346,10 @@
             "label": "Focus follows mouse",
             "description": "Focus windows as the pointer enters them."
           },
+          "super-right-click-resize": {
+            "label": "Super + right-click resize",
+            "description": "Hold Super and drag with the right mouse button anywhere on a window to resize it."
+          },
           "middle-click-paste": {
             "label": "Middle-click paste",
             "description": "Paste the primary selection with the middle button. Some apps notice only after a restart."
