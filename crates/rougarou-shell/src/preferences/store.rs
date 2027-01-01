@@ -523,7 +523,7 @@ impl Store {
                     "position" => text(pad.get("position")?).into(),
                     "margin" => pad.get(key).cloned().unwrap_or(24.into()),
                     "edge" => pad.get(key).cloned().unwrap_or("top".into()),
-                    "autostart" | "hide_on_focus_loss" => {
+                    "center" | "autostart" | "hide_on_focus_loss" => {
                         pad.get(key).cloned().unwrap_or(false.into())
                     }
                     _ => pad.get(key).cloned()?,
@@ -726,8 +726,18 @@ impl Store {
                     ));
                     continue;
                 }
-                ["scratchpads", _, "position"] if value.is_some() => {
+                ["scratchpads", name, "center"] if value == Some(true.into()) => {
+                    out.push((
+                        vec!["scratchpads".into(), name.to_string(), "position".into()],
+                        None,
+                    ));
+                }
+                ["scratchpads", name, "position"] if value.is_some() => {
                     let [x, y] = pair(&value.map(|v| text(&v)).unwrap_or_default()).ok_or(PAIR)?;
+                    out.push((
+                        vec!["scratchpads".into(), name.to_string(), "center".into()],
+                        Some(false.into()),
+                    ));
                     out.push((path, Some(Value::Array(vec![x.into(), y.into()]))));
                     continue;
                 }

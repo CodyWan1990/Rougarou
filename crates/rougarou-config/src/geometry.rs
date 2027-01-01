@@ -30,6 +30,7 @@ pub fn scratchpad_rectangle_from_options(
     percent: [f64; 2],
     position: Option<[f64; 2]>,
     edge: ScratchpadEdge,
+    center: bool,
     margin: i32,
     area: Rect,
 ) -> Rect {
@@ -41,7 +42,9 @@ pub fn scratchpad_rectangle_from_options(
         .round()
         .max(f64::from(MIN_ROW_HEIGHT)) as i32)
         .min(area.h.max(1));
-    let (x, y) = if let Some([px, py]) = position {
+    let (x, y) = if center {
+        (area.x + (area.w - w) / 2, area.y + (area.h - h) / 2)
+    } else if let Some([px, py]) = position {
         (
             area.x + (f64::from(area.w) * px / 100.0).round() as i32,
             area.y + (f64::from(area.h) * py / 100.0).round() as i32,
@@ -56,4 +59,33 @@ pub fn scratchpad_rectangle_from_options(
     };
     let (x, y) = constrain_origin(area, w, h, x, y);
     Rect::new(x, y, w, h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn centered_scratchpad_ignores_edge_margin_and_position() {
+        let area = Rect::new(100, 50, 1000, 800);
+        let centered = scratchpad_rectangle_from_options(
+            [50.0, 50.0],
+            Some([10.0, 10.0]),
+            ScratchpadEdge::Top,
+            true,
+            40,
+            area,
+        );
+        assert_eq!(centered, Rect::new(350, 250, 500, 400));
+
+        let anchored = scratchpad_rectangle_from_options(
+            [50.0, 50.0],
+            None,
+            ScratchpadEdge::Top,
+            false,
+            40,
+            area,
+        );
+        assert_eq!(anchored, Rect::new(350, 90, 500, 400));
+    }
 }

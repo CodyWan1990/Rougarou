@@ -37,6 +37,7 @@ pub struct Held {
     pub part: Part,
     at: [f64; 4],
     placed: bool,
+    center: bool,
     percent: (f64, f64),
 }
 
@@ -45,6 +46,7 @@ pub struct Placing {
     name: String,
     size: [f64; 2],
     position: Option<[f64; 2]>,
+    center: bool,
 }
 
 /// Where it goes when `part` moves by this much, all in percent. One that is centred on its side stays centred.
@@ -54,6 +56,7 @@ fn dragged(
     (dx, dy): (f64, f64),
     edge: &str,
     placed: bool,
+    center: bool,
 ) -> ([f64; 2], Option<[f64; 2]>) {
     match part {
         Part::All => (
@@ -74,7 +77,9 @@ fn dragged(
                     Some([x, y]),
                 );
             }
-            let (across, down) = if matches!(edge, "top" | "bottom") {
+            let (across, down) = if center {
+                (2., 2.)
+            } else if matches!(edge, "top" | "bottom") {
                 (2., 1.)
             } else {
                 (1., 2.)
@@ -142,6 +147,14 @@ impl Page {
         let placing = self.placing.as_ref().filter(|p| p.name == name);
         let size = placing.map_or([number("width", 75.), number("height", 60.)], |p| p.size);
         let position = placing.map_or_else(|| store::pair(&word("position")), |p| p.position);
+        let center = placing.map_or_else(
+            || {
+                self.pad(&name, "center")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+            },
+            |p| p.center,
+        );
         let side = match edge.as_str() {
             "bottom" => Edge::Bottom,
             "left" => Edge::Left,
@@ -153,6 +166,7 @@ impl Page {
             size,
             position,
             side,
+            center,
             number("margin", 24.) as i32,
             rougarou_config::geometry::Rect::from_size(wide as i32, high as i32),
         );
@@ -187,7 +201,7 @@ impl Page {
                 "left" => ([sx - RIM, sy, RIM, sh], "chevron-right"),
                 _ => ([sx + sw, sy, RIM, sh], "chevron-left"),
             };
-            let (on, hot) = (edge == side && position.is_none(), v.over(rim));
+            let (on, hot) = (edge == side && !center && position.is_none(), v.over(rim));
             if on || hot {
                 c.fill(
                     rim,
@@ -218,6 +232,7 @@ impl Page {
                 rim,
                 act(Act::Set(vec![
                     (path("edge"), Some(side.into())),
+                    (path("center"), Some(false.into())),
                     (path("position"), None),
                 ])),
             ));
@@ -268,7 +283,7 @@ impl Page {
             }
         });
         // The corner away from what holds it in place.
-        let (left, above) = match (position.is_some(), edge.as_str()) {
+        let (left, above) = match (center || position.is_some(), edge.as_str()) {
             (false, "bottom") => (false, true),
             (false, "right") => (true, false),
             _ => (false, false),
@@ -309,6 +324,7 @@ impl Page {
                     part,
                     at,
                     placed: position.is_some(),
+                    center,
                     percent: (screen[2] / 100., screen[3] / 100.),
                 }),
                 ..Grab::default()
@@ -345,11 +361,13 @@ impl Page {
             (dx / held.percent.0, dy / held.percent.1),
             &edge,
             held.placed,
+            held.center,
         );
         self.placing = Some(Placing {
             name: held.name.clone(),
             size,
             position,
+            center: held.center && position.is_none(),
         });
     }
 
@@ -359,6 +377,7 @@ impl Page {
             name,
             size,
             position,
+            ..
         } = self.placing.take()?;
         let at = |key: &str| {
             vec![
@@ -454,24 +473,29 @@ pub fn context(name: &str) -> String {
 fn dragging_a_scratchpad_keeps_it_on_the_screen() {
     let at = [20., 5., 60., 50.];
     assert_eq!(
-        dragged(at, Part::All, (10., 4.), "top", false),
+        dragged(at, Part::All, (10., 4.), "top", false, false),
         ([60., 50.], Some([30., 9.]))
     );
     assert_eq!(
-        dragged(at, Part::All, (90., -90.), "top", false),
+        dragged(at, Part::All, (90., -90.), "top", false, false),
         ([60., 50.], Some([40., 0.]))
     );
     // It is centred on its side, so both ends move.
     assert_eq!(
-        dragged(at, Part::Corner(false, false), (5., 5.), "top", false),
+        dragged(at, Part::Corner(false, false), (5., 5.), "top", false, false),
         ([70., 55.], None)
     );
     assert_eq!(
-        dragged(at, Part::Corner(true, false), (-5., 5.), "right", false),
+        dragged(at, Part::Corner(true, false), (-5., 5.), "right", false, false),
         ([65., 60.], None)
     );
+    // Centred on both axes: both width and height grow from the middle.
     assert_eq!(
-        dragged(at, Part::Corner(false, false), (90., -90.), "top", true),
+        dragged(at, Part::Corner(false, false), (5., 5.), "top", false, true),
+        ([70., 60.], None)
+    );
+    assert_eq!(
+        dragged(at, Part::Corner(false, false), (90., -90.), "top", true, false),
         ([80., 10.], Some([20., 5.]))
     );
 }

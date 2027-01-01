@@ -1183,6 +1183,7 @@ fn pad_rows(store: &Store, rows: &mut Vec<Row>) {
                     joined: false,
                 },
             ),
+            ("center", Control::Toggle),
             ("width", slider(1., 100., false)),
             ("height", slider(1., 100., false)),
             ("position", hint("position")),

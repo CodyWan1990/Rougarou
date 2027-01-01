@@ -2296,6 +2296,10 @@
               "right": "Right"
             }
           },
+          "center": {
+            "label": "Center on screen",
+            "description": "Places the scratchpad in the middle of the screen instead of against its edge. Edge still picks where it slides in from."
+          },
           "width": {
             "label": "Width",
             "description": "Percent of the screen's width."
