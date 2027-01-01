@@ -1,9 +1,10 @@
 //! Saved bars: `bar_presets.NAME` holds a bar's `settings` and those of the `widgets` on it.
 use super::super::{
-    bar, settings,
-    style::*,
-    styles,
+    Status, bar, settings,
+    style::{self, *},
+    styles, tray,
     view::{Variant, View},
+    welcome,
 };
 use super::{
     Act, Change, Effect, Page, catalog,
@@ -220,50 +221,125 @@ impl Page {
         y + TALL
     }
 
-    /// The styles of the welcome screen, each to tick and then to say yes to twice. Returns where they end.
+    /// The styles of the welcome screen: one to pick, and then to say yes to twice. Returns where they end.
     pub(super) fn desktops(&self, v: &mut View, [x, mut y, w]: [f64; 3]) -> f64 {
-        let tall = v.height(FONT_BODY) + v.height(FONT_CAPTION) + SPACE_SM;
-        for style in styles::all() {
-            let [once, twice] = [1, 2].map(|n| format!("style {} {n}", style.id));
-            let last = Act::Confirm(twice.clone(), Rc::new(Act::Look(looks::Act::Style(&style.id))));
-            let ask = Act::Confirm(once.clone(), Rc::new(last.clone()));
-            let yes = match &self.confirm {
-                Some(id) if *id == once => Some((format!("Yes, reset to {}", style.name), ask.clone())),
-                Some(id) if *id == twice => Some(("Yes, I'm sure".into(), last)),
-                _ => None,
-            };
-            let (middle, ticked) = (y + tall / 2., yes.is_some());
-            let mut end = x + w;
-            if let Some((label, run)) = yes {
-                if self.confirm.as_ref() == Some(&twice) {
-                    // Where the first yes was, for clicks in a hurry.
-                    let wide = v.button_width("", &format!("Yes, reset to {}", style.name));
-                    end -= wide;
-                    let rect = [end, middle - TALL / 2., wide, TALL];
-                    v.button(rect, "", "Cancel", Variant::Outline, act(Act::Nothing));
-                    end -= SPACE_SM;
-                }
-                let wide = v.button_width("", &label);
-                end -= wide;
-                let rect = [end, middle - TALL / 2., wide, TALL];
-                v.button(rect, "", &label, Variant::Destructive, act(run));
-                end -= SPACE_MD;
+        const NAME: f64 = 34.;
+        let all = styles::all();
+        let ids = |style: &styles::Style| [1, 2].map(|n| format!("style {} {n}", style.id));
+        let picked = all.iter().find(|style| ids(style).iter().any(|id| self.confirm.as_ref() == Some(id)));
+        let (status, tray) = (Status::default(), tray::Tray::idle());
+        let wall = v.settings.lead("");
+        let columns = if w >= 560. { all.len() } else { 2 };
+        let card = ((w - (columns - 1) as f64 * SPACE_MD) / columns as f64).floor();
+        let picture = (card / 1.6).floor();
+        for (i, style) in all.iter().enumerate() {
+            let at = [x + (i % columns) as f64 * (card + SPACE_MD), y + (i / columns) as f64 * (picture + NAME + SPACE_MD)];
+            let rect = [at[0], at[1], card, picture + NAME];
+            let (on, round) = (picked.is_some_and(|p| p.id == style.id), v.settings.radius(10.));
+            let role = |name| v.settings.role(name);
+            let desk = self.styles.iter().find(|desk| desk.style.is_some_and(|s| s.id == style.id));
+            let tint = if on { 0.2 } else if v.over(rect) { 0.1 } else { 0. };
+            v.c.fill(rect, [round; 4], style::mix(role("surface_variant"), role("error"), tint));
+            if let Some(desk) = desk {
+                let live = bar::Bar {
+                    output: "",
+                    settings: v.settings,
+                    state: &serde_json::Value::Null,
+                    apps: &[],
+                    status: &status,
+                    tray: &tray,
+                    weather: None,
+                    pictures: None,
+                    pointer: None,
+                };
+                desk.draw(v, [at[0], at[1], card, picture], [round, round, 0., 0.], &wall, &self.pictures, &live);
             }
-            v.tick(x, middle, ticked);
-            let from = x + 20. + SPACE_MD;
-            for (text, font, at, role) in [
-                (&style.name, (FONT_BODY, 700), v.height(FONT_BODY) / 2., "on_surface"),
-                (&style.about, (FONT_CAPTION, 400), tall - SPACE_SM - v.height(FONT_CAPTION) / 2., "on_surface_variant"),
-            ] {
-                let ink = v.settings.role(role);
-                v.text(text, font, from, y + SPACE_XS + at, end - from, ink);
+            v.c.border(rect, [round; 4], if on { 2. } else { 1. }, role(if on { "error" } else { "outline" }));
+            let (from, middle) = (at[0] + SPACE_MD, at[1] + picture + NAME / 2.);
+            let mut room = card - 2. * SPACE_MD;
+            if desk.is_some_and(|desk| desk.on) {
+                v.c.glyph(style::glyph("check"), FONT_BODY, at[0] + card - SPACE_MD - 7., middle, role("primary"));
+                room -= FONT_BODY + SPACE_XS;
             }
-            // Ticked again, it is taken back, also before the yes shows.
-            let tick = if ticked { Act::Nothing } else { Act::Confirm(once, Rc::new(Act::Nothing)) };
-            v.hits.push(bar::hit([x, y, end - x, tall], act(tick)));
-            y += tall + SPACE_SM;
+            v.text(&style.name, (FONT_BODY, 700), from, middle, room, role("on_surface"));
+            // Picked again, it is taken back.
+            let [once, _] = ids(style);
+            let pick = if on { Act::Nothing } else { Act::Confirm(once, Rc::new(Act::Nothing)) };
+            v.hits.push(bar::hit(rect, act(pick)));
         }
-        y - SPACE_SM
+        y += all.len().div_ceil(columns) as f64 * (picture + NAME + SPACE_MD);
+        if let Some(style) = picked {
+            let (c, settings) = (v.c, v.settings);
+            y = v.behind(
+                |v| self.reset(v, style, ids(style), [x + SPACE_LG, y + SPACE_LG, w - 2. * SPACE_LG]) + SPACE_LG,
+                |end| {
+                    let (rect, round, red) = ([x, y, w, end - y], [settings.radius(10.); 4], settings.role("error"));
+                    c.fill(rect, round, style::alpha(red, 0.1));
+                    c.border(rect, round, 1., style::alpha(red, 0.6));
+                },
+            ) + SPACE_MD;
+        } else {
+            let text = "Pick one to see what it would change. Nothing happens until you say yes twice.";
+            let high = v.height(FONT_BODY);
+            v.c.glyph(style::glyph("alert-triangle"), FONT_TITLE, x + 8., y + high / 2., v.settings.role("error"));
+            v.text(text, (FONT_BODY, 400), x + 24., y + high / 2., w - 24., v.settings.role("on_surface_variant"));
+            y += high + SPACE_MD;
+        }
+        if self.looks.undo {
+            let label = "Undo the last change";
+            let wide = v.wide("arrow-back-up", label);
+            let run = act(Act::Look(looks::Act::Undo));
+            v.wide_button([x, y, wide, TALL], "arrow-back-up", label, Variant::Default, run);
+            y += TALL + SPACE_MD;
+        }
+        y - SPACE_MD
+    }
+
+    /// What resetting to a style does, and the yes that is asked for next. Returns where it ends.
+    fn reset(&self, v: &mut View, style: &'static styles::Style, [once, twice]: [String; 2], [x, mut y, w]: [f64; 3]) -> f64 {
+        let role = |name| v.settings.role(name);
+        let high = v.height(FONT_TITLE);
+        v.c.glyph(style::glyph("alert-triangle"), 20., x + 10., y + high / 2., role("error"));
+        let title = format!("Reset to {}?", style.name);
+        v.text(&title, (FONT_TITLE, 700), x + 20. + SPACE_MD, y + high / 2., w - 20. - SPACE_MD, role("on_surface"));
+        y += high + SPACE_SM;
+        let about = v.c.block(v.font(FONT_BODY, 400), &style.about, w, 4);
+        v.c.write(&about, x, y, role("on_surface"));
+        y += about.h + SPACE_MD;
+        let two = w >= 480.;
+        let each = if two { ((w - SPACE_LG) / 2.).floor() } else { w };
+        let (mut at, mut end) = ((x, y), y);
+        for (glyph, title, text, color) in [
+            ("refresh", "Replaced", "Your bar and the widgets on it, the dock, how windows are arranged, gaps, effects, animations and colors.", "error"),
+            ("shield-check", "Stays", welcome::KEPT, "primary"),
+        ] {
+            let high = v.height(FONT_BODY);
+            v.c.glyph(style::glyph(glyph), FONT_TITLE, at.0 + 8., at.1 + high / 2., role(color));
+            v.text(title, (FONT_BODY, 700), at.0 + 24., at.1 + high / 2., each - 24., role("on_surface"));
+            let text = v.c.block(v.font(FONT_CAPTION, 400), text, each - 24., 10);
+            v.c.write(&text, at.0 + 24., at.1 + high + SPACE_XS, role("on_surface_variant"));
+            let bottom = at.1 + high + SPACE_XS + text.h;
+            end = end.max(bottom);
+            at = if two { (x + each + SPACE_LG, y) } else { (x, bottom + SPACE_MD) };
+        }
+        y = end + SPACE_LG;
+        let last = Act::Confirm(twice.clone(), Rc::new(Act::Look(looks::Act::Style(&style.id))));
+        let first = format!("Yes, reset to {}", style.name);
+        let wide = v.wide("", &first);
+        // The last yes is not where the first one was: clicks in a hurry end up on the way out.
+        let cancel = ("Cancel", Variant::Outline, Act::Nothing);
+        let buttons = if self.confirm.as_ref() == Some(&twice) {
+            [cancel, ("Yes, I'm sure", Variant::Destructive, last)]
+        } else {
+            [(&*first, Variant::Destructive, Act::Confirm(once, Rc::new(last))), cancel]
+        };
+        let mut at = x;
+        for (label, variant, run) in buttons {
+            let wide = if at > x { v.wide("", label) } else { wide };
+            v.wide_button([at, y, wide, TALL], "", label, variant, act(run));
+            at += wide + SPACE_SM;
+        }
+        y + TALL
     }
 }
 

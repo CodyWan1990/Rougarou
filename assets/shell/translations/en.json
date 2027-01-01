@@ -2416,8 +2416,17 @@
       },
       "danger": {
         "styles": {
-          "description": "It asks twice first. Key binds, window rules, scratchpads, monitors, pins, wallpapers and what widgets do stay",
-          "label": "Tick one to replace how your bar, dock, windows, effects and colors look"
+          "description": "Pick one to see what it would change. Nothing happens until you say yes twice",
+          "label": "Reset how your desktop looks"
+        },
+        "walkthrough": {
+          "button": "Open",
+          "description": "Four steps through the styles, how each arranges windows, and colors",
+          "label": "Open the welcome screen now"
+        },
+        "welcome": {
+          "description": "It comes back at every login until you turn this off, here or on the welcome screen",
+          "label": "Show the welcome screen when I log in"
         }
       },
       "appearance": {

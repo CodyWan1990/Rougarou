@@ -4,6 +4,7 @@ mod benches;
 mod cards;
 pub(super) mod catalog;
 mod controls;
+pub use controls::key_label;
 mod displays;
 mod figures;
 mod keys;
@@ -377,6 +378,8 @@ pub struct Page {
     /// Whether nothing in the group being drawn works yet, which is said once above it.
     idle: Cell<bool>,
     profiles: profiles::Profiles,
+    /// The styles the Danger Zone resets to, for its pictures.
+    styles: Vec<super::welcome::Desk>,
     pub looks: looks::State,
     pub pictures: super::pictures::Pictures,
     notice: Option<(bool, String)>,
@@ -497,8 +500,13 @@ impl Page {
         }
     }
 
-    /// They are only looked at for their own page, as each is compared with all there is.
+    /// Profiles and styles are only looked at for their own page, as each is compared with all there is.
     fn read_profiles(&mut self) {
+        self.styles = if self.page == "danger" {
+            Settings::load(None).map_or_else(|_| vec![], |now| super::welcome::offered(&now))
+        } else {
+            vec![]
+        };
         self.profiles = if self.page == "profiles" || self.searching() { profiles::read() } else { vec![] };
     }
 

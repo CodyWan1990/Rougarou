@@ -13,6 +13,10 @@ pub struct Style {
     pub id: String,
     pub name: String,
     pub about: String,
+    /// What the walkthrough tells: the thinking behind it, whom it is for, and its bar, dock and motion.
+    pub idea: String,
+    pub fits: String,
+    pub facts: [String; 3],
     #[serde(default)]
     bar: Table,
     #[serde(default)]
@@ -164,18 +168,58 @@ impl Style {
     }
 }
 
+/// Makes workspaces start in another layout than they would after `changes`. `windows` is what the compositor has now.
+pub fn start_in(changes: &mut Vec<Change>, windows: &Value, layout: &str) {
+    let path = ["rougarou", "layout"].map(String::from);
+    let section = changes.iter().position(|(p, _)| *p == path).and_then(|i| changes.remove(i).1);
+    let section = section.or_else(|| windows.get("layout").cloned());
+    let mut section = section.and_then(|s| s.as_table().cloned()).unwrap_or_default();
+    section.insert("default".into(), layout.into());
+    // One that is left out of the list could not be used.
+    if let Some(all) = section.get_mut("enabled_layouts").and_then(Value::as_array_mut)
+        && !all.iter().any(|l| l.as_str() == Some(layout))
+    {
+        all.push(layout.into());
+    }
+    changes.push((path.into(), Some(section.into())));
+}
+
 impl Shell {
-    /// `colors` are for those who want others than the ones it comes with.
-    pub fn use_style(&mut self, id: &str, colors: Option<&Colors>) -> Result<()> {
+    /// `colors` and `layout` are for those who want others than the ones it comes with.
+    pub fn use_style(&mut self, id: &str, colors: Option<&Colors>, layout: Option<&str>) -> Result<()> {
         let style = all().iter().find(|s| s.id == id).ok_or("There is no such style.")?;
-        let mut changes = style.changes(&settings::read_values(None)?, &Editor::open()?.document, &self.settings.bar_id);
+        let windows = Editor::open()?.document;
+        let mut changes = style.changes(&settings::read_values(None)?, &windows, &self.settings.bar_id);
         changes.extend(colors.map(Colors::changes).unwrap_or_default());
+        if let Some(layout) = layout {
+            start_in(&mut changes, &windows, layout);
+        }
         self.restyle(&changes, None, vec![])
     }
 }
 
 #[cfg(test)]
 use super::profiles::{Part, part};
+
+#[test]
+fn a_desktop_can_start_in_another_layout() {
+    let windows: Value = toml::from_str("[layout]\ntab_grouping=true\nenabled_layouts=['dwindle']").unwrap();
+    let started = |mut changes: Vec<Change>| {
+        start_in(&mut changes, &windows, "floating");
+        let mut all = changes.into_iter().filter(|(path, _)| path[..] == ["rougarou", "layout"]);
+        let layout = all.next().unwrap().1.unwrap();
+        assert!(all.next().is_none());
+        effective(&Table::from_iter([("layout".into(), layout)]).into()).unwrap()["layout"].clone()
+    };
+    let own = started(vec![]);
+    assert_eq!((own["default"].as_str(), own["tab_grouping"].as_bool()), (Some("floating"), Some(true)));
+    assert_eq!(own["enabled_layouts"].as_array().unwrap().len(), 2);
+    let user = Value::Table(Table::new());
+    for style in all() {
+        let layout = started(style.changes(&user, &windows, "bar.default"));
+        assert_eq!((layout["default"].as_str(), layout["enabled_layouts"].as_array().unwrap().len()), (Some("floating"), 5));
+    }
+}
 
 #[test]
 fn a_style_replaces_the_look_and_nothing_else() {

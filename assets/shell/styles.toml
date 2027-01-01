@@ -1,6 +1,7 @@
 # The styles of the welcome screen, which Settings can go back to.
 # `windows` is for the compositor: `appearance`, `animations` and `layout` are replaced whole.
 # The first sentence of `about` goes under its picture, all of it into the Danger Zone.
+# The walkthrough tells the rest: the `idea` behind it, whom it `fits` ("For you if ..."), and `facts` on its bar, dock and motion.
 # All layouts are on in every style, as keys may ask for any of them.
 # The rest is for the shell. What one style sets and another does not is a default there (defaults.toml).
 
@@ -8,6 +9,13 @@
 id = "kiss"
 name = "KISS"
 about = "Bare bones, like dwm. Tiles, a plain bar and nothing that moves."
+idea = "KISS means “keep it simple, stupid”: leave out whatever you don't need. It is the thinking behind dwm, a window manager known for doing little and doing it well. Your windows get nearly the whole screen, and nothing glows, slides or floats in the way."
+fits = "you live on the keyboard and want the desktop to stay out of the way."
+facts = [
+  "One thin, flat line with your workspaces, the layout, the window title and the clock.",
+  "None. Open apps from the launcher.",
+  "None. Everything happens at once.",
+]
 
 [style.bar]
 background_opacity = 1.0
@@ -70,6 +78,13 @@ enabled_layouts = [ "master_stack", "floating", "monocle", "scrolling", "dwindle
 id = "desktop"
 name = "Desktop"
 about = "Familiar, like KDE. Floating windows with titlebars, and a panel with a menu, apps and tray."
+idea = "The desk you already know, if you come from KDE or Windows. Windows overlap, have titlebars with buttons, and stay where you drag them. The menu, your apps, the tray and the clock are all in one panel at the bottom."
+fits = "you reach for the mouse first and don't want to learn any keys to get going."
+facts = [
+  "A panel at the bottom with a menu, your apps, the tray and the clock.",
+  "Your pinned apps sit in the panel.",
+  "Short and subtle, for windows and menus.",
+]
 
 [style.bar]
 background_opacity = 1.0
@@ -139,6 +154,13 @@ enabled_layouts = [ "floating", "scrolling", "dwindle", "master_stack", "monocle
 id = "rice"
 name = "Rice Me Softly"
 about = "Nice, not over the top. Even gaps, round corners, a floating bar and no dock."
+idea = "To “rice” a desktop is to dress it up. This is the tasteful kind: even gaps, round corners, a little blur and a bar that floats above it all. Windows still arrange themselves, so it stays tidy while you work."
+fits = "you want it to look good without turning into a light show."
+facts = [
+  "A short floating bar with the clock in the middle.",
+  "None. Open apps from the launcher or its button in the bar.",
+  "Smooth, and over quickly.",
+]
 
 [style.bar]
 background_opacity = 0.85
@@ -202,6 +224,13 @@ enabled_layouts = [ "dwindle", "master_stack", "scrolling", "monocle", "floating
 id = "moon"
 name = "Full Moon"
 about = "Rougarou in full. Glass widgets, a dock, scrolling tiles and your wallpaper's colors."
+idea = "Rougarou with everything on, and the desktop its maker uses. Widgets of glass show your music, sound and memory, a dock holds your apps, and wide gaps let the wallpaper through. Windows line up on a strip that you move along."
+fits = "you like a desktop with some show, and have a screen with room for it."
+facts = [
+  "Glass widgets for music, sound, memory, notifications and more.",
+  "Always there at the bottom, with your pinned and open apps.",
+  "The most of all: windows glide, and workspaces slide up and down.",
+]
 
 [style.bar]
 background_opacity = 1.0

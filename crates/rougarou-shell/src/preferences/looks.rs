@@ -82,6 +82,7 @@ pub enum Act {
     Mode(&'static str),
     /// One of the styles of the welcome screen.
     Style(&'static str),
+    Welcome,
     /// One of the user's profiles.
     Profile(String),
     Undo,
@@ -1671,6 +1672,10 @@ impl Shell {
             return;
         };
         let page = &mut w.page;
+        if page.page == "danger" && page.pictures.poll() {
+            page.styles.iter().for_each(super::super::welcome::Desk::repaint);
+            w.dirty = true;
+        }
         if page.page != PAGE {
             return;
         }
@@ -1735,7 +1740,11 @@ impl Shell {
             Act::Mode(mode) => {
                 return self.restyle(&[(path("theme.mode"), Some(mode.into()))], None, vec![]);
             }
-            Act::Style(id) => return self.use_style(id, None),
+            Act::Style(id) => return self.use_style(id, None, None),
+            Act::Welcome => {
+                self.open(super::super::welcome::PANEL, "", None);
+                return Ok(());
+            }
             Act::Profile(name) => {
                 let shown = page.profiles.iter().find(|(n, _)| *n == name);
                 let seen = shown.and_then(|(_, plan)| Some(plan.as_ref().ok()?.lines.clone()));

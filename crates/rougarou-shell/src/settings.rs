@@ -391,7 +391,7 @@ pub fn export(full: bool) -> super::Result<String> {
     Settings::from_values(&user)?;
     let mut doc = if full {
         let mut all = defaults(&user);
-        // Written out, it would ask for the welcome screen at every login.
+        // Written out, it would keep the welcome screen away wherever this is used.
         crate::config::editor::put(&mut all, &["shell", "setup_wizard_enabled"], None)?;
         all
     } else {

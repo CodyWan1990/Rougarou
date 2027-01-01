@@ -178,9 +178,16 @@ If the bar you have now isn't saved, using another one asks first. The undo arro
 
 ### Starting over with a style
 
-On a new install, the welcome screen opens when you log in, until you tick it off. If you skip it, it also stops once you change a setting. It offers four styles and the colors to go with them, with Rougarou’s own first. Everything on it shows the colors you pick. Use the mouse, or ← → for the style, ↑ ↓ for the colors, Space for the box and Enter to use them. Click the chosen style again to keep the desktop you have and only change the colors. Tick **Don’t show this again when I log in** to keep it away. `rougarou msg welcome` opens it at any time.
+On a new install, the welcome screen opens when you log in, until you tick it off. If you skip it, it also stops once you change a setting. It has four steps, and nothing changes before the last one:
 
-**Settings → Danger Zone**, at the bottom of the list, resets to one of the same four. Tick a style, then say yes twice. Nothing is ticked until you do.
+1. **Style**: the four styles below, with the idea behind each and what its bar, dock and motion are like. Click the chosen one again to keep the desktop you have.
+2. **Windows**: how that style arranges windows, drawn with one, two and three of them, and the keys for it. It shows the keys you have set. The style’s own layout is picked first. Choose another from the list to start every workspace in that one instead.
+3. **Colors**: Rougarou’s own first. Everything on the screen shows the ones you pick.
+4. **Ready**: a last look at all of it, and the button that applies it.
+
+Use the mouse, or the arrow keys to pick, Enter for the next step, Backspace for the one before, Space for the box and Escape to skip. You can also click the numbers at the top. `rougarou msg welcome` opens it at any time.
+
+**Settings → Danger Zone**, at the bottom of the list, resets to one of the same four, in the colors it comes with. Pick one to see what it replaces and what stays, then say yes twice. **Show the welcome screen when I log in** on the same page brings it back at every login until you turn it off.
 
 | Style | What you get |
 |---|---|

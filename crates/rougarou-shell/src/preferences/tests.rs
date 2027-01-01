@@ -817,7 +817,7 @@ fn unread_settings_say_so() {
     let before = known(&user);
     let mut wrong = vec![];
     for row in &page.rows {
-        // The compositor reads its own, this window reads the next four itself, and no guess below names a palette.
+        // The compositor reads its own, this window reads the next four itself, the welcome screen one, and no guess below names a palette.
         let key = row.path.join(".");
         if row.path.is_empty()
             || row.path[0] == "rougarou"
@@ -826,6 +826,7 @@ fn unread_settings_say_so() {
                 "shell.settings_expand_all_groups",
                 "shell.settings_show_advanced",
                 "shell.settings_window_translucent",
+                "shell.setup_wizard_enabled",
                 "theme.builtin",
             ]
             .contains(&key.as_str())
@@ -1437,25 +1438,26 @@ fn widgets_follow_the_bar_until_they_have_a_look_of_their_own() {
 #[test]
 fn a_style_is_only_used_after_a_tick_and_two_yeses() {
     let mut page = Page::default();
-    // The box of the first style, or the button that comes with a tick.
+    // The card of the first style, or the yes that comes with it.
     let press = |page: &mut Page, yes: bool| {
-        let (mut data, mut hits) = (vec![0; 600 * 400 * 4], vec![]);
+        let (mut data, mut hits) = (vec![0; 600 * 700 * 4], vec![]);
         let settings = Settings::read("");
-        Canvas::paint(&mut data, 600, 400, 1, |c| {
+        Canvas::paint(&mut data, 600, 700, 1, |c| {
             let v = &mut View { c, settings: &settings, pointer: None, hits: &mut hits };
             page.desktops(v, [0., 0., 600.]);
         });
-        ui::assert_separate(&hits, 600, 400);
-        assert_eq!(hits.len(), styles::all().len() + page.confirm.as_ref().map_or(0, |id| if id.ends_with('2') { 2 } else { 1 }));
-        hits.sort_by_key(|h| (h.y > 50, h.x));
-        let Action::Settings(act) = hits.swap_remove(usize::from(yes)).action else {
-            panic!("a box")
+        ui::assert_separate(&hits, 600, 700);
+        let (cards, last) = (styles::all().len(), page.confirm.as_ref().is_some_and(|id| id.ends_with('2')));
+        assert_eq!(hits.len(), cards + if page.confirm.is_some() { 2 } else { 0 });
+        // Yes and Cancel trade places the second time.
+        let Action::Settings(act) = hits.swap_remove(if yes { cards + usize::from(last) } else { 0 }).action else {
+            panic!("a card")
         };
         page.run(act)
     };
     assert!(press(&mut page, false).is_none() && page.confirm.is_some());
     assert!(press(&mut page, false).is_none() && page.confirm.is_none(), "taken back");
-    assert!(press(&mut page, false).is_none(), "the tick");
+    assert!(press(&mut page, false).is_none(), "picked");
     assert!(press(&mut page, true).is_none(), "the first yes");
     assert!(matches!(
         press(&mut page, true),

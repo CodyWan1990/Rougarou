@@ -572,4 +572,6 @@ hooks.power_profile_changed | hooks.events.power-profile-changed | hook | adv | 
 # profiles profiles
 - | profiles.list | profiles |  |  | profile preset save switch backup restore git version dotfiles work gaming key binds window rules autostart
 # danger styles
+shell.setup_wizard_enabled | danger.welcome | toggle |  |  | welcome screen login startup setup wizard walkthrough first run
+- | danger.walkthrough | button @settings.schema.danger.walkthrough.button player-play welcome |  |  | welcome screen setup wizard walkthrough open again tour
 - | danger.styles | desktops |  |  | danger zone welcome reset restore default revert start style kiss dwm kde desktop rice hyprland full moon

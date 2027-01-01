@@ -857,6 +857,7 @@ impl Page {
             } => {
                 let run = match name.as_str() {
                     "launcher-reset" => Act::ResetUsage,
+                    "welcome" => Act::Look(super::looks::Act::Welcome),
                     name => match name.strip_prefix("machine:") {
                         Some(name) => Act::Machine(name.into()),
                         None => Act::Inspect,
