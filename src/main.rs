@@ -1128,10 +1128,12 @@ mod tests {
 
     #[test]
     fn a_restart_keeps_only_the_environment_it_is_given() {
-        let output = restart_command("/usr/bin/env".as_ref(), vec![("A".into(), "1".into())])
+        // `cargo test` sets the second one. Nix builds have a shell, but no `/usr/bin/env`.
+        let output = restart_command("/bin/sh".as_ref(), vec![("A".into(), "1".into())])
+            .args(["-c", "echo \"$A$CARGO_MANIFEST_DIR\""])
             .output()
             .unwrap();
-        assert_eq!(output.stdout, b"A=1\n");
+        assert_eq!(output.stdout, b"1\n");
     }
 
     #[test]

@@ -89,10 +89,10 @@ rustPlatform.buildRustPackage {
   version = (lib.importTOML ../../Cargo.toml).workspace.package.version;
   inherit src;
 
-  # Not a cargoHash, which would change with every version of Rougarou.
+  # Not a cargoHash, which would change with every version of Rougarou. Smithay's changes only with its `rev`.
   cargoLock = {
     lockFile = ../../Cargo.lock;
-    allowBuiltinFetchGit = true;
+    outputHashes."smithay-0.7.0" = "sha256-r05waY/EGFVaO0FqpAT/jG3G5wmS128uG9dH94JM+uo=";
   };
 
   nativeBuildInputs = [
