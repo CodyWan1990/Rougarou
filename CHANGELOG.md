@@ -2,12 +2,25 @@
 
 What is new in each version of Rougarou, newest first. [What works, and what doesn't yet](docs/STATUS.md) has the whole picture.
 
-## Unreleased
+## 0.2.0 alpha 5.2 (2027-01-01)
+
+A small update for people with several monitors, with a few things you asked for. Thank you to [PrinceOfDarkness98](https://github.com/PrinceOfDarkness98), who wrote everything under New.
+
+### New
+
+- **Resize with Super and the right mouse button.** Hold them anywhere on a window and drag. It works on tiles, floating windows and scratchpads. Turn on **Super + right-click resize** under **Settings → Mouse, Touch & Pen**. While it is on, Super and a right-click on a titlebar resize the window instead of opening its menu.
+- **Scratchpads in the middle of the screen.** Turn on **Center on screen** for a scratchpad. It still slides in from the side you chose.
+- **Restart Rougarou without logging out.** Give **Restart Rougarou** a key under **Settings → Keyboard & Shortcuts → Session**. It has none at first. Your open apps close, so save your work.
+- **A Nix flake**, with a package and a NixOS module. [Development](docs/DEVELOPMENT.md#building-with-nix) says how to use it.
 
 ### Fixed
 
 - **Settings respects your primary monitor.** The pictures of scratchpads, the lock screen, panels, notifications, the bar and the dock showed whichever monitor came first by name, such as a vertical one on the side. They now show the primary one, and with several monitors you can pick another above the picture.
 - **Primary monitor**, under **Settings → Displays**, was called **Focus at startup** and hidden among the advanced settings.
+
+### Good to know
+
+- If you go back to alpha 5, first remove the key for **Restart Rougarou** and turn off **Super + right-click resize** and **Center on screen**. Alpha 5 doesn't know them.
 
 ## 0.2.0 alpha 5 (2027-01-01)
 

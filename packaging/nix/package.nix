@@ -89,7 +89,11 @@ rustPlatform.buildRustPackage {
   version = (lib.importTOML ../../Cargo.toml).workspace.package.version;
   inherit src;
 
-  cargoHash = "sha256-ioHDjsLuOich+1I4jb+QoQVInpLqqXX/eHT++EQ5f6U=";
+  # Not a cargoHash, which would change with every version of Rougarou.
+  cargoLock = {
+    lockFile = ../../Cargo.lock;
+    allowBuiltinFetchGit = true;
+  };
 
   nativeBuildInputs = [
     pkg-config
