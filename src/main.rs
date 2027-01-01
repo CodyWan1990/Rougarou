@@ -120,8 +120,9 @@ fn take_name() {
 }
 
 fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let restart_args: Vec<OsString> = std::env::args_os().skip(1).collect();
     take_name();
+    // Before the config adds its theme, so that a restart does not take the old one for the user's.
+    let environment: Vec<_> = std::env::vars_os().collect();
     let clock = Instant::now();
     restrict_process_memory();
     // Key bindings run `rougarou msg`, also from a build that is not installed.
@@ -287,18 +288,44 @@ fn start(mode: Mode, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
     shutdown(state, event_loop, &mode);
     result?;
     if restart {
-        reexec(&restart_args)?;
+        reexec(environment)?;
     }
     Ok(())
 }
 
 /// Replace this process with a fresh Rougarou instance after [`shutdown`] has
 /// handed DRM, libseat, and the session environment back cleanly.
-fn reexec(args: &[OsString]) -> io::Result<()> {
+fn reexec(environment: Vec<(OsString, OsString)>) -> io::Result<()> {
     use std::os::unix::process::CommandExt;
     let exe = strip_deleted_suffix(std::env::current_exe()?);
-    tracing::info!(?exe, ?args, "restarting Rougarou");
-    Err(std::process::Command::new(exe).args(args).exec())
+    wait_for_children(Duration::from_secs(2));
+    tracing::info!(?exe, "restarting Rougarou");
+    Err(restart_command(&exe, environment)
+        .args(std::env::args_os().skip(1))
+        .exec())
+}
+
+fn restart_command(
+    exe: &std::path::Path,
+    environment: Vec<(OsString, OsString)>,
+) -> std::process::Command {
+    let mut command = std::process::Command::new(exe);
+    command.env_clear().envs(environment);
+    command
+}
+
+/// Reaps what [`shutdown`] ended. The process lives on under the same pid, so init does not.
+// shortcut: a child that takes longer stays a zombie once it ends, until logout; adopt the rest after the exec if that bites.
+fn wait_for_children(patience: Duration) {
+    let started = Instant::now();
+    while started.elapsed() < patience {
+        // SAFETY: takes no status, and nothing holds a `Child` to wait for any more.
+        match unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) } {
+            0 => std::thread::sleep(Duration::from_millis(10)),
+            -1 if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted => return,
+            _ => (),
+        }
+    }
 }
 
 /// Linux appends `" (deleted)"` to `/proc/self/exe` when the binary was
@@ -1097,6 +1124,14 @@ mod tests {
             "status".into()
         ]));
         assert!(!shell_startup(&["waybar".into()]));
+    }
+
+    #[test]
+    fn a_restart_keeps_only_the_environment_it_is_given() {
+        let output = restart_command("/usr/bin/env".as_ref(), vec![("A".into(), "1".into())])
+            .output()
+            .unwrap();
+        assert_eq!(output.stdout, b"A=1\n");
     }
 
     #[test]
