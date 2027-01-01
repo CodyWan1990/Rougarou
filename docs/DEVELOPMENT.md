@@ -5,6 +5,7 @@
 Rougarou grew out of paw2 and paw2-shell, its parent project, and is now developed on its own. One executable runs the compositor, the desktop shell and the command-line client.
 
 - [Building](#building)
+- [Building with Nix](#building-with-nix)
 - [Trying it in a window](#trying-it-in-a-window)
 - [Commands to try](#commands-to-try)
 - [How it runs](#how-it-runs)
@@ -28,6 +29,21 @@ cargo test --locked -p rougarou-shell        # test only the shell crate (skips 
 cargo test --locked -p rougarou-config       # test only config and shortcuts
 cargo build --locked --no-default-features   # direct DRM session only (drops winit / --nested)
 ```
+
+## Building with Nix
+
+From the repository root, `nix build` builds the desktop, `nix flake check` builds it and runs the workspace tests, and `nix develop` opens a shell with the Rust toolchain and build dependencies.
+
+To try the packaged desktop in a window from your existing graphical session, use a temporary profile.
+
+```sh
+profile=$(mktemp -d)
+XDG_CONFIG_HOME="$profile" XDG_STATE_HOME="$profile" \
+ROUGAROU_CONFIG_HOME="$profile" ROUGAROU_STATE_HOME="$profile" \
+GSETTINGS_BACKEND=memory nix run . -- --nested
+```
+
+For a NixOS login session, add this repository as a flake input, import `inputs.rougarou.nixosModules.default`, and set `programs.rougarou.enable = true;` in your system configuration. Select Rougarou at your existing display manager after rebuilding.
 
 ## Trying it in a window
 

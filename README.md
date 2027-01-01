@@ -91,7 +91,7 @@ sudo dnf copr remove codywankenobi/rougarou
 
 Your Rougarou settings stay in `~/.config/rougarou` and `~/.local/state/rougarou`.
 
-On Arch, want to build it yourself, or just try it in a window first? See [Development](docs/DEVELOPMENT.md).
+For Arch, Nix, source builds, or trying Rougarou in a window, see [Development](docs/DEVELOPMENT.md).
 
 ## First night out
 
@@ -152,7 +152,6 @@ Thank you for any input. It all helps.
 Where the wolf is headed next, in no particular order:
 
 - **More distros.** Fedora is the main one today, and Arch has a basic package recipe. Others come next.
-- **A Nix flake**, for NixOS and anyone using Nix.
 - **A fuller calendar.** The built-in one keeps your own events on this computer and reminds you of them. Online accounts (Google, iCloud, Outlook, CalDAV), syncing, invitations and several calendars come later.
 - **Refining what's here.** Fixing bugs, smoothing rough edges and finishing the settings that do nothing yet.
 - **NVIDIA testing.** Rougarou has not been tested on NVIDIA graphics cards, because I don't own one. It may work, or it may not start at all. If you have one and try it, please [tell me how it went](https://github.com/CodyWan1990/Rougarou/issues), good or bad.

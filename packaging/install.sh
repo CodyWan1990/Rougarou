@@ -2,7 +2,8 @@
 set -eu
 root=${1:?expected package staging directory}
 share="$root/usr/share"
-install -Dm755 target/release/rougarou "$root/usr/bin/rougarou"
+binary=${2:-target/release/rougarou}
+install -Dm755 "$binary" "$root/usr/bin/rougarou"
 install -d "$share/rougarou" "$share/licenses/rougarou"
 cp -R assets/shell/. "$share/rougarou/"
 install -Dm644 packaging/rougarou.desktop "$share/wayland-sessions/rougarou.desktop"

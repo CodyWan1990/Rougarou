@@ -648,8 +648,12 @@ mod tests {
 
     #[test]
     fn installed_by_root_distinguishes_system_and_user_paths() {
-        // Present on every distribution Rougarou supports.
-        assert!(installed_by_root(Path::new("/usr/bin/env")));
+        use std::os::unix::fs::MetadataExt;
+
+        // A build sandbox can map the root owner to an unprivileged UID.
+        if std::fs::metadata("/").unwrap().uid() == 0 {
+            assert!(installed_by_root(Path::new("/bin/sh")));
+        }
         // The test binary itself lives in the user's build directory.
         let test_binary = std::env::current_exe().unwrap();
         assert!(!installed_by_root(&test_binary));
