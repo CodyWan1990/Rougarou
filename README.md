@@ -172,7 +172,7 @@ cd Rougarou/packaging/arch
 makepkg -si
 ```
 
-It also runs the tests, so it takes a while. Run it as yourself, not with `sudo`.
+It also runs the tests, so it takes a while. Run it as yourself, not with `sudo`. This was tested on CachyOS, which is based on Arch, in a virtual machine.
 
 **Then log out, choose Rougarou on the login screen and log in.** Your current desktop stays installed. Sound, network, Bluetooth and some other controls need packages you may not have yet. `pacman -Qi rougarou` lists them under **Optional Deps**.
 
