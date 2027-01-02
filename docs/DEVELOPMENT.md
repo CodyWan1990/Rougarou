@@ -43,7 +43,7 @@ ROUGAROU_CONFIG_HOME="$profile" ROUGAROU_STATE_HOME="$profile" \
 GSETTINGS_BACKEND=memory nix run . -- --nested
 ```
 
-For a NixOS login session, add this repository as a flake input, import `inputs.rougarou.nixosModules.default`, and set `programs.rougarou.enable = true;` in your system configuration. Select Rougarou at your existing display manager after rebuilding.
+For a NixOS login session, see [Install on NixOS](../README.md#install-on-nixos).
 
 ## Trying it in a window
 
@@ -106,12 +106,10 @@ sudo dnf builddep packaging/fedora/rougarou.spec
 rpmbuild --rebuild ~/rpmbuild/SRPMS/rougarou-*.src.rpm
 ```
 
-For Arch:
+For Arch, `makepkg` builds the folder it is in, with your changes. It needs `base-devel`.
 
 ```sh
-git ls-files -co --exclude-standard -z | tar --null -T - \
-  --transform='s,^,rougarou-0.2.0alpha5.2/,S' -czf packaging/arch/rougarou-0.2.0alpha5.2.tar.gz
-(cd packaging/arch && makepkg -s)
+(cd packaging/arch && makepkg -sf)
 ```
 
 The package adds **Rougarou** to the session list of the login screen, which starts `rougarou --session`. Without that option `rougarou` opens in a window when it is run inside another desktop. The current desktop can stay installed.
@@ -120,7 +118,7 @@ The package adds **Rougarou** to the session list of the login screen, which sta
 
 A tag on GitHub makes COPR build the package, run the tests and publish it. If either fails, nothing is published.
 
-1. Raise the version in three places: `0.2.0-alpha.5.2` in `Cargo.toml`, `0.2.0~alpha5.2` in the Fedora recipe and `0.2.0alpha5.2` in the Arch one (also in the commands above). Run `cargo check` to bring `Cargo.lock` along. `rpm` sorts alpha, beta and the finished `0.2.0` in that order. A smaller update in between is `0.2.0-alpha.1.2`, which comes after alpha 1 and before alpha 2.
+1. Raise the version in three places: `0.2.0-alpha.5.2` in `Cargo.toml`, `0.2.0~alpha5.2` in the Fedora recipe and `0.2.0alpha5.2` in the Arch one. Run `cargo check` to bring `Cargo.lock` along. `rpm` sorts alpha, beta and the finished `0.2.0` in that order. A smaller update in between is `0.2.0-alpha.1.2`, which comes after alpha 1 and before alpha 2.
 2. Run `cargo test --locked` and `sh packaging/fedora/srpm.sh /tmp/srpm`, which stops when the versions differ.
 3. Give the version at the top of `CHANGELOG.md` its date. Commit, then `git tag v0.2.0-alpha.5.2` and push the commit and the tag.
 4. When COPR is done, attach its packages to a release on GitHub. COPR deletes old versions after 14 days, and these are how people go back. Do it once for each version of Fedora:

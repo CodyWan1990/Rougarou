@@ -22,7 +22,7 @@ Rougarou is a whole desktop in one Rust program: the part that manages your wind
 > [!NOTE]
 > **Most of the code was written by AI**: OpenAI's Codex, Anthropic's Claude and Google's Antigravity. A human, CodyWan, decided what to build, directed the work and tested it. Keep that in mind before you trust it with something important.
 
-**[Install on Fedora](#install-on-fedora)** · **[Take a look](#take-a-look)** · **[First keys](#first-night-out)** · **[Roadmap](#roadmap)** · **[Docs](#docs)**
+**[Install on Fedora](#install-on-fedora)** · **[Bazzite](#install-on-bazzite)** · **[NixOS](#install-on-nixos)** · **[Arch](#install-on-arch)** · **[Take a look](#take-a-look)** · **[First keys](#first-night-out)** · **[Roadmap](#roadmap)** · **[Docs](#docs)**
 
 ![The Rougarou desktop with two terminals stacked beside the wolf wallpaper](docs/images/desktop.webp)
 
@@ -91,7 +91,106 @@ sudo dnf copr remove codywankenobi/rougarou
 
 Your Rougarou settings stay in `~/.config/rougarou` and `~/.local/state/rougarou`.
 
-For Arch, Nix, source builds, or trying Rougarou in a window, see [Development](docs/DEVELOPMENT.md).
+For source builds, or trying Rougarou in a window, see [Development](docs/DEVELOPMENT.md).
+
+## Install on Bazzite
+
+Bazzite adds the same package on top of its system image with `rpm-ostree`:
+
+```sh
+sudo dnf5 copr enable codywankenobi/rougarou
+rpm-ostree install rougarou kitty
+systemctl reboot
+```
+
+**Then choose Rougarou on the login screen and log in.** Your current desktop stays installed. This was tested on the regular desktop image, `bazzite:stable`, in a virtual machine. Other Fedora Atomic desktops, such as Silverblue and Kinoite, should work the same way but are untested.
+
+**Updates** come with the system, from **Settings → System → Software updates** or with `rpm-ostree upgrade`. Reboot after one to use it. Bazzite [advises against adding packages](https://docs.bazzite.gg/Installing_and_Managing_Software/rpm-ostree/) when there is another way, because they can block system updates. If that happens, remove Rougarou, update, and install it again.
+
+**If an update breaks something,** `rpm-ostree rollback` and a reboot take the whole system back to how it was before the last change. The next update can bring the broken version back.
+
+**To remove it:**
+
+```sh
+rougarou theme --restore
+rpm-ostree uninstall rougarou
+sudo dnf5 copr disable codywankenobi/rougarou
+systemctl reboot
+```
+
+## Install on NixOS
+
+The repository is a flake with a NixOS module. Add both marked lines to your system's `flake.nix`, with your own hostname in place of `my-pc`:
+
+```nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs.rougarou.url = "github:CodyWan1990/Rougarou"; # add this
+
+  outputs = { nixpkgs, rougarou, ... }: {
+    nixosConfigurations.my-pc = nixpkgs.lib.nixosSystem {
+      modules = [
+        ./configuration.nix
+        rougarou.nixosModules.default # and this
+      ];
+    };
+  };
+}
+```
+
+Then turn it on in `configuration.nix`, with a terminal to go with it:
+
+```nix
+programs.rougarou.enable = true;
+environment.systemPackages = [ pkgs.kitty ];
+```
+
+Rebuild from the folder with your `flake.nix`. Nix compiles Rougarou on your computer, so the first time takes a while.
+
+```sh
+sudo nixos-rebuild switch --flake .#my-pc
+```
+
+**Then log out, choose Rougarou on the login screen and log in.** The module adds Rougarou to the login screen you already have. It does not set one up.
+
+**To update,** run `nix flake update rougarou` in that folder and rebuild. This follows the `main` branch, which can be newer than the last release. Settings can't update NixOS for you.
+
+**If an update breaks something,** `sudo nixos-rebuild switch --rollback` goes back to the system you had before, or choose an older one in the boot menu.
+
+**To remove it,** run `rougarou theme --restore`, take those lines out again and rebuild.
+
+To build it or try it in a window without installing, see [Building with Nix](docs/DEVELOPMENT.md#building-with-nix).
+
+## Install on Arch
+
+There is no AUR package. You build Rougarou from source with `makepkg`, and `pacman` installs it like any other package:
+
+```sh
+sudo pacman -S --needed base-devel git kitty
+git clone https://github.com/CodyWan1990/Rougarou.git
+cd Rougarou/packaging/arch
+makepkg -si
+```
+
+It also runs the tests, so it takes a while. Run it as yourself, not with `sudo`.
+
+**Then log out, choose Rougarou on the login screen and log in.** Your current desktop stays installed. Sound, network, Bluetooth and some other controls need packages you may not have yet. `pacman -Qi rougarou` lists them under **Optional Deps**.
+
+**To update,** build it again from the same folder. This follows the `main` branch, which can be newer than the last release. `pacman -Syu` and the button in Settings update the rest of your system, but not Rougarou.
+
+```sh
+git pull
+makepkg -sif
+```
+
+If Rougarou stops starting after a system update, build it again the same way.
+
+**To remove it:**
+
+```sh
+rougarou theme --restore
+sudo pacman -Rs rougarou
+```
 
 ## First night out
 

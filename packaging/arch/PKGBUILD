@@ -1,3 +1,4 @@
+# Builds the checkout it is in, so there is nothing to download: run makepkg in this folder.
 pkgname=rougarou
 pkgver=0.2.0alpha5.2
 pkgrel=1
@@ -8,25 +9,25 @@ depends=('cairo' 'librsvg' 'gdk-pixbuf2' 'pango' 'harfbuzz' 'glib2' 'libdisplay-
          'pam' 'polkit' 'util-linux' 'gnome-keyring' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr'
          'mesa' 'seatd' 'systemd-libs' 'wayland' 'xorg-xwayland')
 makedepends=('cargo' 'pkgconf')
-optdepends=('wireplumber: volume' 'libpulse: audio devices and application volumes' 'pipewire: audio visualizer'
+# The release build has no debug info to put in a package of its own.
+options=('!debug')
+optdepends=('wireplumber: volume' 'libpulse: audio devices and application volumes' 'pipewire: audio visualizer' 'sound-theme-freedesktop: system sounds'
             'brightnessctl: backlight' 'curl: weather' 'upower: battery'
             'networkmanager: network controls' 'bluez-utils: Bluetooth controls'
             'power-profiles-daemon: power profiles' 'ffmpeg: screen recording' 'udisks2: USB drives'
             'ddcutil: brightness of external monitors' 'modemmanager: mobile data' 'cups: printers' 'nss-mdns: network printers' 'linux-firmware: Wi-Fi and Bluetooth adapters' 'kitty: default terminal')
-source=("$pkgname-$pkgver.tar.gz")
-sha256sums=('SKIP')
 
 build() {
-  cd "$pkgname-$pkgver"
+  cd "$startdir/../.."
   cargo build --locked --release
 }
 
 check() {
-  cd "$pkgname-$pkgver"
+  cd "$startdir/../.."
   cargo test --locked --release
 }
 
 package() {
-  cd "$pkgname-$pkgver"
+  cd "$startdir/../.."
   sh packaging/install.sh "$pkgdir"
 }

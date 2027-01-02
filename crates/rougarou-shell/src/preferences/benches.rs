@@ -3380,7 +3380,8 @@ fn every_style_draws_every_widget_in_its_own_way() {
         doc: json!({"current": {"temperature_2m": 18, "weather_code": 2, "is_day": 1}}),
     };
     let mut seen: Vec<(Vec<u8>, usize)> = vec![];
-    let (wide, high) = (2760, 34);
+    // Wide enough for every widget in a wide system font, such as Adwaita Sans on Arch.
+    let (wide, high) = (3440, 34);
     for (theme, radius, light) in [("Nord", "0", false), ("Tokyo-Night", "8", true)] {
         for style in bar::STYLES {
             let text = own
